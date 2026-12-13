@@ -3,7 +3,7 @@ import {createRaceViews} from './race-views.js';
 import {newCareer,beginRound,resizeRound,completeRound,navigate,pack,readGameplay,fourthPrize} from './career.js';
 import {chooseCount,countScreen,menuMemory,creditMenus,finishTurn} from './new-game.js';
 import {drawPlayerCount} from './count-menu.js';
-import {decodeShowroom} from './showroom.js';
+import {decodeShowroom,createMenuScenes} from './showroom.js';
 
 const rate = 39375000 / 655171;
 const period = 1000 / rate;
@@ -12,6 +12,7 @@ const held = new Uint16Array(4), tapped = new Uint16Array(4);
 const disarmed = new Uint8Array(4);
 let speed = 100, circuit = 0, seats=2;
 const views=createRaceViews();
+let graphics={wide:false,hd:false}, menuScene, armor;
 let gameplay, career=newCareer(), events=[], individual=false;
 let choice=0, locked=false;
 let setup=false, confirmFrames=0, awaitingNeutral=0;
@@ -109,14 +110,32 @@ function paint(audio, force=false) {
   // A second buffer lets us produce the next frame while Chrome displays
   // the first. If both are busy, slow compositing never
   // blocks sound generation, input sampling or the game's simulation.
-  let pixels, cameras;
+  let pixels, cameras, metadata, scene;
+  const extras=[];
   if (outstanding < 2 || force) {
-    const base=(seats>2 || individual) && m._rnr_race_ram();
-    if(base && m.HEAPU8[base+0x355]!==0x20) {
+    const enhanced=graphics.wide || graphics.hd;
+    const nativeViews=seats>2 || individual;
+    // The original multiplayer gate intentionally rejects solo careers.
+    // Use the separate, read-only export for enhanced cameras, never to
+    // select drivers, accept input or settle results.
+    const count=enhanced && m._rnr_render_count ? m._rnr_render_count() :
+      nativeViews && m._rnr_race_ram() && ram()[0x355]!==0x20 ? seats : 0;
+    if(count) {
       const memory=ram(), v=m._rnr_vram();
       const video=m.HEAPU8.subarray(v,v+0x10000);
       const colors=new Uint16Array(m.HEAPU8.buffer,m._rnr_colors(),256);
-      cameras=Array.from({length:seats},(_,i)=>views.driver(memory,video,colors,m._rnr_look_ahead(i),i));
+      const poses=enhanced && m._rnr_render_pose ? [0,1,2,3].map(i=>m._rnr_render_pose(i)) : null;
+      if(enhanced) metadata=[];
+      cameras=Array.from({length:count},(_,i)=>{
+        const look=m._rnr_look_ahead(i);
+        if(!enhanced) return views.driver(memory,video,colors,look,i);
+        const view={};
+        const maxHp=armor[memory[0xdfe+i]];
+        const pixels=views.driver(memory,video,colors,look,i,{...graphics,count,view,maxHp,poses});
+        metadata.push(view);
+        if(view.tiles) extras.push(view.tiles.buffer,view.owners.buffer);
+        return pixels;
+      });
     } else {
       views.reset();
       const bgra=new Uint32Array(m.HEAPU8.buffer,m._rnr_pixels(),rgba.length);
@@ -124,14 +143,24 @@ function paint(audio, force=false) {
         const c=bgra[i];
         rgba[i]=(c & 0xff00ff00) | ((c>>16)&255) | ((c&255)<<16);
       }
-      if(choice && countScreen(ram())) drawPlayerCount(rgba,choice,locked);
+      const counting=choice && countScreen(ram());
+      // Never draw full-bright lettering over a native fade. Test the
+      // same unshaded gold sample from PLAYER as drawPlayerCount.
+      const fullGold=counting && rgba[121*256+101]===0xff00e7ef;
+      if(counting) drawPlayerCount(rgba,choice,locked);
       pixels=rgba.buffer.slice(0);
+      if(enhanced) {
+        scene=menuScene(ram(),rgba,menuMemory(m)[1]);
+        if(fullGold) scene.count={choice,locked};
+        for(const art of scene.art) extras.push(art.mask.buffer);
+      }
     }
     outstanding++;
   }
   const prize=pixels && gameplay?.prizes[3] ? fourthPrize(ram(),seats,gameplay) : undefined;
-  postMessage({type:'frame',pixels,cameras,audio,frame:m._rnr_frame(),prize},
-    [pixels,...(cameras||[]),audio].filter(Boolean));
+  postMessage({type:'frame',pixels,cameras,audio,frame:m._rnr_frame(),prize,
+    wide:!!cameras && graphics.wide,views:metadata,scene},
+    [pixels,...(cameras||[]),...extras,audio].filter(Boolean));
 }
 function release() {
   if(career.menus) for(let i=2;i<seats;i++) if(held[i]) disarmed[i]=1;
@@ -262,6 +291,9 @@ self.onmessage = async ({data}) => {
           const p=packId && m._rnr_resource(id);
           return p?m.HEAPU8.slice(p,p+size):null;
         });
+        menuScene=createMenuScenes(showroom,rom);
+        const settings=m._rnr_gameplay?.();
+        armor=settings?m.HEAPU8.slice(settings+148,settings+152):rom.slice(0x213a,0x213e);
         outstanding=0;
         events=counters();
         career=newCareer(gameplay);
@@ -298,6 +330,10 @@ self.onmessage = async ({data}) => {
         // the roster must not select a difficulty or immediately reopen it.
         awaitingNeutral=(1<<seats)-1;
         confirmFrames=data.proceed?3:0;
+        break;
+      case 'graphics':
+        graphics={wide:!!data.wide,hd:!!data.hd};
+        if(m && menuScene && !running) paint(new ArrayBuffer(0),true);
         break;
       case 'individual':
         individual=data.enabled;

@@ -52,7 +52,17 @@ function terrainDigest(v) {
   ram.set([0,28,2],0xdc);
   ram.set([0,119,0],0xee);
   const colors=new Uint16Array(m.HEAPU8.buffer,m._rnr_colors(),256);
-  const frame=createRaceViews().driver(ram,video,colors,128|(44<<8),0);
+  const camera=createRaceViews(), look=128|(44<<8);
+  const frame=camera.driver(ram,video,colors,look,0);
+  // A wide presentation must retain every terrain pixel from the same
+  // driver's standard camera. A map hash alone cannot detect recentering.
+  const view={};
+  const wide=new Uint32Array(camera.driver(ram,video,colors,look,0,{wide:true,hd:true,view}));
+  assert.equal(view.left,1408-43);
+  assert.equal(view.top,344);
+  const center=new Uint32Array(256*224);
+  for(let y=0;y<224;y++) center.set(wide.subarray(342*y+43,342*y+299),256*y);
+  assert.deepEqual(center,new Uint32Array(frame),'Wide viewport shifted the racing line.');
   return createHash('sha256').update(Buffer.from(frame)).digest();
 }
 for(let planet=0;planet<6;planet++) {

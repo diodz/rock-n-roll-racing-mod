@@ -17,7 +17,10 @@ function equipment(tile, x, id, count) {
 
 const places = ['1ST', '2ND', '3RD', '4TH'];
 
-export function drawRaceHud(ram, vram, car, tile, sprite, seats, x, y, full=false) {
+export function drawRaceHud(ram, vram, car, tile, sprite, seats, x, y, full=false, width=256, view, maxHp) {
+  // The map stays on the left, equipment stays centered, lap and health
+  // indicators stay on the right. No horizontal stretching of HUD text.
+  const extra=width-256;
   // The first four entries of the top OAM buffer are the live minimap
   // dots. Preserve the game's rotating draw order when drivers overlap.
   for (let p=0x1406; p>=0x13fa; p-=4) {
@@ -32,7 +35,8 @@ export function drawRaceHud(ram, vram, car, tile, sprite, seats, x, y, full=fals
   }
   // Keep each full viewport identifiable in a mosaic or a remote stream.
   // On the grid, mark the car as well so the driver can pick it out.
-  const name = car < seats ? 'P'+(car+1) : 'CPU';
+  const player = seats===1 && ram[0x33b] ? 1 : car;
+  const name = car < seats ? 'P'+(player+1) : 'CPU';
   const grid = car < seats && ram[0xbef];
   if (full || !grid) label(tile, 8, 76, name);
   if (grid) label(tile, x+16, y-ram[0xa45+car]-5, name);
@@ -41,21 +45,24 @@ export function drawRaceHud(ram, vram, car, tile, sprite, seats, x, y, full=fals
   // only. Read each extra driver's equipment directly as at $80:C87D.
   const left = ram[0xe33+car], middle = ram[0xe3b+car], right = ram[0xe37+car];
   const amount = ram[0xe91+car+4*right];
-  equipment(tile, 88, left, ram[0xe91+car+4*left]);
-  equipment(tile, 120, middle+6, ram[0xea9+car+4*middle]);
-  equipment(tile, 152, right, right===2 ? (amount+1)>>1 : amount);
+  const l=ram[0xe91+car+4*left], m=ram[0xea9+car+4*middle], r=right===2 ? (amount+1)>>1 : amount;
+  equipment(tile, 88+extra/2, left, l);
+  equipment(tile, 120+extra/2, middle+6, m);
+  equipment(tile, 152+extra/2, right, r);
 
   const laps = ram[0xef1+car], order = ram[0xefd+car];
+  if(view) view.hud={laps,place:order,hp:ram[0xedf+car],maxHp:maxHp??6+2*ram[0xdfe+car],
+    charges:[l,m,r],equipment:[left,middle+6,right],seats,grid:!!grid,player};
   if (!laps && order < 4) {
-    label(tile, 192, 8, 'FINISH');
-    label(tile, 204, 16, places[order]);
+    label(tile, 192+extra, 8, 'FINISH');
+    label(tile, 204+extra, 16, places[order]);
     return;
   }
-  label(tile, 192, 8, 'LAPS');
-  tile(232, 8, 0x2010 + laps);
+  label(tile, 192+extra, 8, 'LAPS');
+  tile(232+extra, 8, 0x2010 + laps);
   const health = ram[0xedf+car];
   const heart = health >= 5 ? 0x2450 : 0x2c50;
   for (let i=0; i<6; i++) {
-    tile(192+8*i, 16, heart + Math.max(0, Math.min(2, health-2*i)));
+    tile(192+extra+8*i, 16, heart + Math.max(0, Math.min(2, health-2*i)));
   }
 }

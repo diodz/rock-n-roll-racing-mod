@@ -68,15 +68,12 @@ function carPalettes(rom) {
 }
 
 // SNES tiles store pairs of color planes in successive 16-byte blocks.
-function picture(tiles, map, colors) {
+// Also used in the worker to match visible artwork against the actual
+// native frame. It never requires a canvas or transfers private data.
+function decodePicture(tiles, map, colors) {
   const width = map ? 224 : 64, height = map ? 120 : 64;
   const planes = map ? 8 : 4;
-  const canvas = typeof OffscreenCanvas === 'function'
-    ? new OffscreenCanvas(width,height) : document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  const image = ctx.createImageData(width,height);
+  const pixels = new Uint32Array(width*height);
   let left=width, top=height, right=-1, bottom=-1;
   for (let y=0; y<height; y++) {
     for (let x=0; x<width; x++) {
@@ -93,18 +90,25 @@ function picture(tiles, map, colors) {
         index |= ((bits>>(7-(x&7)))&1)<<p;
       }
       if (!index) continue;
-      const pixel = (y*width+x)*4;
       const rgb = colors[index];
-      image.data[pixel] = rgb[0];
-      image.data[pixel+1] = rgb[1];
-      image.data[pixel+2] = rgb[2];
-      image.data[pixel+3] = 255;
+      pixels[y*width+x] = 0xff000000 | rgb[2]<<16 | rgb[1]<<8 | rgb[0];
       left=Math.min(left,x);
       right=Math.max(right,x);
       top=Math.min(top,y);
       bottom=Math.max(bottom,y);
     }
   }
+  return {pixels,left,top,right,bottom,width,height};
+}
+function picture(tiles, map, colors) {
+  const {pixels,left,top,right,bottom,width,height}=decodePicture(tiles,map,colors);
+  const canvas = typeof OffscreenCanvas === 'function'
+    ? new OffscreenCanvas(width,height) : document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  const image = ctx.createImageData(width,height);
+  image.data.set(new Uint8Array(pixels.buffer));
   ctx.putImageData(image,0,0);
   return {canvas,left,top,width:right-left+1,height:bottom-top+1};
 }
@@ -153,5 +157,138 @@ export function createShowroom({drivers,models,paints}) {
       car.images[paint] ??= picture(car.tiles,car.map,paints[paint]);
       draw(ctx,car.images[paint],x,y,w,h);
     }
+  };
+}
+
+// Title choices and shop equipment use 16-column, 4-plane OBJ sheets.
+// Their layout and palette selection match assetlib.inventory.
+function menuSprites(rom) {
+  const labels=[], parts=new Map(), sheets=new Map();
+  function sheet(id) {
+    if(!sheets.has(id)) sheets.set(id,unpack(rom,id));
+    return sheets.get(id);
+  }
+  function read(id,pal,row,tile,width,height,crop=false) {
+    const data=sheet(id), colors=sheet(pal), pixels=new Uint32Array(width*height);
+    let left=width,right=0,top=height,bottom=0;
+    for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
+      const p=(tile+16*(y>>3)+(x>>3))*32+(y&7)*2, shift=7-(x&7);
+      const n=(data[p]>>shift&1)|((data[p+1]>>shift&1)<<1)|
+        ((data[p+16]>>shift&1)<<2)|((data[p+17]>>shift&1)<<3);
+      if(!n) continue;
+      const [r,g,b]=color(colors,32*row+2*n);
+      pixels[y*width+x]=0xff000000 | b<<16 | g<<8 | r;
+      left=Math.min(left,x); right=Math.max(right,x+1);
+      top=Math.min(top,y); bottom=Math.max(bottom,y+1);
+    }
+    if(!crop) return {pixels,width,height};
+    const w=right-left,h=bottom-top,result=new Uint32Array(w*h);
+    for(let y=0;y<h;y++) result.set(pixels.subarray((y+top)*width+left,(y+top)*width+right),w*y);
+    return {pixels:result,width:w,height:h,left,top};
+  }
+  for(const source of [0x7d,0x7e]) for(let i=0;i<3;i++) {
+    const id='label-'+source.toString(16)+'-'+i;
+    const ref=read(source,0x7f,0,(source===0x7d?128:0)+48*i,128,16,true);
+    labels.push({id,ref,x:80+ref.left,y:120+24*i+ref.top});
+  }
+  for(let i=0;i<24;i++) {
+    const row=i>>2, level=i&3, slot=i-16;
+    const label=slot<0?word(rom,0x9667+2*[0,2,1,3][row])+level:0x34+slot;
+    const tile=slot<0?row*64+4*level:rom[0x9b8e+slot];
+    const attr=rom[slot<0?0x9b82+level:0x9b86+slot];
+    const ref=read(slot<0?0x22:0x23,0x24,(attr>>1)&7,tile,32,32);
+    parts.set((attr&15)*256+tile,{id:'part-'+label.toString(16),ref});
+  }
+  return {labels,parts};
+}
+
+// Identify only native compositions we can verify. The player banners,
+// fading palettes and moving part icons are already in the finished frame.
+// A packed replacement may touch only pixels still owned by its source.
+export function createMenuScenes({drivers,models,paints},rom) {
+  const cache=new Map();
+  let sprites;
+  const voices=drivers.map((_,i)=>i<7?rom[0xaf28+i]:i<13?rom[0x4356+i-7]:25+i-13);
+  function visible(art,rgba,id,paint,x,y) {
+    if(x<0 || y<0 || x>=256 || y>=224) return false;
+    const src=paint==null?drivers[id]:models[id];
+    if(!src || paint!=null && !paints[paint]) return false;
+    const key=paint==null?'hero-'+id:'car-'+id;
+    const ref=key+'/'+paint;
+    if(!cache.has(ref)) cache.set(ref,decodePicture(src.tiles,src.map,src.colors??paints[paint]));
+    return match(art,rgba,key,cache.get(ref),x,y,paint);
+  }
+  function match(art,rgba,id,{pixels,width,height},x,y,paint) {
+    if(x>=256 || y>=224) return false;
+    const mask=new Uint8Array(pixels.length);
+    let total=0, found=0;
+    for(let j=0;j<height && y+j<224;j++) {
+      for(let i=0;i<width && x+i<256;i++) {
+        const at=j*width+i;
+        if(!pixels[at]) continue;
+        total++;
+        if(pixels[at]===rgba[(y+j)*256+x+i]) {
+          mask[at]=1;
+          found++;
+        }
+      }
+    }
+    if(!found || found<total*.75) return false;
+    art.push({id,x,y,width,height,paint,mask});
+    return true;
+  }
+  return (r,rgba,turn=0)=>{
+    const mode=r[0x355], slot=r[0x33c]&1;
+    const player=turn || (r[0xbff]===1 && r[0x33b] ? 1 : slot);
+    const hero=mode===24 ? r[0x13b8] : r[0x29c+slot];
+    const model=mode===4 ? r[0xdf5] : mode===6 ? r[0xdf2+r[0x2c8]] : r[0x2a0+slot];
+    const paint=mode===4 ? r[0xe30] : mode===6 ? r[0xe2d] : r[0x2a2+slot];
+    const art=[];
+    const portrait=(id,p)=>visible(art,rgba,id,undefined,r[p],r[p+1]);
+    let background;
+    switch(mode) {
+      case 12:
+        // The menu uses the title mode and clears the illustrated
+        // backdrop. OAM entries 18–35 select either numerals or labels.
+        if(r[0x1501]===0x55 && r[0x14fe]) background='scene-7b';
+        if(!r[0x1501]) {
+          sprites??=menuSprites(rom);
+          for(const {id,ref,x,y} of sprites.labels) match(art,rgba,id,ref,x,y);
+        }
+        break;
+      case 24:
+        background='scene-32';
+        portrait(hero,0x13fe);
+        break;
+      case 6: background='scene-1a'; break;
+      case 10:
+        background='scene-3b';
+        portrait(hero,0x1402);
+        // A human can displace the planet boss. Check the native picture
+        // for the replacement instead of recreating the roster selection.
+        if(!portrait(7+r[0x299],0x13fe))
+          for(let i=0;i<7;i++) if(portrait(i,0x13fe)) break;
+        break;
+      case 4:
+        if(model<5) {
+          background='scene-'+(0x2b+model).toString(16);
+          visible(art,rgba,model,paint,16,88);
+          sprites??=menuSprites(rom);
+          for(let i=14;i<=20;i++) {
+            const p=0x13fa+4*i;
+            const part=sprites.parts.get((r[p+3]&15)*256+r[p+2]);
+            if(part) match(art,rgba,part.id,part.ref,r[p],r[p+1]);
+          }
+        }
+        break;
+      case 18:
+        background='scene-84';
+        for(let i=0;i<4;i++) {
+          const rank=r[0xc39+i];
+          if(rank<3) portrait(voices.indexOf(r[0x20c+i]),0x13fa+4*rank);
+        }
+        break;
+    }
+    return {mode,player,hero,model,paint,planet:r[0x299],background,scrollX:0,scrollY:0,art};
   };
 }

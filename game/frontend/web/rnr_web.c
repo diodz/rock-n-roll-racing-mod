@@ -1,4 +1,5 @@
 #include <emscripten/emscripten.h>
+#include <string.h>
 #include "rnr_app_core.h"
 
 /* Private web build. The compiler places the verified local import in a
@@ -68,22 +69,51 @@ EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_career_ram(void) {
 EMSCRIPTEN_KEEPALIVE uint8_t *rnr_menu(void) {
     return rnr_recomp_menu(game);
 }
-/* These short-lived views stay inside the host worker. The network receives
-   only the two rendered pictures, audio and the assigned seat number. */
+/* These short-lived views stay inside the host worker. Keep the existing
+   two-port race gate for multiplayer logic, independent of presentation. */
 EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_race_ram(void) {
     const JSV10_2Machine *m = rnr_recomp_race(game);
     return m ? m->wram : NULL;
 }
+EMSCRIPTEN_KEEPALIVE unsigned rnr_render_count(void) {
+    return rnr_recomp_render_count(game);
+}
+/* A pose request can precede its tile upload by two frames. Match the
+   actual 6 x 6 sprite tiles (including active frame replacements) so HD
+   overlays never lead the car or its shadow on quick turns. */
+static int same_pose(const JSV10_2Machine *m, unsigned car, unsigned frame) {
+    static const unsigned tiles[] = {0,6,0x60,0x66};
+    const uint8_t *src = m->rom + 0x50000u + frame * 0x480u;
+    const uint8_t *dst = m->ppu.vram + 0x4000u + tiles[car] * 32u;
+    unsigned y;
+    for (y=0; y<6; ++y)
+        if (memcmp(src + 192u*y, dst + 512u*y, 192u)) return 0;
+    return 1;
+}
+EMSCRIPTEN_KEEPALIVE int rnr_render_pose(unsigned car) {
+    const JSV10_2Machine *m = rnr_recomp_render_state(game);
+    unsigned base, pose, i;
+    if (!m || car>=4 || m->wram[0xdf2u+car]>=5) return -1;
+    base = m->wram[0xdf2u+car]*45u;
+    pose = m->wram[0xb37u+car];
+    pose += pose<45u ? base : 180u;
+    if (pose<230u && same_pose(m,car,pose)) return (int)pose;
+    for (i=base; i<base+45u; ++i)
+        if (same_pose(m,car,i)) return (int)i;
+    for (i=225; i<230; ++i)
+        if (same_pose(m,car,i)) return (int)i;
+    return -1;
+}
 EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_vram(void) {
-    const JSV10_2Machine *m = rnr_recomp_race(game);
+    const JSV10_2Machine *m = rnr_recomp_render_state(game);
     return m ? m->ppu.vram : NULL;
 }
 EMSCRIPTEN_KEEPALIVE const uint16_t *rnr_colors(void) {
-    const JSV10_2Machine *m = rnr_recomp_race(game);
+    const JSV10_2Machine *m = rnr_recomp_render_state(game);
     return m ? m->ppu.cgram : NULL;
 }
 EMSCRIPTEN_KEEPALIVE int rnr_look_ahead(unsigned car) {
-    const JSV10_2Machine *m = rnr_recomp_race(game);
+    const JSV10_2Machine *m = rnr_recomp_render_state(game);
     if (!m || car >= 4) return 0;
     unsigned angle = m->wram[0x0c7a + car] & 31u;
     int y = 44 + (int8_t)m->rom[0x5bcc + angle];

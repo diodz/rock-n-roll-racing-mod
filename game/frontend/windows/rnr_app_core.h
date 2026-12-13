@@ -29,6 +29,10 @@ uint32_t rnr_recomp_event(const RockNRollRacingRecomp *instance, unsigned event)
 const uint8_t *rnr_recomp_ram(const RockNRollRacingRecomp *instance);
 uint8_t *rnr_recomp_menu(RockNRollRacingRecomp *instance);
 const JSV10_2Machine *rnr_recomp_race(const RockNRollRacingRecomp *instance);
+/* Read-only camera access also covers solo careers, without enabling any
+   multiplayer input, scoring or profile hooks. Zero when no race is drawable. */
+unsigned rnr_recomp_render_count(const RockNRollRacingRecomp *instance);
+const JSV10_2Machine *rnr_recomp_render_state(const RockNRollRacingRecomp *instance);
 #endif
 
 int rnr_recomp_write_diagnostic_log(

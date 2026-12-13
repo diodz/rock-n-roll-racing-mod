@@ -4,6 +4,7 @@
 
 #ifdef __EMSCRIPTEN__
 #include "sha256.h"
+#include "rnr_roster.h"
 #else
 #include <windows.h>
 #include <bcrypt.h>
@@ -388,6 +389,23 @@ const JSV10_2Machine *rnr_recomp_race(const RockNRollRacingRecomp *instance) {
     if (!instance || !rnr_mods_race_active(&instance->mods, &instance->machine))
         return NULL;
     return &instance->machine;
+}
+
+unsigned rnr_recomp_render_count(const RockNRollRacingRecomp *instance) {
+    const uint8_t *ram;
+    if (!instance) return 0;
+    ram = instance->machine.wram;
+    if (ram[0x355] == 0x20 || ram[0x328] != 1 || !rnr_roster_career(ram)) return 0;
+    /* Continuing a one-player career on pad two still drives car zero. */
+    if (ram[0xbff] == 1) return ram[0xe25] ? 0u : 1u;
+    if (!rnr_recomp_race(instance)) return 0;
+    return instance->mods.seats ? instance->mods.seats : 2u;
+}
+
+const JSV10_2Machine *rnr_recomp_render_state(const RockNRollRacingRecomp *instance) {
+    /* Preserve read access for existing multiplayer diagnostics while paused. */
+    if (rnr_recomp_race(instance)) return &instance->machine;
+    return rnr_recomp_render_count(instance) ? &instance->machine : NULL;
 }
 #endif
 
