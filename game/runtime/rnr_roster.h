@@ -1,0 +1,16 @@
+#ifndef RNR_ROSTER_H
+#define RNR_ROSTER_H
+
+#include "rnr_mods.h"
+
+enum { RNR_HEROES = 7, RNR_PLANETS = 6, RNR_RIP = 13, RNR_SHRED = 14, RNR_ROSTER = 15 };
+
+uint8_t rnr_voice(const JSV10_2Machine *m, unsigned id);
+unsigned rnr_ability(unsigned id);
+int rnr_roster_career(const uint8_t *r);
+void rnr_roster_trophy(JSV10_2Machine *m);
+void rnr_roster_menu(const RnrMods *mods, JSV10_2Machine *m);
+void rnr_roster_grid(const RnrMods *mods, JSV10_2Machine *m);
+void rnr_roster_podium(JSV10_2Machine *m);
+
+#endif

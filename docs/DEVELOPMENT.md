@@ -1,0 +1,103 @@
+# Development notes
+
+## Source map
+
+| Location | Purpose |
+| --- | --- |
+| `scripts/dev.py`, `scripts/web.py` | Windows and WebAssembly build, test and launch commands |
+| `game/frontend/web/rnr_web.c` | Emscripten entry points for the shared game core |
+| `web/app.js`, `web/players.js`, `web/input.js` | Browser UI, seat assignment, keyboard, gamepads and IndexedDB quick save |
+| `web/race-views.js`, `web/race-hud.js` | Extra cameras, vehicle sprites, minimap and driver information |
+| `web/new-game.js`, `web/count-menu.js`, `game/runtime/rnr_mods.c` | In-game seat selection, original menu turns, profile switching and race hooks |
+| `web/career.js`, `web/pit.js`, `web/showroom.js` | Extra profiles, prizes and the fallback garage for older saves or late arrivals |
+| `web/engine.js`, `web/audio.js` | Simulation worker, graphics transfer and stereo audio worklet |
+| `server/server.mjs` | Loopback host app, private engine and title snapshot, on-demand online play |
+| `web/net/rooms.js`, `server/signal.mjs`, `server/cloudflare/` | Legacy WebRTC and signaling test fixtures |
+| `web/guest.html`, `web/guest.js`, `web/net/relay.js`, `web/net/stream.js` | Invitation-only guest viewer, encrypted stream and guest controls |
+| `server/online.mjs`, `server/tunnel.mjs` | Separate host and guest listeners, temporary Cloudflare service and shutdown |
+| `game/runtime/rnr_mods.c` | Career circuit, speed, extra drivers and race completion |
+| `game/runtime/rnr_roster.c` | Hero selection, portraits, bonuses, announcer clips, replacement opponents and trophies |
+| `game/runtime/rnr_course.h` | Handles the second map marker at `$92:A24C`, missing from the generated course scanner |
+| `game/frontend/windows/rnr_launcher_win32.c` | Launcher, menus, keyboard/gamepad polling, frame loop, screenshots |
+| `game/frontend/windows/rnr_frontend_settings_win32.c` | Settings and input bindings |
+| `game/frontend/windows/rnr_app_core.c` | Native frontend/core interface, ROM identity, frame advance, snapshots |
+| `game/frontend/windows/rnr_static_recomp.h` | Public core API and SNES input bit masks |
+| `game/frontend/common/rnr_input_latch.c` | Held/pressed input sampling |
+| `game/third_party/rnr-gamepad/` | SDL gamepad adapter |
+| `game/runtime/v10_2_machine.c` and `.h` | Machine timing, memory, controller ports, frame scheduling |
+| `game/runtime/v10_2_renderer.c`, `v10_2_ppu.c` | Graphics |
+| `game/runtime/v10_2_audio/` | Audio; retain its Snes9x/byuu notices |
+| `game/generated/current/v10_2/scpu/` | Generated native C for the game's CPU code |
+| `game/generator/`, `game/analysis/` | Offline source analysis and code generation |
+| `game/tests/native/`, frontend `*_test.c` | ROM-free tests and ROM-dependent diagnostic programs |
+| `game/docs/` | Upstream reconstruction evidence and milestone notes |
+
+The browser build embeds the owner's verified cartridge in WebAssembly. The Windows launcher reads the owner's ROM at runtime. Applying an IPS/BPS ROM patch changes its identity and can invalidate the generated code's source-byte and control-flow checks. Change native source deliberately, or regenerate and audit the affected generated code and manifests for a new supported input. Keep cartridge validation enabled.
+
+Generated CPU code uses shared semantic templates and per-address context records. A change to a shared template can affect many game instructions. Keep behavior changes localized and preserve the upstream graph/timing invariants unless that change is intentional. Do not regenerate the whole graph as a routine build step; several upstream scripts are historical and require the original ROM or external research tools.
+
+## Browser startup
+
+Each `python scripts/web.py build` needs the verified `.local/rom/Rock n' Roll Racing (USA).sfc` created by [import-rom](../README.md#your-game-copy). The build emits the JavaScript wrapper at `web/build/rnr.js` and the private WebAssembly engine at `.local/build/rnr.wasm`.
+
+The [C entry point](../game/frontend/web/rnr_web.c) uses `#embed` to store the cartridge bytes inside the module. The `rnr_boot()` function initializes the game from this data and returns a pointer to the bytes. The simulation worker supplies the embedded data to the host's [showroom decoder](../web/showroom.js), which reads the driver portraits and car graphics.
+
+The host browser loads the engine with `POST /local/engine`. Once the build exists, launching, playing and restarting the browser game need no separate `.sfc`. Use `python scripts/web.py open` or **Play in browser.cmd** to reuse the build. The first key press or click may be needed to start browser audio.
+
+For fast startup, the build runs `node scripts/title.mjs` to prepare a private snapshot of the first interactive title frame in `.cache/title.scsnap`. When the host requests `POST /local/title`, the server checks the combined SHA-256 of the engine and snapshot against `.cache/title.sha256`. If the cache is missing or stale, the worker advances the intro silently. Restart reuses the title state in memory. The player's quick save stays in IndexedDB.
+
+The server checks the origin of both requests and accepts them only over loopback. Setting `publicOrigin` through `RNR_PUBLIC_ORIGIN` disables both routes. The guest listener exposes neither route. **Never stage or publish the engine, cartridge or snapshots.** Keep these files outside `web/`, Cloudflare staging directories and shared build artifacts.
+
+## Multiplayer
+
+The first two drivers use independent masks in `rnr_recomp_advance_two_player`. The browser worker calls `rnr_drivers` before each advance for P3 and P4. Chrome assigns up to four gamepads to local seats and lets the host change the assignments. Windows uses two keyboard latches and SDL controller slots.
+
+The host laptop runs one simulation and manages setup, invitations, browser pause and the save slot. Solo play stays local. For two to four players, the browser opens **Player setup** between the count and difficulty screens. Every seat defaults to local controls and can accept a guest. The host selects **Continue**, then the device assigned to P1 controls difficulty selection.
+
+Choosing **Online** requests `POST /online/start` from the host on loopback port 8080. The server shares concurrent startup requests and reuses a running helper on port 8091. A helper launched with **Play online.cmd** runs independently of the host server.
+
+Up to four guests can each have a separate one-use invitation, encrypted connection, stream and controller mask through the temporary Cloudflare service. Online race cameras follow individual drivers at 256 × 224. The host displays the local canvases during a race. With every seat online, it displays P1's full view for spectators. The WebRTC client remains a test fixture. See [online play](NETPLAY.md) for testing, privacy and network setup.
+
+[Gameplay research](GAMEPLAY.md) describes the game hooks. The browser extends the New Game count screen. The native menu loops at $81:ACC2, $81:ACE1 and $81:AD03 repeat the just-completed turn for each extra driver. They temporarily use the second profile and restore P2 before continuing. IndexedDB stores the 82-byte menu state, career data, current selection and player count beside the original machine snapshot. Invitation secrets and connections stay out of saves.
+
+The [15-driver roster](GAMEPLAY.md#choose-a-hero) preserves IDs 0–6, adds planet bosses 7–12 in order, then Rip and Shred at 13–14. Keep `rnr_ability` and `web/career.js` in sync. Only bonus lookups and original passwords need the matching seven-hero ID. Browser saves preserve the selected ID.
+
+## Validation
+
+```powershell
+python scripts/dev.py test
+python scripts/dev.py verify
+python scripts/dev.py smoke
+python scripts/web.py test
+node scripts/web-test.mjs --mods
+node scripts/web-test.mjs --four
+node scripts/web-test.mjs --menus
+node scripts/web-test.mjs --menus --three
+node scripts/roster-test.mjs
+node scripts/web-test.mjs --menus --voices
+npm test --prefix server
+node server/check-setup.mjs
+node server/check-multiplayer.mjs
+```
+
+With no ROM, CTest checks 11 targets and skips the two-player scenario. With an imported ROM, all 12 run. Set `RNR_ROM` to an unheadered cartridge to override the CTest input. The verifier checks upstream evidence, and smoke runs 600 headless frames.
+
+`python scripts/web.py test` rebuilds the private engine, so it requires the imported cartridge. To run the standard replay against an existing build, use `node scripts/web-test.mjs`. It compares 21 reference pictures, audio and a replay, then checks both players. The `--mods` variant tests the modified race and rejection of invalid settings. Both verify the starting grid, the picture while racing and the instruction count.
+
+`node server/check-setup.mjs` uses the private browser build and Playwright Chromium. It blocks access to separate cartridge files in the test process and checks the title picture, engine retry, reload and audio activation. It also exercises solo play, the multiplayer setup screen for every count, full screen, controller navigation, Back, Retry, and returning to local play. It simulates an unavailable online service on an isolated port and keeps its save in a temporary browser profile.
+
+The `--menus` replays run the native character, dealership and garage turns through two starting grids. They call the WASM module directly and bypass the host's setup panel. A controlled first-place finish for P3 funds an upgrade in the second garage. The `--four` replay checks the fallback garage, cameras, steering, finishes, prizes, equipment, snapshots and CPU handoff. The multiplayer check uses Playwright with synthetic frames. See [repeatable checks](NETPLAY.md#repeatable-checks) for dependencies and optional live tests.
+
+`roster-test.mjs` checks cursor wrap, taken heroes, saves during selection and replacement opponents for one to four players. The `--menus --voices` replay checks all 15 name samples, the follow-up phrase and distinct stereo output against a muted-announcer replay.
+
+Historical Python tests under `game/tests/unit/` are separate from CTest. Many require the ROM or external reference tools.
+
+The source revision is pinned in `upstream.json`. Windows line-ending conversion changed the original archive export. After restoring LF, all 446 files matched the pinned Git blobs and the production verifier passed. For future imports, use `git -c core.autocrlf=false archive` and compare the export against Git objects before making changes. Keep imported notices with the source and review applicable licenses before sharing source changes.
+
+The repository excludes upstream workflows and two optional audio analysis outputs. The initial audio RAM image contains cartridge data. Neither the image nor its mask is needed to build or play. If you run `game/analysis/v10_2_smp_rediscovery.py` with your own ROM, keep the generated `rnr_v10_2_initial_aram*.bin` files local.
+
+## Sources checked during setup
+
+- [Community static recompilation and build instructions](https://github.com/Junior-Jones/Rock-N-Roll-Racing-SNES-Static-Recomp/blob/4f4a9a62cecd349ae7acdce8c4b75532f3733ca3/README.txt).
+- [Digital Eclipse's official Blizzard Arcade Collection description](https://www.digitaleclipse.com/games/blizzard), documenting the Definitive Edition's use of original source and its enhanced features.
+- [Blizzard's release announcement](https://investor.activision.com/node/33956/pdf), identifying the enhanced four-player mode as local multiplayer.

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#030622">
+  <meta name="referrer" content="no-referrer">
+  <title>Online race | Rock n’ Roll Racing</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./guest.css">
+  <script type="module" src="./guest.js"></script>
+</head>
+<body class="guest">
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="pad" viewBox="0 0 36 24"><path d="M8 3h20c4 0 7 11 7 14s-2 5-5 5-5-5-9-5h-6c-4 0-6 5-9 5s-5-2-5-5S4 3 8 3Z"/><path d="M8 10h6m-3-3v6m14-5h.1m-3 3h.1m6 0h.1m-3 3h.1"/></symbol>
+  <symbol id="speaker" viewBox="0 0 24 24"><path d="M3 9h5l6-5v16l-6-5H3zM17 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+  <symbol id="quiet" viewBox="0 0 24 24"><path d="M3 9h5l6-5v16l-6-5H3zM18 10l4 4m0-4-4 4"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18M9 6l-6 6 6 6"/></symbol>
+</svg>
+<main>
+  <header>
+    <div class="brand"><svg class="flag" viewBox="0 0 48 32" aria-hidden="true"><g transform="translate(10 1) skewX(-18)" fill="currentColor" stroke="none"><path d="M0 0h4v30H0zM4 0h8v6H4zm8 6h8v6h-8zm8-5 8 2v6l-8-2zm8 8 8 1v6l-8-1zM4 12h8v6H4zm16 1 8 2v6l-8-2zm16-9h7v6h-7zm0 12h7v6h-7z"/></g></svg>Rock n’ Roll Racing</div>
+    <button id="controls" aria-label="Controls" title="Controls"><svg class="pad"><use href="#pad"/></svg><span>Controls</span></button>
+    <button id="volume" aria-label="Mute audio"><svg><use href="#speaker"/></svg></button>
+  </header>
+  <section id="hero">
+    <h1>Rock n’ Roll<br><strong>Racing</strong></h1>
+    <p id="hint">Open the private link from your host.</p>
+  </section>
+  <section id="stage" hidden aria-label="Game screen">
+    <div class="picture">
+      <canvas width="256" height="224" id="game" aria-label="Host's race" tabindex="0"></canvas>
+      <div id="paused" role="status" hidden>Paused by host</div>
+      <div id="gridWait" role="status" hidden></div>
+    </div>
+    <section id="touch" aria-label="Touch controls" hidden>
+      <div class="side left">
+        <button type="button" data-key="lb" aria-label="Left shoulder">LB</button>
+        <div class="cross">
+          <button data-key="up" aria-label="Up"><svg><use href="#arrow"/></svg></button>
+          <button data-key="left" aria-label="Steer left"><svg><use href="#arrow"/></svg></button>
+          <button data-key="right" aria-label="Steer right"><svg class="right"><use href="#arrow"/></svg></button>
+          <button data-key="down" aria-label="Down"><svg><use href="#arrow"/></svg></button>
+        </div>
+        <button data-key="select">Select</button>
+      </div>
+      <div class="side actions-pad">
+        <button data-key="rb" aria-label="Right shoulder">RB</button>
+        <div class="cross">
+          <button data-key="y">Y</button>
+          <button data-key="x">X</button>
+          <button data-key="b">B</button>
+          <button data-key="gas" aria-label="A, accelerate or confirm">A <small>Gas</small></button>
+        </div>
+        <button data-key="start">Start</button>
+      </div>
+    </section>
+  </section>
+  <section class="line">
+    <div class="status" role="status"><i id="dot" hidden></i><span id="mode">Invite required</span><small id="padState" hidden></small></div>
+    <div class="actions">
+      <button id="toggleTouch" aria-controls="touch" aria-pressed="false" hidden>Touch</button>
+      <button id="leave" hidden>Disconnect</button>
+      <button id="full" hidden aria-label="Full screen"><svg><use href="#expand"/></svg></button>
+    </div>
+  </section>
+  <div class="notice" id="notice" role="status" hidden></div>
+  <footer>
+    <span><kbd>G</kbd> Start</span><span><kbd>D</kbd> Accelerate</span>
+    <span><kbd aria-label="Left"><svg><use href="#arrow"/></svg></kbd><kbd aria-label="Right"><svg class="right"><use href="#arrow"/></svg></kbd> Steer</span>
+  </footer>
+</main>
+<dialog id="help">
+  <h2>Controls</h2>
+  <div class="check">
+    <strong id="padName">Checking for a controller…</strong>
+    <output id="padTest">Press A on your Xbox controller.</output>
+  </div>
+  <p>Pair your controller with this device, tap the game, then press <b>Xbox A</b>. Test it here without driving. If the controller stays undetected, tap <b>Touch</b> to use the on-screen controls.</p>
+  <p>If the game is silent, tap the picture to enable sound.</p>
+  <p id="seatHelp">Choose a driver, buy a car and select Start Race on your turns. Your own race view appears at the grid.</p>
+  <table>
+    <thead><tr><th>Action</th><th>Keyboard</th><th>Gamepad</th></tr></thead>
+    <tbody>
+      <tr><td>Steer / navigate</td><td>Arrow keys</td><td>D-pad or left stick</td></tr>
+      <tr><td>Start / Select</td><td>G / T</td><td>Start / Back</td></tr>
+      <tr><td>Accelerate / confirm</td><td>D</td><td>Xbox A / Gas</td></tr>
+      <tr><td>A / Y / X</td><td>F / A / S</td><td>Right / left / top</td></tr>
+      <tr><td>L / R</td><td>E / R</td><td>Bumpers</td></tr>
+    </tbody>
+  </table>
+  <p>On a phone, the touch buttons hide when a controller is detected and return when it disconnects. Tap <b>Touch</b> to switch them on or off yourself. Hold <b>A / Gas</b> with one thumb and steer with the other.</p>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+</body>
+</html>

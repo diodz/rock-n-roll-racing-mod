@@ -1,0 +1,177 @@
+// All listeners are ephemeral and local. Test modules and snapshots stay
+// in memory so tests never change a local build or require a cartridge.
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {once} from 'node:events';
+import {existsSync} from 'node:fs';
+import fs from 'node:fs/promises';
+import {request} from 'node:http';
+import test from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {makeServer} from './server.mjs';
+
+const file=fileURLToPath(new URL('../.local/build/rnr.wasm',import.meta.url));
+const route='/local/engine';
+const title='/local/title';
+const hash=data=>createHash('sha256').update(data).digest('hex');
+
+async function fixture(t,options) {
+  const server=await makeServer(options);
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const {port}=server.address();
+  const host='127.0.0.1:'+port, alias='localhost:'+port;
+  function send(changes={},method='POST',body='',path=route) {
+    const headers={host,origin:'http://'+host,'sec-fetch-site':'same-origin','x-rnr-command':'load',...changes};
+    for(const key of Object.keys(headers)) if(headers[key]===null) delete headers[key];
+    return new Promise((resolve,reject)=>{
+      const req=request({hostname:'127.0.0.1',port,path,method,headers},async res=>{
+        try {
+          const digest=createHash('sha256');
+          let length=0,error='';
+          for await(const chunk of res) {
+            length+=chunk.length;
+            digest.update(chunk);
+            if(length<=1024 && res.statusCode!==200) error+=chunk;
+          }
+          if(path===route || path===title) {
+            assert.equal(res.headers['cache-control'],'no-store');
+            assert.equal(res.headers['cross-origin-resource-policy'],'same-origin');
+            assert.equal(res.headers['x-content-type-options'],'nosniff');
+            assert.equal(res.headers['access-control-allow-origin'],undefined);
+            if(res.statusCode>=400 && method!=='HEAD') {
+              assert.equal(res.headers['content-type'],'application/json');
+              assert.ok(length<1024);
+              assert.ok(JSON.parse(error).error);
+              assert.doesNotMatch(error,/private details|\.sfc|\.local|[a-z]:\\/i);
+            }
+          }
+          resolve({code:res.statusCode,headers:res.headers,length,hash:digest.digest('hex')});
+        } catch(error) {reject(error);}
+      });
+      req.on('error',reject);
+      req.end(body);
+    });
+  }
+  return {host,alias,send};
+}
+
+test('the private engine reaches the local game on its actual port',
+  {skip:!existsSync(file) && 'No private build in this checkout'},async t=>{
+    const {send,alias}=await fixture(t);
+    const wasm=await fs.readFile(file);
+    for(const h of [{},{host:alias,origin:'http://'+alias}]) {
+      const result=await send(h);
+      assert.equal(result.code,200);
+      assert.equal(result.headers['content-type'],'application/wasm');
+      assert.equal(Number(result.headers['content-length']),wasm.length);
+      assert.equal(result.length,wasm.length);
+      assert.equal(result.hash,hash(wasm));
+    }
+  });
+
+test('no forwarded, public, cross-site, or file-selecting request reaches the private build',async t=>{
+  const {send,host,alias}=await fixture(t);
+  const proxy=await fixture(t,{publicOrigin:'https://example.org'});
+  const custom=await fixture(t,{root:fileURLToPath(new URL('../web/net/',import.meta.url))});
+  const stat=t.mock.method(fs,'lstat',async()=>{throw Error('unexpected access');});
+  for(const h of [
+    {origin:null},{origin:'null'},{origin:'http://'+alias},{origin:'https://'+host},
+    {host:'example.org',origin:'http://example.org'},{host:'localhost:1',origin:'http://localhost:1'},
+    {'sec-fetch-site':null},{'sec-fetch-site':'cross-site'},{'sec-fetch-site':'same-site'},
+    {'x-rnr-command':null},{'x-rnr-command':'start'},{'x-forwarded-host':host},
+    {'x-forwarded-for':'127.0.0.1'},{'x-forwarded-proto':'http'},{forwarded:'for=unknown'},
+    {'cf-connecting-ip':'127.0.0.1'},{'x-real-ip':'127.0.0.1'},{via:'proxy'},
+  ]) assert.equal((await send(h)).code,403);
+  for(const method of ['GET','HEAD','OPTIONS','PUT']) assert.equal((await send({},method)).code,405);
+  assert.equal((await send({},'POST','another.wasm')).code,400);
+  for(const path of [route+'?name=another.wasm',route+'/another.wasm','/local/cartridge']) {
+    assert.equal((await send({},'POST','',path)).code,405);
+  }
+  assert.equal((await proxy.send()).code,403);
+  assert.equal((await proxy.send({host:'example.org',origin:'https://example.org'})).code,403);
+  assert.equal((await custom.send()).code,403);
+  assert.equal((await send({origin:null},'POST','',title)).code,403);
+  assert.equal((await send({},'GET','',title)).code,405);
+  assert.equal((await proxy.send({},'POST','',title)).code,403);
+  assert.equal(stat.mock.callCount(),0);
+});
+
+test('static requests cannot expose a private or stale build, even from a public origin',async t=>{
+  const {send}=await fixture(t);
+  const proxy=await fixture(t,{publicOrigin:'https://example.org'});
+  // Simulate that a previous build is still present in the static directory.
+  t.mock.method(fs,'realpath',async path=>path);
+  const read=t.mock.method(fs,'readFile',async()=>Buffer.alloc(0));
+  for(const path of ['/build/rnr.wasm','/build/RNR.wasm?v=1','/.local/build/rnr.wasm',
+    '/%2e%2e%2f.local%2fbuild%2frnr.wasm','/local/cartridge','/.cache/title.scsnap']) {
+    assert.equal((await send({},'GET','',path)).code,404);
+    assert.equal((await proxy.send({host:'example.org'},'GET','',path)).code,404);
+  }
+  assert.equal(read.mock.callCount(),0);
+});
+
+test('engine and title require no ROM and a stale or absent title cache is ignored',async t=>{
+  const {send}=await fixture(t);
+  const getTitle=()=>send({},'POST','',title);
+  const snapshot=Buffer.from('test snapshot');
+  const engine=Buffer.from('0061736d01000000','hex'); // Empty, valid WebAssembly module.
+  const cache=fileURLToPath(new URL('../.cache/title.scsnap',import.meta.url));
+  const checksum=fileURLToPath(new URL('../.cache/title.sha256',import.meta.url));
+  const files=new Map([[file,engine],[cache,snapshot],[checksum,hash(Buffer.concat([engine,snapshot]))]]);
+  const accesses=[];
+  t.mock.method(fs,'lstat',async path=>{
+    accesses.push(path);
+    return {isFile:()=>true};
+  });
+  t.mock.method(fs,'realpath',async path=>{accesses.push(path);return path;});
+  t.mock.method(fs,'readFile',async path=>{
+    if(path instanceof URL) path=fileURLToPath(path);
+    accesses.push(path);
+    if(!files.has(path)) throw Object.assign(Error(),{code:'ENOENT'});
+    return files.get(path);
+  });
+  const build=await send();
+  assert.equal(build.code,200);
+  assert.equal(build.headers['content-type'],'application/wasm');
+  assert.equal(build.hash,hash(engine));
+  const valid=await getTitle();
+  assert.equal(valid.code,200);
+  assert.equal(valid.headers['content-type'],'application/octet-stream');
+  assert.equal(valid.hash,hash(snapshot));
+  files.set(file,Buffer.from('0061736d01000000000100','hex')); // A different valid build.
+  assert.equal((await getTitle()).code,204);
+  files.set(file,engine);
+  files.set(cache,Buffer.from('corrupt snapshot'));
+  assert.equal((await getTitle()).code,204);
+  files.delete(cache);
+  assert.equal((await getTitle()).code,204);
+  assert.deepEqual(new Set(accesses),new Set([file,cache,checksum]));
+});
+
+test('missing, unreadable, redirected and malformed modules fail without exposing bytes or paths',async t=>{
+  const {send}=await fixture(t);
+  let code='ENOENT',regular=true,canonical=file;
+  t.mock.method(fs,'lstat',async path=>{
+    assert.equal(path,file);
+    if(code) throw Object.assign(Error('private details'),{code});
+    return {isFile:()=>regular};
+  });
+  t.mock.method(fs,'realpath',async()=>canonical);
+  const read=t.mock.method(fs,'readFile',async()=>Buffer.from('not a module'));
+  assert.equal((await send()).code,404);
+  assert.equal((await send({},'POST','',title)).code,404);
+  code='EACCES';
+  assert.equal((await send()).code,503);
+  code=null;
+  regular=false;
+  assert.equal((await send()).code,422);
+  regular=true;
+  canonical='elsewhere';
+  assert.equal((await send()).code,422);
+  assert.equal(read.mock.callCount(),0);
+  canonical=file;
+  assert.equal((await send()).code,422);
+  assert.equal(read.mock.callCount(),1);
+});

@@ -1,0 +1,136 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+// Fresh module state and a controllable set of connected gamepads per test.
+let count=0;
+async function fixture(t, ...devices) {
+  const input=await import('../web/input.js?case='+ ++count);
+  const navigator={getGamepads:()=>devices};
+  const original=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+  Object.defineProperty(globalThis,'navigator',{value:navigator,configurable:true});
+  t.after(()=>{
+    if (original) Object.defineProperty(globalThis,'navigator',original);
+    else delete globalThis.navigator;
+  });
+  return {
+    ...input,devices,navigator,
+    bits:()=>[0,1,2,3].map(input.player),
+    seats:()=>input.gamepads().map(device=>device.seat),
+  };
+}
+function pad(index,button,mapping='standard') {
+  return {
+    index,connected:true,id:'Gamepad '+index,mapping,axes:[0,0],
+    buttons:Array.from({length:17},(_,i)=>({pressed:i===button})),
+  };
+}
+
+test('default controls remain two-player and retain the second controller on disconnect',async t=>{
+  const i=await fixture(t,pad(7,0),pad(3,14));
+  assert.equal(i.poll(),'P1 connected · P2 connected');
+  assert.deepEqual(i.gamepads(),[
+    {index:7,name:'Gamepad 7',seat:1}, {index:3,name:'Gamepad 3',seat:2},
+  ]);
+  assert.equal(i.key({type:'keydown',code:'Digit1'}),false);
+  i.key({type:'keydown',code:'KeyG'});
+  i.key({type:'keydown',code:'KeyZ'});
+  assert.deepEqual(i.bits(),[0x9000,0x8200,0,0]);
+  i.clear();
+  i.devices.shift();
+  assert.equal(i.poll(),'P2 connected');
+  assert.deepEqual(i.bits(),[0,0x200,0,0]);
+});
+
+test('all 48 physical keys are distinct and map to the correct player and button',async t=>{
+  const i=await fixture(t);
+  i.configureSeats(4);
+  const layouts=[
+    'ArrowUp ArrowDown ArrowLeft ArrowRight KeyD KeyF KeyA KeyS KeyE KeyR KeyG KeyT',
+    'KeyI KeyK KeyJ KeyL KeyZ KeyX KeyC KeyV KeyU KeyO Enter Space',
+    'Digit8 Digit5 Digit4 Digit6 Digit1 Digit2 Digit3 Digit0 Digit7 Digit9 Minus Equal',
+    'Numpad8 Numpad5 Numpad4 Numpad6 Numpad1 Numpad2 Numpad3 Numpad0 Numpad7 Numpad9 NumpadEnter NumpadDecimal',
+  ];
+  const masks=[0x800,0x400,0x200,0x100,0x8000,0x80,0x4000,0x40,0x20,0x10,0x1000,0x2000];
+  for (const [player,layout] of layouts.entries()) {
+    for (const [button,code] of layout.split(' ').entries()) {
+      assert.equal(i.key({type:'keydown',code}),true);
+      assert.deepEqual(i.bits(),[0,1,2,3].map(n=>n===player?masks[button]:0),code);
+      i.key({type:'keyup',code,ctrlKey:true});
+      assert.deepEqual(i.bits(),[0,0,0,0]);
+    }
+  }
+  for (const code of ['KeyD','KeyZ','Digit1','Numpad1','Numpad6']) i.key({type:'keydown',code});
+  assert.deepEqual(i.bits(),[0x8000,0x8000,0x8000,0x8100]);
+  i.configureSeats(4,[2,4]);
+  assert.deepEqual(i.bits(),[0x8000,0,0x8000,0]);
+  assert.equal(i.key({type:'keydown',code:'KeyZ'}),false);
+  i.configureSeats(2);
+  assert.deepEqual(i.bits(),[0x8000,0,0,0]);
+});
+
+test('pads fill local seats only and remote transitions release stale state',async t=>{
+  const i=await fixture(t,pad(3,0),pad(6,15),pad(10,14),pad(15,9));
+  assert.equal(i.configureSeats(4,[2]),true);
+  assert.deepEqual(i.seats(),[1,3,4,0]);
+  assert.equal(i.assignPad(6,2),false);
+  assert.equal(i.assignPad(44,3),false);
+  assert.deepEqual(i.bits(),[0x8000,0,0x100,0x200]);
+  assert.equal(i.configureSeats(4,[]),true);
+  assert.deepEqual(i.seats(),[1,3,4,2]);
+  assert.equal(i.configureSeats(3,[3]),true);
+  assert.deepEqual(i.bits(),[0x8000,0x1000,0,0]);
+  assert.deepEqual(i.seats(),[1,0,0,2]);
+  for (const bad of [[1],[5],[2.5],[4,[0]],[3,[4]],[3,['3']],[4,null]]) {
+    assert.equal(i.configureSeats(...bad),false);
+  }
+  assert.deepEqual(i.seats(),[1,0,0,2]);
+});
+
+test('P1 can move online without losing the host setup controller',async t=>{
+  const i=await fixture(t,pad(7,0),pad(3,14));
+  i.poll();
+  assert(i.configureSeats(3,[1,2]));
+  assert.deepEqual(i.bits(),[0,0,0x8000,0]);
+  assert.equal(i.key({type:'keydown',code:'KeyD'}),false);
+  assert(i.configureSeats(4,[1,2,3,4]));
+  assert.deepEqual(i.seats(),[0,0]);
+  assert.deepEqual(i.bits(),[0,0,0,0]);
+  assert.equal(i.menuPad(7),0x8000);
+  assert.equal(i.menuPad(123),0);
+});
+
+test('one pad can drive P3 alongside two keyboards, swap, disable and return to auto',async t=>{
+  const i=await fixture(t,pad(9,0));
+  i.configureSeats(3);
+  i.key({type:'keydown',code:'ArrowLeft'});
+  i.key({type:'keydown',code:'KeyL'});
+  assert.equal(i.assignPad(9,3),true);
+  i.poll();
+  assert.deepEqual(i.bits(),[0x200,0x100,0x8000,0]);
+  i.devices.push(pad(2,9));
+  assert.deepEqual(i.seats(),[3,1]);
+  assert.equal(i.assignPad(2,3),true);
+  assert.deepEqual(i.seats(),[1,3]);
+  assert.equal(i.assignPad(9,0),true);
+  i.poll();
+  assert.deepEqual(i.seats(),[0,3]);
+  assert.deepEqual(i.bits(),[0x200,0x100,0x1000,0]);
+  assert.equal(i.assignPad(9,null),true);
+  assert.deepEqual(i.seats(),[1,3]);
+  assert.equal(i.assignPad(2,null),true);
+  assert.deepEqual(i.seats(),[1,2]);
+});
+
+test('guest can change active controllers and continue with keyboard when access is blocked',async t=>{
+  const i=await fixture(t,pad(0),pad(1,0,''));
+  const first=i.pollGuest();
+  assert.equal(first.name,'Gamepad 1');
+  assert.equal(first.bits,0x8000);
+  assert.deepEqual(i.bits(),[0x8000,0,0,0]);
+  i.devices[0]=pad(0,15);
+  assert.equal(i.pollGuest().bits,0x100);
+  i.navigator.getGamepads=()=>{ throw Error('Unavailable'); };
+  i.key({type:'keydown',code:'KeyD'});
+  assert.equal(i.pollGuest().available,false);
+  assert.deepEqual(i.bits(),[0x8000,0,0,0]);
+});

@@ -1,0 +1,351 @@
+import * as input from './input.js';
+import {createPlayers} from './players.js';
+import {createShowroom} from './showroom.js';
+import {drawPit} from './pit.js';
+import {heroes,models,money} from './career.js';
+
+const el = id => document.getElementById(id);
+const canvas=el('game'), stage=el('stage');
+const screens=[canvas,el('p2'),el('p3'),el('p4')];
+const displays=screens.map(c=>c.getContext('2d',{alpha:false}));
+let showroom,career,racing=false;
+const dialogs=[el('settings'),el('help'),el('drivers')];
+let machine, ctx, audio, speakers, stream, muted=false, loaded=false, paused=true;
+let pending, lastInput=[], continueAfterDialog=false;
+let at=0, frames=0, fatal=false, multiplayer=false;
+const players=createPlayers({
+  screens,
+  hooks:{getAudioStream:()=>stream?.stream,isPaused:()=>paused,inGarage:()=>!!career?.menus},
+  onChange(){
+    send('lock',{locked:players.open});
+    send('individual',{enabled:players.open});
+    render();layout();sample();
+  },
+  onInput:sample,
+  onLost(){
+    if(loaded && !fatal && !dialogs.some(dialog=>dialog.open)) showPlayers(false);
+  },
+  onDone(starting,proceed){
+    release();
+    if(starting) {
+      multiplayer=proceed;
+      send('setupDone',{proceed});
+    }
+  }
+});
+function tell(message='') {
+  el('notice').textContent=message;
+  el('notice').hidden=!message;
+}
+function send(type,props={}){machine?.postMessage({type,...props});}
+function render() {
+  el('startup').hidden=loaded;
+  if(!loaded) canvas.hidden=true;
+  el('players').hidden=!loaded || !multiplayer || fatal;
+  el('full').hidden=!loaded || !stage.requestFullscreen;
+  el('garage').hidden=!loaded; el('pause').hidden=!loaded || fatal;
+  el('resume').hidden=!loaded || !paused || fatal || el('drivers').open;
+  el('pause').textContent=paused?'Resume':'Pause';
+  el('mode').textContent=players.online?(players.count-players.online)+' local · '+players.online+' online':'Local play';
+  el('extraKeys').hidden=loaded && players.count<=2;
+  el('helptext').textContent='Choose New Game and the player count. Set each driver to Local or Online. Press G or Start when ready. P1 chooses difficulty. At Select Hero, use Left or Right to browse all 15 racers, including bosses. Press D or Xbox A to confirm. Then buy a car and select Start Race.';
+  if(paused || !loaded) el('fps').textContent='';
+  const quiet=muted || (ctx && ctx.state!=='running');
+  el('volume').setAttribute('aria-label',quiet?'Enable audio':'Mute audio');
+  el('volume').querySelector('use').setAttribute('href',quiet?'#quiet':'#speaker');
+  if(speakers) speakers.gain.value=muted?0:1;
+}
+async function setupAudio() {
+  if(ctx) return;
+  ctx=new AudioContext({latencyHint:'interactive'});
+  ctx.onstatechange=render;
+  // Autoplay can be suspended until the first key or tap. Never make the
+  // game wait for that gesture, or queue the muted intro for later playback.
+  await ctx.audioWorklet.addModule('./audio.js');
+  audio=new AudioWorkletNode(ctx,'race-audio',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2]});
+  speakers=ctx.createGain();
+  stream=ctx.createMediaStreamDestination();
+  audio.connect(stream);
+  audio.connect(speakers).connect(ctx.destination);
+  speakers.gain.value=muted?0:1;
+}
+function resumeAudio(event) {
+  if(event?.target?.closest?.('#volume')) return;
+  if(ctx && ctx.state!=='running') ctx.resume().catch(()=>{});
+}
+addEventListener('pointerup',resumeAudio,true);
+addEventListener('keydown',resumeAudio,true);
+function release() {
+  input.clear();
+  lastInput=[];
+  send('release');
+}
+function sample() {
+  if(!loaded || paused) return;
+  const a=players.read(1), b=players.read(2);
+  const c=players.read(3), d=players.read(4);
+  if (a===lastInput[0] && b===lastInput[1] && c===lastInput[2] && d===lastInput[3]) return;
+  lastInput=[a,b,c,d];
+  send('controls',{a,b,c,d});
+}
+function setPause(value) {
+  if(!loaded || fatal) return;
+  paused=value;
+  release();
+  if(paused) {send('pause');audio?.port.postMessage(null);}
+  else {at=performance.now();frames=0;send('play');input.poll();sample();}
+  render();
+}
+function layout() {
+  if(!loaded) return;
+  const pit=career?.menus;
+  // The same per-driver canvases feed the streams, whether visible here or not.
+  const visible=[];
+  for(let i=0;i<players.count;i++) {
+    if(!players.remote(i+1) && (pit?i>1:racing)) visible.push(i);
+  }
+  // Common menus and the spectator display when all drivers are online.
+  if(!visible.length) visible.push(0);
+  screens.forEach((s,i)=>{
+    s.hidden=!visible.includes(i);
+    if(pit && i<players.count) drawPit(displays[i],showroom,career,i-2,visible.includes(i));
+  });
+  stage.dataset.views=String(visible.length);
+  canvas.setAttribute('aria-label',racing?'Player 1':'Local game');
+}
+function updateCareer(c) {
+  const wasPit=!!career?.menus;
+  career=c;
+  if(c.menus || wasPit) {
+    racing=false;
+    layout();
+    if(c.menus) tell(c.menus.map((m,i)=>'P'+(i+3)+' · '+({hero:'Select driver',cars:'Buy car',parts:'Upgrades',garage:'Garage',ready:'Ready'})[m.page]).join('     /     '));
+    else tell();
+  }
+  if(c.champion!==undefined) tell('Hall of Heroes · '+(heroes[c.champion]||'Champion')+' won! Use Garage → Restart to play again.');
+}
+function paintFrame(data) {
+  const cameras=!!data.cameras;
+  if(!career?.menus) {
+    if(cameras) data.cameras.forEach((buffer,i)=>displays[i].putImageData(new ImageData(new Uint8ClampedArray(buffer),256,224),0,0));
+    else {
+      displays[0].putImageData(new ImageData(new Uint8ClampedArray(data.pixels),256,224),0,0);
+      for(let i=1;i<players.count;i++) displays[i].drawImage(canvas,0,0);
+    }
+    if(cameras!==racing) {racing=cameras;layout();}
+  }
+}
+function draw(t) {
+  if(pending) {
+    paintFrame(pending);
+    pending=null;send('ack');
+    frames++;
+    if(t-at>1000 && !paused) {
+      el('fps').textContent=Math.round(frames*1000/(t-at))+' FPS';
+      at=t;frames=0;
+    }
+  }
+  if(!document.hidden && (document.hasFocus() || el('help').open)) {
+    if(el('drivers').open) players.updatePads();
+    else {
+      const pads=input.poll();
+      if(el('help').open) {
+        const text=pads || 'No gamepads detected.';
+        if(el('devices').textContent!==text) el('devices').textContent=text;
+      } else if(!dialogs.some(d=>d.open)) sample();
+    }
+  }
+  requestAnimationFrame(draw);
+}
+function fail(message) {
+  if(!loaded) {
+    machine?.terminate();machine=null;
+    el('startupText').textContent=message;
+    el('retry').hidden=false;
+    return;
+  }
+  fatal=true;paused=true;continueAfterDialog=false;
+  audio?.port.postMessage(null);
+  if (el('settings').open) el('saveInfo').textContent=message;
+  tell(message);
+  render();
+}
+function dispatch({data:d}) {
+  switch(d.type) {
+    case 'setup':
+      players.setCount(d.seats);
+      showPlayers(true);
+      break;
+    case 'solo':
+      multiplayer=false;
+      if(players.open) players.leave();
+      render();
+      break;
+    case 'count':
+      players.setCount(d.seats);
+      break;
+    case 'ready':
+      showroom=createShowroom(d.showroom);
+      loaded=true;fatal=false;canvas.hidden=false;
+      if(el('help').open) continueAfterDialog=true;
+      setPause(document.hidden || el('help').open);
+      break;
+    case 'career':
+      updateCareer(d.career);break;
+    case 'frame':
+      if (d.pixels || d.cameras) {
+        if (pending) send('ack');
+        pending=d;
+      }
+      if(!paused && ctx?.state==='running' && d.audio.byteLength) audio?.port.postMessage(d.audio,[d.audio]);
+      break;
+    case 'error': fail(d.message);break;
+    case 'saved':
+      slot(d).then(()=>{el('saveInfo').textContent='Game saved in this browser.';el('restore').disabled=false;})
+        .catch(()=>{el('saveInfo').textContent='Could not save. Check browser storage permissions.';});
+      break;
+    case 'restored':
+      multiplayer=d.multiplayer;
+      if(!multiplayer && players.open) players.leave();
+      el('speed').value=d.speed;el('track').value=d.circuit;
+      el('saveInfo').textContent='Save loaded.';
+      fatal=false;
+      if(career.champion===undefined && !career.menus) tell();
+      render();
+      showRecords();
+      break;
+    case 'reset':
+      fatal=false;tell();setPause(false);break;
+  }
+}
+function localFile(path) {
+  return fetch(path,{method:'POST',redirect:'error',cache:'no-store',headers:{'X-RNR-Command':'load'}});
+}
+async function load() {
+  el('startupText').textContent='Starting game…';
+  el('retry').hidden=true;
+  tell();
+  try {
+    const response=await localFile('/local/engine');
+    if(response.status===404 || response.status===422)
+      return fail('The private game build is missing or invalid. Run python scripts/web.py build and retry.');
+    if(!response.ok) return fail('Cannot load the local game. Open Play in browser.cmd on the host laptop and retry.');
+    const wasm=await response.arrayBuffer();
+    setupAudio().catch(()=>tell('Audio unavailable. Check browser sound permissions.'));
+    const title=await localFile('/local/title').then(r=>r.status===200?r.arrayBuffer():null).catch(()=>null);
+    machine=new Worker('./engine.js',{type:'module'});
+    machine.onmessage=dispatch;
+    machine.onerror=e=>fail(e.message || 'Cannot start the game engine. Check the browser build.');
+    machine.postMessage({type:'load',wasm,title},title?[wasm,title]:[wasm]);
+  } catch(e) {fail(e.message);}
+}
+function slot(data) {
+  return new Promise((resolve,reject)=>{
+    const open=indexedDB.open('rnr-snes',1);
+    open.onupgradeneeded=()=>open.result.createObjectStore('slots');
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const db=open.result,tx=db.transaction('slots',data?'readwrite':'readonly'),store=tx.objectStore('slots');
+      const req=data?store.put(data,'v1'):store.get('v1');
+      tx.oncomplete=()=>{db.close();resolve(req.result);};
+      tx.onabort=()=>{db.close();reject(tx.error);};
+    };
+  });
+}
+function modal(id) {
+  continueAfterDialog=loaded && !paused;
+  if(continueAfterDialog) setPause(true);
+  release();
+  el(id).showModal();
+}
+function showPlayers(newGame) {
+  continueAfterDialog=loaded && !paused;
+  if(continueAfterDialog) setPause(true);
+  release();
+  players.show(newGame);
+  render();
+}
+for(const dialog of dialogs) dialog.onclose=()=>{
+  if(dialogs.some(d=>d.open)) return;
+  if(!players.ready && !fatal) {
+    const resume=continueAfterDialog;
+    showPlayers(false);
+    continueAfterDialog=resume;
+    return;
+  }
+  if(continueAfterDialog && !document.hidden) setPause(false);
+  else render();
+  continueAfterDialog=false;
+};
+el('retry').onclick=load;
+el('controls').onclick=()=>modal('help');
+el('players').onclick=()=>showPlayers(false);
+function showRecords() {
+  const records=el('records');
+  records.hidden=players.count<=2;
+  records.replaceChildren(...career.drivers.slice(0,players.count-2).map((d,i)=>{
+    const p=document.createElement('p');
+    const name=d.hero<0?'Waiting for driver selection':heroes[d.hero]+' · '+(models[d.model]||'Choose car');
+    const record=d.wins+(d.wins===1?' win in ':' wins in ')+d.races+(d.races===1?' race':' races');
+    p.textContent='P'+(i+3)+' · '+name+' · '+money(d.cash)+'\n'+record+' · '+d.points*100+' division pts · '+d.total*100+' career pts';
+    return p;
+  }));
+}
+el('garage').onclick=()=>{
+  modal('settings');
+  showRecords();
+  el('saveInfo').textContent='One quick save in this browser for all drivers.';
+  el('save').disabled=fatal;
+  el('restore').disabled=true;
+  slot().then(v=>{el('restore').disabled=!v;}).catch(()=>{el('saveInfo').textContent='Browser storage is disabled.';});
+};
+el('track').onchange=el('speed').onchange=()=>send('mods',{speed:+el('speed').value,circuit:+el('track').value});
+el('save').onclick=()=>send('save');
+el('restore').onclick=async()=>{
+  try {
+    const data=await slot();
+    if(!data) throw Error();
+    const seats=data.seats ?? 2;
+    if(!players.setCount(seats)) {
+      el('saveInfo').textContent='This save uses '+seats+' players. Switch online players to Local before loading it.';
+      return;
+    }
+    send('drivers',{seats});
+    send('restore',{bytes:data.bytes,circuit:data.circuit,speed:data.speed,career:data.career,choice:data.choice,bank:data.bank});
+  } catch {el('saveInfo').textContent='No usable save in this browser.';}
+};
+el('reset').onclick=()=>{
+  if(!confirm('Restart the game? Unsaved progress will be lost and online players will disconnect.')) return;
+  continueAfterDialog=false;
+  multiplayer=false;
+  players.leave();
+  players.setCount(2);
+  el('settings').close();
+  send('drivers',{seats:2});
+  send('reset');
+};
+el('volume').onclick=()=>{
+  muted=ctx?.state==='running'?!muted:false;
+  if(!muted) resumeAudio();
+  render();
+};
+el('resume').onclick=el('pause').onclick=()=>setPause(!paused);
+el('full').onclick=()=>stage.requestFullscreen().catch(()=>tell('Full screen unavailable.'));
+function handleKey(e) {
+  if (dialogs.some(d=>d.open) || !loaded || e.defaultPrevented || e.repeat) return;
+  if(e.code==='Escape' && e.type==='keydown') {
+    setPause(!paused); return;
+  }
+  if(e.target.tagName==='INPUT') return;
+  if (['Space','Enter'].includes(e.code) && e.target.tagName==='BUTTON' && e.target.matches(':focus-visible')) return;
+  if (!paused && input.key(e)) {e.preventDefault();sample();}
+}
+addEventListener('keydown',handleKey);
+addEventListener('keyup',handleKey);
+addEventListener('blur',release);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) {release();if(loaded && !paused) setPause(true);}
+});
+render();
+requestAnimationFrame(draw);
+load();

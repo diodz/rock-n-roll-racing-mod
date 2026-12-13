@@ -1,0 +1,243 @@
+#include "rnr_roster.h"
+#include <string.h>
+
+/* Keep the seven old save IDs. The next six are ordered by planet, then
+   Rip and Shred. Only a human gets the matching pair of driving bonuses. */
+unsigned rnr_ability(unsigned id) {
+    static const uint8_t base[RNR_ROSTER] = {0,1,2,3,4,5,6, 0,1,2,3,4,5, 1,4};
+    return id < RNR_ROSTER ? base[id] : 0;
+}
+
+uint8_t rnr_voice(const JSV10_2Machine *m, unsigned id) {
+    if (id < RNR_HEROES) return m->rom[0xaf28u + id];
+    if (id < RNR_RIP) return m->rom[0x4356u + id - RNR_HEROES];
+    return id == RNR_RIP ? 0x19 : 0x1a;
+}
+
+static unsigned name_id(unsigned id) {
+    if (id < RNR_HEROES) return 0x7cu + id;
+    return id < RNR_RIP ? 0x73u + id - RNR_HEROES : 0x7au + id - RNR_RIP;
+}
+
+static unsigned portrait(unsigned id) {
+    /* Rip and Shred use the same tiles with different palettes. */
+    return id < RNR_HEROES ? 0x3fu + id : 0x4du + (id == RNR_SHRED ? RNR_RIP : id) - RNR_HEROES;
+}
+
+static unsigned palette(unsigned id) {
+    return id < RNR_HEROES ? 0x46u + id : 0x54u + id - RNR_HEROES;
+}
+
+int rnr_roster_career(const uint8_t *r) {
+    /* $033B routes a solo continuation to P2's controller. */
+    return (r[0xbff] == 1 || r[0xbff] == 2) && !r[0x255] && !r[0x31c] &&
+           !r[0xf0e] && (r[0xbff] == 1 || !r[0x33b]);
+}
+
+static int extended(unsigned id) {
+    return id >= RNR_HEROES && id < RNR_ROSTER;
+}
+
+/* Match displaced opponents, in roster order, to unused heroes in roster
+   order. This is a pure function of the human lineup. A division replay,
+   save/load or visit to the garage cannot reroll the boss. During an extra
+   player's native turn the second SNES slot is on loan to that player. */
+static unsigned opponent(const RnrMods *mods, const uint8_t *r, unsigned id) {
+    const RnrMenus *u = &mods->menus;
+    unsigned i, next = 0;
+    uint8_t used[256] = {0};
+    used[r[0x29c]] = 1;
+    if (r[0xbff] == 2) {
+        used[u->turn ? u->bank[0][0] : r[0x29d]] = 1;
+        for (i = 2; i < mods->seats; ++i) {
+            if (i < u->count) used[u->bank[i-1][0]] = 1;
+            else if (mods->profile[i-2].enabled) used[mods->profile[i-2].hero] = 1;
+        }
+    }
+    if (!used[id]) return id;
+    for (i = RNR_HEROES; i <= id; ++i) {
+        if (!used[i]) continue;
+        while (used[next]) ++next;
+        if (i == id) return next;
+        ++next;
+    }
+    return id;
+}
+
+void rnr_roster_grid(const RnrMods *mods, JSV10_2Machine *m) {
+    uint8_t *r = m->wram;
+    unsigned car = m->cpu.x, first = r[0xbff], role;
+    if (!rnr_roster_career(r) || r[0x299] >= RNR_PLANETS || car >= 4 || car < first ||
+        !r[0xe25 + car] || !m->rom || m->rom_size != JSV10_2_ROM_SIZE) return;
+    /* A third player occupies the usual boss slot. Give the last computer
+       car the boss's identity and vehicle, preserving its AI and paint. */
+    if (first == 2 && mods->seats >= 3 && mods->profile[0].enabled) {
+        if (car == 2 || (mods->seats == 4 && mods->profile[1].enabled)) return;
+        first = 3;
+        if (m->cpu.pc == 0x8a82 && m->cpu.y == 8u*r[0x299] + 4u*r[0x29a] + 1u)
+            --m->cpu.y;
+    }
+    if (m->cpu.pc != 0x8a51) return;
+    role = car == first ? RNR_HEROES + r[0x299] : RNR_RIP + car - first - 1;
+    r[0x20c + car] = rnr_voice(m, opponent(mods, r, role));
+}
+
+static unsigned text_start(const uint8_t *rom, unsigned id) {
+    unsigned entry = 0xdfb6 + 2 * id;
+    return rom[entry] | ((unsigned)rom[entry+1] << 8);
+}
+
+/* Edit only the card from JSR $DE80 at $81:A847. At $DEAF the bytes
+   are staged but STY $C2 has not published the end of the queue yet.
+   Editing after the return would let a VBlank consume the old length
+   and mistake the extra cell for another message. */
+static void hero_card(JSV10_2Machine *m, unsigned id) {
+    uint8_t *r = m->wram, *q = r + 0xdb00;
+    unsigned s = m->cpu.s, end = m->cpu.y;
+    unsigned first = (end - 75u) & 1023u, i;
+    if (s >= 0x1ffe || r[s+1] != 0x49 || r[s+2] != 0xa8 ||
+        end >= 1024 || ((r[0xc2] + 256u*r[0xc3] + 77u) & 1023u) != end) return;
+    if (id >= RNR_ROSTER || q[(first+14)&1023] != 13 || q[(end-1)&1023] != 0xdf) return;
+    if (!extended(id)) {
+        /* Preserve the exact stock queue length on an unmodified route.
+           Only clear the fifteenth cell if Icebone left an E there. */
+        unsigned addr = q[(first-2)&1023] | ((unsigned)q[(first-1)&1023] << 8);
+        if (m->ppu.vram[(2*(addr+14))&65535] != 'E'-32) return;
+    }
+    for (i = 75; i > 14; --i) q[(first+i)&1023] = q[(first+i-1)&1023];
+    q[(first+14)&1023] = 0;
+    if (extended(id)) {
+        unsigned name = text_start(m->rom, name_id(id));
+        unsigned planet = id < RNR_RIP ? text_start(m->rom, 0x93u + id - RNR_HEROES) : 0;
+        for (i = 0; i < 15; ++i) {
+            uint8_t ch = m->rom[name];
+            q[(first+i)&1023] = (uint8_t)(ch ? ch - 32 : 0);
+            if (ch) ++name;
+        }
+        for (i = 0; i < 10; ++i) {
+            uint8_t ch = planet ? m->rom[planet+i] : (uint8_t)"RIVAL     "[i];
+            if (planet && ch == 13) {
+                for (; i < 10; ++i) q[(first+17+i)&1023] = 0;
+                break;
+            }
+            q[(first+17+i)&1023] = (uint8_t)(ch - 32);
+        }
+    }
+    m->cpu.y = (uint16_t)((end+1) & 1023);
+}
+
+/* Keep the real ID in the cursor, profile and save. Map each individual
+   resource lookup before it indexes a seven-entry cartridge table. */
+void rnr_roster_menu(const RnrMods *mods, JSV10_2Machine *m) {
+    JSCPU *cpu = &m->cpu;
+    const uint8_t *r = m->wram;
+    unsigned id = r[0x2b0], planet = r[0x299];
+    if (!m->rom || m->rom_size != JSV10_2_ROM_SIZE) return;
+    switch (cpu->pc) {
+    case 0xa8f6: /* wrap right at 15 instead of 7 */
+        if ((cpu->a & 255) >= RNR_ROSTER) cpu->p |= JS_P_Z;
+        else cpu->p &= (uint8_t)~JS_P_Z;
+        break;
+    case 0xa909: /* Olaf no longer requires a button chord */
+        cpu->p &= (uint8_t)~JS_P_Z;
+        break;
+    case 0xa943: /* wrap left to Shred, then run the usual exclusions */
+        cpu->a = RNR_SHRED;
+        cpu->pc = 0xa945;
+        break;
+    case 0xa801: /* shared scrolling globe palette, also used in VS */
+        if (!r[0x2d4] && extended(cpu->a))
+            cpu->a = (uint16_t)(cpu->a < RNR_RIP ? cpu->a - RNR_HEROES : 6);
+        break;
+    case 0xa847: if (extended(id)) cpu->a = (uint16_t)(0x11 + rnr_ability(id)); break;
+    case 0xdeaf: hero_card(m, id); break;
+    case 0xa85a: case 0xb361:
+        if (extended(id)) cpu->a = (uint16_t)portrait(id);
+        break;
+    case 0xa866: case 0xb377:
+        if (extended(id)) cpu->a = (uint16_t)palette(id);
+        break;
+    case 0xaa7b: case 0xb337: case 0xb3c0:
+        if (extended(cpu->x)) {
+            static const uint8_t offsets[] = {3, 0, 3, 0, 0, 1, 0, 0};
+            cpu->x = offsets[cpu->x - RNR_HEROES];
+        }
+        break;
+    case 0xb3cb:
+        if (rnr_roster_career(r) && planet < RNR_PLANETS) {
+            unsigned rival = opponent(mods,r,RNR_HEROES + planet);
+            if (rival < RNR_HEROES)
+                cpu->a = (uint16_t)(0xbc + m->rom[0xb62a+planet] - m->rom[0xac09+rival]);
+        }
+        break;
+    case 0xb409:
+        if (r[0x31c] && r[0xbff] == 2) id = r[0x29d];
+        else if (rnr_roster_career(r) && planet < RNR_PLANETS) id = opponent(mods,r,RNR_HEROES + planet);
+        else break;
+        if (id < RNR_ROSTER) {
+            cpu->a = (uint16_t)portrait(id);
+            cpu->x = (uint16_t)palette(id);
+        }
+        break;
+    case 0xaca5: case 0xacbc:
+        if (extended(cpu->x)) {
+            cpu->a = rnr_voice(m,cpu->x);
+            cpu->pc += 3; /* replace LDA $AF28,X, keep the native STA */
+        }
+        break;
+    case 0xabc2: /* TAY before the four vehicle bonus lookups */
+        if (extended(cpu->a & 255)) cpu->a = (uint16_t)rnr_ability(cpu->a & 255);
+        break;
+    case 0xbfea: /* passwords have only three hero bits */
+        if (extended(cpu->a & 255)) cpu->a = (uint16_t)rnr_ability(cpu->a & 255);
+        break;
+    }
+}
+
+/* The race announcer's four voice bytes identify the actual finishers,
+   even after a seat handoff. A solo race has no second human podium. */
+void rnr_roster_podium(JSV10_2Machine *m) {
+    const uint8_t *r = m->wram;
+    unsigned car, id;
+    if (!rnr_roster_career(r) || !m->rom || m->rom_size != JSV10_2_ROM_SIZE) return;
+    switch (m->cpu.pc) {
+    case 0xfb6c: case 0xfb7a: case 0xfba1: car = 0; break;
+    case 0xfbd6: case 0xfbe4: case 0xfc0b: car = 1; break;
+    case 0xfc27: case 0xfc2f: case 0xfc56: car = r[0xbff]; break;
+    case 0xfc69: case 0xfc6f: case 0xfc94: car = r[0xbff] + 1u; break;
+    case 0xfca7: case 0xfcad: case 0xfcd2: car = 3; break;
+    default: return;
+    }
+    for (id = 0; id < RNR_ROSTER; ++id)
+        if (rnr_voice(m,id) == r[0x20c+car]) break;
+    if (id == RNR_ROSTER) return;
+    switch (m->cpu.pc) {
+    case 0xfb6c: case 0xfbd6: case 0xfc27: case 0xfc69: case 0xfca7:
+        m->cpu.a = (uint16_t)name_id(id); break;
+    case 0xfb7a: case 0xfbe4: case 0xfc2f: case 0xfc6f: case 0xfcad:
+        m->cpu.a = (uint16_t)portrait(id); break;
+    default: m->cpu.a = (uint16_t)palette(id); break;
+    }
+}
+
+/* The original Hall of Heroes sheet has only seven sprites. Load the
+   winner's 64x64 portrait and its palette with the stock decompressors.
+   A single portrait has eight tiles per row. The OBJ sheet has sixteen. */
+void rnr_roster_trophy(JSV10_2Machine *m) {
+    unsigned id = m->wram[0x26f];
+    if (!extended(id)) return;
+    switch (m->cpu.pc) {
+    case 0xf756: m->cpu.a = (uint16_t)portrait(id); break;
+    case 0xf760: {
+        uint8_t *tiles = m->ppu.vram + 0x4000;
+        unsigned row;
+        for (row = 7; row > 0; --row) {
+            memcpy(tiles + 512*row, tiles + 256*row, 256);
+            memset(m->ppu.vram_known + 0x4000 + 512*row, 1, 256);
+        }
+        m->cpu.a = (uint16_t)palette(id);
+        break;
+    }
+    case 0xf77e: m->cpu.y = 0; break; /* use the first sprite and palette */
+    }
+}

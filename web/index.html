@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#030622">
+  <title>Rock n’ Roll Racing</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body class="active">
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="pad" viewBox="0 0 36 24"><path d="M8 3h20c4 0 7 11 7 14s-2 5-5 5-5-5-9-5h-6c-4 0-6 5-9 5s-5-2-5-5S4 3 8 3Z"/><path d="M8 10h6m-3-3v6m14-5h.1m-3 3h.1m6 0h.1m-3 3h.1"/></symbol>
+  <symbol id="speaker" viewBox="0 0 24 24"><path d="M3 9h5l6-5v16l-6-5H3zM17 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+  <symbol id="quiet" viewBox="0 0 24 24"><path d="M3 9h5l6-5v16l-6-5H3zM18 10l4 4m0-4-4 4"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M4 3q0-2 2-1l16 9q2 1 0 2L6 22q-2 1-2-1Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18M9 6l-6 6 6 6"/></symbol>
+</svg>
+<main>
+  <header>
+    <div class="brand"><svg class="flag" viewBox="0 0 48 32" aria-hidden="true"><g transform="translate(10 1) skewX(-18)" fill="currentColor" stroke="none"><path d="M0 0h4v30H0zM4 0h8v6H4zm8 6h8v6h-8zm8-5 8 2v6l-8-2zm8 8 8 1v6l-8-1zM4 12h8v6H4zm16 1 8 2v6l-8-2zm16-9h7v6h-7zm0 12h7v6h-7z"/></g></svg>Rock n’ Roll Racing</div>
+    <button id="controls" aria-label="Controls" title="Controls"><svg class="pad"><use href="#pad"/></svg><span>Controls</span></button>
+    <button id="volume" aria-label="Mute audio"><svg><use href="#speaker"/></svg></button>
+  </header>
+  <section id="stage" aria-label="Game screen">
+    <div id="startup">
+      <p id="startupText" role="status">Starting game…</p>
+      <button id="retry" hidden>Retry</button>
+    </div>
+    <canvas width="256" height="224" id="game" aria-label="Local race" hidden></canvas>
+    <canvas width="256" height="224" id="p2" aria-label="Player 2" hidden></canvas>
+    <canvas width="256" height="224" id="p3" aria-label="Player 3" hidden></canvas>
+    <canvas width="256" height="224" id="p4" aria-label="Player 4" hidden></canvas>
+    <button id="resume" class="primary" hidden><svg><use href="#play"/></svg>Resume</button>
+    <dialog id="drivers" aria-labelledby="driversTitle" aria-describedby="setupHint">
+      <div class="setupTitle">
+        <h2 id="driversTitle">Player setup</h2>
+        <span id="readyCount" role="status"></span>
+      </div>
+      <p id="setupHint"></p>
+      <div id="seatList"></div>
+      <p id="seatNote" role="status"></p>
+      <details id="pads">
+        <summary>Assign controllers</summary>
+        <div id="assignments"></div>
+      </details>
+      <div class="setupFooter">
+        <button id="setupBack">Back</button>
+        <button id="setupDone">Continue</button>
+      </div>
+    </dialog>
+  </section>
+  <section class="line">
+    <div class="status"><i></i><span id="mode">Local play</span><small id="fps"></small></div>
+    <div class="actions">
+      <button id="pause" hidden>Pause</button>
+      <button id="players" hidden>Players</button>
+      <button id="garage" hidden>Garage</button>
+      <button id="full" hidden aria-label="Full screen"><svg><use href="#expand"/></svg></button>
+    </div>
+  </section>
+  <div class="notice" id="notice" role="status" hidden></div>
+  <footer>
+    <span><kbd>G</kbd> Start</span><span><kbd>D</kbd> Accelerate</span>
+    <span><kbd aria-label="Left"><svg><use href="#arrow"/></svg></kbd><kbd aria-label="Right"><svg class="right"><use href="#arrow"/></svg></kbd> Steer</span>
+    <span id="pauseTip"><kbd>Esc</kbd> Pause</span>
+  </footer>
+</main>
+<dialog id="help">
+  <h2>Controls</h2>
+  <p id="helptext">Choose New Game, select the number of players and take turns choosing heroes, buying cars and selecting Start Race.</p>
+  <table>
+    <thead><tr><th>Action</th><th>Player 1</th><th>Player 2</th></tr></thead>
+    <tbody>
+      <tr><td>Steer / navigate</td><td>Arrow keys</td><td>I J K L</td></tr>
+      <tr><td>Start / Select</td><td>G / T</td><td>Enter / Space</td></tr>
+      <tr><td>Accelerate / confirm (B)</td><td>D</td><td>Z</td></tr>
+      <tr><td>A / Y / X</td><td>F / A / S</td><td>X / C / V</td></tr>
+      <tr><td>L / R</td><td>E / R</td><td>U / O</td></tr>
+    </tbody>
+  </table>
+  <p id="extraKeys" hidden>Player 3 uses the top number row. Player 4 uses the number pad. Use 1 to confirm or accelerate, 2 to go back, 4 and 6 to browse or steer, 8 and 5 for up and down, 2 / 3 / 0 for A / Y / X and 7 / 9 for L / R.</p>
+  <p>Press a button on each gamepad. The bottom face button (Xbox A) accelerates or confirms. Hosts can assign controllers in Players.</p>
+  <p id="devices"></p>
+  <p class="legal"><a href="build/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener">Notices</a> · <a href="build/SNES9X-LICENSE.txt" target="_blank" rel="noopener">Audio license</a> · <a href="assets/BARLOW-LICENSE.txt" target="_blank" rel="noopener">Fonts</a></p>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+<dialog id="settings">
+  <h2>Garage</h2>
+  <section id="records" hidden aria-label="Extra driver careers"></section>
+  <p>Adjust the human drivers’ speed limit or choose a circuit on the current planet. The circuit repeats in career races until you select Original order.</p>
+  <label>Speed limit <select id="speed"><option value="75">75%</option><option value="100" selected>Original</option><option value="110">110%</option></select></label>
+  <label>Circuit <select id="track"><option value="0">Original order</option><option value="1">Circuit 1</option><option value="2">Circuit 2</option><option value="3">Circuit 3</option><option value="4">Circuit 4</option></select></label>
+  <p id="saveInfo">One quick save in this browser for all drivers.</p>
+  <div class="tools"><button id="save">Save game</button><button id="restore" disabled>Load save</button></div>
+  <form method="dialog"><button type="button" id="reset">Restart</button><button>Done</button></form>
+</dialog>
+</body>
+</html>

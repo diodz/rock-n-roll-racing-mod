@@ -1,0 +1,2 @@
+# Upstream evidence includes byte hashes. Preserve LF on Windows, too.
+* text=auto eol=lf

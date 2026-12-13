@@ -1,0 +1,140 @@
+const keys = [
+  // Up, down, left, right, B (gas), A, Y, X, L, R, Start, Select.
+  ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyD','KeyF','KeyA','KeyS','KeyE','KeyR','KeyG','KeyT'],
+  ['KeyI','KeyK','KeyJ','KeyL','KeyZ','KeyX','KeyC','KeyV','KeyU','KeyO','Enter','Space'],
+  ['Digit8','Digit5','Digit4','Digit6','Digit1','Digit2','Digit3','Digit0','Digit7','Digit9','Minus','Equal'],
+  ['Numpad8','Numpad5','Numpad4','Numpad6','Numpad1','Numpad2','Numpad3','Numpad0','Numpad7','Numpad9','NumpadEnter','NumpadDecimal']
+];
+const mask = [2048,1024,512,256,32768,128,16384,64,32,16,4096,8192];
+const buttons = [12,13,14,15,0,1,2,3,4,5,9,8];
+const slots = [null,null,null,null];
+const keyboard=[0,0,0,0];
+const pads=[0,0,0,0];
+const disabled=new Set();
+let local=[true,true,false,false];
+let guestIndex=null, previousMasks=new Map();
+
+export function player(n) { return keyboard[n]|pads[n]; }
+export function clear() { keyboard.fill(0); pads.fill(0); }
+export function key(e) {
+  if (e.type==='keydown' && (e.metaKey || e.ctrlKey || e.altKey)) return false;
+  for (let n=0;n<keys.length;n++) {
+    if (!local[n]) continue;
+    const index=keys[n].indexOf(e.code);
+    if (index===-1) continue;
+    if (e.type==='keydown') keyboard[n]|=mask[index];
+    else keyboard[n]&=~mask[index];
+    return true;
+  }
+  return false;
+}
+function readPads() {
+  try {
+    if(typeof navigator.getGamepads!=='function') return null;
+    return Array.from(navigator.getGamepads()).filter(p=>p?.connected && p.buttons &&
+      (p.mapping==='standard' || (!p.mapping && (p.buttons.length>=4 || /xbox|xinput/i.test(p.id)))));
+  } catch {
+    // A browser can block the Gamepad API. Keyboard and touch must still work.
+    return null;
+  }
+}
+function buttonDown(button) {
+  return typeof button==='number'?button>.5:!!button?.pressed || button?.value>.5;
+}
+function gamepadMask(p) {
+  if(!p) return 0;
+  const axes=p.axes || [];
+  let bits=0;
+  for(let i=0;i<mask.length;i++) if(buttonDown(p.buttons[buttons[i]])) bits|=mask[i];
+  const directions=(x,y)=>{
+    if(x<-.45) bits|=512;
+    if(x>.45) bits|=256;
+    if(y<-.45) bits|=2048;
+    if(y>.45) bits|=1024;
+  };
+  directions(axes[0],axes[1]);
+  // Some raw layouts expose the D-pad as a pair of hat axes.
+  if(!p.mapping && p.buttons.length<16 && axes.length===8) directions(axes[6],axes[7]);
+  return bits;
+}
+
+// A guest has one seat. Keep the controller they actually use even when a
+// second Bluetooth device occupied a lower gamepad index on the phone.
+export function pollGuest() {
+  const devices=readPads();
+  const available=devices || [];
+  const states=new Map(available.map(p=>[p.index,gamepadMask(p)]));
+  let selected=available.find(p=>p.index===guestIndex) || available[0];
+  for(const p of available) {
+    const current=states.get(p.index);
+    if(current && current!==previousMasks.get(p.index)) selected=p;
+  }
+  previousMasks=states;
+  guestIndex=selected?.index ?? null;
+  pads[0]=states.get(guestIndex) || 0;
+  pads.fill(0,1);
+  return {available:devices!==null, connected:!!selected, name:selected?.id || 'Gamepad',
+    standard:selected?.mapping==='standard', bits:pads[0]};
+}
+
+// The configuration API uses one-based player numbers. The simulation
+// continues to call player(0) for P1, player(1) for P2, and so on.
+export function configureSeats(count, remoteSeats=[]) {
+  if (!Number.isInteger(count) || count<2 || count>4 || !Array.isArray(remoteSeats) ||
+      remoteSeats.some(seat=>!Number.isInteger(seat) || seat<1 || seat>count)) return false;
+  local=slots.map((_,i)=>i<count && !remoteSeats.includes(i+1));
+  for (let i=0;i<slots.length;i++) {
+    if (local[i]) continue;
+    slots[i]=null;
+    keyboard[i]=pads[i]=0;
+  }
+  poll();
+  return true;
+}
+
+function updatePads(detected) {
+  // Keep a controller in its seat when another controller disconnects.
+  const devices=new Map(detected.map(p=>[p.index,p]));
+  for (const id of disabled) if (!devices.has(id)) disabled.delete(id);
+  for (let i=0;i<slots.length;i++) if (!devices.has(slots[i])) slots[i]=null;
+  for(const p of detected) {
+    if (disabled.has(p.index) || slots.includes(p.index)) continue;
+    const free=slots.findIndex((id,i)=>local[i] && id===null);
+    if (free===-1) break;
+    slots[free]=p.index;
+  }
+  for (let i=0;i<slots.length;i++) pads[i]=gamepadMask(devices.get(slots[i]));
+}
+
+// 0 keeps a controller unused until disconnected. null restores automatic
+// assignment. Moving a seated controller onto another swaps their places.
+export function assignPad(index,seat) {
+  if (seat!==null && seat!==0 && (!Number.isInteger(seat) || !local[seat-1])) return false;
+  const detected=readPads() || [];
+  updatePads(detected);
+  if (!detected.some(p=>p.index===index)) return false;
+  const old=slots.indexOf(index);
+  if (old!==-1) slots[old]=seat ? slots[seat-1] : null;
+  if (seat===0) disabled.add(index);
+  else disabled.delete(index);
+  if (seat) slots[seat-1]=index;
+  updatePads(detected);
+  return true;
+}
+
+export function gamepads() {
+  const detected=readPads() || [];
+  updatePads(detected);
+  return detected.map(p=>({index:p.index,name:p.id || 'Gamepad',seat:slots.indexOf(p.index)+1}));
+}
+
+// Keep the host's menu controller usable even when its driver moves online.
+// This reads the physical device without routing it to a reserved seat.
+export function menuPad(index) {
+  return gamepadMask(readPads()?.find(p=>p.index===index));
+}
+
+export function poll() {
+  updatePads(readPads() || []);
+  return slots.map((id,i)=>id!==null ? 'P'+(i+1)+' connected' : '').filter(Boolean).join(' · ');
+}

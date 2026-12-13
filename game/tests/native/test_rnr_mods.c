@@ -1,0 +1,632 @@
+#include "rnr_mods.h"
+#include "rnr_roster.h"
+#include <stdio.h>
+#include <string.h>
+
+#define CHECK(cond) do { if (!(cond)) { fprintf(stderr, "Failed %s at line %d\n", #cond, __LINE__); return 1; } } while (0)
+
+static JSV10_2Machine machine;
+static uint8_t fake_rom[JSV10_2_ROM_SIZE];
+
+static int test_roster(void) {
+    static const uint8_t voices[] = {17,15,14,16,22,27,13,24,23,21,18,19,20,25,26};
+    static const uint8_t skills[] = {0,1,2,3,4,5,1,4};
+    static const uint16_t sound_branches[] = {0xf973,0xf9ba,0xfb88};
+    RnrMods mods = {0};
+    JSCPU *cpu = &machine.cpu;
+    uint8_t *r = machine.wram;
+    unsigned i;
+    memset(&machine, 0, sizeof(machine));
+    machine.rom = fake_rom;
+    machine.rom_size = sizeof(fake_rom);
+    memcpy(fake_rom+0xaf28, voices, 7);
+    memcpy(fake_rom+0x4356, voices+7, 6);
+    r[0xbff] = 2;
+    cpu->pbr = 0x81;
+    for (i = 7; i < 15; ++i) {
+        CHECK(rnr_mods_set_profile(&mods, 2, (int)i, 1, 0));
+        cpu->p = JS_P_M | JS_P_X;
+        cpu->x = (uint16_t)i;
+        cpu->pc = 0xaca5;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(cpu->a == voices[i] && cpu->pc == 0xaca8);
+        cpu->a = (uint16_t)(0xbc00 + i);
+        cpu->pc = 0xabc2;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(cpu->a == skills[i-7]);
+        r[0x20c] = voices[i];
+        cpu->p = 0;
+        cpu->pc = 0xfb7a;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(cpu->a == (i == 14 ? 0x53 : 0x46 + i));
+        cpu->pc = 0xfba1;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(cpu->a == 0x4d + i);
+    }
+    /* P2 chose Snake. On every planet the displaced boss is Cyberhawk.
+       The same lineup must apply while another player borrows P2's slot. */
+    CHECK(rnr_mods_set_drivers(&mods, 3, 0, 0));
+    mods.menus.count = 3;
+    mods.menus.bank[0][0] = 0;
+    mods.menus.bank[1][0] = 14;
+    r[0xe28] = 1;
+    for (i = 0; i < 6; ++i) {
+        r[0x299] = (uint8_t)i;
+        r[0x29c] = (uint8_t)(7+i);
+        r[0x29d] = 14;
+        mods.menus.turn = 2;
+        cpu->pbr = 0x81;
+        cpu->p = 0;
+        cpu->pc = 0xb409;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(cpu->a == 0x40 && cpu->x == 0x47);
+        r[0x29d] = 0;
+        mods.menus.turn = 0;
+        cpu->pbr = 0x80;
+        cpu->p = JS_P_M | JS_P_X;
+        cpu->x = 3;
+        cpu->pc = 0x8a51;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(r[0x20f] == voices[1]);
+        cpu->y = (uint16_t)(i*8 + 1);
+        cpu->pc = 0x8a82;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(cpu->y == i*8);
+        r[0x29c] = 2;
+        cpu->pc = 0x8a51;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(r[0x20f] == voices[7+i]);
+    }
+    /* A muted viewport and a genuine CPU must retain the two-port filter. */
+    r[0x328] = 1;
+    mods.driving = 3;
+    for (i = 0; i < sizeof(sound_branches)/sizeof(*sound_branches); ++i) {
+        cpu->pc = sound_branches[i];
+        cpu->p |= JS_P_C;
+        cpu->x = 3;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(cpu->p & JS_P_C);
+        cpu->x = 2;
+        r[0x32e] = 1;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(cpu->p & JS_P_C);
+        r[0x32e] = 0;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(!(cpu->p & JS_P_C));
+    }
+    return 0;
+}
+
+/* A VBlank between publishing the queue and returning to the menu
+   used to consume the first 77 bytes and leave a dangling terminator. */
+static int test_hero_card(void) {
+    RnrMods mods = {0};
+    JSCPU *cpu = &machine.cpu;
+    uint8_t *r = machine.wram, *q = r + 0xdb00;
+    memset(&machine, 0, sizeof(machine));
+    machine.rom = fake_rom;
+    machine.rom_size = sizeof(fake_rom);
+    fake_rom[0xdfb6 + 2*0x7a + 1] = 0x90;
+    memcpy(fake_rom+0x9000, "RIP", 4);
+    cpu->pbr = 0x81;
+    cpu->pc = 0xdeaf;
+    cpu->s = 0x1f0;
+    cpu->y = 67;
+    r[0x2b0] = RNR_RIP;
+    r[0xc2] = 0xf6;
+    r[0xc3] = 3; /* queue wraps through 1023 */
+    q[6] = q[17] = 13;
+    q[66] = 0xdf;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->y == 67 && !q[1016]); /* another text caller */
+    r[cpu->s+1] = 0x49;
+    r[cpu->s+2] = 0xa8;
+    machine.scheduler.nmi_pending = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->y == 67 && !q[1016]);
+    machine.scheduler.nmi_pending = 0;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->y == 68 && q[67] == 0xdf && q[7] == 13);
+    CHECK(q[1016] == 'R'-32 && q[1018] == 'P'-32 && q[9] == 'R'-32);
+    CHECK(r[0xc2] == 0xf6 && r[0xc3] == 3); /* STY publishes it next */
+    return 0;
+}
+
+static int test_menu_turns(void) {
+    RnrMods mods = {0};
+    JSCPU *cpu = &machine.cpu;
+    uint8_t *r = machine.wram;
+    memset(&machine, 0, sizeof(machine));
+    CHECK(sizeof(mods.menus) == 82); /* browser save contract */
+    CHECK(rnr_mods_set_drivers(&mods, 4, 0, 0));
+    cpu->pbr = 0x81;
+    cpu->p = JS_P_M | JS_P_X;
+    cpu->pc = 0xacc2;
+    r[0xbff] = 2;
+    r[0x33c] = 1;
+    r[0x29d] = 1;
+    r[0x2a1] = 8;
+    r[0xe0c] = 2;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->pc == 0xacc2); /* unmodified replay */
+    mods.menus.count = 4;
+    mods.menus.phase = 1;
+    machine.scheduler.nmi_pending = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.menus.turn);
+    machine.scheduler.nmi_pending = 0;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.menus.turn == 2 && cpu->pc == 0xacb3);
+    cpu->pc = 0xa5ec;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 2);
+    r[0x29d] = 2;
+    cpu->pc = 0xacc2;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.menus.turn == 3 && cpu->pc == 0xacb3);
+    cpu->pc = 0xa902;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->p & JS_P_Z); /* skip P3's hero */
+    r[0x29d] = 4;
+    cpu->pc = 0xacc2;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.menus.turn && mods.menus.phase == 2 && r[0x29d] == 1);
+    r[0x2a1] = 3;
+    r[0xe0c] = 0;
+    r[0xe0b] = 0x20;
+    r[0x2a2] = 5;
+    cpu->pc = 0xace1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->pc == 0xacd7 && r[0x29d] == 2 && r[0x2a3] == 3);
+    CHECK(r[0xe0c] == 2 && r[0xe0b] == 0 && r[0x2a1] == 8);
+    cpu->pc = 0xace1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0x29d] == 4 && r[0x2a3] == 2);
+    cpu->pc = 0xace1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.menus.turn && r[0x29d] == 1 && r[0x2a1] == 3);
+    CHECK(r[0xe0c] == 0 && r[0xe0b] == 0x20);
+    return 0;
+}
+
+static int test_qualification(void) {
+    static const uint16_t branches[] = {0xc690, 0xc6f5, 0xc8d2, 0xc99f, 0xc9a7, 0xc94d, 0xc95d};
+    RnrMods mods = {0};
+    JSCPU *cpu = &machine.cpu;
+    uint8_t *r = machine.wram;
+    unsigned i, winner;
+    uint8_t initial = JS_P_M | JS_P_X | JS_P_N;
+    memset(&machine, 0, sizeof(machine));
+    CHECK(!rnr_mods_set_points(NULL, 1, 2));
+    CHECK(rnr_mods_set_points(&mods, 0, 56));
+    CHECK(!rnr_mods_set_points(&mods, -1, 1));
+    CHECK(!rnr_mods_set_points(&mods, 1, -1));
+    CHECK(!rnr_mods_set_points(&mods, 57, 1));
+    CHECK(!rnr_mods_set_points(&mods, 1, 57));
+    CHECK(!mods.points[0] && mods.points[1] == 56);
+    cpu->pbr = 0x81;
+    r[0xbff] = 2;
+    r[0x2ab] = 10;
+    CHECK(rnr_mods_set_drivers(&mods, 4, 0, 0));
+    for (winner = 0; winner <= 4; ++winner) {
+        r[0x2a8] = (uint8_t)(winner == 0 ? 10 : 1);
+        r[0x2a9] = (uint8_t)(winner == 1 ? 10 : 2);
+        CHECK(rnr_mods_set_points(&mods, winner == 2 ? 10 : 8, winner == 3 ? 10 : 9));
+        for (i = 0; i < sizeof(branches) / sizeof(*branches); ++i) {
+            cpu->p = initial;
+            cpu->pc = branches[i];
+            rnr_mods_before_step(&mods, &machine);
+            CHECK(cpu->p == (initial | (winner < 4 ? JS_P_C : 0)));
+            CHECK(r[0x2a8] == (winner == 0 ? 10 : 1));
+            CHECK(r[0x2a9] == (winner == 1 ? 10 : 2));
+        }
+    }
+    CHECK(rnr_mods_set_points(&mods, 9, 10));
+    CHECK(rnr_mods_set_drivers(&mods, 3, 0, 0));
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->p == initial); /* P4 inactive */
+    CHECK(rnr_mods_set_points(&mods, 10, 9));
+    r[0x31c] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->p == initial);
+    r[0x31c] = 0;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->p == (initial | JS_P_C));
+    cpu->p = initial;
+    CHECK(rnr_mods_set_drivers(&mods, 2, 0, 0));
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->p == initial);
+    cpu->pc = 0xc913;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.division_resets == 1 && !mods.points[0] && !mods.points[1]);
+    CHECK(rnr_mods_set_points(&mods, 56, 42));
+    cpu->pc = 0xc96b;
+    machine.scheduler.nmi_pending = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.division_resets == 1 && mods.points[0] == 56 && mods.points[1] == 42);
+    machine.scheduler.nmi_pending = 0;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.division_resets == 2 && !mods.points[0] && !mods.points[1]);
+    cpu->pc = 0xcf6d;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->pc == 0xcf69);
+    cpu->pc = 0xcf6d;
+    CHECK(rnr_mods_set_drivers(&mods, 3, 0, 0));
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->pc == 0xcf69);
+    cpu->pc = 0xd899;
+    r[0x26f] = 4;
+    r[0x356] = 6;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->pc == 0xd8a3 && !r[0x356]);
+    cpu->pbr = 0x9f;
+    cpu->p = JS_P_Z;
+    cpu->pc = 0xf593;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->pc == 0xf593); /* not the final planet */
+    r[0x299] = 6;
+    CHECK(rnr_mods_set_drivers(&mods, 2, 0, 0));
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->pc == 0xf610);
+    cpu->pc = 0xf593;
+    CHECK(rnr_mods_set_drivers(&mods, 4, 0, 0));
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->pc == 0xf610);
+    cpu->pc = 0xf619;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->pc == 0xf61e && cpu->a == 0xa8);
+    cpu->pc = 0xfd35;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 15);
+    cpu->pc = 0xfd38;
+    cpu->x = 0xfe02;
+    cpu->y = 0xff07;
+    rnr_mods_before_step(&mods, &machine);
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->pc == 0xf5b2 && mods.trophy_requests == 1);
+    CHECK(cpu->p == (JS_P_Z | JS_P_M | JS_P_X) && cpu->x == 2 && cpu->y == 7);
+    return 0;
+}
+
+static int test_profiles(void) {
+    RnrMods mods = {0};
+    JSCPU *cpu = &machine.cpu;
+    uint8_t *r = machine.wram;
+    unsigned i;
+    memset(&machine, 0, sizeof(machine));
+    machine.rom = fake_rom;
+    machine.rom_size = sizeof(fake_rom);
+    cpu->p = JS_P_M | JS_P_X;
+    cpu->pbr = 0x81;
+    cpu->pc = 0xac96;
+    r[0xbff] = 2;
+    rnr_mods_before_step(&mods, &machine); /* password */
+    CHECK(!mods.career_requests);
+    r[0x31b] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.career_requests == 1);
+    cpu->pbr = 0x80;
+    cpu->pc = 0x80a2;
+    r[0x31c] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.race_requests);
+    r[0x31c] = 0;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.race_requests == 1);
+
+    CHECK(!rnr_mods_set_profile(NULL, 2, 0, 0, 0));
+    CHECK(!rnr_mods_set_profile(&mods, 1, 0, 0, 0));
+    CHECK(!rnr_mods_set_profile(&mods, 4, 0, 0, 0));
+    CHECK(rnr_mods_set_profile(&mods, 2, 6, 2, 0x1b6ffu));
+    CHECK(!rnr_mods_set_profile(&mods, 2, 15, 1, 0));
+    CHECK(!rnr_mods_set_profile(&mods, 2, -1, 1, 0));
+    CHECK(!rnr_mods_set_profile(&mods, 2, 0, 5, 0));
+    CHECK(!rnr_mods_set_profile(&mods, 2, 0, -2, 0));
+    CHECK(!rnr_mods_set_profile(&mods, 2, 0, 1, 0x20000u));
+    for (i = 8; i <= 14; i += 3)
+        CHECK(!rnr_mods_set_profile(&mods, 2, 0, 1, 7u << i));
+    CHECK(rnr_mods_set_profile(&mods, 3, 4, 0, 0));
+    CHECK(rnr_mods_set_profile(&mods, 3, 0, -1, 0));
+    CHECK(!mods.profile[1].enabled);
+    CHECK(rnr_mods_set_drivers(&mods, 4, 0, 0));
+    fake_rom[0x216c] = 8;
+    fake_rom[0x216d] = 7;
+    fake_rom[0xaf2e] = 13;
+    fake_rom[0xaf2c] = 22;
+    fake_rom[0x21b3] = 1;
+    fake_rom[0x21b8] = 2;
+    fake_rom[0x21bd] = 1;
+    fake_rom[0x21b1] = 3;
+    fake_rom[0x21b6] = 5;
+    fake_rom[0x21bb] = 0;
+    cpu->pc = 0x8a51;
+    cpu->x = 2;
+    r[0xe31] = 4;
+    r[0xe27] = r[0xe28] = 1;
+    r[0x255] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0xe31] == 4 && !r[0xe32] && !(cpu->p & JS_P_Z));
+    r[0x255] = 0;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0xe31] == 5 && r[0xe32] == 1 && (cpu->p & JS_P_Z));
+    CHECK(r[0x29e] == 6 && r[0x20e] == 13 && r[0x2a4] == 8 && r[0xdf4] == 2);
+    CHECK(r[0xdf8] == 3 && r[0xdfc] == 3 && r[0xe00] == 3 && r[0xe04] == 3);
+    CHECK(r[0xe35] == 1 && r[0xe39] == 2 && r[0xe3d] == 1);
+    CHECK(r[0xe75] == 7 && r[0xe79] == 14 && r[0xe8d] == 7);
+    cpu->p = JS_P_M | JS_P_X;
+    cpu->x = 3;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0xe31] == 5 && r[0xe32] == 1 && !(cpu->p & JS_P_Z));
+    CHECK(rnr_mods_set_profile(&mods, 3, 4, 0, 0x0d39u));
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0xe31] == 6 && r[0xe32] == 2 && (cpu->p & JS_P_Z));
+    CHECK(r[0x29f] == 4 && r[0x20f] == 22 && r[0x2a5] == 7 && r[0xdf5] == 0);
+    CHECK(r[0xdf9] == 1 && r[0xdfd] == 2 && r[0xe01] == 3 && !r[0xe05]);
+    CHECK(r[0xe7e] == 6 && r[0xe86] == 2 && r[0xe8a] == 1);
+    CHECK(r[0xe27] == 1 && r[0xe28] == 1);
+
+    cpu->pc = 0xaf4c;
+    r[0x328] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    cpu->pc = 0xdfc7;
+    cpu->a = 0xff02;
+    machine.scheduler.nmi_pending = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.bonus[0] && !mods.bonus[1]);
+    machine.scheduler.nmi_pending = 0;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.bonus[0] == 1000 && !mods.bonus[1]);
+    cpu->pc = 0xb695;
+    cpu->x = 3;
+    r[0xc44] = 15;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.bonus[1]);
+    r[0xc44] = 16;
+    rnr_mods_before_step(&mods, &machine);
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.bonus[1] == 5000 && r[0xef8] == 1);
+    cpu->pbr = 0x81;
+    cpu->pc = 0x80ca;
+    cpu->p = JS_P_M;
+    cpu->a = 3;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.bonus[1] == 6000);
+    r[0x328] = 3;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.bonus[1] == 6000);
+    /* A profile change after the race must not swap the podium driver. */
+    CHECK(rnr_mods_set_profile(&mods, 2, 1, 0, 0));
+    cpu->p = 0;
+    cpu->pc = 0xfc27;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 0x82);
+    cpu->pc = 0xfc6f;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 0x43);
+    cpu->pc = 0xfc94;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 0x4a);
+    cpu->pc = 0xd883;
+    cpu->p = JS_P_M | JS_P_X;
+    cpu->y = 1;
+    r[0x2a8] = 23;
+    r[0x2a9] = 28;
+    CHECK(rnr_mods_set_points(&mods, 28, 28));
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->y == 1);
+    CHECK(rnr_mods_set_points(&mods, 29, 29));
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->y == 6);
+    CHECK(rnr_mods_set_points(&mods, 29, 30));
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->y == 4);
+    r[0x20f] = 25; /* CPU voice, never substitute a stale human hero. */
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->y == 6);
+    return 0;
+}
+
+static int test_drivers(void) {
+    static const uint16_t excluded[] = {0x255, 0x31c, 0xf0e, 0x33b, 0xe25, 0xe26};
+    static const uint16_t human[] = {0xaf63, 0xaf73, 0x9083, 0xb3bb, 0xb501};
+    RnrMods mods = {0};
+    JSCPU *cpu = &machine.cpu;
+    uint8_t *r = machine.wram;
+    unsigned i;
+    cpu->pbr = 0x80;
+    cpu->p = JS_P_M | JS_P_X;
+    cpu->pc = 0xaf4c;
+    r[0xbff] = 2;
+    r[0xe27] = r[0xe28] = 1;
+    r[0xe35] = r[0xe36] = 1;
+    r[0xe39] = r[0xe3a] = 2;
+    r[0xe3d] = r[0xe3e] = 1;
+    CHECK(!rnr_mods_race_active(&mods, &machine));
+    CHECK(!rnr_mods_set_drivers(NULL, 4, 1, 2));
+    CHECK(rnr_mods_set_drivers(&mods, 4, 0x8000, 0x4000));
+    CHECK(!rnr_mods_set_drivers(&mods, 1, 0, 0));
+    CHECK(!rnr_mods_set_drivers(&mods, 5, 0, 0));
+    CHECK(mods.seats == 4 && mods.pad[0] == 0x8000 && mods.pad[1] == 0x4000);
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.driving && !mods.pressed[0] && !mods.pressed[1]);
+    r[0x328] = 1;
+    r[0xbff] = 1;
+    CHECK(!rnr_mods_race_active(&mods, &machine));
+    r[0xbff] = 2;
+    for (i = 0; i < sizeof(excluded) / sizeof(*excluded); ++i) {
+        r[excluded[i]] = 1;
+        CHECK(!rnr_mods_race_active(&mods, &machine));
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(!mods.driving && !r[0xe97] && !r[0xe98]);
+        r[excluded[i]] = 0;
+    }
+    CHECK(rnr_mods_race_active(&mods, &machine));
+    CHECK(rnr_mods_set_drivers(&mods, 3, 0xbf8f, 0xffff));
+    CHECK(mods.pad[0] == 0x8080 && !mods.pad[1]);
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.driving == 3 && r[0xe27] == 1 && r[0xe28] == 1);
+    CHECK(r[0xe97] == 1 && r[0xe9b] == 2 && r[0xeaf] == 1);
+    CHECK(!r[0xe98] && !r[0xe9c] && !r[0xeb0]);
+    r[0xe97] = 0;
+    for (i = 0; i < sizeof(human) / sizeof(*human); ++i) {
+        unsigned c;
+        cpu->pc = human[i];
+        for (c = 0; c < 4; ++c) {
+            cpu->x = (uint16_t)c;
+            cpu->p = JS_P_M | JS_P_X | JS_P_C;
+            rnr_mods_before_step(&mods, &machine);
+            CHECK(cpu->p == (JS_P_M | JS_P_X | JS_P_C | (c == 2 ? JS_P_Z : 0)));
+        }
+    }
+    cpu->pc = 0xaf4c;
+    rnr_mods_release_drivers(&mods);
+    CHECK(rnr_mods_set_drivers(&mods, 4, 0x8100, 0x8220));
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.driving == 4 && !r[0xe97] && r[0xe98] == 1);
+    cpu->pc = 0xafc9;
+    cpu->x = 3;
+    cpu->a = 0xaa00;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 0xaa82 && cpu->y == 0x20);
+    cpu->x = 2;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 0xaa81 && !cpu->y);
+
+    /* Include a tap that starts and ends between two race updates. */
+    rnr_mods_release_drivers(&mods);
+    CHECK(rnr_mods_set_drivers(&mods, 4, 0x4000, 0x40));
+    CHECK(rnr_mods_set_drivers(&mods, 4, 0, 0));
+    cpu->pc = 0xb029;
+    machine.scheduler.nmi_pending = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 0xaa81 && !cpu->y);
+    machine.scheduler.nmi_pending = 0;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 0xaa40 && !cpu->y);
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 0xaa00 && !cpu->y);
+    cpu->x = 3;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 0xaa00 && cpu->y == 0x40);
+    CHECK(rnr_mods_set_drivers(&mods, 4, 0x4000, 0x80));
+    rnr_mods_release_drivers(&mods);
+    CHECK(!mods.pad[0] && !mods.pad[1] && !mods.pressed[0] && !mods.pressed[1]);
+
+    /* The speed option follows a human seat, including a mid-race swap. */
+    CHECK(rnr_mods_set(&mods, 0, 75));
+    cpu->pc = 0xa01d;
+    cpu->a = r[0xbd4] = 40;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0xbd4] == 30);
+    /* P1/P2/P3 are done. Wait only while P4 has a human driver. */
+    cpu->pc = 0x9aa7;
+    cpu->p |= JS_P_Z;
+    r[0xef4] = 2;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!(cpu->p & JS_P_Z));
+    CHECK(rnr_mods_set_drivers(&mods, 3, 0, 0));
+    cpu->pc = 0xaf4c;
+    rnr_mods_before_step(&mods, &machine);
+    cpu->pc = 0x9aa7;
+    cpu->p |= JS_P_Z;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->p & JS_P_Z);
+    cpu->pc = 0xa01d;
+    cpu->a = r[0xbd4] = 40;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0xbd4] == 40);
+    CHECK(rnr_mods_set_drivers(&mods, 2, 0xffff, 0xffff));
+    cpu->pc = 0xaf4c;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.driving && !mods.seats && !mods.pad[0] && !mods.pad[1]);
+    CHECK(r[0xe27] == 1 && r[0xe28] == 1);
+    return 0;
+}
+
+int main(void) {
+    RnrMods mods = {0};
+    uint8_t *ram = machine.wram;
+    machine.rom = fake_rom;
+    machine.rom_size = sizeof(fake_rom);
+    machine.cpu.pbr = 0x80;
+    machine.cpu.p = JS_P_M | JS_P_X;
+    machine.cpu.pc = 0x80b3;
+    ram[0xbff] = 2;
+    ram[0x299] = 1;
+    ram[0x29b] = 7;
+    fake_rom[0x2a5] = 8;
+    fake_rom[0x2aa + 9] = 6;
+    ram[0x13bf] = 7;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(ram[0x13bf] == 7);
+    CHECK(rnr_mods_set(&mods, 2, 75));
+    CHECK(!rnr_mods_set(&mods, 5, 110));
+    CHECK(!rnr_mods_set(&mods, -1, 100));
+    CHECK(!rnr_mods_set(&mods, 1, 120));
+    CHECK(mods.circuit == 2 && mods.speed_percent == 75);
+    ram[0xbff] = 0;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(ram[0x13bf] == 7);
+    ram[0xbff] = 2;
+    ram[0x31c] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(ram[0x13bf] == 7);
+    ram[0x31c] = 0;
+    ram[0x255] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(ram[0x13bf] == 7);
+    ram[0x255] = 0;
+    machine.cpu.pbr = 0x81;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(ram[0x13bf] == 7);
+    machine.cpu.pbr = 0x80;
+    ram[0x299] = 6;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(ram[0x13bf] == 7);
+    ram[0x299] = 1;
+    fake_rom[0x2aa + 9] = 37;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(ram[0x13bf] == 7);
+    fake_rom[0x2aa + 9] = 6;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(ram[0x13bf] == 6 && ram[0x29b] == 7);
+
+    machine.cpu.pc = 0xa01d;
+    machine.cpu.a = 0x1128;
+    machine.cpu.x = 1;
+    ram[0xbd4] = 40;
+    ram[0xe26] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(ram[0xbd4] == 40);
+    ram[0xe26] = 0;
+    ram[0xbff] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(ram[0xbd4] == 40);
+    ram[0xbff] = 2;
+    ram[0x31c] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(ram[0xbd4] == 40);
+    ram[0x31c] = 0;
+    machine.cpu.x = 0;
+    rnr_mods_before_step(&mods, &machine);
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(ram[0xbd4] == 30 && machine.cpu.a == 0x1128);
+    CHECK(rnr_mods_set(&mods, 0, 110));
+    ram[0xbd4] = 40;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(ram[0xbd4] == 44);
+    machine.cpu.a = 47;
+    ram[0xbd4] = 47;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(ram[0xbd4] == 48);
+    CHECK(rnr_mods_set(&mods, 0, 100));
+    ram[0xbd4] = 47;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(ram[0xbd4] == 47);
+    CHECK(test_drivers() == 0);
+    CHECK(test_menu_turns() == 0);
+    CHECK(test_profiles() == 0);
+    CHECK(test_roster() == 0);
+    CHECK(test_hero_card() == 0);
+    return test_qualification();
+}

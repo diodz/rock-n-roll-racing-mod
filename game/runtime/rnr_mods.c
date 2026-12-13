@@ -1,0 +1,482 @@
+#include "rnr_mods.h"
+#include "rnr_roster.h"
+#include <string.h>
+
+int rnr_mods_set(RnrMods *mods, int circuit, int speed_percent) {
+    if (!mods || circuit < 0 || circuit > 4 ||
+        (speed_percent != 75 && speed_percent != 100 && speed_percent != 110))
+        return 0;
+    mods->circuit = (uint8_t)circuit;
+    mods->speed_percent = (uint8_t)(speed_percent == 100 ? 0 : speed_percent);
+    return 1;
+}
+
+static uint16_t driver_mask(uint16_t mask) {
+    /* Ignore Start/Select. The pause menu only has room for two players. */
+    mask &= 0xcff0u;
+    if ((mask & 0x0300u) == 0x0300u) mask &= 0xfcffu;
+    if ((mask & 0x0c00u) == 0x0c00u) mask &= 0xf3ffu;
+    return mask;
+}
+
+int rnr_mods_set_drivers(RnrMods *mods, int seats, uint16_t p3, uint16_t p4) {
+    unsigned i;
+    if (!mods || seats < 2 || seats > 4) return 0;
+    mods->seats = (uint8_t)(seats == 2 ? 0 : seats);
+    for (i = 0; i < 2; ++i) {
+        uint16_t next = i + 2u < mods->seats ? driver_mask(i ? p4 : p3) : 0;
+        /* A race tick spans several video frames. Keep taps until the game
+           consumes them, just like the SNES edge accumulators at $034D. */
+        if (i + 2u < mods->seats)
+            mods->pressed[i] |= (uint16_t)(next & ~mods->pad[i]);
+        else
+            mods->pressed[i] = 0;
+        mods->pad[i] = next;
+    }
+    return 1;
+}
+
+int rnr_mods_set_profile(RnrMods *mods, int car_index, int hero, int model,
+                         unsigned upgrades) {
+    RnrDriverProfile *profile;
+    unsigned i;
+    if (!mods || car_index < 2 || car_index > 3 || model < -1 || model > 4) return 0;
+    profile = &mods->profile[car_index - 2];
+    if (model == -1) {
+        profile->enabled = 0;
+        return 1;
+    }
+    if (hero < 0 || hero >= RNR_ROSTER || upgrades > 0x1ffffu) return 0;
+    for (i = 8; i <= 14; i += 3)
+        if (((upgrades >> i) & 7u) == 7u) return 0;
+    profile->enabled = 1;
+    profile->hero = (uint8_t)hero;
+    profile->model = (uint8_t)model;
+    profile->upgrades = upgrades;
+    return 1;
+}
+
+static int two_player_career(const uint8_t *r) {
+    return r[0x0bff] == 2 && !r[0x0255] && !r[0x031c] && !r[0x0f0e] && !r[0x033b];
+}
+
+/* The career UI operates on two profiles. Save P2 after its last store,
+   lend that slot to each extra driver in turn, then restore P2 before
+   the password generator, race setup or scoring code can see the slot.
+   No third index is passed to a two-entry game table. */
+static const uint16_t menu_fields[] = {
+    0x29d,0x213,0x2a1,0x2a3, /* hero, announcer, vehicle and paint */
+    0xdf7,0xdfb,0xdff,0xe03, /* parts */
+    0xe34,0xe38,0xe3c,       /* equipment */
+    0xe70,0xe74,0xe78,0xe7c,0xe80,0xe84,0xe88,0xe8c,
+    0xe0a,0xe0b,0xe0c,0xe0d, /* packed BCD balance */
+    0x2a9,0x2ae,0x2af        /* division and career points */
+};
+
+static int taken(const RnrMenus *u, unsigned field, uint8_t value) {
+    unsigned i;
+    for (i = 1; i < u->turn; ++i)
+        if (u->bank[i-1][field] == value) return 1;
+    return 0;
+}
+
+static void next_menu(RnrMenus *u, JSV10_2Machine *m, unsigned phase, uint16_t again) {
+    uint8_t *r = m->wram;
+    unsigned i, next = u->turn ? u->turn + 1u : 2u;
+    unsigned out = u->turn ? u->turn - 1u : 0;
+    if (u->phase != phase || r[0x33c] != 1) return;
+    for (i = 0; i < sizeof(menu_fields)/sizeof(menu_fields[0]); ++i)
+        u->bank[out][i] = r[menu_fields[i]];
+    if (phase == 1 && !u->turn)
+        for (i = 1; i < u->count - 1u; ++i)
+            memcpy(u->bank[i], u->bank[0], sizeof(u->bank[0]));
+    if (next < u->count) {
+        u->turn = (uint8_t)next;
+        /* Use a free showroom color, including P1/P2's custom choices. */
+        if (phase == 2) {
+            static const uint8_t paints[] = {5, 3, 2, 4, 0};
+            for (i = 0; i < sizeof(paints); ++i) {
+                if (paints[i] != r[0x2a2] && !taken(u, 3, paints[i])) {
+                    u->bank[next-1][3] = paints[i];
+                    break;
+                }
+            }
+        }
+        m->cpu.pc = again; /* repeat the JSR, with its original stack depth */
+    } else {
+        u->turn = 0;
+        u->phase = phase == 3 ? 0 : (uint8_t)(phase + 1);
+        next = 1;
+    }
+    for (i = 0; i < sizeof(menu_fields)/sizeof(menu_fields[0]); ++i)
+        r[menu_fields[i]] = u->bank[next-1][i];
+    ++u->revision;
+}
+
+static void menu_step(RnrMenus *u, JSV10_2Machine *m) {
+    uint8_t *r = m->wram;
+    JSCPU *cpu = &m->cpu;
+    unsigned i;
+    if (u->count < 3 || u->count > 4 || u->turn >= u->count || u->turn == 1 ||
+        !two_player_career(r)) return;
+    switch (cpu->pc) {
+    case 0xacc2: next_menu(u, m, 1, 0xacb3); return;
+    case 0xace1: next_menu(u, m, 2, 0xacd7); return;
+    case 0xace4: u->phase = 3; return;
+    case 0xad03: next_menu(u, m, 3, 0xacf6); return;
+    case 0x8eae: /* the dealer already checks the other native driver's paint */
+        for (i = 1; i < u->count; ++i) {
+            if (i == (u->turn ? u->turn : 1u)) continue;
+            if (u->bank[i-1][2] < 5 && u->bank[i-1][3] == r[0x88]) cpu->p |= JS_P_Z;
+        }
+        return;
+    }
+    if (!u->turn) return;
+    switch (cpu->pc) {
+    case 0xa5a0: case 0x8d91: case 0xb190: /* PLAYER n */
+        cpu->a = (uint16_t)(0x31 + u->turn);
+        break;
+    case 0xdea2: /* division screen's second score label */
+        if (r[4] == 0xd5 && r[5] == 0xea && cpu->a == 0x32)
+            cpu->a = (uint16_t)(0x31 + u->turn);
+        break;
+    case 0xa61f: case 0x8cdf: case 0xaf6e:
+        cpu->pc += 3; /* skip the transient, baked-in PLAYER 2 sprite */
+        break;
+    case 0xa5ec:
+        for (i=0; i<6; ++i)
+            if (i != r[0x29c] && !taken(u, 0, (uint8_t)i)) break;
+        cpu->a = (uint16_t)i;
+        break;
+    case 0xa902: case 0xa94d: /* keep the native skip-taken-hero behavior */
+        if (taken(u, 0, (uint8_t)cpu->a)) cpu->p |= JS_P_Z;
+        break;
+    }
+}
+
+int rnr_mods_set_points(RnrMods *mods, int p3, int p4) {
+    /* The longest division has 14 races at four points per win. */
+    if (!mods || p3 < 0 || p3 > 56 || p4 < 0 || p4 > 56) return 0;
+    mods->points[0] = (uint8_t)p3;
+    mods->points[1] = (uint8_t)p4;
+    return 1;
+}
+
+/* Do not award a trophy to a driver left over from an earlier grid. */
+static int has_race_hero(const JSV10_2Machine *m, unsigned car) {
+    unsigned hero = m->wram[0x029cu + car];
+    return hero < RNR_ROSTER && m->rom && m->rom_size == JSV10_2_ROM_SIZE &&
+           m->wram[0x020cu + car] == rnr_voice(m, hero);
+}
+
+static void career_step(RnrMods *mods, JSV10_2Machine *m) {
+    const uint8_t *r = m->wram;
+    uint8_t target = r[0x02ab];
+    /* A loaned P2 slot must not obscure P2's qualification or trophy. */
+    unsigned second = mods->menus.turn ? mods->menus.bank[0][23] : r[0x02a9];
+    if (rnr_roster_career(r)) {
+        /* The generated code cannot run the planet flyover interrupt.
+           Retain the same path after either driver advances alone. */
+        if (!r[0x029a] && r[0x0299] < RNR_PLANETS) {
+            if (m->cpu.pc == 0xcf6d) m->cpu.pc = 0xcf69;
+            if (m->cpu.pc == 0xd899 && r[0x026f] < RNR_ROSTER) {
+                m->wram[0x0356] = 0;
+                m->cpu.pc = 0xd8a3;
+            }
+        }
+    }
+    if (!two_player_career(r)) return;
+    switch (m->cpu.pc) {
+    case 0xac96: /* After player count and difficulty, before the driver menu. */
+        if (r[0x031b] == 1) {
+            ++mods->career_requests;
+            mods->points[0] = mods->points[1] = 0;
+        }
+        break;
+    case 0xc913: /* Replay division. */
+    case 0xc96b: /* Advance division. */
+        /* The game has just cleared both original scores in either case. */
+        ++mods->division_resets;
+        mods->points[0] = mods->points[1] = 0;
+        break;
+    case 0xd883: {
+        /* STY $026F selects the ending hero before the final division's
+           scores reset. As with P1 and P2, the earlier seat wins ties. */
+        unsigned car;
+        unsigned best = r[0x02a8] > second ? r[0x02a8] : second;
+        if (mods->menus.turn) m->cpu.y = second > r[0x02a8] ? mods->menus.bank[0][0] : r[0x29c];
+        for (car = 2; car < mods->seats; ++car) {
+            if (mods->points[car - 2] > best && has_race_hero(m, car)) {
+                best = mods->points[car - 2];
+                m->cpu.y = r[0x029cu + car];
+            }
+        }
+        break;
+    }
+    case 0xc690: case 0xc6f5: /* Manual advance and its requirements screen. */
+    case 0xc8d2:              /* Automatic review after the last race. */
+    case 0xc99f: case 0xc9a7: /* Skip the solo continuation prompt. */
+    case 0xc94d: case 0xc95d: /* Retain both original drivers. */
+        /* Each branch immediately follows CMP $02AB. Grant the same
+           qualifying carry to all drivers without changing any score. */
+        if (mods->seats >= 3 && target &&
+            (r[0x02a8] >= target || second >= target ||
+             mods->points[0] >= target || (mods->seats == 4 && mods->points[1] >= target)))
+            m->cpu.p |= JS_P_C;
+        break;
+    }
+}
+
+static void trophy_step(RnrMods *mods, JSV10_2Machine *m) {
+    const uint8_t *r = m->wram;
+    JSCPU *cpu = &m->cpu;
+    if (!rnr_roster_career(r) || r[0x0299] != RNR_PLANETS || r[0x026f] >= RNR_ROSTER) return;
+    rnr_roster_trophy(m);
+    if (cpu->p & (JS_P_M | JS_P_X)) return;
+    /* Use the game's Hall of Heroes scene for all career difficulties.
+       It reads the winning hero at $026F. Avoid the interplanetary montage
+       and its missing window IRQ, and the unsupported warm audio reset. */
+    switch (cpu->pc) {
+    case 0xf593: cpu->pc = 0xf610; break; /* load trophy and hero graphics */
+    case 0xf619:
+        cpu->a = 0xa8; /* Hall of Heroes caption */
+        cpu->pc = 0xf61e;
+        break;
+    case 0xfd35: cpu->a = 15; break; /* allow the caption to reach the screen */
+    case 0xfd38:
+        ++mods->trophy_requests;
+        cpu->p |= JS_P_M | JS_P_X;
+        cpu->x &= 0xffu;
+        cpu->y &= 0xffu;
+        cpu->pc = 0xf5b2; /* native end loop, with interrupts still enabled */
+        break;
+    }
+}
+
+static void init_profile(const RnrMods *mods, JSV10_2Machine *m) {
+    uint8_t *r = m->wram;
+    unsigned car = m->cpu.x;
+    const RnrDriverProfile *p;
+    unsigned i;
+    if (car < 2 || car >= mods->seats || !two_player_career(r) ||
+        r[0x0e25] || r[0x0e26] || r[0x0e25u + car] != 1 ||
+        r[0x0e31] != car + 2u || r[0x0e32] != car - 2u ||
+        !m->rom || m->rom_size != JSV10_2_ROM_SIZE) return;
+    p = &mods->profile[car - 2];
+    if (!p->enabled) return;
+
+    /* Use the chosen paint and advance the two opponent counters exactly
+       as the ordinary $80:8A68 setup does, even if only P3 is customized. */
+    r[0x02a2u + car] = car < mods->menus.count ? mods->menus.bank[car-1][3] :
+                         m->rom[0x2168u + r[0x0e31]];
+    ++r[0x0e31];
+    ++r[0x0e32];
+    r[0x029cu + car] = p->hero;
+    r[0x020cu + car] = rnr_voice(m, p->hero);
+    r[0x0df2u + car] = p->model;
+    for (i = 0; i < 4; ++i)
+        r[0x0df6u + 4u * i + car] = (uint8_t)((p->upgrades >> (2u * i)) & 3u);
+
+    /* The game's model table chooses the three equipped types. $81:8054
+       doubles type 2 charges for P1/P2 only, so account for it here. */
+    for (i = 0; i < 3; ++i) {
+        unsigned id = m->rom[0x21b1u + 5u * i + p->model];
+        unsigned type = id + (i == 2 ? 6u : 0u);
+        unsigned count = 1u + ((p->upgrades >> (8u + 3u * i)) & 7u);
+        if (type >= 8u) continue;
+        r[0x0e33u + 4u * i + car] = (uint8_t)id;
+        r[0x0e6fu + 4u * type + car] = (uint8_t)(type == 2u ? 2u * count : count);
+    }
+
+    /* Take the existing human setup branch at $80:8A51. $80:8ACE sets
+       health, $92:E593 computes vehicle performance, and $81:ABBC applies
+       hero bonuses. The original palette and sprite loaders use the model. */
+    m->cpu.p |= JS_P_Z;
+}
+
+void rnr_mods_release_drivers(RnrMods *mods) {
+    if (!mods) return;
+    mods->pad[0] = mods->pad[1] = 0;
+    mods->pressed[0] = mods->pressed[1] = 0;
+}
+
+int rnr_mods_race_active(const RnrMods *mods, const JSV10_2Machine *m) {
+    const uint8_t *r;
+    if (!mods || !m) return 0;
+    r = m->wram;
+    /* $80:BA3D enters the race loop and $80:BD15 leaves it. Reject single
+       player, demos, recorded input, VS and the solo second-player mode. */
+    return r[0x0328] == 1 && two_player_career(r) && !r[0x0e25] && !r[0x0e26];
+}
+
+static void equip_driver(uint8_t *ram, unsigned car) {
+    /* On Rookie the two CPU cars start with zero uses. Match an unupgraded
+       human's allowance. $81:8054 doubles type 2 for P1/P2 only, so store
+       that capacity directly for P3/P4. Never refill on a seat toggle. */
+    unsigned i;
+    for (i = 0; i < 3; ++i) {
+        unsigned type = ram[0x0e33u + 4u * i + car] + (i == 2u ? 6u : 0u);
+        unsigned slot = 4u * type + car;
+        if (type >= 8u || ram[0x0e6fu + slot]) continue;
+        ram[0x0e6fu + slot] = (uint8_t)(type == 2u ? 2u : 1u);
+        if (!ram[0x0e91u + slot]) ram[0x0e91u + slot] = ram[0x0e6fu + slot];
+    }
+}
+
+static void add_bonus(RnrMods *mods, const JSV10_2Machine *m) {
+    unsigned car = m->cpu.a & 0xffu;
+    /* Both the pickup and knockout routines have the credited driver in A
+       immediately before skipping the two non-career wallets. */
+    if (car >= 2u && car < mods->driving && rnr_mods_race_active(mods, m))
+        mods->bonus[car - 2u] += 1000u;
+}
+
+static void lap_bonus(RnrMods *mods, uint8_t *r, unsigned car) {
+    unsigned other;
+    /* $80:B695 skips opponents. Match its 8-bit checkpoint difference and
+       per-car once-only flag, without indexing past the two SNES wallets. */
+    if (r[0x0ef5u + car]) return;
+    for (other = 0; other < 4; ++other) {
+        uint8_t lead = (uint8_t)(r[0x0c41u + car] - r[0x0c41u + other]);
+        if (lead >= 16u && lead < 128u) {
+            r[0x0ef5u + car] = 1;
+            mods->bonus[car - 2u] += 5000u;
+            break;
+        }
+    }
+}
+
+static void driver_step(RnrMods *mods, JSV10_2Machine *m) {
+    JSCPU *cpu = &m->cpu;
+    uint8_t *ram = m->wram;
+    unsigned car = cpu->x;
+    uint16_t mask;
+    if (cpu->pc == 0xaf4cu) {
+        /* This routine also runs once during setup, before $0328 becomes 1.
+           Discard menu taps and leave all setup and car selection unchanged. */
+        if (!rnr_mods_race_active(mods, m)) {
+            mods->driving = 0;
+            mods->pressed[0] = mods->pressed[1] = 0;
+            return;
+        }
+        if (!ram[0x0bfe]) {
+            for (car = 2; car < mods->seats; ++car) equip_driver(ram, car);
+            mods->driving = mods->seats;
+        }
+        return;
+    }
+    if (!mods->driving || !rnr_mods_race_active(mods, m)) return;
+    if (cpu->pc == 0xbc98u) {
+        /* Return from the native pause screen. Mirror P1/P2 tap clearing. */
+        mods->pressed[0] = mods->pressed[1] = 0;
+        return;
+    }
+    if (cpu->pc == 0x9aa7u) {
+        /* BNE after the original OR of P1/P2 laps remaining. Keep waiting
+           while an extra human still has a lap left. Dropping a seat at
+           the next dispatch hands the car back to the original AI. */
+        if (ram[0x0ef3] || (mods->driving == 4u && ram[0x0ef4]))
+            cpu->p &= (uint8_t)~JS_P_Z;
+        return;
+    }
+    if (car < 2 || car >= mods->driving) return;
+    switch (cpu->pc) {
+    case 0xf973: case 0xf9ba: case 0xfb88:
+        /* Admit the extra human seats to the stock SFX and name queues.
+           The native mute, busy and single-view checks still apply. */
+        if (!ram[0x32e]) cpu->p &= (uint8_t)~JS_P_C;
+        break;
+    case 0xb695:
+        lap_bonus(mods, ram, car);
+        break;
+    case 0xaf63: /* human control */
+    case 0xaf73: /* use the third pad path also for P4, never consume P1 */
+    case 0x9083: /* human steering */
+    case 0xb3bb: /* skip automatic actions */
+    case 0xb501:
+        /* The original BEQ already has a human path. Leave the CPU flags
+           in WRAM intact so the navigation state stays ready for handoff. */
+        cpu->p |= JS_P_Z;
+        break;
+    case 0xafc9: /* held input */
+    case 0xb029: /* new presses */
+        mask = mods->pad[car - 2];
+        if (cpu->pc == 0xb029u) {
+            mask = mods->pressed[car - 2];
+            mods->pressed[car - 2] = 0;
+        }
+        /* Both original handlers take the high byte in A and low in Y.
+           They handle braking, steering, shoulder turns and all actions. */
+        cpu->a = (uint16_t)((cpu->a & 0xff00u) | (mask >> 8));
+        cpu->y = mask & 0xffu;
+        break;
+    }
+}
+
+void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
+    uint8_t *ram = m->wram;
+    unsigned players = ram[0x0bff];
+    unsigned width = m->cpu.p & (JS_P_M | JS_P_X);
+    /* js_v10_2_step services interrupts before executing an instruction.
+       Count events and consume presses only when the instruction runs. */
+    if (m->cpu.e || m->scheduler.nmi_pending || m->scheduler.nmi_signal ||
+        (m->scheduler.irq_source && !(m->cpu.p & JS_P_I))) return;
+    if (m->cpu.pbr == 0x9fu) {
+        trophy_step(mods, m);
+        return;
+    }
+    if (m->cpu.pbr == 0x81u) {
+        if (mods->menus.count) menu_step(&mods->menus, m);
+        if ((m->cpu.pc >= 0xa801 && m->cpu.pc <= 0xbfea) || m->cpu.pc == 0xdeaf)
+            rnr_roster_menu(mods, m);
+        if (width == (JS_P_M | JS_P_X)) {
+            career_step(mods, m);
+        } else if (m->cpu.pc == 0x80cau && width == JS_P_M) {
+            add_bonus(mods, m);
+        } else if (width == 0) {
+            rnr_roster_podium(m);
+        }
+        return;
+    }
+    if (m->cpu.pbr != 0x80u || width != (JS_P_M | JS_P_X)) return;
+    if (m->cpu.pc != 0x80b3u && m->cpu.pc != 0xa01du) {
+        if (m->cpu.pc == 0x80a2u) {
+            if (two_player_career(ram)) ++mods->race_requests;
+        } else if (m->cpu.pc == 0x8a51u || m->cpu.pc == 0x8a82u) {
+            rnr_roster_grid(mods, m);
+            if (m->cpu.pc == 0x8a51u) init_profile(mods, m);
+        } else if (m->cpu.pc == 0xdfc7u) {
+            add_bonus(mods, m);
+        } else {
+            driver_step(mods, m);
+        }
+        return;
+    }
+    if (!players || players > 2u || ram[0x0255] || ram[0x031c]) return;
+
+    if (m->cpu.pc == 0x80b3u && mods->circuit) {
+        /* The normal $80:80A2 path has just selected the next course. Read
+           the same planet-relative tables but leave career progress alone. */
+        unsigned planet = ram[0x0299];
+        unsigned index;
+        uint8_t course;
+        if (planet >= 6u || !m->rom || m->rom_size != JSV10_2_ROM_SIZE) return;
+        index = m->rom[0x02a4u + planet] + mods->circuit - 1u;
+        if (index >= 72u) return;
+        course = m->rom[0x02aau + index];
+        if (course >= 1u && course <= 36u) ram[0x13bf] = course;
+    } else if (m->cpu.pc == 0xa01du && mods->speed_percent) {
+        /* $80:A01A just stored the per-update limit in $0BD4. Use its
+           original accumulator value so an interrupted RTS cannot compound
+           the adjustment. Boost and other later game effects remain live. */
+        unsigned car = m->cpu.x;
+        unsigned limit = m->cpu.a & 0xffu;
+        unsigned adjusted;
+        int extra = car >= 2 && car < mods->driving && rnr_mods_race_active(mods, m);
+        if ((!extra && (car >= players || ram[0x0e25u + car])) ||
+            ram[0x0bd4] != limit || !limit || limit > 48u)
+            return;
+        adjusted = (limit * mods->speed_percent + 50u) / 100u;
+        ram[0x0bd4] = (uint8_t)(adjusted > 48u ? 48u : adjusted);
+    }
+}

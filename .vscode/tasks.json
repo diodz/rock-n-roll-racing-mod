@@ -1,0 +1,12 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {"label": "RNR: Doctor", "type": "process", "command": "python", "args": ["scripts/dev.py", "doctor"], "options": {"cwd": "${workspaceFolder}"}, "problemMatcher": []},
+    {"label": "RNR: Build", "type": "process", "command": "python", "args": ["scripts/dev.py", "build"], "options": {"cwd": "${workspaceFolder}"}, "group": {"kind": "build", "isDefault": true}, "problemMatcher": "$msCompile"},
+    {"label": "RNR: Test", "type": "process", "command": "python", "args": ["scripts/dev.py", "test"], "options": {"cwd": "${workspaceFolder}"}, "group": "test", "problemMatcher": "$msCompile"},
+    {"label": "RNR: Run", "type": "process", "command": "python", "args": ["scripts/dev.py", "run"], "options": {"cwd": "${workspaceFolder}"}, "problemMatcher": []},
+    {"label": "RNR: Build WebAssembly", "type": "process", "command": "python", "args": ["scripts/web.py", "build"], "options": {"cwd": "${workspaceFolder}"}, "group": "build", "problemMatcher": []},
+    {"label": "RNR: Test WebAssembly", "type": "process", "command": "python", "args": ["scripts/web.py", "test"], "options": {"cwd": "${workspaceFolder}"}, "group": "test", "problemMatcher": []},
+    {"label": "RNR: Play in browser", "type": "process", "command": "python", "args": ["scripts/web.py", "run"], "options": {"cwd": "${workspaceFolder}"}, "problemMatcher": []}
+  ]
+}

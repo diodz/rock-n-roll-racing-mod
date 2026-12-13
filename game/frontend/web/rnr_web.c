@@ -1,0 +1,101 @@
+#include <emscripten/emscripten.h>
+#include "rnr_app_core.h"
+
+/* Private web build. The compiler places the verified local import in a
+   WebAssembly data segment. No file system access is needed at runtime. */
+static const uint8_t cartridge[] = {
+#embed "../../../.local/rom/Rock n' Roll Racing (USA).sfc"
+};
+_Static_assert(sizeof(cartridge) == RNR_RECOMP_ROM_SIZE, "Expected the imported USA cartridge");
+static RockNRollRacingRecomp *game;
+static char error[512];
+static int16_t samples[8192 * RNR_RECOMP_AUDIO_CHANNELS];
+
+EMSCRIPTEN_KEEPALIVE const char *rnr_error(void) {
+    return error[0] ? error : rnr_recomp_last_error(game);
+}
+/* On success the host worker also uses this view to decode showroom art. */
+EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_boot(void) {
+    if (game) rnr_recomp_destroy(game);
+    game = NULL;
+    error[0] = 0;
+    if (!rnr_recomp_create(&game, cartridge, sizeof(cartridge), error, sizeof(error)))
+        return NULL;
+    return cartridge;
+}
+EMSCRIPTEN_KEEPALIVE int rnr_reset(void) {
+    error[0] = 0;
+    rnr_recomp_release_drivers(game);
+    return rnr_recomp_reset(game, error, sizeof(error));
+}
+EMSCRIPTEN_KEEPALIVE int rnr_step(uint16_t p1, uint16_t p2) {
+    error[0] = 0;
+    return rnr_recomp_advance_two_player(game, p1, p2, 1, NULL);
+}
+EMSCRIPTEN_KEEPALIVE int rnr_mods(int circuit, int speed_percent) {
+    return rnr_recomp_set_mods(game, circuit, speed_percent);
+}
+EMSCRIPTEN_KEEPALIVE int rnr_drivers(int seats, uint16_t p3, uint16_t p4) {
+    return rnr_recomp_drivers(game, seats, p3, p4);
+}
+EMSCRIPTEN_KEEPALIVE void rnr_release(void) {
+    rnr_recomp_release_drivers(game);
+}
+EMSCRIPTEN_KEEPALIVE int rnr_profile(int car, int hero, int model, unsigned upgrades) {
+    return rnr_recomp_profile(game, car, hero, model, upgrades);
+}
+EMSCRIPTEN_KEEPALIVE uint32_t rnr_event(unsigned event) {
+    return rnr_recomp_event(game, event);
+}
+EMSCRIPTEN_KEEPALIVE int rnr_points(int p3, int p4) {
+    return rnr_recomp_points(game, p3, p4);
+}
+EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_career_ram(void) {
+    return rnr_recomp_ram(game);
+}
+EMSCRIPTEN_KEEPALIVE uint8_t *rnr_menu(void) {
+    return rnr_recomp_menu(game);
+}
+/* These short-lived views stay inside the host worker. The network receives
+   only the two rendered pictures, audio and the assigned seat number. */
+EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_race_ram(void) {
+    const JSV10_2Machine *m = rnr_recomp_race(game);
+    return m ? m->wram : NULL;
+}
+EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_vram(void) {
+    const JSV10_2Machine *m = rnr_recomp_race(game);
+    return m ? m->ppu.vram : NULL;
+}
+EMSCRIPTEN_KEEPALIVE const uint16_t *rnr_colors(void) {
+    const JSV10_2Machine *m = rnr_recomp_race(game);
+    return m ? m->ppu.cgram : NULL;
+}
+EMSCRIPTEN_KEEPALIVE int rnr_look_ahead(unsigned car) {
+    const JSV10_2Machine *m = rnr_recomp_race(game);
+    if (!m || car >= 4) return 0;
+    unsigned angle = m->wram[0x0c7a + car] & 31u;
+    int y = 44 + (int8_t)m->rom[0x5bcc + angle];
+    return m->rom[0x5b8c + angle] | (y << 8);
+}
+EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_pixels(void) {
+    return rnr_recomp_frame_bgra(game);
+}
+EMSCRIPTEN_KEEPALIVE unsigned rnr_frame(void) {
+    return rnr_recomp_current_frame(game);
+}
+EMSCRIPTEN_KEEPALIVE double rnr_instructions(void) {
+    return (double)rnr_recomp_instruction_count(game);
+}
+EMSCRIPTEN_KEEPALIVE const int16_t *rnr_pcm(void) {
+    return samples;
+}
+EMSCRIPTEN_KEEPALIVE size_t rnr_read_audio(void) {
+    return rnr_recomp_audio_read(game, samples, 8192);
+}
+EMSCRIPTEN_KEEPALIVE int rnr_save(void) {
+    return rnr_recomp_snapshot_save(game, "/race.scsnap", error, sizeof(error));
+}
+EMSCRIPTEN_KEEPALIVE int rnr_restore(void) {
+    rnr_recomp_release_drivers(game);
+    return rnr_recomp_snapshot_load(game, "/race.scsnap", error, sizeof(error));
+}

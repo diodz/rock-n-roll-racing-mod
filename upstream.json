@@ -1,0 +1,17 @@
+{
+  "repository": "https://github.com/Junior-Jones/Rock-N-Roll-Racing-SNES-Static-Recomp",
+  "commit": "4f4a9a62cecd349ae7acdce8c4b75532f3733ca3",
+  "version": "1.0.0",
+  "retrieved": "2026-10-21",
+  "destination": "game",
+  "method": "git archive of the pinned commit with original LF line endings restored and verified against all 446 Git blobs on 2026-12-12",
+  "excluded": [
+    ".github/",
+    "generated/current/v10_2/rnr_v10_2_initial_aram.bin",
+    "generated/current/v10_2/rnr_v10_2_initial_aram_known.bin"
+  ],
+  "local_changes_at_import": [],
+  "notices": ["game/THIRD-PARTY-NOTICES.txt", "game/SDL-LICENSE.txt", "game/SNES9X-LICENSE.txt", "game/runtime/v10_2_audio/PROVENANCE.md"],
+  "licensing_note": "Retain upstream notices. No new license or permission for original game assets is granted by this workspace.",
+  "rom_included": false
+}

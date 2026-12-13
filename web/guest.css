@@ -1,0 +1,166 @@
+/* Size the race independently of the controls, including in full screen. */
+.guest #stage {
+  container-type:size;
+}
+.guest #stage:fullscreen {width:100vw;height:100dvh}
+.picture {
+  position:relative;
+  display:grid;
+  place-items:center;
+  width:min(100cqw,133.3333cqh);
+  aspect-ratio:4/3;
+  background:#000;
+  overflow:hidden;
+}
+.guest #stage .picture canvas {inset:0;width:100%;height:100%;max-width:none}
+#paused, #gridWait {
+  position:relative;
+  z-index:1;
+  padding:7px 16px;
+  text-transform:uppercase;
+  font-weight:700;
+  background:#080a28ef;
+  border:1px solid var(--line);
+  border-radius:9px;
+  pointer-events:none;
+}
+#gridWait {
+  position:absolute;
+  bottom:4%;
+  max-width:90%;
+  font-size:clamp(12px,3.9cqh,16px);
+  text-align:center;
+}
+#touch, #touch * {
+  touch-action:none;
+  user-select:none;
+  -webkit-user-select:none;
+  -webkit-touch-callout:none;
+  -webkit-tap-highlight-color:transparent;
+}
+#touch {
+  /* Use the side margins where possible and keep the middle of the track clear. */
+  --size:min(11.8cqw,18cqh,66px);
+  --edge:clamp(3cqw,calc(50cqw - 66.6667cqh - 2.25 * var(--size)),10cqw);
+  position:absolute;
+  inset:0;
+  margin-block:auto;
+  height:min(100%,75cqw);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  pointer-events:none;
+  padding-inline:max(var(--edge),env(safe-area-inset-left)) max(var(--edge),env(safe-area-inset-right));
+}
+.side {display:grid;justify-items:center;align-items:center;gap:min(2.4cqh,10px)}
+.cross {
+  display:grid;
+  grid-template-columns:repeat(3,var(--size));
+  grid-template-rows:repeat(3,var(--size));
+  align-items:center;
+  justify-items:center;
+}
+.cross button:nth-child(1){grid-area:1/2}
+.cross button:nth-child(2){grid-area:2/1}
+.cross button:nth-child(3){grid-area:2/3}
+.cross button:nth-child(4){grid-area:3/2}
+[data-key=up] svg {transform:rotate(90deg)}
+[data-key=down] svg {transform:rotate(-90deg)}
+#touch button {
+  pointer-events:auto;
+  border:1px solid #d2def69c;
+  border-radius:12px;
+  background:#0c143780;
+  color:var(--text);
+  text-shadow:0 1px 3px #000;
+  width:100%;
+  height:100%;
+  min-height:0;
+  font-size:calc(var(--size)*.42);
+  font-weight:700;
+  padding:0;
+  transition:none;
+  box-shadow:0 1px 4px #0004,inset 0 -2px 0 #05081e50;
+}
+#touch .side>button {
+  width:74%;
+  height:min(17cqh,clamp(34px,11cqh,44px));
+  font-size:clamp(12px,3.9cqh,16px);
+  letter-spacing:.06em;
+  border-radius:20px;
+}
+#touch .actions-pad .cross button {
+  border-radius:50%;
+  width:110%;
+  height:110%;
+}
+#touch [data-key=gas] {
+  display:flex;
+  flex-direction:column;
+  gap:0;
+  background:#dc3118ad;
+  border-color:#ffb19f;
+  line-height:1;
+  color:white;
+}
+#touch small {font-size:clamp(9px,calc(var(--size)*.22),12px);letter-spacing:.07em;margin-top:2px}
+#touch button.held, #toggleTouch[aria-pressed=true] {
+  color:var(--ink);
+  border-color:#ccff8f;
+  background:#a1f443;
+  box-shadow:none;
+  text-shadow:none;
+}
+#touch button.held {background:#a1f443de}
+#touch svg,#touch small {pointer-events:none}
+.check {border-left:3px solid #ff4933;padding:4px 0 4px 14px;margin:18px 0;font-size:16px;overflow-wrap:anywhere}
+.check strong,.check output {display:block}
+.check output {color:#aff769;min-height:1.5em}
+.guest #padState {letter-spacing:0;text-transform:none;font-style:normal;font-weight:500;font-size:14px}
+.guest #padState {max-width:36vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.guest #padState.detected {color:#aff769}
+.guest.touch footer,.guest.active.compact footer {display:none}
+/* Leave the item names and prices unobstructed in the extra garages. */
+.guest.shopping #touch .side>button,
+.guest.shopping #touch .cross :is([data-key=up],[data-key=down],[data-key=x],[data-key=y]) {display:none}
+.guest.shopping #touch .cross {
+  grid-template-columns:repeat(2,var(--size));
+  grid-template-rows:var(--size);
+  gap:6px;
+}
+.guest.shopping #touch .cross button {grid-area:auto;width:100%;height:100%}
+.guest.shopping #touch {--edge:3cqw;align-items:flex-end;padding-bottom:3cqh}
+@media (orientation:landscape) {
+  .guest.shopping #touch {align-items:center;padding-bottom:0}
+}
+@media(max-width:760px) {
+  .guest.active .line {gap:9px}
+  .guest.active .status {font-size:16px}
+  .guest.active .actions button {min-height:40px}
+  .guest.active .actions #full {flex:0 0 46px}
+  .guest.active .notice {margin:5px auto 0;font-size:14px}
+}
+/* A single toolbar frees up vertical space in landscape on a phone. */
+@media(orientation:landscape) and (max-height:560px) {
+  .guest.active main {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto auto;
+    grid-template-rows:minmax(0,1fr) 48px;
+    column-gap:7px;
+    margin:0;
+    width:100%;
+    height:100dvh;
+    padding-bottom:env(safe-area-inset-bottom);
+    align-items:center;
+  }
+  .guest.active #stage {grid-area:1/1/2/-1;height:100%;border-radius:0}
+  .guest.active header {grid-area:2/2;margin:0;padding:0;gap:7px;border:0}
+  .guest.active .line {display:contents}
+  .guest.active .brand,.guest.active #controls span,.guest.active .notice,.guest.active footer {display:none}
+  .guest.active .status {grid-area:2/1;padding-left:max(10px,env(safe-area-inset-left));gap:8px;font-size:15px;white-space:nowrap;overflow:hidden}
+  .guest.active #padState {font-size:13px}
+  .guest.active .actions {grid-area:2/3;padding-right:max(8px,env(safe-area-inset-right));flex-wrap:nowrap;gap:7px}
+  .guest.active .actions button,.guest.active header button {min-height:38px;font-size:13px;padding:3px 10px}
+  .guest.active #controls,.guest.active #volume,.guest.active #full {width:44px;padding:0}
+  .guest.active #full {-webkit-tap-highlight-color:transparent}
+}

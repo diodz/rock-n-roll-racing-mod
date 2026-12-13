@@ -1,0 +1,27 @@
+# Local tools, builds, and user-owned game data
+/.cache/
+/.local/
+/web/build/
+# The optional audio analysis writes cartridge data and a companion mask.
+/game/generated/current/v10_2/rnr_v10_2_initial_aram*.bin
+*.wasm
+node_modules/
+*.scsnap
+/build/
+/out/
+__pycache__/
+*.pyc
+*.sfc
+*.smc
+*.fig
+*.swc
+*.srm
+*.sav
+*.state
+*.exe
+*.dll
+settings.ini
+Logs/
+Saves/
+Screenshots/*.png
+.vs/

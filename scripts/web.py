@@ -1,0 +1,187 @@
+"""Build a private browser edition or launch an existing embedded build."""
+import argparse
+import http.client
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+import webbrowser
+
+from dev import LOCAL_ROM, ROOT, build_paths, ensure_source_alias, toolchain, validated_rom
+
+PRIVATE_ENGINE = ROOT / ".local/build/rnr.wasm"
+
+
+def serving_game(port):
+    """Avoid opening an unrelated application that owns the same port."""
+    client = http.client.HTTPConnection("127.0.0.1", port, timeout=.25)
+    try:
+        # On Windows even a refused loopback connection can take two seconds.
+        try:
+            client.connect()
+        except (ConnectionRefusedError, TimeoutError):
+            return False
+        client.sock.settimeout(2)
+        client.request("GET", "/")
+        response = client.getresponse()
+        if response.status != 200 or response.read(65536) != (ROOT / "web/index.html").read_bytes():
+            sys.exit(f"Port {port} is in use. Online play needs port 8080. For local play, try python scripts/web.py open --port {port+1}")
+        return True
+    except (OSError, http.client.HTTPException) as exc:
+        sys.exit(f"Cannot verify the local game on port {port}. {exc}")
+    finally:
+        client.close()
+
+
+def online_status():
+    client = http.client.HTTPConnection("127.0.0.1", 8091, timeout=.5)
+    try:
+        client.request("GET", "/status")
+        response = client.getresponse()
+        if response.status != 200:
+            sys.exit("Port 8091 is busy. Close the conflicting service first.")
+        status = json.loads(response.read(4096))
+        if status.get("service") != "rnr-online-v1":
+            sys.exit("Another application is using port 8091.")
+        return status
+    except (ConnectionError, TimeoutError, http.client.RemoteDisconnected):
+        return None
+    finally:
+        client.close()
+
+
+def start_online():
+    status = online_status()
+    if status and status["ready"]:
+        return
+    print("Starting the Cloudflare guest page for up to two hours. Select Online in Player setup to invite a driver.", flush=True)
+    logs = ROOT / ".local"
+    logs.mkdir(exist_ok=True)
+    for attempt in range(3):
+        process = None
+        if not status:
+            with (logs / "online.log").open("ab") as log:
+                process = subprocess.Popen(
+                    ["node", "server/online.mjs"], cwd=ROOT, stdin=subprocess.DEVNULL,
+                    stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    start_new_session=os.name != "nt")
+        for _ in range(120):
+            time.sleep(.5)
+            status = online_status()
+            if status and status["ready"]:
+                return
+            if process and process.poll() is not None:
+                if process.returncode == 0:
+                    sys.exit("Online play stopped.")
+                break
+        else:
+            sys.exit("The invitation service is taking too long. Check .local/online.log.")
+        if attempt < 2:
+            time.sleep(2 ** (attempt + 1))
+            status = online_status()
+            if status and status["ready"]:
+                return
+    sys.exit("The invitation service could not start. See .local/online.log and try again.")
+
+
+def open_game(port, online=False):
+    for file in (ROOT / "web/build/rnr.js", PRIVATE_ENGINE):
+        if not file.is_file():
+            sys.exit("Build the game first with python scripts/web.py build")
+    if not serving_game(port):
+        if not (ROOT / "server/node_modules/ws").is_dir():
+            sys.exit("Install the room service first with npm ci --prefix server")
+        # Keep a local server available after the shortcut window closes.
+        server = subprocess.Popen(
+            ["node", "server/server.mjs", "--port", str(port)], cwd=ROOT,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            start_new_session=os.name != "nt")
+        for _ in range(40):
+            time.sleep(.1)
+            if serving_game(port):
+                break
+            if server.poll() is not None:
+                sys.exit("The server could not start. Run python scripts/web.py serve for details.")
+        else:
+            server.terminate()
+            sys.exit("The local game server did not respond.")
+    if online:
+        start_online()
+    url = f"http://127.0.0.1:{port}/"
+    print(f"Open {url}")
+    print("Press G at the title screen. Click the game or press a key to enable sound.")
+    if not webbrowser.open(url):
+        sys.exit("Open the game address shown above in Chrome.")
+
+
+def build(jobs):
+    try:
+        _, headered = validated_rom(LOCAL_ROM)
+        if headered:
+            raise ValueError("The imported file still contains a copier header.")
+    except (OSError, ValueError) as exc:
+        sys.exit(f"Rebuilding requires the imported USA cartridge. Run python scripts/dev.py import-rom with your file path.\n{exc}")
+    if os.name == "nt":
+        src, native = build_paths()
+        ensure_source_alias(src)
+        out = native.with_name(src.parent.name + "-web")
+        sdk_default = native.parent.parent / "emsdk"
+        cmake, _, _ = toolchain()
+        ninja = shutil.which("ninja") or str(cmake.parents[2] / "Ninja/ninja.exe")
+    else:
+        src, out = ROOT, ROOT / "build/browser"
+        sdk_default = Path.home() / "emsdk"
+        cmake, ninja = shutil.which("cmake"), shutil.which("ninja")
+        if not cmake or not ninja:
+            sys.exit("Install CMake and Ninja and add them to PATH.")
+    sdk = Path(os.environ.get("EMSDK", sdk_default))
+    compiler = sdk / "upstream/emscripten"
+    tool = compiler / "cmake/Modules/Platform/Emscripten.cmake"
+    if not tool.is_file():
+        sys.exit(f"Install and activate emsdk or set EMSDK. Expected {tool}")
+    env = os.environ.copy()
+    env["PATH"] = os.pathsep.join((str(compiler), str(sdk), str(Path(ninja).parent),
+                                    str(Path(cmake).parent), env["PATH"]))
+    env["EMSDK"] = str(sdk)
+    out.mkdir(parents=True, exist_ok=True)
+    subprocess.run([cmake, "-S", src / "game", "-B", out, "-G", "Ninja",
+                    f"-DCMAKE_TOOLCHAIN_FILE={tool.as_posix()}", "-DCMAKE_BUILD_TYPE=Release",
+                    f"-DCMAKE_MAKE_PROGRAM={Path(ninja).as_posix()}"],
+                   env=env, cwd=out, check=True)
+    subprocess.run([cmake, "--build", out, "--target", "rnr", "-j", str(jobs)],
+                   env=env, cwd=out, check=True)
+    dest = ROOT / "web/build"
+    dest.mkdir(parents=True, exist_ok=True)
+    # Never place the cartridge-bearing binary in web/ or a public staging tree.
+    PRIVATE_ENGINE.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(out / "frontend/web/rnr.wasm", PRIVATE_ENGINE)
+    shutil.copyfile(out / "frontend/web/rnr.js", dest / "rnr.js")
+    for name in ("THIRD-PARTY-NOTICES.txt", "SNES9X-LICENSE.txt", "SDL-LICENSE.txt"):
+        shutil.copyfile(ROOT / "game" / name, dest / name)
+    subprocess.run(["node", "scripts/title.mjs"], cwd=ROOT, check=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("build", "run", "serve", "test", "open", "online"))
+    parser.add_argument("--jobs", type=int, default=6)
+    parser.add_argument("--port", type=int, default=8080)
+    args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+    if args.command == "online" and args.port != 8080:
+        parser.error("Use port 8080 for online play.")
+    if args.command in ("open", "online"):
+        open_game(args.port, online=args.command=="online")
+    elif args.command != "serve":
+        build(args.jobs)
+    if args.command in ("serve", "run"):
+        subprocess.run(["node", "server/server.mjs", "--port", str(args.port)], cwd=ROOT, check=True)
+    if args.command == "test":
+        subprocess.run(["node", "scripts/web-test.mjs"], cwd=ROOT, check=True)
