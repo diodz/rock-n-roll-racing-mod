@@ -14,6 +14,8 @@
 | `web/new-game.js`, `web/count-menu.js`, `game/runtime/rnr_mods.c` | In-game seat selection, original menu turns, profile switching and race hooks |
 | `web/career.js`, `web/pit.js`, `web/showroom.js` | Extra profiles, prizes and the fallback garage for older saves or late arrivals |
 | `web/engine.js`, `web/audio.js` | Simulation worker, graphics transfer and stereo audio worklet |
+| `web/display.js`, `web/remaster.js`, `web/race-light.js` | Display filters, visible artwork, race effects and GPU fallback |
+| `scripts/assetlib/graphics_pack.py`, `server/graphics.mjs`, `web/graphics-pack.js` | Private PNG authoring, host storage and demand-loaded textures |
 | `server/server.mjs` | Loopback host app, private engine and title snapshot, on-demand online play |
 | `web/net/rooms.js`, `server/signal.mjs`, `server/cloudflare/` | Legacy WebRTC and signaling test fixtures |
 | `web/guest.html`, `web/guest.js`, `web/net/relay.js`, `web/net/stream.js` | Invitation-only guest viewer, encrypted stream and guest controls |
@@ -51,7 +53,7 @@ For fast startup, the build runs `node scripts/title.mjs` to prepare a private s
 
 The [asset pack launcher](ASSETS.md) opens `/?mods=1`. In that mode the host requests `POST /local/mods`, skips the cached title and installs the pack before advancing the first frame. Nonempty packs get a separate save slot per SHA-256 digest. Reopen the game to pick up new edits.
 
-The server checks the origin of both requests and accepts them only over loopback. Setting `publicOrigin` through `RNR_PUBLIC_ORIGIN` disables both routes. The guest listener exposes neither route. **Never stage or publish the engine, cartridge or snapshots.** Keep these files outside `web/`, Cloudflare staging directories and shared build artifacts.
+The server checks the origin of local requests and accepts them only over loopback. Setting `publicOrigin` through `RNR_PUBLIC_ORIGIN` disables the local routes. The guest listener exposes none of them. Remastered can request the private graphics manifest and its active PNGs using the same checks. [Browser graphics](GRAPHICS.md) describes how to test this path. **Never stage or publish the engine, cartridge, graphics packs or snapshots.** Keep these files outside `web/`, Cloudflare staging directories and shared build artifacts.
 
 ## Multiplayer
 
@@ -61,7 +63,7 @@ The host laptop runs one simulation and manages setup, invitations, browser paus
 
 Choosing **Online** requests `POST /online/start` from the host on loopback port 8080. The server shares concurrent startup requests and reuses a running helper on port 8091. A helper launched with **Play online.cmd** runs independently of the host server.
 
-Up to four guests can each have a separate one-use invitation, encrypted connection, stream and controller mask through the temporary Cloudflare service. Online race cameras follow individual drivers at 256 × 224. The host displays the local canvases during a race. With every seat online, it displays P1's full view for spectators. The WebRTC client remains a test fixture. See [online play](NETPLAY.md) for testing, privacy and network setup.
+Up to four guests can each have a separate one-use invitation, encrypted connection, stream and controller mask through the temporary Cloudflare service. Race cameras follow individual drivers at 256 × 224 or 342 × 224 logical pixels. The host displays the local canvases during a race. With every seat online, it displays P1's full view for spectators. The WebRTC client remains a test fixture. See [online play](NETPLAY.md) for testing, privacy and network setup.
 
 [Gameplay research](GAMEPLAY.md) describes the game hooks. The browser extends the New Game count screen. The native menu loops at $81:ACC2, $81:ACE1 and $81:AD03 repeat the just-completed turn for each extra driver. They temporarily use the second profile and restore P2 before continuing. IndexedDB stores the 82-byte menu state, career data, current selection and player count beside the original machine snapshot. Invitation secrets and connections stay out of saves.
 

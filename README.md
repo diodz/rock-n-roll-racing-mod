@@ -24,9 +24,15 @@ The native C/C++ core, launcher, source generators, research notes, and tests ar
 
 In Chrome, press **Esc** to pause. Open **Garage** to save or load one slot in this browser, choose a circuit on your current planet, or adjust human drivers' speed limits. Select **Original** and **Original order** for the standard speeds and schedule. Keep the same browser profile and address to access your save. Press a button on each standard gamepad to enable it.
 
+## Try the new browser graphics
+
+With the local server running, [try Remastered with widescreen racing](http://127.0.0.1:8080/?graphics=remastered&wide=1). In any game open **Garage → Graphics** to choose Original, Enhanced or Remastered. Turn on **Widescreen racing** to show more track on both sides for everyone. Hold **Left Shift** during play to compare the unfiltered view on your own screen.
+
+The [graphics editor](http://127.0.0.1:8095/graphics) lets you draw 6× masters, edit paint masks and check seams across all 36 courses. The [graphics guide](docs/GRAPHICS.md) lists the new art, the parts that still use the original picture and how to preview your changes.
+
 ## Explore and change the game assets
 
-Double-click **Open asset explorer.cmd** on the host or open the [running explorer](http://127.0.0.1:8095/). Try **Tracks → Chem VI · Track 1 → 2 laps → Save laps → Play with mods**. Visit **Modified** and choose **Restore** to remove a change. **Play in browser.cmd** always uses the original assets.
+Double-click **Open asset explorer.cmd** on the host or open the [running explorer](http://127.0.0.1:8095/). Try **Tracks → Chem VI · Track 1 → 2 laps → Save laps → Play with mods**. Visit **Modified** and choose **Restore** to remove a change. **Play in browser.cmd** uses the original gameplay and asset data with your saved display preferences.
 
 To tune a career, open the [gameplay editor](http://127.0.0.1:8095/editor). Try **Family night → Apply changes → Play with mods** and start a new game. Each driver gets $50,000 to start and even fourth place earns $4,000. **Original → Apply changes** restores the usual gameplay while keeping other asset edits. Each distinct pack has its own saves. See [presets and settings](docs/ASSETS.md#tune-a-career).
 

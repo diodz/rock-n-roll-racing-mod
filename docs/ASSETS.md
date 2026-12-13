@@ -1,5 +1,7 @@
 # Asset Explorer
 
+For high-resolution artwork, open **Graphics editor** from the library. [Browser graphics](GRAPHICS.md) covers the 6× editor, masks, review, private packs and track previews. Use **Garage → Graphics → Original** with widescreen off to see the original display.
+
 ## Try a two-lap race
 
 1. On the host laptop, double-click **Open asset explorer.cmd**. If the explorer is already running, open [the local library](http://127.0.0.1:8095/).
