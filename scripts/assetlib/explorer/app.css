@@ -37,6 +37,8 @@ nav button{width:100%;display:flex;align-items:center;justify-content:start;gap:
 nav span{margin-left:auto;font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}
 nav button.active{font-weight:700;background:var(--bright);color:var(--ink)}
 nav .active span{color:inherit}
+nav .open-editor{width:100%;justify-content:start;padding:7px 9px;gap:12px;color:var(--bright);font-weight:700}
+nav .open-editor.tuned span{color:var(--bright);font-size:12px}
 main{padding:0 var(--gap) var(--gap)}
 h1,h2,h3,p{margin:0}
 h1{font-size:clamp(25px,2.3vw,40px);letter-spacing:-.6px}

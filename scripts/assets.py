@@ -10,7 +10,7 @@ from pathlib import Path
 
 from dev import LOCAL_ROM, ROOT, validated_rom
 try:
-    from assetlib import audio, graphics, inventory, tracks
+    from assetlib import audio, gameplay, graphics, inventory, tracks
     from assetlib.catalog import Catalog, digest, scan, write
     from assetlib.pack import ACTIVE, LIBRARY, OVERRIDES, atomic, compile_pack, convert, safe
 except ModuleNotFoundError as exc:
@@ -78,7 +78,9 @@ def verify(rom, root, manifest, decoded=None):
         if asset.get('editable'):
             if list(convert(rom,decoded,asset,safe(root,asset['path']))):
                 raise ValueError(f"Lossy round trip: {asset['name']}")
-    print(f"Verified {len(manifest['files'])} files, {len(manifest['items'])} assets and all editable round trips.")
+    for values in gameplay.presets(gameplay.defaults(rom)).values():
+        gameplay.encode(values)
+    print(f"Verified {len(manifest['files'])} files, {len(manifest['items'])} assets, built-in gameplay presets and all editable round trips.")
 
 
 def check_originals():

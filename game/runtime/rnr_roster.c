@@ -1,4 +1,6 @@
 #include "rnr_roster.h"
+#include "rnr_gameplay.h"
+#include <stdio.h>
 #include <string.h>
 
 /* Keep the seven old save IDs. The next six are ordered by planet, then
@@ -87,17 +89,48 @@ static unsigned text_start(const uint8_t *rom, unsigned id) {
     return rom[entry] | ((unsigned)rom[entry+1] << 8);
 }
 
+/* The stock hero card reserves three 15-cell lines. Use raw race increments
+   for edited profiles and share one line when all four bonuses are active.
+   Preserve the queue's line breaks, terminator and exact length. */
+static void hero_bonuses(const RnrMods *mods, JSV10_2Machine *m, unsigned id, unsigned first) {
+    const uint8_t *g = mods->assets ? mods->assets->gameplay : NULL;
+    const uint8_t *b;
+    unsigned i, j, n = 0, base = rnr_ability(id);
+    char lines[3][16] = {{0}};
+    if (!g || !rnr_roster_career(m->wram)) return;
+    b = g + RNR_GAMEPLAY_HEROES + id * 4;
+    for (i = 0; i < 4; ++i)
+        if (b[i] != m->rom[0xabed + 7*i + base]) break;
+    if (i == 4) return;
+    if (b[0] && b[1] && b[2] && b[3]) {
+        snprintf(lines[n++], 16, "+%u SPD  +%u TURN", (unsigned)b[0], (unsigned)b[3]);
+    } else {
+        if (b[0]) snprintf(lines[n++], 16, "+%u TOP SPEED", (unsigned)b[0]);
+        if (b[3]) snprintf(lines[n++], 16, "+%u CORNERING", (unsigned)b[3]);
+    }
+    if (b[1]) snprintf(lines[n++], 16, "+%u ACCEL", (unsigned)b[1]);
+    if (b[2]) snprintf(lines[n++], 16, "+%u JUMPING", (unsigned)b[2]);
+    if (!n) memcpy(lines[0], "NO BONUSES", 10);
+    for (i = 0; i < 3; ++i) {
+        for (j = 0; j < 15; ++j) {
+            char ch = lines[i][j];
+            m->wram[0xdb00 + ((first + 27 + 16*i + j) & 1023)] = (uint8_t)(ch ? ch - 32 : 0);
+        }
+    }
+}
+
 /* Edit only the card from JSR $DE80 at $81:A847. At $DEAF the bytes
    are staged but STY $C2 has not published the end of the queue yet.
    Editing after the return would let a VBlank consume the old length
    and mistake the extra cell for another message. */
-static void hero_card(JSV10_2Machine *m, unsigned id) {
+static void hero_card(const RnrMods *mods, JSV10_2Machine *m, unsigned id) {
     uint8_t *r = m->wram, *q = r + 0xdb00;
     unsigned s = m->cpu.s, end = m->cpu.y;
     unsigned first = (end - 75u) & 1023u, i;
     if (s >= 0x1ffe || r[s+1] != 0x49 || r[s+2] != 0xa8 ||
         end >= 1024 || ((r[0xc2] + 256u*r[0xc3] + 77u) & 1023u) != end) return;
     if (id >= RNR_ROSTER || q[(first+14)&1023] != 13 || q[(end-1)&1023] != 0xdf) return;
+    hero_bonuses(mods, m, id, first);
     if (!extended(id)) {
         /* Preserve the exact stock queue length on an unmodified route.
            Only clear the fifteenth cell if Icebone left an E there. */
@@ -150,7 +183,7 @@ void rnr_roster_menu(const RnrMods *mods, JSV10_2Machine *m) {
             cpu->a = (uint16_t)(cpu->a < RNR_RIP ? cpu->a - RNR_HEROES : 6);
         break;
     case 0xa847: if (extended(id)) cpu->a = (uint16_t)(0x11 + rnr_ability(id)); break;
-    case 0xdeaf: hero_card(m, id); break;
+    case 0xdeaf: hero_card(mods, m, id); break;
     case 0xa85a: case 0xb361:
         if (extended(id)) cpu->a = (uint16_t)portrait(id);
         break;

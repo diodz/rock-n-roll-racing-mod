@@ -7,6 +7,7 @@
 | `scripts/dev.py`, `scripts/web.py` | Windows and WebAssembly build, test and launch commands |
 | `scripts/assets.py`, `scripts/assetlib/` | [Local asset tools](ASSETS.md), explorer, file formats and verification |
 | `game/runtime/rnr_assets.c` | Validate and apply asset packs to the Windows and browser cores |
+| `scripts/assetlib/gameplay.py`, `scripts/assetlib/explorer/editor.js`, `game/runtime/rnr_gameplay.c` | Gameplay fields, local presets, editor, shared economy and race settings |
 | `game/frontend/web/rnr_web.c` | Emscripten entry points for the shared game core |
 | `web/app.js`, `web/players.js`, `web/input.js` | Browser UI, seat assignment, keyboard, gamepads and IndexedDB quick save |
 | `web/race-views.js`, `web/race-hud.js` | Extra cameras, vehicle sprites, minimap and driver information |

@@ -18,6 +18,7 @@ const char *rnr_recomp_asset_id(const RockNRollRacingRecomp *instance);
 
 #ifdef __EMSCRIPTEN__
 const uint8_t *rnr_recomp_resource(const RockNRollRacingRecomp *instance, unsigned id);
+const uint8_t *rnr_recomp_gameplay(const RockNRollRacingRecomp *instance);
 int rnr_recomp_drivers(RockNRollRacingRecomp *instance, int seats,
                        uint16_t p3, uint16_t p4);
 void rnr_recomp_release_drivers(RockNRollRacingRecomp *instance);

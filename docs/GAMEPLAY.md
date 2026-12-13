@@ -1,5 +1,7 @@
 # Career options and multiplayer
 
+This guide describes the original career settings. The host can [tune a career](ASSETS.md#tune-a-career) before starting a game. Prices, starting balances, prizes and qualifying scores below can all change with the active preset. The editor gives all 15 playable drivers independent bonuses. The hero card shows the new numbers for an edited driver.
+
 ## Try a two-player race
 
 Choose **New Game**, press Down once for **2 Player**, then confirm. In the browser, **Player setup** appears before difficulty. P1 and P2 both start on **Local** for a shared screen. Switch either or both to **Online** and send each guest a separate invitation using **Copy link**. When both players are ready, the host selects **Continue** on the laptop. The Windows launcher supports local play and goes straight to difficulty.
@@ -21,7 +23,7 @@ All four seats share the same **Select Hero** screen, locally and online. Use **
 
 If you pick a boss, Rip or Shred, the computer fills that role with the first unused original hero, starting with Snake. It assigns replacements in planet order, then Rip and Shred, so the same lineup always gets the same opponents. With three players the fourth car is the planet boss or their replacement. With four players every car is human, though the garage still shows the boss portrait.
 
-Use **Garage → Save game** in the browser to keep every hero. Original passwords cover only P1 and P2 and store three bits per hero. An added driver loads as the original hero with the same bonuses.
+Use **Garage → Save game** in the browser to keep every hero. Original passwords cover only P1 and P2 and store three bits per hero. An added driver loads as the original hero in the table above, even if you changed their bonuses independently.
 
 ## Add a third or fourth driver in the browser
 

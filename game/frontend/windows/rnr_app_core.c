@@ -156,6 +156,9 @@ const uint8_t *rnr_recomp_resource(const RockNRollRacingRecomp *instance, unsign
     if (!instance || !instance->mods.assets || id > RNR_PORTRAIT_LAST) return NULL;
     return instance->mods.assets->resource[id];
 }
+const uint8_t *rnr_recomp_gameplay(const RockNRollRacingRecomp *instance) {
+    return instance && instance->mods.assets ? instance->mods.assets->gameplay : NULL;
+}
 #else
 static int load_asset_file(RockNRollRacingRecomp *instance, char *error, size_t capacity) {
     const wchar_t *path = _wgetenv(L"RNR_ASSET_PACK");

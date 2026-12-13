@@ -1,4 +1,5 @@
 #include "rnr_mods.h"
+#include "rnr_gameplay.h"
 #include "rnr_roster.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,6 +65,118 @@ static int test_asset_pack(void) {
     r[0x31c] = 0;
     rnr_mods_before_step(&mods, &machine);
     CHECK(r[0x1f40] == 8);
+    free(mods.assets);
+    return 0;
+}
+
+static int test_gameplay(void) {
+    uint8_t bytes[24 + RNR_GAMEPLAY_SIZE] = {
+        'R','N','R','P','A','C','K','1', 1,0,0,0,
+        5,0,0,0, 1,0,0,0, RNR_GAMEPLAY_SIZE,0,0,0
+    };
+    const uint8_t digest[32] = {0};
+    const uint8_t stats[] = {48, 192, 184, 5, 48};
+    uint8_t *g = bytes + 24, *r = machine.wram;
+    JSCPU *cpu = &machine.cpu;
+    RnrMods mods = {0};
+    unsigned i;
+    memset(&machine, 0, sizeof(machine));
+    memset(fake_rom, 0, sizeof(fake_rom));
+    machine.rom = fake_rom;
+    machine.rom_size = sizeof(fake_rom);
+    fake_rom[0x929c] = 3;
+    for (i = 0; i < 30; ++i) g[i] = (uint8_t)(i + 1);
+    g[0] = 189;
+    g[2] = 82;
+    g[3] = 96;
+    g[4] = 11;
+    g[7] = 250;
+    g[8] = 112;
+    for (i = 0; i < 5; ++i) memcpy(g + 30 + i*5, stats, sizeof(stats));
+    g[55 + RNR_SHRED*4] = 4;
+    g[55 + RNR_SHRED*4 + 1] = 24;
+    memset(g + 115, 17, 12);
+    g[127] = 3;
+    g[131] = 6;
+    g[148] = 1;
+    g[149] = 5;
+    g[150] = 11;
+    g[151] = 10;
+    CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, sizeof(bytes), digest));
+    CHECK(!mods.assets && !fake_rom[0x966f8] && !fake_rom[0x92b0]);
+    g[151] = 12;
+    g[0] = 9;
+    CHECK(!rnr_gameplay_valid(g)); /* only the two later models are affordable */
+    g[0] = 10;
+    CHECK(rnr_gameplay_valid(g)); /* Air Blade is the only affordable starter */
+    g[0] = 189;
+    CHECK(rnr_assets_load(&mods.assets, fake_rom, bytes, sizeof(bytes), digest));
+    memset(g, 0, RNR_GAMEPLAY_SIZE);
+    CHECK(mods.assets->gameplay[0] == 189 && fake_rom[0x966f8] == 48);
+    CHECK(fake_rom[0x92af] == 0x20 && fake_rom[0x92b0] == 0x11);
+    CHECK(fake_rom[0x9ba3] == 0x70 && fake_rom[0x9baf] == 0x40); /* armor and tires */
+    CHECK(fake_rom[0x9bdb] == 0x30 && fake_rom[0x9be0] == 0x03); /* claw and jets */
+    CHECK(fake_rom[0x96714] == 6 && fake_rom[0x213a] == 1 && fake_rom[0xaf17] == 17);
+    CHECK(fake_rom[0xfed4] == 8 && fake_rom[0xfed7] == 0x20);
+    cpu->pbr = 0x81;
+    cpu->pc = 0xac96;
+    cpu->p = JS_P_M | JS_P_X;
+    r[0xbff] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!r[0xe08]); /* not a new game */
+    r[0x31b] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0xe07] == 0x90 && r[0xe08] == 0x18 && r[0xe0c] == 0x18);
+    cpu->pc = 0xf9c1;
+    r[0xc39] = 3;
+    r[0xe1c] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0xe08] == 0x18); /* quit */
+    r[0xe1c] = 0;
+    machine.scheduler.nmi_pending = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0xe08] == 0x18);
+    machine.scheduler.nmi_pending = 0;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!r[0xe07] && r[0xe08] == 0x20 && !r[0x2a8]);
+    cpu->pc = 0xabeb;
+    r[0x29c] = RNR_SHRED;
+    r[0xee5] = 47;
+    r[0xee9] = 192;
+    fake_rom[0xabf4 + rnr_ability(RNR_SHRED)] = 16;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0xee5] == 48 && r[0xee9] == 200);
+    cpu->pbr = 0x92;
+    cpu->pc = 0xe61f;
+    cpu->a = 0x4400;
+    r[0x31c] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 0x4400);
+    r[0x31c] = 0;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 0x4402 && !r[0x336]);
+    cpu->pbr = 0x81;
+    cpu->p = 0;
+    cpu->pc = 0xfabf;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 8);
+    cpu->pc = 0xfaf3;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 9);
+    cpu->pbr = 0x80;
+    cpu->pc = 0xe086;
+    cpu->p = JS_P_M | JS_P_X;
+    for (i = 0; i < 4; ++i) {
+        cpu->x = (uint16_t)i;
+        r[0xdfe + i] = (uint8_t)(3-i);
+        cpu->a = (uint16_t)(0xab00 + 6 + 2*(3-i));
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(cpu->a == (0xab00u | fake_rom[0x213a + 3-i]));
+    }
+    r[0xdfe + 3] = 4; /* invalid level */
+    cpu->a = 14;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(cpu->a == 14);
     free(mods.assets);
     return 0;
 }
@@ -689,5 +802,6 @@ int main(void) {
     CHECK(test_roster() == 0);
     CHECK(test_hero_card() == 0);
     CHECK(test_asset_pack() == 0);
+    CHECK(test_gameplay() == 0);
     return test_qualification();
 }

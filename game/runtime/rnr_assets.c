@@ -1,4 +1,5 @@
 #include "rnr_assets.h"
+#include "rnr_gameplay.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -33,7 +34,7 @@ int rnr_assets_load(RnrAssets **out, uint8_t *image, const uint8_t *pack,
         memcmp(pack, "RNRPACK1", 8u)) return 0;
     count = dword(pack + 8);
     if (!count) return size == pos;
-    if (count > FRAME_COUNT + VOICE_COUNT + RNR_PORTRAIT_LAST - RNR_PORTRAIT_FIRST + 1u + 36u) return 0;
+    if (count > FRAME_COUNT + VOICE_COUNT + RNR_PORTRAIT_LAST - RNR_PORTRAIT_FIRST + 1u + 36u + 1u) return 0;
     assets = (RnrAssets *)calloc(1, sizeof(*assets) + size);
     if (!assets) return 0;
     storage = (uint8_t *)(assets + 1);
@@ -77,6 +78,10 @@ int rnr_assets_load(RnrAssets **out, uint8_t *image, const uint8_t *pack,
             if (id < 1u || id > 36u || assets->laps[id] || n != 1u ||
                 data[0] < 1u || data[0] > 9u) goto invalid;
             assets->laps[id] = data[0];
+        } else if (kind == 5u) {
+            if (id != 1u || assets->gameplay || n != RNR_GAMEPLAY_SIZE ||
+                !rnr_gameplay_valid(data)) goto invalid;
+            assets->gameplay = data;
         } else goto invalid;
     }
     if (pos != size) goto invalid;
@@ -91,6 +96,7 @@ int rnr_assets_load(RnrAssets **out, uint8_t *image, const uint8_t *pack,
             memcpy(image + start, voices[i], voice_start(image, i + 1u) - start);
         }
     }
+    if (assets->gameplay) rnr_gameplay_tables(image, assets->gameplay);
     memcpy(assets->digest, digest, 32u);
     for (i = 0; i < 32; ++i) {
         assets->id[2*i] = hex[digest[i] >> 4];

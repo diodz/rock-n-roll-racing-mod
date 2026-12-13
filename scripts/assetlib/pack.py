@@ -6,6 +6,7 @@ from tempfile import NamedTemporaryFile
 
 from PIL import Image
 
+from . import gameplay
 from .catalog import FRAME_BASE, FRAME_SIZE, ROOT, digest, sources, voice_span
 from .graphics import character_ids, colors, decode, encode4, paint
 
@@ -93,7 +94,11 @@ def convert(rom, resources, item, path):
     if not path.is_file() or not 0 < path.stat().st_size <= LIMIT:
         raise ValueError('Expected a replacement up to 2 MiB')
     id = item['id']
-    if id.startswith('hero-'):
+    if id == gameplay.ITEM['id']:
+        data = gameplay.encode(gameplay.parse(path.read_bytes()))
+        if data != gameplay.encode(gameplay.defaults(rom)):
+            yield 5,1,data
+    elif id.startswith('hero-'):
         i = int(id[5:])
         if not 0<=i<15:
             raise ValueError('Unknown character')
@@ -146,7 +151,9 @@ def compile_pack(rom, manifest, directory=OVERRIDES, replace=None, resources=Non
     entries, changed = {}, []
     remaining = {p.relative_to(directory).as_posix() for p in directory.rglob('*')
                  if p.is_file() and not p.name.startswith('.')}
-    for item in manifest['items']:
+    # Keep the generated library immutable. A virtual settings file also works
+    # with libraries extracted before the gameplay editor was installed.
+    for item in [*manifest['items'],gameplay.ITEM]:
         if not item.get('editable'):
             continue
         relative = item['path']

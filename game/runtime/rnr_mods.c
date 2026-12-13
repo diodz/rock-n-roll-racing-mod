@@ -1,4 +1,5 @@
 #include "rnr_mods.h"
+#include "rnr_gameplay.h"
 #include "rnr_roster.h"
 #include <string.h>
 
@@ -421,6 +422,7 @@ void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
        Count events and consume presses only when the instruction runs. */
     if (m->cpu.e || m->scheduler.nmi_pending || m->scheduler.nmi_signal ||
         (m->scheduler.irq_source && !(m->cpu.p & JS_P_I))) return;
+    if (mods->assets && mods->assets->gameplay) rnr_gameplay_step(mods->assets->gameplay, m);
     if (m->cpu.pbr == 0x9fu) {
         trophy_step(mods, m);
         return;

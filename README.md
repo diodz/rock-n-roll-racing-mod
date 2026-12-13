@@ -28,6 +28,8 @@ In Chrome, press **Esc** to pause. Open **Garage** to save or load one slot in t
 
 Double-click **Open asset explorer.cmd** on the host or open the [running explorer](http://127.0.0.1:8095/). Try **Tracks → Chem VI · Track 1 → 2 laps → Save laps → Play with mods**. Visit **Modified** and choose **Restore** to remove a change. **Play in browser.cmd** always uses the original assets.
 
+To tune a career, open the [gameplay editor](http://127.0.0.1:8095/editor). Try **Family night → Apply changes → Play with mods** and start a new game. Each driver gets $50,000 to start and even fourth place earns $4,000. **Original → Apply changes** restores the usual gameplay while keeping other asset edits. Each distinct pack has its own saves. See [presets and settings](docs/ASSETS.md#tune-a-career).
+
 The [asset guide](docs/ASSETS.md) covers first-time setup, replacing portraits, car frames and voice clips, inspecting track layers, and keeping modded saves separate. The explorer needs your imported cartridge and Pillow. The generated library and your edits stay under `.local/`.
 
 ## Race with family

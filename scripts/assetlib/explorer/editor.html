@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gameplay editor · RNR Asset Explorer</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app.css">
+<script src="/common.js" defer></script>
+<link rel="stylesheet" href="/editor.css">
+<script src="/editor.js" defer></script>
+</head>
+<body>
+<header>
+ <button id="toggle" class="mobile icon" aria-label="Tuning and presets" aria-controls="tuning" aria-expanded="false" data-icon="menu"></button>
+ <div class="brand"><svg viewBox="0 0 90 42" aria-hidden="true">
+ <defs><pattern id="check" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="skewX(-18)"><path d="M0 0h7v7H0zM7 7h7v7H7z"/></pattern>
+ <g id="flag"><path fill="url(#check)" stroke="currentColor" stroke-width="1.2" d="M12 7Q22 1 29 7T47 7L39 29Q30 35 21 29T4 29Z"/><path d="M12 5 1 38" stroke-width="3" stroke="currentColor"/></g></defs>
+ <use href="#flag"/><use href="#flag" x="38"/></svg><b>RNR</b><span>Asset Explorer</span></div>
+ <div class="right"><a href="/" id="library" data-icon="back">Library</a>
+ <button id="play" data-icon="play" disabled>Play with mods</button></div>
+</header>
+<div id="editor">
+ <nav id="tuning" aria-label="Gameplay editor">
+  <h2>Gameplay editor</h2>
+  <h3>Tuning</h3>
+  <div id="sections"></div>
+  <h3>Presets</h3>
+  <div id="presets"></div>
+  <button id="new" data-icon="plus" disabled>New preset</button>
+  <div class="io"><button id="import" data-icon="upload" disabled>Import</button><button id="export" data-icon="export" disabled>Export</button></div>
+  <input type="file" id="source" accept="application/json,.json" hidden>
+ </nav>
+ <main id="canvas">
+  <div class="wrap">
+   <div class="caption"><h1 id="title">Gameplay editor</h1><span id="active"></span></div>
+   <section id="body" aria-labelledby="title">Reading the local settings…</section>
+  </div>
+ </main>
+ <footer><div class="wrap">
+  <div role="status" id="status"></div>
+  <div class="right"><button id="discard" disabled>Discard</button><button id="apply" class="primary" disabled>Apply changes</button></div>
+ </div></footer>
+</div>
+<dialog id="dialog">
+ <form id="prompt">
+  <div class="top"><h2 id="question"></h2><button type="button" class="icon" id="cancel" data-icon="close" aria-label="Cancel"></button></div>
+  <p id="explain"></p>
+  <input id="presetName" maxlength="40" aria-label="Preset name" placeholder="Preset name" autocomplete="off">
+  <p id="problem" role="alert"></p>
+  <div class="right"><button type="button" class="control" id="back">Cancel</button><button type="submit" id="confirm" class="primary"></button></div>
+ </form>
+</dialog>
+<div role="status" id="notice" hidden></div>
+</body>
+</html>

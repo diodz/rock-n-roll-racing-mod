@@ -10,11 +10,16 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
+from . import gameplay
 from .catalog import ROOT, digest, sources
+from .graphics import dealer, MODELS, PLANETS
 from .pack import ACTIVE, LIBRARY, LIMIT, MODS, atomic, compile_pack, safe
 
 UI = Path(__file__).parent/'explorer'
 STATIC = {'/':UI/'index.html', '/app.css':UI/'app.css', '/app.js':UI/'app.js'}
+STATIC['/editor'] = UI/'editor.html'
+for name in ('common.js','editor.css','editor.js'):
+    STATIC['/'+name] = UI/name
 for name in ('title','regular','bold'):
     STATIC[f'/{name}.woff2'] = ROOT/f'web/assets/{name}.woff2'
 
@@ -31,6 +36,63 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS):
     previous = {}
     index = library/'manifest.json'
     stamp = index.stat().st_mtime_ns if index.is_file() else None
+    settings = safe(overrides,gameplay.PATH)
+    preset_file = safe(mods,'presets.json')
+
+    def read_settings(path, fallback):
+        if not path.is_file():
+            return fallback
+        if path.stat().st_size>LIMIT:
+            raise ValueError(f'{path.name} exceeds 2 MiB.')
+        return gameplay.parse(path.read_bytes())
+
+    def current(original):
+        values = read_settings(settings,original)
+        return values,digest(gameplay.encode(values))
+
+    def saved_presets():
+        saved = read_settings(preset_file,{})
+        if not isinstance(saved,dict) or len(saved)>100:
+            raise ValueError('Invalid preset library.')
+        for name,values in saved.items():
+            gameplay.preset_name(name)
+            gameplay.encode(values)
+        return saved
+
+    def gameplay_view():
+        original = gameplay.defaults(rom)
+        values,revision = current(original)
+        _,stock = dealer(rom)
+        return dict(token=token,values=values,revision=revision,bounds=gameplay.BOUNDS,
+                    presets=gameplay.presets(original),saved=saved_presets(),
+                    planets=PLANETS,availability=[[p for p in PLANETS if car in stock[p]] for car in MODELS])
+
+    def gameplay_post(route,body):
+        if not isinstance(body,dict):
+            raise ValueError('Missing gameplay data.')
+        original = gameplay.defaults(rom)
+        values = body.get('values')
+        if route=='/gameplay/apply':
+            if current(original)[1]!=body.get('revision'):
+                raise ValueError('Gameplay changed in another window. Reload before applying your settings.')
+            gameplay.encode(values)
+            update(gameplay.ITEM,gameplay.serialize(values) if values!=original else None)
+            return dict(revision=current(original)[1])
+        saved = saved_presets()
+        name = gameplay.preset_name(body.get('name'))
+        if route=='/gameplay/save':
+            if any(key.casefold()==name.casefold() for key in (*gameplay.presets(original),*saved)):
+                raise ValueError('This preset name is already in use.')
+            if len(saved)>=100:
+                raise ValueError('Remove an old preset before creating another.')
+            gameplay.encode(values)
+            saved[name] = values
+        else:
+            if name not in saved or saved[name]!=values:
+                raise ValueError('Preset changed. Reload before deleting it.')
+            del saved[name]
+        atomic(preset_file,gameplay.serialize(saved))
+        return dict(saved=saved)
 
     def refresh():
         nonlocal manifest, stamp, items
@@ -89,7 +151,7 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS):
             origin = 'http://'+addr
             return (self.headers.get_all('Host') == [addr]
                     and self.headers.get('Origin',None) in ((origin,) if post else (None,origin))
-                    and (self.path=='/' and not post or self.headers.get('Sec-Fetch-Site') in (None,'same-origin','none'))
+                    and (self.path in ('/','/editor') and not post or self.headers.get('Sec-Fetch-Site') in (None,'same-origin','none'))
                     and not any(k.lower().startswith(('forwarded','x-forwarded','cf-','via','x-real-ip')) for k in self.headers)
                     and (not post or self.headers.get('X-Asset-Token') == token))
 
@@ -119,12 +181,15 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS):
             if not self.valid():
                 return self.reply({'error':'Local access only'},403)
             path = urlsplit(self.path).path
-            if path=='/catalog':
+            if path in ('/catalog','/gameplay'):
                 try:
                     with lock:
                         refresh()
-                        view = dict(items=manifest['items'],coverage=manifest['coverage'],
-                                    token=token, modified=status())
+                        if path=='/gameplay':
+                            view = gameplay_view()
+                        else:
+                            view = dict(items=manifest['items'],coverage=manifest['coverage'],
+                                        token=token, modified=status(),gameplay=settings.is_file())
                 except (OSError,ValueError) as exc:
                     return self.reply({'error':str(exc)},503)
                 return self.reply(view)
@@ -186,8 +251,13 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS):
                     raise ValueError('Incomplete upload')
                 with lock:
                     refresh()
+                    if self.path in ('/gameplay/apply','/gameplay/save','/gameplay/delete'):
+                        return self.reply(gameplay_post(self.path,gameplay.parse(data)))
                     if self.path=='/play' and not size:
                         from web import open_game
+                        if self.headers.get('X-Gameplay-Revision') is not None:
+                            if current(gameplay.defaults(rom))[1]!=self.headers['X-Gameplay-Revision']:
+                                raise ValueError('Gameplay changed in another window. Reload before playing.')
                         pack,changed = compile_pack(rom,manifest,overrides,resources=resources)
                         atomic(active,pack)
                         url = open_game(8080,mods=True,launch=False)

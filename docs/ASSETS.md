@@ -9,11 +9,29 @@
 
 The explorer runs only on the host. If you started it from a shortcut, keep its console open while you work. Press **Ctrl+C** there to stop it. The game can keep running after you close the explorer. Other players join through the usual [guest invitations](NETPLAY.md).
 
+## Tune a career
+
+1. Open **Gameplay editor** in the library or go to [the editor on the host](http://127.0.0.1:8095/editor). On a narrow screen, open the menu at the top left.
+2. Select **Family night** to preview a $50,000 start, Rookie computer opponents and race prizes of $15,000, $10,000, $7,000 and $4,000. Try changing a driver's bonuses or a dealer price. **Reset** restores the original values for the selected group. **Discard** returns the whole preview to the last applied settings.
+3. **New preset** saves a named copy on this computer. **Export** downloads the preview as JSON with settings only. **Import** previews an exported file. Saving, deleting, importing or selecting a preset leaves the running game and applied settings alone.
+4. Choose **Apply changes → Play with mods** and start a new career. Starting cash applies only at the beginning of a career. The host runs the same settings for all local and online players. An already open game keeps its old settings. In a separate editor tab, reload before making further edits.
+5. To switch back, choose **Original → Apply changes** and reopen the game. Other asset edits stay in place. Keep a copy of each preset and its other asset edits to return to the same save.
+
+| Section | What changes |
+| --- | --- |
+| Economy | Starting cash and four place prizes in $1,000 steps. Each driver must be able to afford at least one of the Dirt Devil, Marauder and Air Blade on Chem VI. Fourth place pays the wallet without a fourth podium card. The browser also shows a payout notice. |
+| Vehicles | Dealer price, top speed, acceleration, tire grip, cornering and jump for each of the five cars. Performance values use game units. Speed including driver and engine bonuses caps at 48, the game's nitro limit. |
+| Upgrades | Prices for parts and extra equipment charges. Each upgrade level gives the displayed total bonus over the base car. Armor sets total health, including after repairs. A higher level must keep or increase each effect. |
+| Drivers | Independent speed, acceleration, cornering and jump bonuses for each of the 15 playable drivers. Changing a boss leaves the original hero's bonuses alone. |
+| Difficulty | Match the menu choice or fix computer performance at Rookie, Veteran or Warrior. The game's menu still controls career progression. Four human drivers fill every seat. Each planet has separate solo and multiplayer qualifying targets in 100-point steps. |
+
+Named presets live in `.local/mods/presets.json`. Applied gameplay changes live in `.local/mods/overrides/gameplay/settings.json`. The editor creates both files as needed. Rebuild older game binaries once to add support. Editing settings after that requires no rebuild or new extraction.
+
 ## Find and edit files
 
 Press **/** to search across categories. A driver's **Related assets** include their announcer recording, name and source resources. Use **Export** to get the selected file, edit a copy and choose **Replace**. **Original** and **Modified** compare the files. **Undo** switches to the preceding revision of that item during the current editing session. **Restore** removes the override. Keep your own backup of edits you want to reuse.
 
-**321 entries can change the running game.** The game loads the pack on startup. An existing game tab keeps the pack it loaded. There is no need to recompile the game after an edit.
+**321 library entries support replacements** alongside the gameplay settings. The game loads the pack on startup. An existing game tab keeps the pack it loaded. There is no need to recompile the game after an edit.
 
 | What you can change | Accepted replacement |
 | --- | --- |
@@ -42,7 +60,7 @@ The explorer groups related files into 1,106 entries in the verified USA build. 
 
 For **Tracks**, switch the image selector between full map, minimap, terrain, foreground, route and collision. Expand the preview for fine detail. The route marks checkpoints and local computer-driver targets. Branches can leave gaps. Collision colors represent a static cell response before speed and height checks. The initial objects in `map.json` reflect the starting grid. `logic.json` describes elevations, trigger areas, candidate respawn locations and fields that still need interpretation.
 
-The other categories, including music, text, vehicle handling, equipment prices and track geometry, are available for inspection and export. The runtime accepts only the replacements listed above. A complete physical inventory does not imply every field has been interpreted. `coverage.json` accounts for all 1,048,576 cartridge bytes in disjoint ranges, including instructions and 44,166 unresolved bytes. `manifest.json` links files and SHA-256 checksums to stable asset IDs. The catalog also contains multiple views of the same source data.
+The gameplay tables in the library show the original values. Use the editor to change supported fields. Music, text and track geometry remain available for inspection and export. `coverage.json` accounts for all 1,048,576 cartridge bytes in disjoint ranges, including instructions and 44,166 unresolved bytes. `manifest.json` links files and SHA-256 checksums to stable asset IDs. The catalog also contains multiple views of the same source data.
 
 ## Setup on another host
 
@@ -80,15 +98,20 @@ Keep `.local/`, `.cache/`, the private WebAssembly build, extracted files, scree
 
 `RNRPACK1` has an eight-byte magic followed by a little-endian 32-bit entry count. Each entry has a 32-bit kind, ID and payload length, then the payload. Kinds 1–4 are portrait resources, frame blocks, voice blocks and career lap counts. The core checks IDs, sizes, duplicates, BRR end flags, lap limits and trailing bytes before applying any changes. The pack cannot specify an arbitrary memory address. Frame and voice substitutions affect a private in-memory copy. Portraits are applied after the original decoder finishes. The lap hook runs when the career loads a layout.
 
-The Python unit tests use synthetic inputs. The remaining checks use the local builds. The optional browser check needs Playwright and Chromium as described in [netplay testing](NETPLAY.md).
+Kind 5, ID 1 holds one 152-byte gameplay profile. The field order and limits live in `scripts/assetlib/gameplay.py` and `game/runtime/rnr_gameplay.c`. Each byte holds one value, with money in thousands and qualifying points in hundreds. The compiler omits a profile equal to the original. The runtime validates the entire pack before changing its in-memory tables. The browser also reads the validated profile for the third and fourth wallets, garage and payouts.
+
+The Python unit tests use synthetic inputs. The remaining checks use the local builds. The optional browser checks need Playwright and Chromium as described in [netplay testing](NETPLAY.md).
 
 ```powershell
-python -m unittest scripts.assetlib.test_assets scripts.assetlib.test_audio scripts.assetlib.test_tracks
+python -m unittest scripts.assetlib.test_assets scripts.assetlib.test_audio scripts.assetlib.test_tracks scripts.assetlib.test_gameplay
 python scripts/assets.py verify
 python scripts/dev.py test
 npm test --prefix server
 node scripts/runtime-pack-test.mjs
+node scripts/gameplay-runtime-test.mjs
+node scripts/browser-gameplay-test.mjs
 node server/check-pack.mjs
+node server/check-editor.mjs
 node scripts/web-test.mjs
 node scripts/web-test.mjs --menus --voices
 node scripts/roster-test.mjs

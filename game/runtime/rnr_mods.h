@@ -64,6 +64,7 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
     if (m->cpu.pbr != 0x80u) {
         if (m->cpu.pbr == 0x92u) {
             rnr_course_before_step(m);
+            if (m->cpu.pc == 0xe61fu && mods->assets) rnr_mods_apply(mods, m);
             return;
         }
         if (m->cpu.pbr == 0x9fu) {
@@ -95,6 +96,7 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
         case 0xfc27: case 0xfc2f: case 0xfc56: case 0xfc69: case 0xfc6f: case 0xfc94:
         case 0xfca7: case 0xfcad: case 0xfcd2:
         case 0xac96: case 0xc913: case 0xc96b:
+        case 0xabeb: case 0xf9c1: case 0xfabf: case 0xfaf3:
         case 0xc690: case 0xc6f5: case 0xc8d2:
         case 0xc94d: case 0xc95d: case 0xc99f: case 0xc9a7:
         case 0xcf6d: case 0xd883: case 0xd899:
@@ -109,7 +111,7 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
     if (mods->assets && (m->cpu.pc == 0x85b5u || m->cpu.pc == 0x8458u)) {
         rnr_assets_after_decode(mods->assets, m);
     } else if (m->cpu.pc == 0x80a2u || m->cpu.pc == 0x8a51u || (mods->circuit && m->cpu.pc == 0x80b3u) ||
-        (mods->assets && m->cpu.pc == 0x80b7u) ||
+        (mods->assets && (m->cpu.pc == 0x80b7u || m->cpu.pc == 0xe086u)) ||
         (mods->speed_percent && m->cpu.pc == 0xa01du)) {
         rnr_mods_apply(mods, m);
     } else if (mods->seats || mods->driving) {

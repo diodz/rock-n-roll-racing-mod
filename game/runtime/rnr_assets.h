@@ -12,6 +12,7 @@ typedef struct RnrAssets {
     uint8_t digest[32];
     char id[65];
     uint8_t laps[37]; /* Course IDs are one-based. Zero retains the original laps. */
+    const uint8_t *gameplay; /* Optional validated settings in the owned pack. */
     const uint8_t *resource[RNR_PORTRAIT_LAST+1u];
     uint32_t source[RNR_PORTRAIT_LAST+1u];
 } RnrAssets;

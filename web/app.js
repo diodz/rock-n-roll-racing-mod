@@ -133,6 +133,18 @@ function paintFrame(data) {
     if(cameras) data.cameras.forEach((buffer,i)=>displays[i].putImageData(new ImageData(new Uint8ClampedArray(buffer),256,224),0,0));
     else {
       displays[0].putImageData(new ImageData(new Uint8ClampedArray(data.pixels),256,224),0,0);
+      if(data.prize) {
+        const ctx=displays[0];
+        ctx.save();
+        ctx.fillStyle='#080f2d';
+        ctx.fillRect(64,211,128,13);
+        ctx.fillStyle='#ffcf54';
+        ctx.font='700 11px Barlow, Arial, sans-serif';
+        ctx.textAlign='center';
+        ctx.textBaseline='middle';
+        ctx.fillText(data.prize,128,218,124);
+        ctx.restore();
+      }
       for(let i=1;i<players.count;i++) displays[i].drawImage(canvas,0,0);
     }
     if(cameras!==racing) {racing=cameras;layout();}

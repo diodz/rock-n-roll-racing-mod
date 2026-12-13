@@ -1,6 +1,6 @@
 import createRacer from './build/rnr.js';
 import {createRaceViews} from './race-views.js';
-import {newCareer,beginRound,resizeRound,completeRound,navigate,pack} from './career.js';
+import {newCareer,beginRound,resizeRound,completeRound,navigate,pack,readGameplay,fourthPrize} from './career.js';
 import {chooseCount,countScreen,menuMemory,creditMenus,finishTurn} from './new-game.js';
 import {drawPlayerCount} from './count-menu.js';
 import {decodeShowroom} from './showroom.js';
@@ -12,7 +12,7 @@ const held = new Uint16Array(4), tapped = new Uint16Array(4);
 const disarmed = new Uint8Array(4);
 let speed = 100, circuit = 0, seats=2;
 const views=createRaceViews();
-let career=newCareer(), events=[], individual=false;
+let gameplay, career=newCareer(), events=[], individual=false;
 let choice=0, locked=false;
 let setup=false, confirmFrames=0, awaitingNeutral=0;
 const confirmButtons=0xd0c0; // B, Y, Start, A or X, as in the native count menu.
@@ -52,7 +52,7 @@ function track(turn) {
   const now=counters(), r=ram(), u=menuMemory(m);
   let changed=false;
   if(now[0]!==events[0]) {
-    career=newCareer();
+    career=newCareer(gameplay);
     u.fill(0);
     if(seats>2) {
       u[0]=career.nativeCount=seats;
@@ -129,7 +129,8 @@ function paint(audio, force=false) {
     }
     outstanding++;
   }
-  postMessage({type:'frame',pixels,cameras,audio,frame:m._rnr_frame()},
+  const prize=pixels && gameplay?.prizes[3] ? fourthPrize(ram(),seats,gameplay) : undefined;
+  postMessage({type:'frame',pixels,cameras,audio,frame:m._rnr_frame(),prize},
     [pixels,...(cameras||[]),audio].filter(Boolean));
 }
 function release() {
@@ -255,13 +256,15 @@ self.onmessage = async ({data}) => {
           const id=m._rnr_asset_id();
           if(id) packId=m.UTF8ToString(id);
         }
-        const showroom=decodeShowroom(m.HEAPU8.subarray(base,base+0x100000),(id,size)=>{
+        const rom=m.HEAPU8.subarray(base,base+0x100000);
+        gameplay=readGameplay(m,rom);
+        const showroom=decodeShowroom(rom,(id,size)=>{
           const p=packId && m._rnr_resource(id);
           return p?m.HEAPU8.slice(p,p+size):null;
         });
         outstanding=0;
         events=counters();
-        career=newCareer();
+        career=newCareer(gameplay);
         sync();
         // A stock title snapshot can contain previously loaded artwork.
         title=!packId && (data.title instanceof Uint8Array || data.title instanceof ArrayBuffer)
@@ -326,7 +329,7 @@ self.onmessage = async ({data}) => {
       case 'reset':
         stop(); views.reset(); check(m._rnr_reset()); outstanding=0;
         menuMemory(m).fill(0); resetSelection();
-        career=newCareer(); events=counters(); sync();
+        career=newCareer(gameplay); events=counters(); sync();
         bootToTitle();
         postMessage({type:'reset'});
         break;
@@ -341,7 +344,11 @@ self.onmessage = async ({data}) => {
         m.FS.writeFile('/race.scsnap',data.bytes);
         check(m._rnr_restore());
         check(m._rnr_drivers(seats,0,0));
-        career=data.career || newCareer();
+        career=data.career || newCareer(gameplay);
+        // Settings belong to this engine's pack. The save owns balances
+        // and purchased items, which must not be credited again.
+        if(gameplay) career.gameplay=gameplay;
+        else delete career.gameplay;
         menuMemory(m).fill(0);
         if(data.bank) menuMemory(m).set(data.bank);
         resetSelection();

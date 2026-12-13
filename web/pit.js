@@ -83,8 +83,9 @@ export function drawPit(ctx,art,c,index,local) {
     text((choice+1)+' / '+heroes.length,59,189,12,muted,'center');
     text(heroes[choice].toUpperCase(),179,105,17,badge,'center',132,true);
     text(owner?'TAKEN BY P'+owner:'BONUSES',179,132,12,yellow,'center');
-    const skills=abilities[choice].split(' + ');
-    skills.forEach((skill,i)=>text(skill,179,149+i*16,14,white,'center'));
+    const skills=c.gameplay?.bonuses[choice]??abilities[choice].split(' + ');
+    const compact=skills.length===4;
+    skills.forEach((skill,i)=>text(skill,179,149+i*(compact?13:16),compact?12:14,white,'center'));
     prompt(owner?'':'Choose',false);
   } else if(page==='cars') {
     const cars=inventory(r,d), car=cars[choice];
@@ -92,11 +93,12 @@ export function drawPit(ctx,art,c,index,local) {
     text('▶',243,92,19,yellow,'right');
     art.car(ctx,car,34,35,188,109,8-index);
     text(models[car].toUpperCase(),128,149,21,badge,'center',224,true);
-    text(money(prices[car]),128,171,16,d.cash>=prices[car]?green:'#ff9782','center');
+    const price=(c.gameplay?.prices??prices)[car];
+    text(money(price),128,171,16,d.cash>=price?green:'#ff9782','center');
     if(!m.message) text((choice+1)+' / '+cars.length,128,189,12,muted,'center');
     prompt(m.confirm?'Confirm':'Buy');
   } else if(page==='parts') {
-    const parts=partList(d);
+    const parts=partList(d,c.gameplay);
     parts.forEach(({name,level,max,price},i)=>{
       const value=price===null?'MAX':money(price);
       row(i,34+18*i,name,value,price>d.cash?'#ff9082':green,17);
