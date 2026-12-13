@@ -11,7 +11,7 @@ import {startTunnel} from './tunnel.mjs';
 
 const local = '127.0.0.1';
 const hostOrigins = new Set(['http://127.0.0.1:8080','http://localhost:8080']);
-const guestFiles = ['guest.html','guest.js','guest.css','style.css','input.js','net/relay.js','net/stream.js',
+const guestFiles = ['guest.html','guest.js','guest.css','style.css','input.js','display.js','net/relay.js','net/stream.js',
   'assets/canyon.png','assets/bold.woff2','assets/regular.woff2','assets/title.woff2',
   'assets/BARLOW-LICENSE.txt','assets/BARLOW-CONDENSED-LICENSE.txt'];
 const mime = {html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',

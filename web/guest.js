@@ -1,8 +1,21 @@
 import * as input from './input.js';
 import { joinOnline } from './net/relay.js';
+import {displaySettings,presenter} from './display.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
+const screenFilter=presenter(canvas,{guest:true,onFailure(){
+  graphics.readout.textContent='GPU filter unavailable. Showing the incoming picture.';
+}});
+const graphics=displaySettings($('displaySettings'),{guest:true,change(prefs,held){
+  graphics.readout.textContent='Display filter on this device. The host sets the race view.';
+  screenFilter.paint(prefs,null,held);
+}});
+canvas.addEventListener('rnr-frame',()=>{
+  canvas.parentElement.dataset.aspect=canvas.dataset.aspect;
+  screenFilter.paint(graphics.prefs,null,graphics.comparing);
+});
+graphics.update();
 let session, secret, frame, connected = false, muted = false;
 const mobile = navigator.maxTouchPoints > 0 || matchMedia('(any-pointer:coarse)').matches;
 let hasPad=false, showTouch=mobile, hostPaused=false, waiting=false, blurred=false, wasDriving=false, lastBits=-1;

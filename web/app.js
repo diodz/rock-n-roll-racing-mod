@@ -3,11 +3,21 @@ import {createPlayers} from './players.js';
 import {createShowroom} from './showroom.js';
 import {drawPit} from './pit.js';
 import {heroes,models,money} from './career.js';
+import {displaySettings,presenter} from './display.js';
 
 const el = id => document.getElementById(id);
 const canvas=el('game'), stage=el('stage');
 const screens=[canvas,el('p2'),el('p3'),el('p4')];
 const displays=screens.map(c=>c.getContext('2d',{alpha:false}));
+let comparing=false;
+const filters=screens.map(s=>presenter(s,{onFailure(){
+  graphics.readout.textContent='GPU filter unavailable. Showing the original picture.';
+}}));
+const graphics=displaySettings(el('displaySettings'),{change(prefs,held){
+  graphics.readout.textContent='These settings affect the display only. Hold Shift during play to compare.';
+  filters.forEach(f=>f.paint(prefs,null,held));
+}});
+graphics.update();
 let showroom,career,racing=false;
 const useAssets=new URLSearchParams(location.search).get('mods')==='1';
 let saveKey='v1';
@@ -114,6 +124,7 @@ function layout() {
     if(pit && i<players.count) drawPit(displays[i],showroom,career,i-2,visible.includes(i));
   });
   stage.dataset.views=String(visible.length);
+  filters.forEach(f=>{f.position();f.paint(graphics.prefs,null,graphics.comparing);});
   canvas.setAttribute('aria-label',racing?'Player 1':'Local game');
 }
 function updateCareer(c) {
@@ -148,6 +159,7 @@ function paintFrame(data) {
       for(let i=1;i<players.count;i++) displays[i].drawImage(canvas,0,0);
     }
     if(cameras!==racing) {racing=cameras;layout();}
+    filters.forEach(f=>f.paint(graphics.prefs,null,graphics.comparing||comparing));
   }
 }
 function draw(t) {
@@ -366,7 +378,15 @@ function handleKey(e) {
 }
 addEventListener('keydown',handleKey);
 addEventListener('keyup',handleKey);
-addEventListener('blur',release);
+function comparison(held){
+  comparing=held;
+  filters.forEach(f=>f.paint(graphics.prefs,null,held));
+}
+addEventListener('keydown',e=>{
+  if(e.code==='ShiftLeft' && !e.repeat && !dialogs.some(d=>d.open)) comparison(true);
+});
+addEventListener('keyup',e=>{if(e.code==='ShiftLeft' && comparing)comparison(false);});
+addEventListener('blur',()=>{release();if(comparing)comparison(false);});
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden) {release();if(loaded && !paused) setPause(true);}
 });

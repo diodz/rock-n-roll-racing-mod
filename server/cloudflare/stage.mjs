@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 // Deliberately name each browser artifact so saves, ROMs and local files can
 // never be picked up by recursive directory copies or new generated files.
 const files = [
-  'index.html', 'style.css', 'app.js', 'engine.js', 'audio.js', 'input.js', 'net/rooms.js',
+  'index.html', 'style.css', 'app.js', 'engine.js', 'audio.js', 'input.js', 'display.js','net/rooms.js',
   'net/relay.js', 'net/stream.js', 'players.js', 'race-views.js', 'race-hud.js',
   'career.js', 'pit.js', 'showroom.js', 'new-game.js', 'count-menu.js',
   'build/THIRD-PARTY-NOTICES.txt',

@@ -184,3 +184,23 @@ th,a{color:#ff957f}
   .setupFooter{margin-top:3px}
 }
 @media(prefers-reduced-motion:reduce){button{transition:none}}
+
+/* The overlay follows a source canvas without becoming a split-screen seat. */
+#stage .presentation, #stage[data-views] canvas.presentation,
+#stage[data-views]:not([data-views="1"]) canvas.presentation {
+  position:absolute;max-width:none;pointer-events:none;z-index:0;image-rendering:auto;
+}
+#stage #resume{z-index:2}
+#visuals {margin:18px 0 10px;border-block:1px solid #576082;padding:12px 0}
+#visuals summary {font-weight:700;cursor:pointer;letter-spacing:.04em;text-transform:uppercase}
+.display-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin-top:14px}
+.display-fields label{display:grid;gap:5px;margin:0;min-width:0;font-size:16px;color:#dae2ff;justify-content:stretch}
+.display-fields select{width:100%;max-width:100%;padding:6px 8px;color:white;font-size:16px}
+.display-fields label:has(input){display:flex;gap:8px}
+.display-fields input{accent-color:var(--red);width:20px;height:20px;flex:none}
+.display-fields label:has(:disabled){opacity:.6}
+.display-status{font-size:15px;line-height:1.3}
+.compare{user-select:none;touch-action:none;-webkit-touch-callout:none}
+dialog.comparing,dialog.comparing::backdrop{opacity:0}
+body:has(dialog.comparing) #resume{visibility:hidden}
+@media(max-width:400px){.display-fields{gap:8px}.display-fields label{font-size:14px}}
