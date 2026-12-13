@@ -5,6 +5,8 @@
 | Location | Purpose |
 | --- | --- |
 | `scripts/dev.py`, `scripts/web.py` | Windows and WebAssembly build, test and launch commands |
+| `scripts/assets.py`, `scripts/assetlib/` | [Local asset tools](ASSETS.md), explorer, file formats and verification |
+| `game/runtime/rnr_assets.c` | Validate and apply asset packs to the Windows and browser cores |
 | `game/frontend/web/rnr_web.c` | Emscripten entry points for the shared game core |
 | `web/app.js`, `web/players.js`, `web/input.js` | Browser UI, seat assignment, keyboard, gamepads and IndexedDB quick save |
 | `web/race-views.js`, `web/race-hud.js` | Extra cameras, vehicle sprites, minimap and driver information |
@@ -45,6 +47,8 @@ The [C entry point](../game/frontend/web/rnr_web.c) uses `#embed` to store the c
 The host browser loads the engine with `POST /local/engine`. Once the build exists, launching, playing and restarting the browser game need no separate `.sfc`. Use `python scripts/web.py open` or **Play in browser.cmd** to reuse the build. The first key press or click may be needed to start browser audio.
 
 For fast startup, the build runs `node scripts/title.mjs` to prepare a private snapshot of the first interactive title frame in `.cache/title.scsnap`. When the host requests `POST /local/title`, the server checks the combined SHA-256 of the engine and snapshot against `.cache/title.sha256`. If the cache is missing or stale, the worker advances the intro silently. Restart reuses the title state in memory. The player's quick save stays in IndexedDB.
+
+The [asset pack launcher](ASSETS.md) opens `/?mods=1`. In that mode the host requests `POST /local/mods`, skips the cached title and installs the pack before advancing the first frame. Nonempty packs get a separate save slot per SHA-256 digest. Reopen the game to pick up new edits.
 
 The server checks the origin of both requests and accepts them only over loopback. Setting `publicOrigin` through `RNR_PUBLIC_ORIGIN` disables both routes. The guest listener exposes neither route. **Never stage or publish the engine, cartridge or snapshots.** Keep these files outside `web/`, Cloudflare staging directories and shared build artifacts.
 

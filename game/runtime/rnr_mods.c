@@ -439,6 +439,14 @@ void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
         return;
     }
     if (m->cpu.pbr != 0x80u || width != (JS_P_M | JS_P_X)) return;
+    if (m->cpu.pc == 0x80b7u && mods->assets) {
+        /* $81:B6D2 has populated the course data. Change the resolved
+           course's laps before either the grid or the HUD reads them. */
+        unsigned id = ram[0x13bf];
+        if (rnr_roster_career(ram) && id >= 1u && id <= 36u && mods->assets->laps[id])
+            ram[0x1f40] = mods->assets->laps[id];
+        return;
+    }
     if (m->cpu.pc != 0x80b3u && m->cpu.pc != 0xa01du) {
         if (m->cpu.pc == 0x80a2u) {
             if (two_player_career(ram)) ++mods->race_requests;

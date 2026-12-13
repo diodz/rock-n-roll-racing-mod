@@ -242,15 +242,32 @@ self.onmessage = async ({data}) => {
         m=await createRacer({wasmBinary:new Uint8Array(data.wasm)});
         const base=m._rnr_boot();
         check(base);
-        const showroom=decodeShowroom(m.HEAPU8.subarray(base,base+0x100000));
+        let packId;
+        if(data.pack) {
+          if(!m._rnr_assets) throw Error('Rebuild the private game to enable asset packs.');
+          const bytes=new Uint8Array(data.pack);
+          const p=m._malloc(bytes.length);
+          if(!p) throw Error('Could not allocate memory for the asset pack.');
+          try {
+            m.HEAPU8.set(bytes,p);
+            check(m._rnr_assets(p,bytes.length));
+          } finally { m._free(p); }
+          const id=m._rnr_asset_id();
+          if(id) packId=m.UTF8ToString(id);
+        }
+        const showroom=decodeShowroom(m.HEAPU8.subarray(base,base+0x100000),(id,size)=>{
+          const p=packId && m._rnr_resource(id);
+          return p?m.HEAPU8.slice(p,p+size):null;
+        });
         outstanding=0;
         events=counters();
         career=newCareer();
         sync();
-        title=data.title instanceof Uint8Array || data.title instanceof ArrayBuffer
+        // A stock title snapshot can contain previously loaded artwork.
+        title=!packId && (data.title instanceof Uint8Array || data.title instanceof ArrayBuffer)
           ? new Uint8Array(data.title) : null;
         bootToTitle();
-        postMessage({type:'ready',showroom});
+        postMessage({type:'ready',showroom,packId});
         break;
       }
       case 'controls': {

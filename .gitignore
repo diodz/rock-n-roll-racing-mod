@@ -5,6 +5,7 @@
 # The optional audio analysis writes cartridge data and a companion mask.
 /game/generated/current/v10_2/rnr_v10_2_initial_aram*.bin
 *.wasm
+*.rnrpack
 node_modules/
 *.scsnap
 /build/

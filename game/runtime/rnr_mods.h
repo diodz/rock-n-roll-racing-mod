@@ -3,6 +3,7 @@
 
 #include "v10_2_machine.h"
 #include "rnr_course.h"
+#include "rnr_assets.h"
 
 typedef struct RnrDriverProfile {
     uint8_t enabled;
@@ -37,6 +38,7 @@ typedef struct RnrMods {
     uint8_t points[2];
     /* Cumulative in-race rewards in dollars, indexed by car_index - 2. */
     uint32_t bonus[2];
+    RnrAssets *assets;
 } RnrMods;
 
 int rnr_mods_set(RnrMods *mods, int circuit, int speed_percent);
@@ -104,7 +106,10 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
         }
         return;
     }
-    if (m->cpu.pc == 0x80a2u || m->cpu.pc == 0x8a51u || (mods->circuit && m->cpu.pc == 0x80b3u) ||
+    if (mods->assets && (m->cpu.pc == 0x85b5u || m->cpu.pc == 0x8458u)) {
+        rnr_assets_after_decode(mods->assets, m);
+    } else if (m->cpu.pc == 0x80a2u || m->cpu.pc == 0x8a51u || (mods->circuit && m->cpu.pc == 0x80b3u) ||
+        (mods->assets && m->cpu.pc == 0x80b7u) ||
         (mods->speed_percent && m->cpu.pc == 0xa01du)) {
         rnr_mods_apply(mods, m);
     } else if (mods->seats || mods->driving) {

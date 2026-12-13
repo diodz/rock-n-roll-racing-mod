@@ -121,16 +121,18 @@ function draw(ctx, source, x, y, w, h) {
 
 // The worker reads the embedded data in place. Only the decoded tiles,
 // maps and colors used by the garage cross back to the rendering thread.
-export function decodeShowroom(bytes) {
+export function decodeShowroom(bytes,override) {
   if (bytes.length!==0x100000) throw Error('Expected a 1 MiB US cartridge.');
+  const portrait=id=>override?.(id,2048) ?? unpack(bytes,id);
+  const colors=id=>palette(override?.(id,32) ?? unpack(bytes,id));
   const drivers = Array.from({length:7}, (_,i) => ({
-    tiles:unpack(bytes,0x3f+i), colors:palette(unpack(bytes,0x46+i))
+    tiles:portrait(0x3f+i), colors:colors(0x46+i)
   }));
   // The results screen uses one portrait per planet followed by Rip and
   // Shred. The last two share the same tiles with different palettes.
   for(let i=0; i<8; i++) drivers.push({
-    tiles:i===7?drivers.at(-1).tiles:unpack(bytes,0x4d+i),
-    colors:palette(unpack(bytes,0x54+i))
+    tiles:i===7?drivers.at(-1).tiles:portrait(0x4d+i),
+    colors:colors(0x54+i)
   });
   const models = Array.from({length:5}, (_,i) => ({
     tiles:unpack(bytes,0x26+i), map:unpack(bytes,0x2b+i), images:[]

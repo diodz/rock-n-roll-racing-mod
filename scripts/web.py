@@ -87,7 +87,7 @@ def start_online():
     sys.exit("The invitation service could not start. See .local/online.log and try again.")
 
 
-def open_game(port, online=False):
+def open_game(port, online=False, mods=False, launch=True):
     for file in (ROOT / "web/build/rnr.js", PRIVATE_ENGINE):
         if not file.is_file():
             sys.exit("Build the game first with python scripts/web.py build")
@@ -111,7 +111,17 @@ def open_game(port, online=False):
             sys.exit("The local game server did not respond.")
     if online:
         start_online()
-    url = f"http://127.0.0.1:{port}/"
+    url = f"http://127.0.0.1:{port}/" + ("?mods=1" if mods else "")
+    if mods:
+        client = http.client.HTTPConnection("127.0.0.1",port,timeout=3)
+        try:
+            client.request("GET", "/local/mods")
+            if client.getresponse().status != 405:
+                raise ValueError("This game server predates mods. Restart the local game server first.")
+        finally:
+            client.close()
+    if not launch:
+        return url
     print(f"Open {url}")
     print("Press G at the title screen. Click the game or press a key to enable sound.")
     if not webbrowser.open(url):

@@ -10,7 +10,14 @@
 extern "C" {
 #endif
 
+/* Optional, once before the first step. Stock snapshots keep their original
+   format. Each nonempty asset pack has a separate snapshot namespace. */
+int rnr_recomp_assets(RockNRollRacingRecomp *instance, const uint8_t *pack,
+                      size_t size, char *error, size_t error_capacity);
+const char *rnr_recomp_asset_id(const RockNRollRacingRecomp *instance);
+
 #ifdef __EMSCRIPTEN__
+const uint8_t *rnr_recomp_resource(const RockNRollRacingRecomp *instance, unsigned id);
 int rnr_recomp_drivers(RockNRollRacingRecomp *instance, int seats,
                        uint16_t p3, uint16_t p4);
 void rnr_recomp_release_drivers(RockNRollRacingRecomp *instance);

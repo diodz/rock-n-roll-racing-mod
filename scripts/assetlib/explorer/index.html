@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RNR Asset Explorer</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+ <button id="toggle" class="mobile icon" aria-label="Categories" data-icon="menu"></button>
+ <div class="brand"><svg viewBox="0 0 90 42" aria-hidden="true">
+ <defs><pattern id="check" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="skewX(-18)"><path d="M0 0h7v7H0zM7 7h7v7H7z"/></pattern>
+ <g id="flag"><path fill="url(#check)" stroke="currentColor" stroke-width="1.2" d="M12 7Q22 1 29 7T47 7L39 29Q30 35 21 29T4 29Z"/><path d="M12 5 1 38" stroke-width="3" stroke="currentColor"/></g></defs>
+ <use href="#flag"/><use href="#flag" x="38"/></svg><b>RNR</b><span>Asset Explorer</span></div>
+ <label class="search"><span data-icon="search"></span><input id="q" placeholder="Search assets…" type="search" aria-label="Search all assets"><kbd>/</kbd></label>
+ <div class="right"><button id="coverage" title="Library coverage"><i></i>Local library</button>
+ <button class="primary" id="play" data-icon="play">Play with mods</button></div>
+</header>
+<div id="workspace">
+ <nav aria-label="Asset categories" id="nav"></nav>
+ <main><div class="heading"><h1 id="heading">Characters</h1><span id="count"></span>
+ <div class="switch"><button class="icon" id="grid" aria-label="Grid view" data-icon="grid"></button><button class="icon" id="list" aria-label="List view" data-icon="list"></button></div></div>
+ <div id="results"></div></main>
+ <aside id="inspector" aria-label="Asset inspector">
+ <div class="top"><h2>Inspector</h2><button id="close" class="mobile icon" data-icon="close" aria-label="Close inspector"></button></div>
+ <div id="selection"></div>
+ </aside>
+</div>
+<dialog id="info"><div class="top"><h2>Library coverage</h2><button class="icon" data-icon="close" aria-label="Close" id="dismiss"></button></div><div id="breakdown"></div></dialog>
+<dialog id="large"><div class="top"><h2 id="largeName"></h2><button class="icon" aria-label="Close preview" data-icon="close" id="shrink"></button></div><div id="bigPic"></div></dialog>
+<div role="status" id="notice" hidden></div>
+</body>
+</html>

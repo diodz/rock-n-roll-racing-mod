@@ -24,6 +24,12 @@ The native C/C++ core, launcher, source generators, research notes, and tests ar
 
 In Chrome, press **Esc** to pause. Open **Garage** to save or load one slot in this browser, choose a circuit on your current planet, or adjust human drivers' speed limits. Select **Original** and **Original order** for the standard speeds and schedule. Keep the same browser profile and address to access your save. Press a button on each standard gamepad to enable it.
 
+## Explore and change the game assets
+
+Double-click **Open asset explorer.cmd** on the host or open the [running explorer](http://127.0.0.1:8095/). Try **Tracks → Chem VI · Track 1 → 2 laps → Save laps → Play with mods**. Visit **Modified** and choose **Restore** to remove a change. **Play in browser.cmd** always uses the original assets.
+
+The [asset guide](docs/ASSETS.md) covers first-time setup, replacing portraits, car frames and voice clips, inspecting track layers, and keeping modded saves separate. The explorer needs your imported cartridge and Pillow. The generated library and your edits stay under `.local/`.
+
 ## Race with family
 
 Use **Play in browser.cmd** for both shared-screen and online races. The host laptop runs the game and manages setup, invitations, pause and saves. Count only the people who will drive. After you confirm **2 Player**, **3 Player** or **4 Player**, the game opens **Player setup**. Every seat starts as **Local**, and any seat can go **Online**, including P1.

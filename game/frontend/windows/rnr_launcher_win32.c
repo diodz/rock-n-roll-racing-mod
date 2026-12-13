@@ -1421,15 +1421,20 @@ static int ensure_snapshot_directory(wchar_t *directory, size_t capacity) {
 
 static int snapshot_slot_path(int slot, wchar_t *path, size_t capacity) {
     wchar_t directory[PATH_CAPACITY];
-    if (slot < 1 || slot > 5 ||
+    const char *pack = rnr_recomp_asset_id(g_game);
+    int written;
+    if (!capacity || slot < 1 || slot > 5 ||
         !ensure_snapshot_directory(directory,
                                    sizeof(directory) / sizeof(directory[0]))) {
         if (capacity) path[0] = L'\0';
         return 0;
     }
-    _snwprintf(path, capacity, L"%s\\snapshot-slot-%d.scsnap",
-               directory, slot);
-    path[capacity - 1u] = L'\0';
+    written = _snwprintf(path, capacity, L"%s\\snapshot-slot-%d%hs%hs.scsnap",
+                         directory, slot, pack ? "-" : "", pack ? pack : "");
+    if (written < 0 || (size_t)written >= capacity) {
+        path[0] = L'\0';
+        return 0;
+    }
     return 1;
 }
 

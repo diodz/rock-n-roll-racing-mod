@@ -1,0 +1,95 @@
+# Asset Explorer
+
+## Try a two-lap race
+
+1. On the host laptop, double-click **Open asset explorer.cmd**. If the explorer is already running, open [the local library](http://127.0.0.1:8095/).
+2. Select **Tracks → Chem VI · Track 1**. Choose **2 laps** and click **Save laps**. The orange dot marks a change.
+3. Click **Play with mods**. In the new game tab, press **G**, start a new career and choose the usual drivers. Everyone in that race gets the same lap count. Each later visit to that layout uses the same change.
+4. To reverse it, open **Modified**, select the track and choose **Restore**. Start a new game tab to use the updated pack. **Play in browser.cmd** always opens the original assets, even when you keep edits in the library.
+
+The explorer runs only on the host. If you started it from a shortcut, keep its console open while you work. Press **Ctrl+C** there to stop it. The game can keep running after you close the explorer. Other players join through the usual [guest invitations](NETPLAY.md).
+
+## Find and edit files
+
+Press **/** to search across categories. A driver's **Related assets** include their announcer recording, name and source resources. Use **Export** to get the selected file, edit a copy and choose **Replace**. **Original** and **Modified** compare the files. **Undo** switches to the preceding revision of that item during the current editing session. **Restore** removes the override. Keep your own backup of edits you want to reuse.
+
+**321 entries can change the running game.** The game loads the pack on startup. An existing game tab keeps the pack it loaded. There is no need to recompile the game after an edit.
+
+| What you can change | Accepted replacement |
+| --- | --- |
+| 15 driver and boss portraits | A single 64 × 64 PNG with up to 15 opaque colors and transparency. Colors round to the SNES 5-bit channels. Rip and Shred have separate palettes but share one pixel pattern. Changing its shape affects both. |
+| 225 car frames and 5 shared crash frames | A single 48 × 48 PNG in the exported frame palette. Keep the original indexed slots if possible. Paint-dependent colors vary in the game. One source frame can be mirrored or used for several headings. |
+| 40 announcer clips | Mono 16-bit PCM WAV at 8,988 Hz with exactly the original sample count shown in the inspector. Trim or pad to length. The game uses BRR compression, so new recordings can sound different after conversion. |
+| 36 career track layouts | Choose 1–9 laps or export the layout JSON and change only `laps` to an integer. The same layout may occur more than once in a schedule. |
+
+PNG pixels must be fully transparent or fully opaque. A replacement file can be at most 2 MiB. Validation runs before the explorer replaces an edit or its pack. An import that produces the original game data clears that edit. Use **Modified** to check what will be included.
+
+**Saves follow the exact pack.** Every distinct nonempty pack has a separate browser quick save and separate Windows snapshot slots. Even a small edit can make earlier progress appear absent. Recreate the same pack to reopen its saves. With no effective edits, the game uses the usual original save. Keep the same browser profile and host address.
+
+## What is in the library
+
+The explorer groups related files into 1,106 entries in the verified USA build. Use **Additional files** for related exports and **Source and details** for the local path, identifiers and checksums. For items such as music and tracks, **Export** saves the original program or layout. **Export preview** or **Export map** saves the rendered version.
+
+| Folder under `.local/assets/` | Contents |
+| --- | --- |
+| `characters/` | Indexed portrait PNG, palette JSON, name, role, bonuses, voice and source links per driver |
+| `vehicles/`, `effects/` | Five models, dealer art, paint options, racing sheets, frame files, shared crash sprites, orientation and mirror lookups. **Rotate** previews 32 headings using the original frames and default paint. |
+| `planets/`, `tracks/` | Six planet tilesets, 72 scheduled races across 36 distinct layouts, six recorded demo input streams, layer maps, minimaps, logic records and diagrams |
+| `interface/`, `cinematics/`, `equipment/` | Tile sheets, fonts, static menu and scene compositions, 55 palette entries, part icons and other artwork. Static images omit runtime overlays and palette changes. |
+| `audio/` | Original banks and sequences, BRR samples, 40 voice WAVs, five 30-second music previews, 38 instrument slots and 32 sound commands. Twenty commands have standalone audio. Some slots stop or control playback, share samples or depend on the announcer stream. Listening labels are descriptive. |
+| `text/`, `gameplay/` | 229 text slots including aliases, suffixes and an unassigned slot, vehicle stats, stock, prices, upgrades, opponents, driver bonuses, qualifying scores and schedules |
+| `originals/`, `unknown/` | Compressed and decoded data for 187 resources, raw tables, frame and bank data and 130 unresolved ranges kept byte for byte |
+
+For **Tracks**, switch the image selector between full map, minimap, terrain, foreground, route and collision. Expand the preview for fine detail. The route marks checkpoints and local computer-driver targets. Branches can leave gaps. Collision colors represent a static cell response before speed and height checks. The initial objects in `map.json` reflect the starting grid. `logic.json` describes elevations, trigger areas, candidate respawn locations and fields that still need interpretation.
+
+The other categories, including music, text, vehicle handling, equipment prices and track geometry, are available for inspection and export. The runtime accepts only the replacements listed above. A complete physical inventory does not imply every field has been interpreted. `coverage.json` accounts for all 1,048,576 cartridge bytes in disjoint ranges, including instructions and 44,166 unresolved bytes. `manifest.json` links files and SHA-256 checksums to stable asset IDs. The catalog also contains multiple views of the same source data.
+
+## Setup on another host
+
+[Import the verified USA cartridge](../README.md#your-game-copy) and [build the browser version](../README.md#build-the-browser-version) from this revision. Run these commands from the project root in PowerShell.
+
+```powershell
+python -m pip install -r scripts/asset-requirements.txt
+python scripts/assets.py extract
+python scripts/assets.py verify
+python scripts/assets.py explore
+```
+
+**Extract game assets.cmd** refreshes the library. **Open asset explorer.cmd** also extracts on first use. The first run takes longer because it builds the audio preview helper and captures the starting grids. The verified full library occupies about 56 MiB. Leave extra space for the staging copy and local build cache.
+
+The extractor needs Python 3.12 or newer and Pillow. It uses the [Windows C++ build tools](../README.md#build-the-windows-version) for song and sound previews. Without that toolchain it still exports the programs and samples. Node and the private browser build supply the actual terrain layers and starting grids. Without them, track records and diagrams remain available. Build any missing components, run **Extract game assets.cmd** again and refresh the explorer.
+
+## Private files and manual edits
+
+Keep `.local/`, `.cache/`, the private WebAssembly build, extracted files, screenshots, saves and packs out of source control and public web directories. The explorer listens on `127.0.0.1` and accepts changes only from its own page. The game host reads a fixed local pack. Guests receive the resulting picture and sound, without direct access to the underlying files.
+
+- Treat `.local/assets/` as generated originals. Extraction builds and checks a new library before switching directories. If it finds a changed or extra file, move that file to a private working folder before retrying.
+- For manual edits, mirror the original relative path inside `.local/mods/overrides/`. For example, place an edited portrait at `.local/mods/overrides/characters/snake-sanders/portrait.png`. Only editable files belong there. Browser downloads can have a prefixed filename. **Replace** handles naming for you.
+- **Play with mods.cmd** validates and builds `.local/mods/active.rnrpack` before opening the browser game. The original cartridge stays unchanged. Back up the overrides to recreate your pack. If a manual file is invalid, move it out of the overrides folder and rebuild.
+
+| Command | Result |
+| --- | --- |
+| `python scripts/assets.py scan` | Write the cartridge range report to `.local/asset-scan.json` |
+| `python scripts/assets.py verify` | Check the range map, file hashes, resource data, catalog links, editable round trips and current overrides |
+| `python scripts/assets.py explore --port 8096 --no-browser` | Run on an alternate local port without opening a tab |
+| `python scripts/assets.py pack` | Validate all overrides and write a deterministic pack |
+| `python scripts/assets.py play` | Rebuild the pack and open the browser game on port 8080 |
+| `python scripts/assets.py play --native` | Rebuild the pack and start the Windows launcher with it. Click **Run** or press **F7**. |
+
+## Implementation and checks
+
+`RNRPACK1` has an eight-byte magic followed by a little-endian 32-bit entry count. Each entry has a 32-bit kind, ID and payload length, then the payload. Kinds 1–4 are portrait resources, frame blocks, voice blocks and career lap counts. The core checks IDs, sizes, duplicates, BRR end flags, lap limits and trailing bytes before applying any changes. The pack cannot specify an arbitrary memory address. Frame and voice substitutions affect a private in-memory copy. Portraits are applied after the original decoder finishes. The lap hook runs when the career loads a layout.
+
+The Python unit tests use synthetic inputs. The remaining checks use the local builds. The optional browser check needs Playwright and Chromium as described in [netplay testing](NETPLAY.md).
+
+```powershell
+python -m unittest scripts.assetlib.test_assets scripts.assetlib.test_audio scripts.assetlib.test_tracks
+python scripts/assets.py verify
+python scripts/dev.py test
+npm test --prefix server
+node scripts/runtime-pack-test.mjs
+node server/check-pack.mjs
+node scripts/web-test.mjs
+node scripts/web-test.mjs --menus --voices
+node scripts/roster-test.mjs
+```

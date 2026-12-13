@@ -54,6 +54,13 @@ typedef struct RnrSnapshotHeader {
 #pragma pack(pop)
 
 #define RNR_SNAPSHOT_VERSION 1u
+#define RNR_PACK_SNAPSHOT_VERSION 2u
+
+/* Version 2 appends the pack's SHA-256 digest to the original header.
+   Art already present in WRAM and VRAM must match the next resource load. */
+static unsigned snapshot_header_size(const RockNRollRacingRecomp *instance) {
+    return (unsigned)sizeof(RnrSnapshotHeader) + (instance->mods.assets ? 32u : 0u);
+}
 
 static uint64_t snapshot_hash_bytes(uint64_t hash, const void *data,
                                     size_t size) {
@@ -79,25 +86,21 @@ static void set_instance_error(RockNRollRacingRecomp *instance,
         set_error(instance->last_error, sizeof(instance->last_error), message);
 }
 
-static int supported_rom(const uint8_t *rom, size_t rom_size) {
+static int digest_bytes(const uint8_t *bytes, size_t size, uint8_t digest[32]) {
 #ifdef __EMSCRIPTEN__
     SHA256_CTX hash;
-    uint8_t digest[SHA256_BLOCK_SIZE];
-    if (!rom || rom_size != RNR_RECOMP_ROM_SIZE) return 0;
     sha256_init(&hash);
-    sha256_update(&hash, rom, rom_size);
+    sha256_update(&hash, bytes, size);
     sha256_final(&hash, digest);
-    return memcmp(digest, k_expected_sha256, sizeof(digest)) == 0;
+    return 1;
 #else
     BCRYPT_ALG_HANDLE algorithm = NULL;
     BCRYPT_HASH_HANDLE hash = NULL;
     DWORD object_size = 0u;
     DWORD result_size = 0u;
     uint8_t *object = NULL;
-    uint8_t digest[32];
     NTSTATUS status;
-    int matched = 0;
-    if (!rom || rom_size != RNR_RECOMP_ROM_SIZE) return 0;
+    int ok = 0;
     status = BCryptOpenAlgorithmProvider(
         &algorithm, BCRYPT_SHA256_ALGORITHM, NULL, 0u);
     if (status < 0) goto done;
@@ -110,19 +113,73 @@ static int supported_rom(const uint8_t *rom, size_t rom_size) {
     status = BCryptCreateHash(algorithm, &hash, object, object_size,
                               NULL, 0u, 0u);
     if (status < 0) goto done;
-    status = BCryptHashData(hash, (PUCHAR)rom, (ULONG)rom_size, 0u);
+    status = BCryptHashData(hash, (PUCHAR)bytes, (ULONG)size, 0u);
     if (status < 0) goto done;
-    status = BCryptFinishHash(hash, digest, sizeof(digest), 0u);
-    if (status >= 0 &&
-        memcmp(digest, k_expected_sha256, sizeof(digest)) == 0)
-        matched = 1;
+    ok = BCryptFinishHash(hash, digest, 32u, 0u) >= 0;
 done:
     if (hash) BCryptDestroyHash(hash);
     if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0u);
     free(object);
-    return matched;
+    return ok;
 #endif
 }
+
+static int supported_rom(const uint8_t *rom, size_t rom_size) {
+    uint8_t digest[32];
+    return rom && rom_size == RNR_RECOMP_ROM_SIZE &&
+        digest_bytes(rom, rom_size, digest) &&
+        memcmp(digest, k_expected_sha256, sizeof(digest)) == 0;
+}
+
+int rnr_recomp_assets(RockNRollRacingRecomp *instance, const uint8_t *pack,
+                      size_t size, char *error, size_t error_capacity) {
+    uint8_t digest[32];
+    if (!instance || instance->instruction_count || instance->mods.assets) {
+        set_error(error, error_capacity, "Load an asset pack before starting the game.");
+        return 0;
+    }
+    if (!pack || size < 12u || size > RNR_PACK_LIMIT || !digest_bytes(pack, size, digest) ||
+        !rnr_assets_load(&instance->mods.assets, instance->rom, pack, size, digest)) {
+        set_error(error, error_capacity, "Invalid asset pack. Rebuild the pack and try again.");
+        return 0;
+    }
+    set_error(error, error_capacity, "");
+    return 1;
+}
+
+const char *rnr_recomp_asset_id(const RockNRollRacingRecomp *instance) {
+    return instance && instance->mods.assets ? instance->mods.assets->id : NULL;
+}
+
+#ifdef __EMSCRIPTEN__
+const uint8_t *rnr_recomp_resource(const RockNRollRacingRecomp *instance, unsigned id) {
+    if (!instance || !instance->mods.assets || id > RNR_PORTRAIT_LAST) return NULL;
+    return instance->mods.assets->resource[id];
+}
+#else
+static int load_asset_file(RockNRollRacingRecomp *instance, char *error, size_t capacity) {
+    const wchar_t *path = _wgetenv(L"RNR_ASSET_PACK");
+    FILE *file = NULL;
+    uint8_t *bytes = NULL;
+    long size;
+    int ok = 0;
+    if (!path || !path[0]) return 1;
+    set_error(error, capacity, "Cannot read the requested local asset pack.");
+    if (path[1] != L':' || (path[2] != L'\\' && path[2] != L'/')) return 0;
+    file = _wfopen(path, L"rb");
+    if (!file) return 0;
+    if (fseek(file, 0, SEEK_END) || (size = ftell(file)) < 12 ||
+        size > (long)RNR_PACK_LIMIT || fseek(file, 0, SEEK_SET)) goto done;
+    bytes = (uint8_t *)malloc((size_t)size);
+    if (!bytes || fread(bytes, 1u, (size_t)size, file) != (size_t)size || fgetc(file) != EOF)
+        goto done;
+    ok = rnr_recomp_assets(instance, bytes, (size_t)size, error, capacity);
+done:
+    fclose(file);
+    free(bytes);
+    return ok;
+}
+#endif
 
 static void audio_sink(void *context, int16_t left, int16_t right) {
     RockNRollRacingRecomp *instance = (RockNRollRacingRecomp *)context;
@@ -226,6 +283,12 @@ int rnr_recomp_create(RockNRollRacingRecomp **out_instance,
         return 0;
     }
     memcpy(instance->rom, rom, rom_size);
+#ifndef __EMSCRIPTEN__
+    if (!load_asset_file(instance, error, error_capacity)) {
+        rnr_recomp_destroy(instance);
+        return 0;
+    }
+#endif
     if (!cold_power_on(instance)) {
         set_error(error, error_capacity, instance->last_error);
         rnr_recomp_destroy(instance);
@@ -240,6 +303,7 @@ void rnr_recomp_destroy(RockNRollRacingRecomp *instance) {
     if (!instance) return;
     js_v10_2_apu_set_sink(NULL, NULL);
     js_v10_2_shutdown(&instance->machine);
+    free(instance->mods.assets);
     free(instance->frame_pixels);
     free(instance->rom);
     free(instance);
@@ -559,8 +623,8 @@ int rnr_recomp_snapshot_save(const RockNRollRacingRecomp *instance,
     machine.timing.plan = NULL;
     memset(&header, 0, sizeof(header));
     memcpy(header.magic, "RNRSNAP1", 8u);
-    header.version = RNR_SNAPSHOT_VERSION;
-    header.header_size = (uint32_t)sizeof(header);
+    header.version = instance->mods.assets ? RNR_PACK_SNAPSHOT_VERSION : RNR_SNAPSHOT_VERSION;
+    header.header_size = snapshot_header_size(instance);
     header.machine_size = (uint32_t)sizeof(machine);
     header.apu_size = (uint32_t)apu_size;
     memcpy(header.rom_sha256, k_expected_sha256, sizeof(k_expected_sha256));
@@ -575,6 +639,7 @@ int rnr_recomp_snapshot_save(const RockNRollRacingRecomp *instance,
         goto done;
     }
     if (fwrite(&header, 1u, sizeof(header), file) != sizeof(header) ||
+        (instance->mods.assets && fwrite(instance->mods.assets->digest, 1u, 32u, file) != 32u) ||
         fwrite(&machine, 1u, sizeof(machine), file) != sizeof(machine) ||
         fwrite(apu_snapshot, 1u, apu_size, file) != apu_size) {
         set_error(error, error_capacity, "Unable to write the complete snapshot file.");
@@ -624,15 +689,23 @@ int rnr_recomp_snapshot_load(RockNRollRacingRecomp *instance,
     file = fopen(path, "rb");
     if (!file || fread(&header, 1u, sizeof(header), file) != sizeof(header) ||
         memcmp(header.magic, "RNRSNAP1", 8u) != 0 ||
-        header.version != RNR_SNAPSHOT_VERSION ||
-        header.header_size != sizeof(header) ||
+        header.version != (instance->mods.assets ? RNR_PACK_SNAPSHOT_VERSION : RNR_SNAPSHOT_VERSION) ||
+        header.header_size != snapshot_header_size(instance) ||
         header.machine_size != sizeof(*loaded_machine) ||
         header.apu_size != apu_size ||
         memcmp(header.rom_sha256, k_expected_sha256,
                sizeof(k_expected_sha256)) != 0) {
         set_error(error, error_capacity,
-                  "The snapshot is invalid or belongs to another static-core build.");
+                  "The snapshot is invalid or belongs to another build or asset pack.");
         goto done;
+    }
+    if (instance->mods.assets) {
+        uint8_t digest[32];
+        if (fread(digest, 1u, sizeof(digest), file) != sizeof(digest) ||
+            memcmp(digest, instance->mods.assets->digest, sizeof(digest))) {
+            set_error(error, error_capacity, "This snapshot requires a different asset pack.");
+            goto done;
+        }
     }
     if (fread(loaded_machine, 1u, sizeof(*loaded_machine), file) !=
             sizeof(*loaded_machine) ||

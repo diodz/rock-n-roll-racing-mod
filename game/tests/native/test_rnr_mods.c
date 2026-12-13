@@ -1,12 +1,72 @@
 #include "rnr_mods.h"
 #include "rnr_roster.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define CHECK(cond) do { if (!(cond)) { fprintf(stderr, "Failed %s at line %d\n", #cond, __LINE__); return 1; } } while (0)
 
 static JSV10_2Machine machine;
 static uint8_t fake_rom[JSV10_2_ROM_SIZE];
+
+static int test_asset_pack(void) {
+    uint8_t bytes[12 + 13 + 12 + 32] = {
+        'R','N','R','P','A','C','K','1', 2,0,0,0,
+        4,0,0,0, 6,0,0,0, 1,0,0,0, 8, /* course 6 */
+        1,0,0,0, 0x46,0,0,0, 32,0,0,0, 0xaa,0x55
+    };
+    uint8_t digest[32] = {0};
+    RnrMods mods = {0};
+    JSCPU *cpu = &machine.cpu;
+    uint8_t *r = machine.wram;
+    memset(&machine, 0, sizeof(machine));
+    memset(fake_rom, 0, sizeof(fake_rom));
+    machine.rom = fake_rom;
+    machine.rom_size = sizeof(fake_rom);
+    fake_rom[0x98000 + 4*0x46 + 1] = 4;
+    fake_rom[0x98400] = 32;
+    CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, sizeof(bytes)-1, digest));
+    CHECK(!mods.assets);
+    CHECK(rnr_assets_load(&mods.assets, fake_rom, bytes, sizeof(bytes), digest));
+    bytes[37] = 0; /* the pack owns its own copy */
+    cpu->pbr = 0x80;
+    cpu->pc = 0x85b5;
+    cpu->s = 0x100;
+    r[0x108] = 0x21; /* destination $2100 */
+    r[0x10a] = 0x84;
+    r[0x10b] = 0x93; /* source $93:8400 */
+    r[0x38] = 31;
+    r[0x39] = 0x21;
+    r[0x3a] = 0x7e;
+    machine.scheduler.nmi_pending = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!r[0x2100]);
+    machine.scheduler.nmi_pending = 0;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0x2100] == 0xaa && r[0x2101] == 0x55);
+    cpu->pc = 0x8458;
+    machine.ppu.vram_address = 0x2110;
+    machine.ppu.vram_increment = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(machine.ppu.vram[0x4200] == 0xaa && machine.ppu.vram[0x4201] == 0x55);
+    CHECK(rnr_mods_set(&mods, 2, 100));
+    cpu->p = JS_P_M | JS_P_X;
+    cpu->pc = 0x80b3;
+    r[0xbff] = 1;
+    fake_rom[0x2ab] = 6;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0x13bf] == 6);
+    cpu->pc = 0x80b7;
+    r[0x1f40] = 4;
+    r[0x31c] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0x1f40] == 4);
+    r[0x31c] = 0;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0x1f40] == 8);
+    free(mods.assets);
+    return 0;
+}
 
 static int test_roster(void) {
     static const uint8_t voices[] = {17,15,14,16,22,27,13,24,23,21,18,19,20,25,26};
@@ -628,5 +688,6 @@ int main(void) {
     CHECK(test_profiles() == 0);
     CHECK(test_roster() == 0);
     CHECK(test_hero_card() == 0);
+    CHECK(test_asset_pack() == 0);
     return test_qualification();
 }

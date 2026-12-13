@@ -13,6 +13,7 @@ import {makeServer} from './server.mjs';
 const file=fileURLToPath(new URL('../.local/build/rnr.wasm',import.meta.url));
 const route='/local/engine';
 const title='/local/title';
+const mods='/local/mods';
 const hash=data=>createHash('sha256').update(data).digest('hex');
 
 async function fixture(t,options) {
@@ -35,7 +36,7 @@ async function fixture(t,options) {
             digest.update(chunk);
             if(length<=1024 && res.statusCode!==200) error+=chunk;
           }
-          if(path===route || path===title) {
+          if(path===route || path===title || path===mods) {
             assert.equal(res.headers['cache-control'],'no-store');
             assert.equal(res.headers['cross-origin-resource-policy'],'same-origin');
             assert.equal(res.headers['x-content-type-options'],'nosniff');
@@ -95,7 +96,40 @@ test('no forwarded, public, cross-site, or file-selecting request reaches the pr
   assert.equal((await send({origin:null},'POST','',title)).code,403);
   assert.equal((await send({},'GET','',title)).code,405);
   assert.equal((await proxy.send({},'POST','',title)).code,403);
+  assert.equal((await proxy.send({},'POST','',mods)).code,403);
+  assert.equal((await send({origin:null},'POST','',mods)).code,403);
+  assert.equal((await send({'x-forwarded-host':host},'POST','',mods)).code,403);
+  assert.equal((await send({},'POST','other.rnrpack',mods)).code,400);
+  assert.equal((await send({},'GET','',mods)).code,405);
+  assert.equal((await send({},'POST','',mods+'?name=other.rnrpack')).code,405);
   assert.equal(stat.mock.callCount(),0);
+});
+
+test('only the fixed, regular, bounded local pack is served to the host',async t=>{
+  const {send}=await fixture(t);
+  const path=fileURLToPath(new URL('../.local/mods/active.rnrpack',import.meta.url));
+  const load=()=>send({},'POST','',mods);
+  let data=Buffer.from('524e525041434b3100000000','hex'),size=data.length,canonical=path;
+  t.mock.method(fs,'lstat',async file=>{
+    assert.equal(file,path);
+    if(!size) throw Object.assign(Error(),{code:'ENOENT'});
+    return {size,isFile:()=>true};
+  });
+  t.mock.method(fs,'realpath',async()=>canonical);
+  const read=t.mock.method(fs,'readFile',async file=>{assert.equal(file,path);return data;});
+  const valid=await load();
+  assert.equal(valid.code,200);
+  assert.equal(valid.hash,hash(data));
+  data=Buffer.alloc(12);
+  assert.equal((await load()).code,422);
+  canonical='elsewhere';
+  assert.equal((await load()).code,422);
+  canonical=path;
+  size=2*1024*1024+1;
+  assert.equal((await load()).code,422);
+  size=0;
+  assert.equal((await load()).code,404);
+  assert.equal(read.mock.callCount(),2);
 });
 
 test('static requests cannot expose a private or stale build, even from a public origin',async t=>{

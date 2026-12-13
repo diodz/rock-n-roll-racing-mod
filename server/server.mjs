@@ -10,6 +10,7 @@ import { createOnline } from './online.mjs';
 
 const webRoot = fileURLToPath(new URL('../web', import.meta.url));
 const engine = fileURLToPath(new URL('../.local/build/rnr.wasm', import.meta.url));
+const pack = fileURLToPath(new URL('../.local/mods/active.rnrpack', import.meta.url));
 const privateHeaders = {
   'Cache-Control':'no-store', 'Cross-Origin-Resource-Policy':'same-origin',
   'X-Content-Type-Options':'nosniff', 'X-Frame-Options':'DENY',
@@ -78,20 +79,25 @@ async function loadTitle(res,wasm) {
   return res.writeHead(204,privateHeaders).end();
 }
 
-async function loadEngine(res,reply,titleOnly) {
+async function loadLocalFile(res,reply,route) {
   // No URL, request body or environment value can select another file.
+  const mods=route==='/local/mods', path=mods?pack:engine;
+  const label=mods?'asset pack':'game build';
   try {
-    const invalid=()=>reply(422,{error:'The local game build is invalid. Rebuild it and try again.'});
-    const info=await fs.lstat(engine);
-    if(!info.isFile() || await fs.realpath(engine)!==engine) return invalid();
-    const data=await fs.readFile(engine);
-    if(!WebAssembly.validate(data)) return invalid();
-    if(titleOnly) return loadTitle(res,data);
-    res.writeHead(200,{...privateHeaders,'Content-Type':'application/wasm',
+    const invalid=()=>reply(422,{error:'The local '+label+' is invalid. Rebuild it and try again.'});
+    const info=await fs.lstat(path);
+    if(!info.isFile() || await fs.realpath(path)!==path) return invalid();
+    if(mods && (info.size<12 || info.size>2*1024*1024)) return invalid();
+    const data=await fs.readFile(path);
+    if(mods) {
+      if(data.length!==info.size || data.toString('latin1',0,8)!=='RNRPACK1') return invalid();
+    } else if(!WebAssembly.validate(data)) return invalid();
+    if(route==='/local/title') return loadTitle(res,data);
+    res.writeHead(200,{...privateHeaders,'Content-Type':mods?'application/octet-stream':'application/wasm',
       'Content-Length':data.length}).end(data);
   } catch(error) {
-    if(error.code==='ENOENT') return reply(404,{error:'The local game has not been built yet.'});
-    return reply(503,{error:'Could not read the local game build.'});
+    if(error.code==='ENOENT') return reply(404,{error:'The local '+label+' is missing.'});
+    return reply(503,{error:'Could not read the local '+label+'.'});
   }
 }
 
@@ -175,7 +181,7 @@ export async function makeServer({ root = webRoot, publicOrigin, iceServers = []
       (publicOrigin && origin === publicOrigin));
   };
   const server = createServer((req, res) => {
-    const localFile=req.url==='/local/engine' || req.url==='/local/title';
+    const localFile=req.url==='/local/engine' || req.url==='/local/title' || req.url==='/local/mods';
     if(req.url==='/online/start' || localFile) {
       const reply=(status,body)=>res.writeHead(status,{...privateHeaders,
         'Content-Type':'application/json'}).end(JSON.stringify(body));
@@ -185,7 +191,7 @@ export async function makeServer({ root = webRoot, publicOrigin, iceServers = []
           return reply(403,{error:'This build is only available to the local game.'});
         if(req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0)!==0)
           return reply(400,{error:'No request body is accepted.'});
-        return loadEngine(res,reply,req.url==='/local/title');
+        return loadLocalFile(res,reply,req.url);
       }
       if(server.address()?.port!==8080 || !localCommand(req,server,publicOrigin,'start'))
         return reply(403,{error:'Start online play from the local game on port 8080.'});

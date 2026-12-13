@@ -9,6 +9,8 @@ const canvas=el('game'), stage=el('stage');
 const screens=[canvas,el('p2'),el('p3'),el('p4')];
 const displays=screens.map(c=>c.getContext('2d',{alpha:false}));
 let showroom,career,racing=false;
+const useAssets=new URLSearchParams(location.search).get('mods')==='1';
+let saveKey='v1';
 const dialogs=[el('settings'),el('help'),el('drivers')];
 let machine, ctx, audio, speakers, stream, muted=false, loaded=false, paused=true;
 let pending, lastInput=[], continueAfterDialog=false;
@@ -47,6 +49,7 @@ function render() {
   el('resume').hidden=!loaded || !paused || fatal || el('drivers').open;
   el('pause').textContent=paused?'Resume':'Pause';
   el('mode').textContent=players.online?(players.count-players.online)+' local · '+players.online+' online':'Local play';
+  if(saveKey!=='v1') el('mode').textContent+=' · Modded';
   el('extraKeys').hidden=loaded && players.count<=2;
   el('helptext').textContent='Choose New Game and the player count. Set each driver to Local or Online. Press G or Start when ready. P1 chooses difficulty. At Select Hero, use Left or Right to browse all 15 racers, including bosses. Press D or Xbox A to confirm. Then buy a car and select Start Race.';
   if(paused || !loaded) el('fps').textContent='';
@@ -186,6 +189,7 @@ function dispatch({data:d}) {
       break;
     case 'ready':
       showroom=createShowroom(d.showroom);
+      saveKey=d.packId?'v1:'+d.packId:'v1';
       loaded=true;fatal=false;canvas.hidden=false;
       if(el('help').open) continueAfterDialog=true;
       setPause(document.hidden || el('help').open);
@@ -232,11 +236,18 @@ async function load() {
     if(!response.ok) return fail('Cannot load the local game. Open Play in browser.cmd on the host laptop and retry.');
     const wasm=await response.arrayBuffer();
     setupAudio().catch(()=>tell('Audio unavailable. Check browser sound permissions.'));
-    const title=await localFile('/local/title').then(r=>r.status===200?r.arrayBuffer():null).catch(()=>null);
+    let pack, title;
+    if(useAssets) {
+      const mods=await localFile('/local/mods');
+      if(!mods.ok) return fail('Cannot load the active asset pack. Rebuild the pack or open the original game.');
+      pack=await mods.arrayBuffer();
+    } else {
+      title=await localFile('/local/title').then(r=>r.status===200?r.arrayBuffer():null).catch(()=>null);
+    }
     machine=new Worker('./engine.js',{type:'module'});
     machine.onmessage=dispatch;
     machine.onerror=e=>fail(e.message || 'Cannot start the game engine. Check the browser build.');
-    machine.postMessage({type:'load',wasm,title},title?[wasm,title]:[wasm]);
+    machine.postMessage({type:'load',wasm,title,pack},[wasm,title,pack].filter(Boolean));
   } catch(e) {fail(e.message);}
 }
 function slot(data) {
@@ -246,7 +257,7 @@ function slot(data) {
     open.onerror=()=>reject(open.error);
     open.onsuccess=()=>{
       const db=open.result,tx=db.transaction('slots',data?'readwrite':'readonly'),store=tx.objectStore('slots');
-      const req=data?store.put(data,'v1'):store.get('v1');
+      const req=data?store.put(data,saveKey):store.get(saveKey);
       tx.oncomplete=()=>{db.close();resolve(req.result);};
       tx.onabort=()=>{db.close();reject(tx.error);};
     };
@@ -294,7 +305,8 @@ function showRecords() {
 el('garage').onclick=()=>{
   modal('settings');
   showRecords();
-  el('saveInfo').textContent='One quick save in this browser for all drivers.';
+  el('saveInfo').textContent=saveKey==='v1'?'One quick save in this browser for all drivers.':
+    'This asset pack has its own save for all drivers.';
   el('save').disabled=fatal;
   el('restore').disabled=true;
   slot().then(v=>{el('restore').disabled=!v;}).catch(()=>{el('saveInfo').textContent='Browser storage is disabled.';});

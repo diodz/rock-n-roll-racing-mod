@@ -23,6 +23,15 @@ EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_boot(void) {
         return NULL;
     return cartridge;
 }
+EMSCRIPTEN_KEEPALIVE int rnr_assets(const uint8_t *pack, size_t size) {
+    return rnr_recomp_assets(game, pack, size, error, sizeof(error));
+}
+EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_resource(unsigned id) {
+    return rnr_recomp_resource(game, id);
+}
+EMSCRIPTEN_KEEPALIVE const char *rnr_asset_id(void) {
+    return rnr_recomp_asset_id(game);
+}
 EMSCRIPTEN_KEEPALIVE int rnr_reset(void) {
     error[0] = 0;
     rnr_recomp_release_drivers(game);

@@ -52,7 +52,7 @@ Desktop WebKit with the iPhone 13 preset passed the invitation, picture, touch a
 
 ### What goes online
 
-The public endpoint serves a fixed list of guest interface files and a WebSocket at `/play`. Guests receive the game picture and sound and send their controller input. The host app, private WebAssembly engine, embedded cartridge, snapshots and saves stay on the laptop. The [local engine and title requests](DEVELOPMENT.md#browser-startup) are unavailable to guests.
+The public endpoint serves a fixed list of guest interface files and a WebSocket at `/play`. Guests receive the game picture and sound and send their controller input. The host app, private WebAssembly engine, embedded cartridge, snapshots, asset library, packs and saves stay on the laptop. The [local engine, title and pack requests](DEVELOPMENT.md#browser-startup) are unavailable to guests. To race with edits, the host starts **Play with mods.cmd** and sets up seats as usual. The [asset explorer](ASSETS.md) runs separately on loopback and needs no public link.
 
 The host browser generates a fresh random secret and places it in the link fragment. The guest removes that fragment from the address bar and exchanges a derived verifier to claim the one-use seat. The two browsers protect game frames, audio and input using AES-GCM with separate counters per direction. Cloudflare delivers the guest page and handles the outer HTTPS connection. Keep the invitation out of public messages and screenshots.
 

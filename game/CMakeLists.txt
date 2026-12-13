@@ -21,6 +21,7 @@ file(GLOB V10_2_SMP_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/generated/current/v10_2/smp/*.cpp")
 
 add_library(rnr_v10_2_scpu STATIC
+    runtime/rnr_assets.c
     runtime/rnr_mods.c
     runtime/rnr_roster.c
     runtime/v05c_static_cpu.c
