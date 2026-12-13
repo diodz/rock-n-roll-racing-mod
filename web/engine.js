@@ -133,7 +133,7 @@ function paint(audio, force=false) {
         const maxHp=armor[memory[0xdfe+i]];
         const pixels=views.driver(memory,video,colors,look,i,{...graphics,count,view,maxHp,poses});
         metadata.push(view);
-        if(view.tiles) extras.push(view.tiles.buffer,view.owners.buffer);
+        if(view.tiles) extras.push(view.tiles.buffer,view.owners.buffer,view.effects.buffer);
         return pixels;
       });
     } else {

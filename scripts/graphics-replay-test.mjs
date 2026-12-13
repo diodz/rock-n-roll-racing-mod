@@ -62,14 +62,16 @@ async function race(count) {
     assert.equal(view.left,narrow.left-43);
     assert.equal(view.top,narrow.top);
     assert.deepEqual([view.width,view.height],[342,224]);
-    const {owners,tiles}=view;
-    assert(owners instanceof Uint8Array && tiles instanceof Uint16Array);
+    const {owners,tiles,effects}=view;
+    assert(owners instanceof Uint8Array && tiles instanceof Uint16Array && effects instanceof Uint16Array);
     assert.equal(tiles.length,342*224);
     assert.equal(owners.length,tiles.length);
+    assert.equal(effects.length,tiles.length);
     assert(owners.includes(i+1) && tiles.some(v=>v!==65535));
     for(let n=0;n<owners.length;n++) {
       if(!owners[n]) continue;
       assert.equal(tiles[n],65535,'Terrain would cover a car.');
+      assert.equal(effects[n],65535,'An effect would cover a car.');
       const car=view.cars.find(c=>c.car===owners[n]-1);
       assert(car && car.frame>=0 && car.frame<230);
       const x=n%342-car.x, y=Math.floor(n/342)-car.y;
