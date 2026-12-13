@@ -4,6 +4,8 @@ import {drawLabels} from './hd-labels.js';
 import {decalArt} from './decal-art.js';
 import {drawHDPit} from './pit.js';
 import {createLighting} from './race-light.js';
+import {surfaceArt,surfaces} from './surface-art.js';
+import {crashArt} from './crash-art.js';
 
 // Resolve only the winning opaque source. A vehicle cannot paint over a
 // higher-priority sprite, bridge or dashboard.
@@ -114,7 +116,9 @@ function menuArt(ctx,pack,scale,frame){
     for(let i=0;i<mask.length;i++)alpha.data[i*4+3]=mask[i]?255:0;
     clip.putImageData(alpha,0,0);
     const part=surface(image.width,image.height);
+    if(art.flip){part.translate(image.width,0);part.scale(-1,1);}
     part.drawImage(applyPaint(image,pack.get(id,scale,'masks'),paint),0,0);
+    part.resetTransform();
     part.globalCompositeOperation='destination-in';
     part.drawImage(clip.canvas,0,0,image.width,image.height);
     ctx.drawImage(part.canvas,x*scale,y*scale);used=true;
@@ -127,7 +131,7 @@ function sameArt(last,scene,scale,pack){
      last.total!==pack.count)return false;
   for(let i=0;i<last.art.length;i++){
     const a=last.art[i],b=scene.art[i];
-    if(a.id!==b.id || a.x!==b.x || a.y!==b.y || a.paint!==b.paint ||
+    if(a.id!==b.id || a.x!==b.x || a.y!==b.y || a.paint!==b.paint || a.flip!==b.flip ||
         last.images[i]!==pack.get(b.id,scale) || last.masks[i]!==pack.get(b.id,scale,'masks'))return false;
     if(last.images[i])for(let p=0;p<a.mask.length;p++)if(a.mask[p]!==b.mask[p])return false;
   }
@@ -184,9 +188,10 @@ export function remaster(pack){
         for(let n=0;n<1024;n++){
           const id='terrain-'+view.planet+'-'+n;
           if(pack.entry(id))remaining.push([n,id]);
-          if(n>=1014){
+          if(n>=1014||surfaces[view.planet]?.includes(n)){
             scratch.clearRect(0,0,size,size);
-            scratch.drawImage(decalArt(n,view.planet),0,0,size,size);
+            const art=n>=1014?decalArt(n,view.planet):surfaceArt(view.planet,n);
+            scratch.drawImage(art,0,0,size,size);
             upload((n%32)*size,(n>>5)*size,scratch.canvas);
           }
         }
@@ -203,6 +208,16 @@ export function remaster(pack){
         return false;
       });
     }
+    const crashes=new Map();
+    function wreck(frame,size){
+      const key=frame+'/'+size;
+      if(!crashes.has(key)){
+        const ctx=surface(size,size);
+        ctx.drawImage(crashArt(frame),0,0,size,size);
+        crashes.set(key,ctx.canvas);
+      }
+      return crashes.get(key);
+    }
     function vehicles(view,scale){
       use('racers');
       const size=48*scale;
@@ -215,7 +230,7 @@ export function remaster(pack){
         carData.set([x,y,Number(flip),0],car*4);
         if(frame<0)continue;
         const id='frame-'+String(frame).padStart(3,'0');
-        const pic=pack.get(id,scale);
+        const pic=pack.get(id,scale)||(frame>=225&&frame<=229?wreck(frame,size):null);
         if(!pic)continue;
         const mask=pack.get(id,scale,'masks'),old=lastCar[car];
         if(old?.pic!==pic||old.mask!==mask||old.paint!==paint){

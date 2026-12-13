@@ -70,8 +70,8 @@ function carPalettes(rom) {
 // SNES tiles store pairs of color planes in successive 16-byte blocks.
 // Also used in the worker to match visible artwork against the actual
 // native frame. It never requires a canvas or transfers private data.
-function decodePicture(tiles, map, colors) {
-  const width = map ? 224 : 64, height = map ? 120 : 64;
+function decodePicture(tiles, map, colors, size=64) {
+  const width = map ? 224 : size, height = map ? 120 : size;
   const planes = map ? 8 : 4;
   const pixels = new Uint32Array(width*height);
   let left=width, top=height, right=-1, bottom=-1;
@@ -81,7 +81,7 @@ function decodePicture(tiles, map, colors) {
       // vehicle tiles in columns 2–29, rows 11–25 belong to the model.
       const tile = map
         ? word(map,2*((11+(y>>3))*32+2+(x>>3))) - 0xa3
-        : (y>>3)*8+(x>>3);
+        : (y>>3)*(size>>3)+(x>>3);
       if (tile<0) continue;
       const address = tile*8*planes + (y&7)*2;
       let index = 0;
@@ -168,11 +168,11 @@ function menuSprites(rom) {
     if(!sheets.has(id)) sheets.set(id,unpack(rom,id));
     return sheets.get(id);
   }
-  function read(id,pal,row,tile,width,height,crop=false) {
+  function read(id,pal,row,tile,width,height,crop=false,columns=16) {
     const data=sheet(id), colors=sheet(pal), pixels=new Uint32Array(width*height);
     let left=width,right=0,top=height,bottom=0;
     for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
-      const p=(tile+16*(y>>3)+(x>>3))*32+(y&7)*2, shift=7-(x&7);
+      const p=(tile+columns*(y>>3)+(x>>3))*32+(y&7)*2, shift=7-(x&7);
       const n=(data[p]>>shift&1)|((data[p+1]>>shift&1)<<1)|
         ((data[p+16]>>shift&1)<<2)|((data[p+17]>>shift&1)<<3);
       if(!n) continue;
@@ -199,7 +199,7 @@ function menuSprites(rom) {
     const ref=read(slot<0?0x22:0x23,0x24,(attr>>1)&7,tile,32,32);
     parts.set((attr&15)*256+tile,{id:'part-'+label.toString(16),ref});
   }
-  return {labels,parts};
+  return {labels,parts,merchant:read(0x1c,0x1d,0,0,64,64,false,8)};
 }
 
 // Identify only native compositions we can verify. The player banners,
@@ -207,6 +207,8 @@ function menuSprites(rom) {
 // A packed replacement may touch only pixels still owned by its source.
 export function createMenuScenes({drivers,models,paints},rom) {
   const cache=new Map();
+  const showroomFrames=new Map();
+  let displayedHero;
   let sprites;
   const voices=drivers.map((_,i)=>i<7?rom[0xaf28+i]:i<13?rom[0x4356+i-7]:25+i-13);
   function visible(art,rgba,id,paint,x,y) {
@@ -218,29 +220,66 @@ export function createMenuScenes({drivers,models,paints},rom) {
     if(!cache.has(ref)) cache.set(ref,decodePicture(src.tiles,src.map,src.colors??paints[paint]));
     return match(art,rgba,key,cache.get(ref),x,y,paint);
   }
-  function match(art,rgba,id,{pixels,width,height},x,y,paint) {
+  function match(art,rgba,id,{pixels,width,height},x,y,paint,flip=false) {
     if(x>=256 || y>=224) return false;
     const mask=new Uint8Array(pixels.length);
     let total=0, found=0;
     for(let j=0;j<height && y+j<224;j++) {
       for(let i=0;i<width && x+i<256;i++) {
-        const at=j*width+i;
-        if(!pixels[at]) continue;
+        const at=j*width+i, src=flip ? j*width+width-1-i : at;
+        if(!pixels[src]) continue;
         total++;
-        if(pixels[at]===rgba[(y+j)*256+x+i]) {
+        if(pixels[src]===rgba[(y+j)*256+x+i]) {
           mask[at]=1;
           found++;
         }
       }
     }
     if(!found || found<total*.75) return false;
-    art.push({id,x,y,width,height,paint,mask});
+    art.push({id,x,y,width,height,paint,mask,flip});
     return true;
+  }
+  // The dealer ($81:8D2C) centers each rotating 48px model in a 64px
+  // object. Live rotation and the upload do not always advance together.
+  // Match the completed frame instead of predicting it from a timer.
+  function dealer(r,rgba,art,slot) {
+    const model=r[0xdf2+slot], paint=r[0xe2d+slot];
+    if(model>=5 || paint>=9) return;
+    const p=0x1402+slot*4,x=r[p]+8,y=r[p+1]+8,flip=!!(r[p+3]&64);
+    if(x>208 || y>176) return;
+    const key=model*9+paint;
+    if(!showroomFrames.has(key)) {
+      const colors=Array.from({length:16},(_,k)=>color(rom,0x590d+32*(paint>=6 && k>=6?0:paint)+2*k));
+      showroomFrames.set(key,Array.from({length:45},(_,i)=>{
+        const frame=model*45+i, addr=0x50000+frame*0x480;
+        return decodePicture(rom.subarray(addr,addr+0x480),null,colors,48);
+      }));
+    }
+    const frames=showroomFrames.get(key);
+    let best=-1,score=.75;
+    // Sample every fourth scanline to identify the pose. Match all pixels
+    // again to protect the claw, text and other objects over the model.
+    for(let i=0;i<frames.length;i++) {
+      const {pixels}=frames[i];
+      let found=0,total=0;
+      for(let j=2;j<48;j+=4) for(let k=0;k<48;k++) {
+        const c=pixels[j*48+k];
+        if(c) {
+          total++;
+          if(c===rgba[(y+j)*256+x+(flip?47-k:k)]) found++;
+        }
+      }
+      if(total && found/total>score) {score=found/total;best=i;}
+    }
+    if(best>=0) match(art,rgba,'frame-'+String(45*model+best).padStart(3,'0'),frames[best],x,y,paint,flip);
   }
   return (r,rgba,turn=0)=>{
     const mode=r[0x355], slot=r[0x33c]&1;
     const player=turn || (r[0xbff]===1 && r[0x33b] ? 1 : slot);
-    const hero=mode===24 ? r[0x13b8] : r[0x29c+slot];
+    // Both selectors install the same NMI. $81:A562 clears this word
+    // before loading Select Hero and $81:A672 sets it before Select Planet.
+    const selectingPlanet=mode===24 && word(r,0x2d4)===1;
+    const hero=mode===24 ? r[0x13b8]+(selectingPlanet?7:0) : r[0x29c+slot];
     const model=mode===4 ? r[0xdf5] : mode===6 ? r[0xdf2+r[0x2c8]] : r[0x2a0+slot];
     const paint=mode===4 ? r[0xe30] : mode===6 ? r[0xe2d] : r[0x2a2+slot];
     const art=[];
@@ -257,10 +296,20 @@ export function createMenuScenes({drivers,models,paints},rom) {
         }
         break;
       case 24:
-        background='scene-32';
-        portrait(hero,0x13fe);
+        background=selectingPlanet?'scene-33':'scene-32';
+        // The cursor can change seven frames before the portrait upload.
+        // Retain the previous art only while the visible pixels still match.
+        if(portrait(hero,0x13fe)) displayedHero=hero;
+        else if(displayedHero!==undefined && displayedHero!==hero) portrait(displayedHero,0x13fe);
         break;
-      case 6: background='scene-1a'; break;
+      case 22: background='scene-63'; break; // Options, $81:B71C
+      case 8: background='scene-64'; break;  // Password, $81:BA54
+      case 6:
+        background='scene-1a';
+        sprites??=menuSprites(rom);
+        match(art,rgba,'tiles-1c',sprites.merchant,r[0x1422],r[0x1423]);
+        for(let i=0;i<3;i++) dealer(r,rgba,art,i);
+        break;
       case 10:
         background='scene-3b';
         portrait(hero,0x1402);

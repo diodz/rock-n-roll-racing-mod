@@ -1,4 +1,5 @@
 import {decalArt} from '/decal-art.js';
+import {surfaceArt,surfaces} from '/surface-art.js';
 
 // The extractor resolves both 384 × 114 planes at the initial grid. The
 // low 10 bits select a tile, bits 13–15 encode priority and orientation.
@@ -44,14 +45,15 @@ function layers(course,index){
 }
 function drawLayer(ctx,index,[cell,plane],replacements,x,y,size){
   const hd=replacements.get(cell&1023);
-  if(!hd){
-    ctx.drawImage(plane,index%cols*8,Math.floor(index/cols)*8,8,8,x,y,size,size);
-    return;
-  }
+  // Replacement alpha blends over the source pixel in the GPU compositor.
+  // Only include the new fine detail in the magnified seam view.
+  const detail=size===48 && replacements.details?.get(cell&1023);
+  ctx.drawImage(plane,index%cols*8,Math.floor(index/cols)*8,8,8,x,y,size,size);
+  if(!hd&&!detail)return;
   ctx.save();
   ctx.translate(x+(cell&0x4000?size:0),y+(cell&0x8000?size:0));
   ctx.scale(cell&0x4000?-1:1,cell&0x8000?-1:1);
-  ctx.drawImage(hd,0,0,size,size);
+  ctx.drawImage(hd||detail,0,0,size,size);
   ctx.restore();
 }
 
@@ -165,6 +167,7 @@ export function trackPreview(select) {
       const current=await loading.data;
       if(serial!==requestId)return;
       const nextImages=new Map();
+      nextImages.details=new Map(surfaces[planet].map(n=>[n,surfaceArt(planet,n)]));
       for(let n=1014;n<=1023;n++)nextImages.set(n,decalArt(n,planet));
       const pending=[...current.positions.keys()].filter(n=>entries[idFor(planet,n)]);
       async function worker(){

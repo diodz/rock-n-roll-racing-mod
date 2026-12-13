@@ -12,11 +12,11 @@ function save() {
   ok(m._rnr_save());
   return m.FS.readFile('/race.scsnap');
 }
-function play(from,to,two=false,shop=false) {
+function play(from,to,two=false,branch=null) {
   for(let f=from;f<=to;f++) {
     const t=f&~1;
     const next=two?[1350,1500,1650,2040,2900,4280]:[1350,1500,1650,2040,2310,3090];
-    const a=shop ? (t===4000?0x100:t===4110?0x8000:0) :
+    const a=branch ? (branch[t]||0) :
       t===1200 ? 0x1000 : two && t===1450 ? 0x400 : next.includes(t) ? 0x8000 : 0;
     ok(m._rnr_step(a,two && [2600,3500,4670].includes(t) ? 0x8000 : 0));
     m._rnr_read_audio();
@@ -108,6 +108,11 @@ ok(m._rnr_restore());
 await graphics(true,true);
 play(1045,1260,true);
 menu(await restore(),undefined,'label-7d-0','label-7d-1','label-7d-2');
+const main=save();
+play(1261,1900,false,{1300:0x400,1350:0x8000,1500:0x8000,1650:0x8000});
+menu(await restore(),'scene-64');
+m.FS.writeFile('/race.scsnap',main);
+ok(m._rnr_restore());
 play(1261,1410,true);
 const countMenu=await send('restore',{bytes:save(),circuit:0,speed:100,choice:3});
 assert.deepEqual(countMenu.scene.count,{choice:3,locked:false});
@@ -120,12 +125,23 @@ menu(await restore(),undefined,'label-7e-0','label-7e-1','label-7e-2');
 play(1561,1940,true);
 menu(await restore(),'scene-32','hero-0');
 play(1941,2820,true);
-menu(await restore(),'scene-1a');
+const dealer=await restore();
+menu(dealer,'scene-1a','tiles-1c','frame-182','frame-145','frame-092');
+assert.deepEqual(dealer.scene.art.slice(1).map(a=>a.flip),[true,true,true]);
 play(2821,3970,true);
 const garage=save();
 menu(await restore(garage),'scene-3b','hero-0','hero-7');
-play(3971,4300,true,true);
+play(3971,4300,true,{4000:0x100,4110:0x8000});
 menu(await restore(),'scene-2e','car-3','part-23','part-2b','part-27','part-2f','part-37','part-38','part-3a');
+m.FS.writeFile('/race.scsnap',garage);
+ok(m._rnr_restore());
+play(3971,4310,true,{4000:0x200,4110:0x8000});
+menu(await restore(),'scene-63');
+m.FS.writeFile('/race.scsnap',garage);
+ok(m._rnr_restore());
+memory()[0x31c]=1; // Select the VS garage branch in this private replay.
+play(3971,4520,true,{4000:0x100,4060:0x100,4110:0x8000});
+menu(await restore(),'scene-33','hero-7');
 m.FS.writeFile('/race.scsnap',garage);
 ok(m._rnr_restore());
 play(3971,5000,true);

@@ -115,6 +115,11 @@ try {
     page.setDefaultTimeout(12000);
     await page.goto(editor+'/graphics');
     await page.waitForSelector('#work:visible');
+    await page.click('#study');
+    await page.getByText('Hand-drawn study',{exact:true}).waitFor();
+    assert(await page.locator('#editPixels').isDisabled());
+    assert.match(await page.locator('#export').getAttribute('href'),/^data:image\/png/);
+    await page.click('#study');
     const upload=(selector,buffer)=>page.setInputFiles(selector,{name:'test.png',mimeType:'image/png',buffer});
     const action=async (op,change,id=key)=>{
       const pending=page.waitForResponse(editor+'/graphics/'+op+'/'+id);

@@ -1,6 +1,8 @@
 import {pipeline,preferences} from '/display.js';
 import {decalArt} from '/decal-art.js';
 import {vehicleDetail} from '/vehicle-detail.js';
+import {surfaceArt} from '/surface-art.js';
+import {crashArt} from '/crash-art.js';
 
 const categories={frames:'Race frames',characters:'Drivers',vehicles:'Showroom',terrain:'Terrain',
   decals:'Track decals',effects:'Effects',interface:'Interface',equipment:'Equipment',cinematics:'Cinematics'};
@@ -15,6 +17,14 @@ const path=(a,type)=>'/graphics/'+a.id+'/'+type;
 const terrain=a=>a.category==='terrain'||a.category==='decals';
 const dims=(a,n)=>a.width*n+' × '+a.height*n;
 const status=a=>!entries[a.id]?'missing':entries[a.id].reviewed?'reviewed':'draft';
+function layered(a,base){
+  const detail=a.category==='terrain'?surfaceArt(a.details.planet,a.details.tile):crashArt(a.id);
+  if(!detail)return;
+  const ctx=detail.getContext('2d');
+  ctx.globalAlpha=1;ctx.globalCompositeOperation='destination-over';ctx.imageSmoothingEnabled=false;
+  ctx.drawImage(base,0,0,detail.width,detail.height);
+  return detail;
+}
 function picture(a,type){
   const url=path(a,type)+(type==='original'||type==='paint'?'':'?v='+revision);
   if(!cache.has(url)){
@@ -54,10 +64,15 @@ async function preview(a,flip=false){
     const original=paintCanvas(base,mask,flip);
     const times=repeat&&terrain(a)?3:1;
     show('before',original,times);
+    const detail=!master&&layered(a,base);
     if(study && a.id==='frame-096'){
       show('after',vehicleDetail(a.id,paint));
       $('previewLabel').textContent='Hand-drawn study';
     }else if(master)show('after',paintCanvas(master,custom,flip),times);
+    else if(detail){
+      show('after',detail,times);
+      $('previewLabel').textContent='HD detail';
+    }
     else if(a.category==='decals'){
       show('after',decalArt(a.details.tile,a.details.planet),times);
       $('previewLabel').textContent='HD decal';
@@ -127,7 +142,7 @@ function choose(){
   $('study').setAttribute('aria-pressed',study);
   $('study').textContent=study?'Back to frame':'6× study';
   $('rotate').disabled=study;
-  const live=/^(frame-|hero-|car-|label-|part-|terrain-|tiles-(68|79|80|82)$|scene-(1a|32|3b|7b|84|2[b-f])$)/.test(a.id);
+  const live=/^(frame-|hero-|car-|label-|part-|terrain-|tiles-(1c|68|79|80|82)$|scene-(1a|32|33|3b|63|64|7b|84|2[b-f])$)/.test(a.id);
   $('support').hidden=live&&!study;
   $('support').textContent=study?'One angle in nine colors. The study is separate from the playable frames.':
     'Editor preview only. This sheet has no verified placement in the game yet.';
@@ -187,8 +202,9 @@ async function edit(mask){
   stop();
   try{
     const {paintArt}=await import('./paint-art.js');
-    const image=mask?await picture(a,e?.masks?'mask6':'paint'):
+    let image=mask?await picture(a,e?.masks?'mask6':'paint'):
       !e&&a.category==='decals'?decalArt(a.details.tile,a.details.planet):await picture(a,e?'6':'template');
+    if(!mask&&!e)image=layered(a,image)||image;
     if(active===a)paintArt({image,mask,title:a.name,onSave:blob=>change(mask?'mask':'paint',blob)});
   }catch(e){notify(e.message,true);}
 }

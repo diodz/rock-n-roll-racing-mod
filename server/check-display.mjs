@@ -211,6 +211,27 @@ try {
   });
   assert.equal(decals,10);
   console.log('PASS: ten distinct transparent decal halves at 6x for all six planets.');
+  const detailed=await page.evaluate(async()=>{
+    const {crashArt}=await import('./crash-art.js');
+    const {surfaceArt,surfaces}=await import('./surface-art.js');
+    const unique=new Set();
+    for(let n=225;n<=229;n++){
+      const c=crashArt(n);
+      if(c.width!==288 || c.height!==288)throw Error('Invalid crash size');
+      unique.add(c.toDataURL());
+    }
+    let count=0;
+    for(const [planet,ids] of surfaces.entries())for(const id of ids){
+      const c=surfaceArt(planet,id);
+      if(c.width!==48||c.height!==48)throw Error('Invalid terrain size');
+      const pixels=c.getContext('2d').getImageData(0,0,48,48).data;
+      if(!pixels.some((v,i)=>i%4===3&&v!==0))throw Error('Missing terrain detail');
+      count++;
+    }
+    return [unique.size,count];
+  });
+  assert.deepEqual(detailed,[5,24]);
+  console.log('PASS: five crash frames and hand-drawn surface details for six planets.');
 } finally {
   await browser?.close();
   await new Promise(resolve=>server.close(resolve));
