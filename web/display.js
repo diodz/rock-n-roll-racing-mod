@@ -182,7 +182,7 @@ export function displaySettings(panel,{guest=false,hd=false,change}={}){
 
 // Keep the raw canvas in the layout so existing aspect, input, and capture
 // behavior survive a failed context. Never route the comparison to a guest.
-export function presenter(source,{plugin,guest=false,onFailure=()=>{}}={}){
+export function presenter(source,{plugin,guest=false,onFailure=()=>{},onRestore=()=>{}}={}){
   let layer,render,hd=false,broken=false,showing=false,fit=2,limit=6;
   const programs=new Map();
   let last=0,slow=0,quick=0;
@@ -206,7 +206,7 @@ export function presenter(source,{plugin,guest=false,onFailure=()=>{}}={}){
       const observer=new ResizeObserver(position);
       observer.observe(source);observer.observe(source.parentElement);
       layer.addEventListener('webglcontextlost',e=>{e.preventDefault();hide();broken=true;onFailure();});
-      layer.addEventListener('webglcontextrestored',()=>{broken=false;render=null;programs.clear();});
+      layer.addEventListener('webglcontextrestored',()=>{broken=false;render=null;programs.clear();onRestore();});
       position();
     }
     hd=useHD;
@@ -233,5 +233,5 @@ export function presenter(source,{plugin,guest=false,onFailure=()=>{}}={}){
       hide();broken=true;console.warn('Display disabled',err.message);onFailure();
     }
   }
-  return {paint,hide,position};
+  return {paint,hide,position,get failed(){return broken;}};
 }

@@ -60,6 +60,7 @@ async function setup() {
       context.fillRect(0, 0, 256, 224);
       return canvas;
     });
+    window.canvases = canvases;
     window.sessions = {};
     window.states = {};
     window.masks = {};
@@ -109,10 +110,23 @@ async function join(seat,seats=4) {
   await page.route(online.guestOrigin + '/', route => route.fulfill({
     contentType: 'text/html', body: fixture + '<canvas width="256" height="224"></canvas>',
   }));
+  // Older guests send only READY. Suppress just the new capability for one
+  // loopback seat so encrypted input, audio and video keep their real counters.
+  if (!live && seat === 4) await page.route(online.guestOrigin + '/net/relay.js', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('sendPacket(Uint8Array.of(ADAPTIVE_VIDEO,1));', '');
+    await route.fulfill({ response, body });
+  });
   await page.goto(invite);
   await page.evaluate(async () => {
     const { joinOnline } = await import('./net/relay.js');
     const canvas = document.querySelector('canvas');
+    // A busy machine can switch tiers faster than Playwright polls.
+    // Remember actual draws, including the first negotiated picture.
+    window.pictures = new Set();
+    canvas.addEventListener('rnr-frame', () => {
+      window.pictures.add([canvas.width,canvas.height,canvas.dataset.aspect].join('/'));
+    });
     const secret = location.hash.slice('#play='.length);
     history.replaceState(null, '', '/');
     window.mask = 0;
@@ -150,6 +164,30 @@ try {
   await setup();
   for (const seat of [4, 1, 2, 3]) await join(seat);
   console.log('PASS: four independent links, authenticated seat numbers and four distinct pictures.');
+  if (!live) {
+    step = 'reconfiguring encrypted streams for HD, wide and older guests';
+    await host.evaluate(() => {
+      window.canvases[1].dataset.hd = '1';
+      window.canvases[2].dataset.aspect = window.canvases[3].dataset.aspect = 'wide';
+    });
+    await Promise.all([...guests].map(([seat,page]) => page.waitForFunction(i => {
+      const c = document.querySelector('canvas');
+      const seen = size => window.pictures.has(size);
+      if (i === 3) return seen('480/270/wide') || seen('640/360/wide');
+      if (c.dataset.aspect !== 'classic') return false;
+      if (i === 2) return seen('384/336/classic') || seen('512/448/classic');
+      if (c.width !== 256 || c.height !== 224) return false;
+      const ctx = c.getContext('2d');
+      const edge = ctx.getImageData(8,8,1,1).data;
+      if (i === 1) return edge[0] > 225;
+      return edge[2] < 20 && ctx.getImageData(8,50,1,1).data[2] > 225;
+    }, seat)));
+    console.log('PASS: negotiated HD and wide streams, unchanged classic and letterboxed legacy views.');
+    await host.evaluate(() => {
+      delete window.canvases[1].dataset.hd;
+      for (const c of window.canvases) delete c.dataset.aspect;
+    });
+  }
   step = 'telling P3 and P4 when to take control';
   for (const waiting of [true, false]) {
     await host.evaluate(value => { window.waiting = value; }, waiting);
@@ -218,6 +256,14 @@ try {
   console.log('PASS: a fresh P1 link auto-connects, shows difficulty help and controls P1 alone.');
 } catch {
   console.error('FAIL during ' + step + '. Page errors: ' + errors.length);
+  if (!live) for (const [seat,page] of guests) {
+    if (page.isClosed()) continue;
+    console.error('Guest',seat,await page.evaluate(()=>{
+      const c = document.querySelector('canvas');
+      return [c.width,c.height,c.dataset.aspect,window.received?.status,[...window.pictures],
+        [...c.getContext('2d').getImageData(8,8,1,1).data]];
+    }).catch(()=>null));
+  }
   process.exitCode = 1;
 } finally {
   await browser?.close().catch(() => {});

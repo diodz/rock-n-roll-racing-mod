@@ -8,6 +8,7 @@ const KEYS=16;
 const READY=17;
 const HOST_PAUSE=18;
 const WAITING_FOR_GRID=19;
+const ADAPTIVE_VIDEO=20;
 
 // Use a fresh 256-bit credential per room. Only a derived verifier goes to
 // the relay. The invitation fragment is never sent in an HTTP request.
@@ -142,6 +143,10 @@ function start({canvas,onState,getAudioStream,onInput,secret,isPaused,onPause,wa
             if(phase!==sentWait && sendPacket(Uint8Array.of(WAITING_FOR_GRID,phase))) sentWait=phase;
           }
         },80);
+      } else {
+        // Keep READY byte-for-byte compatible with old hosts. This optional
+        // two-byte record fits the same guest packet limit as an ACK.
+        sendPacket(Uint8Array.of(ADAPTIVE_VIDEO,1));
       }
       report('connected',host?'Player '+seat+' joined online. Keep this tab visible.':
         'You are player '+seat+'. Use D to confirm and accelerate. Steer with the arrow keys.');
@@ -150,6 +155,8 @@ function start({canvas,onState,getAudioStream,onInput,secret,isPaused,onPause,wa
     if(host && bytes[0]===KEYS && bytes.length===3) {
       hold=performance.now();
       onInput(((bytes[1]<<8)|bytes[2])&0xfff0);
+    } else if(host && bytes[0]===ADAPTIVE_VIDEO && bytes.length===2 && bytes[1]===1) {
+      media.enableAdaptive();
     } else if(!host && bytes[0]===HOST_PAUSE && bytes.length===2) {
       onPause?.(!!bytes[1]);
     } else if(!host && seat>2 && bytes[0]===WAITING_FOR_GRID && bytes.length===2) {

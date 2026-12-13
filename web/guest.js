@@ -10,6 +10,7 @@ const screenFilter=presenter(canvas,{guest:true,onFailure(){
 const graphics=displaySettings($('displaySettings'),{guest:true,change(prefs,held){
   graphics.readout.textContent='Display filter on this device. The host sets the race view.';
   screenFilter.paint(prefs,null,held);
+  if(screenFilter.failed&&prefs.mode!=='original')graphics.readout.textContent='GPU filter unavailable. Showing the incoming picture.';
 }});
 canvas.addEventListener('rnr-frame',()=>{
   canvas.parentElement.dataset.aspect=canvas.dataset.aspect;
