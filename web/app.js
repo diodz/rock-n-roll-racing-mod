@@ -3,21 +3,62 @@ import {createPlayers} from './players.js';
 import {createShowroom} from './showroom.js';
 import {drawPit} from './pit.js';
 import {heroes,models,money} from './career.js';
-import {displaySettings,presenter} from './display.js';
+import {displaySettings,presenter,pipeline} from './display.js';
+import {createGraphicsPack} from './graphics-pack.js';
+import {remaster} from './remaster.js';
 
 const el = id => document.getElementById(id);
 const canvas=el('game'), stage=el('stage');
 const screens=[canvas,el('p2'),el('p3'),el('p4')];
 const displays=screens.map(c=>c.getContext('2d',{alpha:false}));
-let comparing=false;
-const filters=screens.map(s=>presenter(s,{onFailure(){
-  graphics.readout.textContent='GPU filter unavailable. Showing the original picture.';
-}}));
-const graphics=displaySettings(el('displaySettings'),{change(prefs,held){
-  graphics.readout.textContent='These settings affect the display only. Hold Shift during play to compare.';
-  filters.forEach(f=>f.paint(prefs,null,held));
+let comparing=false,cameraCount=0,graphicsKey,packStatus='',graphicsError='';
+const framesBySeat=[],pack=createGraphicsPack(localFile,()=>{if(paused)paintDisplays();},()=>{
+  graphicsError='Some private artwork could not load. Using the game graphics for those pieces.';
+  displayStatus();
+});
+const plugin=remaster(pack);
+const filters=screens.map(s=>presenter(s,{plugin,onFailure:displayStatus,onRestore:()=>graphics.update()}));
+function paintDisplays(){
+  filters.forEach((f,i)=>f.paint(graphics.prefs,framesBySeat[i],graphics.comparing||comparing));
+}
+function displayStatus(){
+  if(graphics.prefs.mode!=='original'&&filters.some((f,i)=>f.failed&&!screens[i].hidden)){
+    graphics.readout.textContent='GPU filter unavailable. Showing the original picture.';
+    return;
+  }
+  const hd=graphics.prefs.mode==='remastered';
+  graphics.readout.textContent=(hd?(graphicsError||packStatus)+' ':'')+
+    'Widescreen applies to every racer. Hold Left Shift to compare the picture locally.';
+}
+const graphics=displaySettings(el('displaySettings'),{hd:true,change(prefs){
+  const hd=prefs.mode==='remastered',wide=prefs.wide;
+  if(loaded && graphicsKey!==hd+'-'+wide){
+    graphicsKey=hd+'-'+wide;
+    send('graphics',{hd,wide});
+  }
+  for(const s of screens)s.dataset.hd=hd?'1':'0';
+  if(hd)pack.start().then(n=>{
+    packStatus=n?n+' private images loaded.':'Using built-in graphics.';
+    displayStatus();
+  });
+  displayStatus();paintDisplays();
 }});
-graphics.update();
+if(new URLSearchParams(location.search).get('graphics')==='remastered')
+  graphics.fields.mode.value=graphics.prefs.mode='remastered';
+if(new URLSearchParams(location.search).get('wide')==='1')
+  graphics.fields.wide.checked=graphics.prefs.wide=true;
+let streamRenderer;
+const video=document.createElement('canvas');
+video.addEventListener('webglcontextlost',event=>{event.preventDefault();streamRenderer=false;});
+video.addEventListener('webglcontextrestored',()=>{streamRenderer=undefined;});
+for(const [i,s] of screens.entries())s.rnrStreamSource=()=>{
+  if(graphics.prefs.mode!=='remastered'||streamRenderer===false)return s;
+  try{
+    streamRenderer??=pipeline(video,plugin);
+    if(streamRenderer(s,{...graphics.prefs,crt:0,smooth:1,sharp:1},2,framesBySeat[i]))return video;
+  }catch{streamRenderer=false;}
+  return s;
+};
 let showroom,career,racing=false;
 const useAssets=new URLSearchParams(location.search).get('mods')==='1';
 let saveKey='v1';
@@ -114,17 +155,23 @@ function layout() {
   const pit=career?.menus;
   // The same per-driver canvases feed the streams, whether visible here or not.
   const visible=[];
-  for(let i=0;i<players.count;i++) {
+  for(let i=0;i<(racing?cameraCount:players.count);i++) {
     if(!players.remote(i+1) && (pit?i>1:racing)) visible.push(i);
   }
   // Common menus and the spectator display when all drivers are online.
   if(!visible.length) visible.push(0);
   screens.forEach((s,i)=>{
     s.hidden=!visible.includes(i);
-    if(pit && i<players.count) drawPit(displays[i],showroom,career,i-2,visible.includes(i));
+    if(pit && i<players.count){
+      resize(s,false);
+      framesBySeat[i]={pit:{art:showroom,career,index:i-2,local:visible.includes(i)}};
+      drawPit(displays[i],showroom,career,i-2,visible.includes(i));
+    }
   });
+  stage.dataset.aspect=screens[visible[0]].dataset.aspect||'classic';
   stage.dataset.views=String(visible.length);
-  filters.forEach(f=>{f.position();f.paint(graphics.prefs,null,graphics.comparing);});
+  filters.forEach(f=>f.position());
+  paintDisplays();
   canvas.setAttribute('aria-label',racing?'Player 1':'Local game');
 }
 function updateCareer(c) {
@@ -138,10 +185,21 @@ function updateCareer(c) {
   }
   if(c.champion!==undefined) tell('Hall of Heroes · '+(heroes[c.champion]||'Champion')+' won! Use Garage → Restart to play again.');
 }
+function resize(s,wide){
+  const w=wide?342:256;
+  if(s.width!==w)s.width=w;
+  const aspect=wide?'wide':'classic';
+  if(s.dataset.aspect!==aspect)s.dataset.aspect=aspect;
+}
 function paintFrame(data) {
   const cameras=!!data.cameras;
   if(!career?.menus) {
-    if(cameras) data.cameras.forEach((buffer,i)=>displays[i].putImageData(new ImageData(new Uint8ClampedArray(buffer),256,224),0,0));
+    const n=data.cameras?.length||players.count;
+    for(let i=0;i<n;i++){
+      resize(screens[i],data.wide);
+      framesBySeat[i]={view:data.views?.[i],scene:data.scene,frame:data.frame};
+    }
+    if(cameras) data.cameras.forEach((buffer,i)=>displays[i].putImageData(new ImageData(new Uint8ClampedArray(buffer),screens[i].width,224),0,0));
     else {
       displays[0].putImageData(new ImageData(new Uint8ClampedArray(data.pixels),256,224),0,0);
       if(data.prize) {
@@ -158,8 +216,9 @@ function paintFrame(data) {
       }
       for(let i=1;i<players.count;i++) displays[i].drawImage(canvas,0,0);
     }
-    if(cameras!==racing) {racing=cameras;layout();}
-    filters.forEach(f=>f.paint(graphics.prefs,null,graphics.comparing||comparing));
+    if(cameras!==racing || n!==cameraCount || stage.dataset.aspect!==canvas.dataset.aspect){
+      racing=cameras;cameraCount=n;layout();
+    }else paintDisplays();
   }
 }
 function draw(t) {
@@ -215,6 +274,7 @@ function dispatch({data:d}) {
       showroom=createShowroom(d.showroom);
       saveKey=d.packId?'v1:'+d.packId:'v1';
       loaded=true;fatal=false;canvas.hidden=false;
+      graphicsKey=undefined;graphics.update();
       if(el('help').open) continueAfterDialog=true;
       setPause(document.hidden || el('help').open);
       break;
@@ -380,7 +440,7 @@ addEventListener('keydown',handleKey);
 addEventListener('keyup',handleKey);
 function comparison(held){
   comparing=held;
-  filters.forEach(f=>f.paint(graphics.prefs,null,held));
+  paintDisplays();
 }
 addEventListener('keydown',e=>{
   if(e.code==='ShiftLeft' && !e.repeat && !dialogs.some(d=>d.open)) comparison(true);
@@ -390,6 +450,7 @@ addEventListener('blur',()=>{release();if(comparing)comparison(false);});
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden) {release();if(loaded && !paused) setPause(true);}
 });
+graphics.update();
 render();
 requestAnimationFrame(draw);
 load();

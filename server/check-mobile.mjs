@@ -187,6 +187,45 @@ async function testSound() {
   console.log('PASS: real Web Audio scheduled a received tone, including after suspend and tap.');
 }
 
+async function testDisplay() {
+  step='setting a local guest filter';
+  await guest.locator('#controls').tap();
+  await guest.locator('#visuals summary').tap();
+  assert.equal(await guest.locator('#graphics-mode option[value="remastered"], #graphics-wide').count(),0);
+  await guest.selectOption('#graphics-mode','enhanced');
+  await guest.selectOption('#graphics-performance','speed');
+  await guest.getByRole('button',{name:'Close',exact:true}).tap();
+  const gpu=await guest.evaluate(()=>!!document.createElement('canvas').getContext('webgl2'));
+  if (!gpu) {
+    assert.match(await guest.locator('.display-status').textContent(),/unavailable/i);
+    console.log('SKIP: no WebGL 2 in guest browser. Verified source fallback.');
+  }
+  for(const wide of [true,false]) {
+    step=wide?'guest widescreen race':'guest return to classic menu';
+    await host.evaluate(wide=>{
+      document.querySelector('canvas').dataset.aspect=wide?'wide':'classic';
+    },wide);
+    await guest.waitForFunction(({wide,gpu})=>{
+      const game=document.getElementById('game');
+      if(game.parentElement.dataset.aspect!==(wide?'wide':'classic')) return false;
+      if(!wide && (game.width!==256 || game.height!==224)) return false;
+      const box=game.getBoundingClientRect();
+      if(Math.abs(box.width/box.height-(wide?16/9:4/3))>.01) return false;
+      const layer=document.querySelector('.presentation:not([hidden])');
+      if(!gpu) return !layer && getComputedStyle(game).opacity==='1';
+      if(!layer || layer.width!==game.width*2 || layer.height!==game.height*2) return false;
+      const target=layer.getBoundingClientRect();
+      return ['x','y','width','height'].every(k=>Math.abs(target[k]-box[k])<1);
+    },{wide,gpu});
+    await expectTouch(true,step+' keeps touch controls');
+  }
+  await guest.locator('#controls').tap();
+  await guest.selectOption('#graphics-mode','original');
+  await guest.getByRole('button',{name:'Close',exact:true}).tap();
+  assert.equal(await guest.locator('.presentation:visible').count(),0);
+  console.log('PASS: guest filter follows 16:9 and 4:3 frames while preserving touch controls.');
+}
+
 async function expectMask(expected, label) {
   step = label + ' (expected 0x' + expected.toString(16) + ')';
   await host.waitForFunction(value => window.qa.status === 'connected' &&
@@ -438,6 +477,7 @@ try {
   await fixture();
   await connect();
   await testSound();
+  await testDisplay();
   await testPad('standard');
   await testPad('');
   if (!iphone) await testTouch();

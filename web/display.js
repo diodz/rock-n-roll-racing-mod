@@ -113,6 +113,7 @@ const options={
 export function preferences(raw={},guest=false){
   const prefs={...defaults};
   for(const [k,v] of Object.entries(raw||{})){
+    if(!Object.hasOwn(defaults,k))continue;
     if(options[k]?.some(([n])=>n===v) || typeof defaults[k]==='boolean' && typeof v==='boolean') prefs[k]=v;
   }
   if(guest){prefs.wide=false;if(prefs.mode==='remastered')prefs.mode='enhanced';}

@@ -4,7 +4,7 @@ import {displaySettings,presenter} from './display.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
-const screenFilter=presenter(canvas,{guest:true,onFailure(){
+const screenFilter=presenter(canvas,{guest:true,onRestore:()=>graphics.update(),onFailure(){
   graphics.readout.textContent='GPU filter unavailable. Showing the incoming picture.';
 }});
 const graphics=displaySettings($('displaySettings'),{guest:true,change(prefs,held){

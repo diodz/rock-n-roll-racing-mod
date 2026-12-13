@@ -186,6 +186,21 @@ th,a{color:#ff957f}
 @media(prefers-reduced-motion:reduce){button{transition:none}}
 
 /* The overlay follows a source canvas without becoming a split-screen seat. */
+#stage[data-aspect="wide"]:not(:fullscreen){height:min(73svh,56.25cqw)}
+#stage[data-aspect="wide"][data-views="2"]:not(:fullscreen){height:min(73svh,28.125cqw)}
+@media(orientation:portrait){
+  #stage[data-aspect="wide"][data-views="2"]:not(:fullscreen){height:min(76svh,112.5cqw)}
+}
+#stage[data-aspect="wide"][data-views="1"] canvas:not(.presentation){
+  max-width:min(129.7778svh,100%);
+}
+#stage[data-aspect="wide"][data-views="1"]:fullscreen canvas:not(.presentation){
+  max-width:none;width:min(177.7778dvh,100vw);height:min(100dvh,56.25vw);
+}
+#stage[data-aspect="wide"]:not([data-views="1"]) canvas:not(.presentation){
+  width:min(calc(100cqw / var(--cols) - 2px),calc(177.7778cqh / var(--rows) - 4px));
+  aspect-ratio:16/9;
+}
 #stage .presentation, #stage[data-views] canvas.presentation,
 #stage[data-views]:not([data-views="1"]) canvas.presentation {
   position:absolute;max-width:none;pointer-events:none;z-index:0;image-rendering:auto;

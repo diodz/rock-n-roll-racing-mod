@@ -7,6 +7,7 @@ const files = [
   'index.html', 'style.css', 'app.js', 'engine.js', 'audio.js', 'input.js', 'display.js','net/rooms.js',
   'net/relay.js', 'net/stream.js', 'players.js', 'race-views.js', 'race-hud.js',
   'career.js', 'pit.js', 'showroom.js', 'new-game.js', 'count-menu.js',
+  'graphics-pack.js','hd-hud.js','hd-labels.js','remaster.js','decal-art.js','race-light.js',
   'build/THIRD-PARTY-NOTICES.txt',
   'build/SDL-LICENSE.txt', 'build/SNES9X-LICENSE.txt',
   'assets/BARLOW-CONDENSED-LICENSE.txt', 'assets/BARLOW-LICENSE.txt',

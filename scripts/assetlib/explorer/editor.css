@@ -147,6 +147,8 @@ footer button:disabled{opacity:.76}
   .split>div:first-child{padding-left:0}
 }
 @media(max-width:690px){
+  header .right svg,header .brand{display:none}
+  header .right{flex:1;justify-content:space-between}
   :root{--pad:16px;--space:16px}
   header{height:56px;gap:4px;padding:0 10px}
   .brand span,.brand svg{display:none}.brand b{display:block;font-size:23px}

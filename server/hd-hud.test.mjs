@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {drawHud} from '../web/hd-hud.js';
+import {drawRaceHud} from '../web/race-hud.js';
+
+// The overlay uses only integer rectangles at 2x, 4x and 6x. Check their
+// footprints against the game's actual icon and map locations.
+function surface(width,scale) {
+  return {
+    canvas:{width:width*scale,height:84*scale}, rects:[], images:[], saved:false,
+    clearRect(...rect) {
+      assert.deepEqual(rect,[0,0,this.canvas.width,this.canvas.height]);
+      this.rects=[];
+      this.images=[];
+    },
+    drawImage(...args){this.images.push(args);},
+    save(){this.saved=true;},
+    restore(){this.saved=false;},
+    scale(x,y){assert.equal(x,scale);assert.equal(y,scale);},
+    fillRect(x,y,w,h) {
+      assert(this.saved);
+      assert([x,y,w,h].every(n=>Number.isInteger(n*scale)));
+      assert(x>=0 && y>=0 && x+w<=width && y+h<=84);
+      this.rects.push({x,y,w,h,color:this.fillStyle});
+    }
+  };
+}
+const opt={mode:'remastered'};
+function scene(width,car) {
+  const view={width,height:224,car};
+  const memory=new Uint8Array(0x20000);
+  memory[0xef1+car]=3;
+  memory[0xefd+car]=255;
+  memory[0xedf+car]=7;
+  memory[0xe37+car]=2;
+  memory[0xe91+car]=6;
+  memory[0xea9+car]=1;
+  memory[0xe99+car]=5;
+  drawRaceHud(memory,new Uint8Array(0x10000),car,()=>{},()=>{},4,100,100,true,width,view,9);
+  return view;
+}
+
+test('race HUD preserves minimap and unknown icon pixels at both widths and all three scales',()=>{
+  for(const width of [256,342]) for(const scale of [2,4,6]) {
+    const ctx=surface(width,scale), view=scene(width,2);
+    assert.deepEqual(view.hud.charges,[6,1,3]);
+    assert.deepEqual(view.hud.equipment,[0,6,2]);
+    view.hud.equipment=[99,255,-1];
+    assert(drawHud(ctx,view,scale,opt));
+    assert(!ctx.saved);
+    assert(ctx.rects.length>0);
+    const icons=[88,120,152].map(x=>[x+(width-256)/2,8,16,16]);
+    for(const [x,y,w,h] of [[8,8,64,64],...icons]) {
+      assert(!ctx.rects.some(r=>r.x<x+w && r.x+r.w>x && r.y<y+h && r.y+r.h>y));
+    }
+    assert(!drawHud(ctx,view,scale,opt));
+    assert(drawHud(ctx,scene(width,1),scale,opt));
+    assert(drawHud(ctx,null,scale,opt));
+    assert.equal(ctx.rects.length,0);
+    assert(!drawHud(ctx,null,scale,opt));
+  }
+});
+
+test('equipment symbols use the correct live slots and redraw as a private sheet arrives',()=>{
+  for(const width of [256,342]) for(const scale of [2,4,6]) {
+    const ctx=surface(width,scale), view=scene(width,1);
+    const x=88+(width-256)/2;
+    const icons=new Set();
+    for(let id=0;id<8;id++){
+      view.hud.equipment[0]=id;
+      assert(drawHud(ctx,view,scale,opt));
+      const icon=ctx.rects.filter(r=>r.x>=x && r.x<x+16);
+      assert(icon.length>10 && icon.every(r=>r.x+r.w<=x+16 && r.y>=8 && r.y+r.h<=24));
+      icons.add(JSON.stringify(icon));
+    }
+    assert.equal(icons.size,8);
+    view.hud.equipment=[1,7,2];
+    assert(drawHud(ctx,view,scale,opt));
+    assert(!drawHud(ctx,view,scale,opt,{width:160,height:16}));
+    const size=16*scale,sheet={width:size*16,height:size};
+    assert(drawHud(ctx,view,scale,opt,sheet));
+    assert.deepEqual(ctx.images,view.hud.equipment.map((id,i)=>
+      [sheet,id*size,0,size,size,x+32*i,8,16,16]));
+    assert(!drawHud(ctx,view,scale,opt,sheet));
+    assert(drawHud(ctx,view,scale,opt));
+    assert.deepEqual(ctx.images,[]);
+  }
+});
+
+test('race HUD reflects armor, charges and all four places, clears unsupported states',()=>{
+  const ctx=surface(256,4), view=scene(256,0), hud=view.hud;
+  assert(drawHud(ctx,view,4,opt));
+  const initial=ctx.rects;
+  hud.charges[1]=0;
+  assert(drawHud(ctx,view,4,opt));
+  assert.notDeepEqual(ctx.rects,initial);
+  hud.hp=3;
+  assert(drawHud(ctx,view,4,opt));
+  const low=ctx.rects;
+  hud.hp=4;
+  assert(drawHud(ctx,view,4,opt));
+  assert.notDeepEqual(ctx.rects,low);
+  hud.laps=0;
+  const results=new Set();
+  for(let place=0;place<4;place++) {
+    hud.place=place;
+    assert(drawHud(ctx,view,4,opt));
+    results.add(JSON.stringify(ctx.rects));
+  }
+  assert.equal(results.size,4);
+  assert(drawHud(ctx,view,4,{mode:'original'}));
+  assert.equal(ctx.rects.length,0);
+  hud.charges[0]=255;
+  assert(!drawHud(ctx,view,4,opt));
+});

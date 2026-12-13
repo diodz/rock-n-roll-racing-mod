@@ -6,15 +6,37 @@ const white='#fffdee', muted='#bec9e6', green='#adf64e', yellow='#ffcf54';
 const accents=['#e9a2ff','#c1d5ff'];
 const place=['1ST','2ND','3RD','4TH'];
 const names={hero:'Select driver',cars:'Buy car',garage:'Garage',parts:'Upgrades',ready:'Ready'};
-export function drawPit(ctx,art,c,index,local) {
+// Draw the same menu, values and controls directly into the high-resolution
+// target. Scaling the *context* keeps the text rasterizer at the final size.
+// The original, unscaled pit surface remains available to the comparison view.
+export function drawHDPit(ctx,art,c,index,local,scale) {
+  ctx.save();
+  try {
+    ctx.setTransform(scale,0,0,scale,0,0);
+    drawPit(ctx,art,c,index,local,true);
+  } finally {
+    ctx.restore();
+  }
+}
+export function drawPit(ctx,art,c,index,local,hd=false) {
   const {round:r,drivers,menus}=c;
   const d=drivers[index], m=menus[index];
   const badge=accents[index];
   const rect=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h);};
+  function metal(y,h,start,end) {
+    const g=ctx.createLinearGradient(0,y,0,y+h);
+    g.addColorStop(0,start);
+    g.addColorStop(1,end);
+    return g;
+  }
   function text(s,x,y,size=13,color=white,align='left',width=240,italic=false) {
     ctx.textAlign=align;
     ctx.textBaseline='middle';
     ctx.font=italic?'italic 900 '+size+'px Racer, Impact, sans-serif':'700 '+size+'px Barlow, Arial, sans-serif';
+    if(hd && italic) {
+      ctx.fillStyle='#040924';
+      ctx.fillText(String(s),x+.5,y+1,width);
+    }
     ctx.fillStyle=color;
     ctx.fillText(String(s),x,y,width);
   }
@@ -24,14 +46,16 @@ export function drawPit(ctx,art,c,index,local) {
   function row(i,y,label,value='',color=muted,h=19) {
     const selected=m.choice===i;
     if(selected) {
-      rect(10,y,236,h,'#b5301b');
+      rect(10,y,236,h,hd?metal(y,h,'#c53b22','#9d2117'):'#b5301b');
       rect(10,y,3,h,yellow);
+      if(hd) rect(13,y,233,.5,'#ff8960');
     }
     text(label,18,y+h/2,13,selected?white:muted,'left',157);
     if(value) text(value,238,y+h/2,12,selected?white:color,'right',74);
   }
   function title(value) {
-    rect(0,0,256,30,'#1a2651');
+    rect(0,0,256,30,hd?metal(0,30,'#273c70','#172347'):'#1a2651');
+    if(hd) rect(0,29.5,256,.5,badge || muted);
     strips(12,9,'#ff593a');
     text(value.toUpperCase(),34,16,17,white,'left',146,true);
     if(d) text(money(d.cash),246,15,14,green,'right',64);
@@ -41,7 +65,8 @@ export function drawPit(ctx,art,c,index,local) {
     const gas=local?'1':'D / A', cancel=local?'2':'F / B';
     const msg=m.message || '';
     if(msg) text(msg,128,189,13,m.confirm?yellow:msg.startsWith('Installed')?green:'#ffb09c','center');
-    rect(0,201,256,23,'#1a2651');
+    rect(0,201,256,23,hd?metal(201,23,'#202f5a','#141f40'):'#1a2651');
+    if(hd) rect(0,201,256,.5,'#65729b');
     text(steer,9,212,12,muted);
     text(label?gas+'  '+label:'Choose another',128,212,13,yellow,'center',108);
     if(back) text(cancel+'  Back',247,212,12,muted,'right',66);
