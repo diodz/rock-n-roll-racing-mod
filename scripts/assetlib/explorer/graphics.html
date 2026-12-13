@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Graphics · RNR Asset Explorer</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app.css">
+<script src="/common.js" defer></script>
+<link rel="stylesheet" href="/graphics.css">
+<link rel="stylesheet" href="/paint-art.css">
+<script type="module" src="/graphics.js"></script>
+</head>
+<body>
+<header>
+ <button id="toggle" class="mobile icon" aria-label="Artwork categories" aria-controls="categories" aria-expanded="false" data-icon="menu"></button>
+ <div class="brand"><svg viewBox="0 0 90 42" aria-hidden="true">
+ <defs><pattern id="check" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="skewX(-18)"><path d="M0 0h7v7H0zM7 7h7v7H7z"/></pattern>
+ <g id="flag"><path fill="url(#check)" stroke="currentColor" stroke-width="1.2" d="M12 7Q22 1 29 7T47 7L39 29Q30 35 21 29T4 29Z"/><path d="M12 5 1 38" stroke-width="3" stroke="currentColor"/></g></defs>
+ <use href="#flag"/><use href="#flag" x="38"/></svg><b>RNR</b><span>Asset Explorer</span></div>
+ <div class="right"><a href="/" id="library" data-icon="back">Library</a>
+ <a href="/editor" data-icon="gameplay">Gameplay</a>
+ <button id="play" data-icon="play" disabled>Play with mods</button></div>
+</header>
+<div id="studio">
+ <nav id="categories" aria-label="Graphics">
+  <h2>Graphics</h2>
+  <label class="search" data-icon="search"><input type="search" id="find" placeholder="Search artwork" aria-label="Search artwork"></label>
+  <label class="row">Filter <select id="filter"><option value="all">All artwork</option><option value="missing">Needs artwork</option><option value="draft">Drafts</option><option value="reviewed">Reviewed</option></select></label>
+  <div id="sections"></div>
+  <div id="progress"><b>Reviewed</b><span id="stats"></span><progress id="meter" aria-label="Artwork reviewed"></progress></div>
+ </nav>
+ <main>
+  <div class="row caption"><h1 id="title">Race frames</h1>
+   <div class="right"><select id="group" aria-label="Group"></select>
+    <button id="prev" class="icon" data-icon="back" aria-label="Previous page"></button>
+    <button id="next" class="icon" data-icon="next" aria-label="Next page"></button></div>
+  </div>
+  <div id="strip"></div>
+  <p id="empty">Reading the local library…</p>
+  <div id="work" hidden>
+   <div id="pair">
+    <figure><figcaption>Original <span id="baseSize"></span></figcaption><canvas id="before"></canvas></figure>
+    <figure><figcaption><strong id="previewLabel"></strong> <span id="newSize"></span></figcaption><canvas id="after"></canvas></figure>
+   </div>
+   <div class="bar">
+    <button id="study" class="control" aria-pressed="false" hidden>6× study</button>
+    <button id="rotate" class="control" data-icon="restore">Rotate</button>
+    <button id="repeat" class="control" data-icon="grid">Tile seams</button>
+    <div class="row zoom"><button class="control" id="out" data-icon="minus" aria-label="Zoom out"></button><button data-icon="search" id="resetZoom" aria-label="Fit images"></button><button class="control" id="in" data-icon="plus" aria-label="Zoom in"></button></div>
+    <div id="swatches" class="row"></div>
+   </div>
+   <div class="bar actions">
+    <span id="identity"></span>
+    <a id="exportMask" class="control" download>Mask template</a>
+    <button id="mask" data-icon="upload">Import mask</button>
+    <button id="editMask">Edit mask</button>
+    <button id="unmask">Remove mask</button>
+    <button id="review">Mark reviewed</button>
+    <button id="restore">Restore</button>
+    <button id="undo" data-icon="restore">Undo</button>
+   </div>
+   <p id="support" class="fine" hidden></p>
+   <div id="trackTools" hidden>
+    <label>Track preview <select id="track"></select></label>
+    <canvas id="map"></canvas>
+   </div>
+  </div>
+ </main>
+ <footer>
+   <div id="info" role="status"></div>
+   <div class="right"><button id="editPixels" data-icon="modified" disabled>Edit pixels</button><a id="export" class="control" download>Export template</a><button id="import" class="primary" disabled>Import master</button></div>
+   <input id="masterFile" type="file" accept="image/png,.png" hidden>
+   <input id="maskFile" type="file" accept="image/png,.png" hidden>
+ </footer>
+</div>
+<dialog id="confirmBox" aria-labelledby="restoreTitle">
+ <h2 id="restoreTitle">Restore original artwork?</h2><p id="restoreName"></p>
+ <div class="right"><button id="cancel">Cancel</button><button id="confirm" class="primary">Restore</button></div>
+</dialog>
+<div id="notice" role="status" hidden></div>
+</body></html>

@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-from . import gameplay
+from . import gameplay, graphics_pack
 from .catalog import ROOT, digest, sources
 from .graphics import dealer, MODELS, PLANETS
 from .pack import ACTIVE, LIBRARY, LIMIT, MODS, atomic, compile_pack, safe
@@ -18,13 +18,18 @@ from .pack import ACTIVE, LIBRARY, LIMIT, MODS, atomic, compile_pack, safe
 UI = Path(__file__).parent/'explorer'
 STATIC = {'/':UI/'index.html', '/app.css':UI/'app.css', '/app.js':UI/'app.js'}
 STATIC['/editor'] = UI/'editor.html'
-for name in ('common.js','editor.css','editor.js'):
+STATIC['/graphics'] = UI/'graphics.html'
+STATIC['/display.js'] = ROOT/'web/display.js'
+STATIC['/decal-art.js'] = ROOT/'web/decal-art.js'
+STATIC['/vehicle-detail.js'] = ROOT/'web/vehicle-detail.js'
+for name in ('common.js','editor.css','editor.js','graphics.js','graphics.css','track-art.js',
+             'paint-art.js','paint-art.css'):
     STATIC['/'+name] = UI/name
 for name in ('title','regular','bold'):
     STATIC[f'/{name}.woff2'] = ROOT/f'web/assets/{name}.woff2'
 
 
-def create(rom, manifest, port, library=LIBRARY, mods=MODS):
+def create(rom, manifest, port, library=LIBRARY, mods=MODS, graphics_root=None):
     items = {a['id']:a for a in manifest['items']}
     if manifest['cartridge']!=digest(rom):
         raise ValueError('Library from a different cartridge')
@@ -38,6 +43,13 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS):
     stamp = index.stat().st_mtime_ns if index.is_file() else None
     settings = safe(overrides,gameplay.PATH)
     preset_file = safe(mods,'presets.json')
+    graphics = None
+
+    def graphics_view():
+        nonlocal graphics
+        if graphics is None:
+            graphics = graphics_pack.GraphicsPack(library,manifest,resources,graphics_root)
+        return graphics
 
     def read_settings(path, fallback):
         if not path.is_file():
@@ -95,7 +107,7 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS):
         return dict(saved=saved)
 
     def refresh():
-        nonlocal manifest, stamp, items
+        nonlocal manifest, stamp, items, graphics
         if stamp is None or stamp == index.stat().st_mtime_ns:
             return
         revised = index.stat().st_mtime_ns
@@ -104,6 +116,7 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS):
             raise ValueError('Refresh the library with the current cartridge.')
         items = {a['id']:a for a in next_manifest['items']}
         manifest = next_manifest
+        graphics = None
         stamp = revised
         previous.clear()
 
@@ -151,7 +164,7 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS):
             origin = 'http://'+addr
             return (self.headers.get_all('Host') == [addr]
                     and self.headers.get('Origin',None) in ((origin,) if post else (None,origin))
-                    and (self.path in ('/','/editor') and not post or self.headers.get('Sec-Fetch-Site') in (None,'same-origin','none'))
+                    and (self.path in ('/','/editor','/graphics') and not post or self.headers.get('Sec-Fetch-Site') in (None,'same-origin','none'))
                     and not any(k.lower().startswith(('forwarded','x-forwarded','cf-','via','x-real-ip')) for k in self.headers)
                     and (not post or self.headers.get('X-Asset-Token') == token))
 
@@ -181,18 +194,33 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS):
             if not self.valid():
                 return self.reply({'error':'Local access only'},403)
             path = urlsplit(self.path).path
-            if path in ('/catalog','/gameplay'):
+            if path in ('/catalog','/gameplay','/graphics/catalog','/graphics/tracks'):
                 try:
                     with lock:
                         refresh()
                         if path=='/gameplay':
                             view = gameplay_view()
+                        elif path=='/graphics/catalog':
+                            pack = graphics_view()
+                            view = dict(token=token,items=list(pack.items.values()),**pack.status())
+                        elif path=='/graphics/tracks':
+                            view = graphics_pack.track_previews(items)
                         else:
                             view = dict(items=manifest['items'],coverage=manifest['coverage'],
                                         token=token, modified=status(),gameplay=settings.is_file())
                 except (OSError,ValueError) as exc:
                     return self.reply({'error':str(exc)},503)
                 return self.reply(view)
+            match = re.fullmatch(r'/graphics/('+graphics_pack.ID+r')/([a-z0-9]+)',path)
+            if match:
+                try:
+                    with lock:
+                        refresh()
+                        data = graphics_view().preview(match[1],match[2])
+                except (OSError,ValueError,KeyError):
+                    return self.reply({'error':'Graphics preview unavailable.'},404)
+                name = f'{match[1]}-{match[2]}.png' if urlsplit(self.path).query=='download=1' else None
+                return self.send(data,'image/png',name=name)
             if path in STATIC:
                 file = STATIC[path]
                 mime = {'.js':'text/javascript','.css':'text/css','.html':'text/html','.woff2':'font/woff2'}[file.suffix]
@@ -239,28 +267,55 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS):
 
         def do_POST(self):
             if not self.valid(True):
-                return self.reply({'error':'This action is only available inside the local explorer.'},403)
+                self.reply({'error':'This action is only available inside the local explorer.'},403)
+                # On Windows closing a socket with unread bytes can reset
+                # the connection before the client sees the rejection.
+                try:
+                    length = int(self.headers.get('Content-Length',0))
+                    if 0<length<=65536 and not self.headers.get('Transfer-Encoding'):
+                        self.connection.settimeout(.5)
+                        self.rfile.read(length)
+                except (OSError,ValueError):
+                    pass
+                return
             if self.headers.get('Transfer-Encoding') or len(self.headers.get_all('Content-Length',[]))!=1:
                 return self.reply({'error':'Missing length'},400)
             try:
                 size = int(self.headers['Content-Length'])
-                if not 0<=size<=LIMIT:
-                    raise ValueError('File must be under 2 MiB.')
+                graphic = re.fullmatch(r'/graphics/(replace|paint|mask|unmask|restore|undo|review|unreview)/('+
+                                       graphics_pack.ID+r')',self.path)
+                limit = graphics_pack.LIMIT if graphic and graphic[1] in ('replace','paint','mask') else LIMIT
+                if not 0<=size<=limit:
+                    raise ValueError(f'File must be at most {limit//1048576} MiB.')
                 data = self.rfile.read(size)
                 if len(data)!=size:
                     raise ValueError('Incomplete upload')
                 with lock:
                     refresh()
+                    if graphic:
+                        try:
+                            result = graphics_view().change(graphic[1],graphic[2],data,
+                                                            self.headers.get('X-Graphics-Revision'))
+                        except KeyError:
+                            return self.reply({'error':'Unknown graphics asset.'},404)
+                        except OSError:
+                            return self.reply({'error':'Could not update the private graphics pack.'},400)
+                        return self.reply(result)
                     if self.path in ('/gameplay/apply','/gameplay/save','/gameplay/delete'):
                         return self.reply(gameplay_post(self.path,gameplay.parse(data)))
                     if self.path=='/play' and not size:
-                        from web import open_game
+                        hd = self.headers.get('X-Graphics-Revision')
+                        if hd is not None and graphics_view().status()['revision']!=hd:
+                            raise ValueError('Graphics changed in another window. Reload before playing.')
                         if self.headers.get('X-Gameplay-Revision') is not None:
                             if current(gameplay.defaults(rom))[1]!=self.headers['X-Gameplay-Revision']:
                                 raise ValueError('Gameplay changed in another window. Reload before playing.')
+                        from web import open_game
                         pack,changed = compile_pack(rom,manifest,overrides,resources=resources)
                         atomic(active,pack)
                         url = open_game(8080,mods=True,launch=False)
+                        if hd is not None:
+                            url += '&graphics=remastered'
                         return self.reply(dict(url=url,changed=changed))
                     match = re.fullmatch(r'/(replace|restore|undo)/([\w.-]+)',self.path)
                     if not match or not items.get(match[2],{}).get('editable'):

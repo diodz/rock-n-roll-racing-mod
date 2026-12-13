@@ -22,6 +22,8 @@ function nav(){
       const open=el('a','Gameplay editor','open-editor');open.href='/editor';open.prepend(icon('tuning'));
       if(gameplayActive){open.append(el('span','Active'));open.classList.add('tuned');}
       n.append(open);
+      const graphics=el('a','Graphics editor','open-editor');graphics.href='/graphics';graphics.prepend(icon('image'));
+      n.append(graphics);
     }
     for(const [key,text] of Object.entries(group)){
       const count=key==='all'?items.length:key==='modified'?modified.size:items.filter(i=>i.category===key).length;

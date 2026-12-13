@@ -63,13 +63,14 @@ async function request(route,body=null,headers={}) {
   const data=await res.json(); if(!res.ok)throw Error(data.error);return data;
 }
 
-async function play(revision){
+async function play(revision,graphicsRevision){
   const win=window.open('about:blank','_blank');if(win)win.opener=null;
   $('play').disabled=true;
   try{
-    const res=await request('/play','',revision?{'X-Gameplay-Revision':revision}:{});
+    const res=await request('/play','',graphicsRevision?{'X-Graphics-Revision':graphicsRevision}:
+      revision?{'X-Gameplay-Revision':revision}:{});
     if(win)win.location.replace(res.url);else location.assign(res.url);
-    notify(res.changed.length?'Game opened with '+res.changed.length+(res.changed.length===1?' change.':' changes.'):'Game opened with original assets. No replacements are active.');
+    notify(graphicsRevision?'Remastered preview opened.':res.changed.length?'Game opened with '+res.changed.length+(res.changed.length===1?' change.':' changes.'):'Game opened with original assets. No replacements are active.');
   }catch(e){win?.close();notify(e.message,true);}
   finally{$('play').disabled=false;}
 };

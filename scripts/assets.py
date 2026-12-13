@@ -10,8 +10,8 @@ from pathlib import Path
 
 from dev import LOCAL_ROM, ROOT, validated_rom
 try:
-    from assetlib import audio, gameplay, graphics, inventory, tracks
-    from assetlib.catalog import Catalog, digest, scan, write
+    from assetlib import audio, gameplay, graphics, graphics_pack, inventory, tracks
+    from assetlib.catalog import Catalog, digest, scan, sources, write
     from assetlib.pack import ACTIVE, LIBRARY, OVERRIDES, atomic, compile_pack, convert, safe
 except ModuleNotFoundError as exc:
     if exc.name == 'PIL':
@@ -152,6 +152,10 @@ def main():
         manifest = load()
         verify(rom,LIBRARY,manifest)
         compile_pack(rom,manifest)
+        resources,_ = sources(rom)
+        graphics_library = graphics_pack.GraphicsPack(LIBRARY,manifest,resources)
+        active = graphics_library.status(verify=True)
+        print(f"Verified {len(graphics_library.items)} graphics references and {len(active['entries'])} HD images.")
         print('All enabled overrides passed validation.')
     elif args.command=='explore':
         from assetlib.explorer import serve

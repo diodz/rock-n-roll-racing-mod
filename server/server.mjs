@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { attachRooms } from './signal.mjs';
 import { createOnline } from './online.mjs';
+import { graphicsLoader } from './graphics.mjs';
 
 const webRoot = fileURLToPath(new URL('../web', import.meta.url));
 const engine = fileURLToPath(new URL('../.local/build/rnr.wasm', import.meta.url));
@@ -158,8 +159,9 @@ function onlineStartup(server, {port=8091,tunnelFactory}={}) {
   return () => pending ??= start().finally(()=>{pending=undefined;});
 }
 
-export async function makeServer({ root = webRoot, publicOrigin, iceServers = [], online } = {}) {
+export async function makeServer({ root = webRoot, publicOrigin, iceServers = [], online, graphicsRoot } = {}) {
   root = await fs.realpath(root);
+  const loadGraphics=graphicsLoader(graphicsRoot);
   if (publicOrigin) {
     const url = new URL(publicOrigin);
     if (url.protocol !== 'https:' || url.origin !== publicOrigin) {
@@ -181,7 +183,8 @@ export async function makeServer({ root = webRoot, publicOrigin, iceServers = []
       (publicOrigin && origin === publicOrigin));
   };
   const server = createServer((req, res) => {
-    const localFile=req.url==='/local/engine' || req.url==='/local/title' || req.url==='/local/mods';
+    const graphics=/^\/local\/graphics(?:\/([0-9a-f]{64}))?$/.exec(req.url);
+    const localFile=graphics || req.url==='/local/engine' || req.url==='/local/title' || req.url==='/local/mods';
     if(req.url==='/online/start' || localFile) {
       const reply=(status,body)=>res.writeHead(status,{...privateHeaders,
         'Content-Type':'application/json'}).end(JSON.stringify(body));
@@ -191,6 +194,7 @@ export async function makeServer({ root = webRoot, publicOrigin, iceServers = []
           return reply(403,{error:'This build is only available to the local game.'});
         if(req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0)!==0)
           return reply(400,{error:'No request body is accepted.'});
+        if(graphics) return loadGraphics(res,reply,privateHeaders,graphics[1]);
         return loadLocalFile(res,reply,req.url);
       }
       if(server.address()?.port!==8080 || !localCommand(req,server,publicOrigin,'start'))

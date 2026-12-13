@@ -1,0 +1,46 @@
+header{display:flex;justify-content:space-between;font-size:clamp(16px,1.35vw,21px)}
+header #play svg{color:var(--bright)}
+header .right>*+*{border-left:1px solid #525d65;border-radius:0;padding-left:20px}
+#studio{display:grid;grid-template-columns:clamp(205px,19vw,315px) minmax(0,1fr);grid-template-rows:1fr auto;height:calc(100dvh - 66px);font-size:clamp(16px,1.25vw,21px)}
+nav{padding:18px 12px}
+nav h2{font-size:clamp(26px,2.45vw,41px);margin-bottom:20px}
+nav .row{justify-content:space-between;margin:16px 0}
+nav select{flex:1}
+nav button{margin:3px 0;min-height:clamp(40px,5.35vh,56px);font-weight:700;gap:18px}
+nav svg{width:1.4em;height:1.4em}
+#progress{margin-top:16px;padding:16px 7px;border-top:1px solid var(--rule)}
+#stats{float:right;margin-top:.3em}
+progress{accent-color:var(--bright);display:block;width:100%;height:16px;margin-top:8px}
+select,.search,.bar .control{border-color:#75808a}
+main{padding:0 clamp(16px,2vw,44px) 12px}
+h1{font-size:clamp(28px,3vw,50px)}
+.caption{margin:14px 0 20px;justify-content:space-between;flex-wrap:wrap}
+#group{min-width:min(16vw,285px)}
+#strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:clamp(6px,1.28vw,26px)}
+#strip button{display:block;border:0;min-width:0;padding:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#strip img{display:block;background:var(--check);width:100%;height:clamp(72px,min(9.4vw,15vh),190px);border:2px solid var(--rule);border-radius:8px;object-fit:contain;margin-bottom:7px}
+#strip .selected img{border:3px solid var(--bright)}
+#strip button:hover img{border-color:#fcbd70}
+#pair{border-block:1px solid #53606a;display:grid;grid-template-columns:1fr 1.24fr;gap:var(--gap);padding:var(--gap) 3.5%;margin-top:var(--gap)}
+figure{position:relative;display:grid;place-items:center;margin:0;height:clamp(225px,calc(100dvh - 625px),55vh);min-height:min(34vh,29vw);background:var(--check);overflow:hidden;min-width:0}
+figcaption{position:absolute;top:0;left:0;background:#101519b0;padding:7px 12px;font-weight:700;z-index:1}
+figure canvas{width:100%;height:100%;min-height:0;object-fit:contain}
+#before{width:78%;height:78%}
+.bar,footer{display:flex;align-items:center;gap:var(--gap);padding:14px 0;border-bottom:1px solid var(--rule);justify-content:center;flex-wrap:wrap}
+.zoom{border-inline:1px solid #57616a;padding:0 1em;gap:4px}
+#swatches{flex-wrap:wrap;justify-content:center}
+#swatches button{width:2em;min-height:2em;padding:0;border:2px solid #3d464d}
+#swatches button[aria-pressed=true]{border:3px solid var(--bright);box-shadow:0 0 0 1px black inset}
+.actions{font-size:16px;gap:8px;border:0;padding-block:9px;margin:0}
+.actions button,.actions a{flex:0 0 auto;min-height:34px}
+#identity,#info{color:#bfc6cb}
+@media(max-width:460px){footer .right{width:100%;justify-content:center;gap:2px}footer #editPixels svg{display:none}footer .right>*:is(button,a){padding-inline:7px;font-size:14px}}
+#identity{margin-right:auto}
+footer{grid-column:1/-1;justify-content:space-between;padding:15px var(--gap);border-top:1px solid #53606a;background:#0e1317}
+footer .right>*{padding:10px 20px;font-weight:700}
+footer .control{border:none;background:#384047}
+#info{font-size:16px;flex:1}
+dialog{padding-top:20px}dialog p{margin:20px 0}
+#map{width:100%;max-height:52vh;object-fit:contain;margin-top:12px;cursor:crosshair}
+@media(max-width:1000px){.brand span{display:none}#swatches,.bar{gap:7px}.zoom{padding-inline:6px}.bar button{padding:6px}.caption{margin-bottom:10px}#pair{padding-inline:0;gap:10px;grid-template-columns:1fr 1fr}header .right>*+*{padding-left:9px}#info{font-size:14px}}
+@media(max-width:690px){header{height:54px;gap:4px}.brand,.right svg{display:none}header .right{font-size:14px;gap:0}header .right>*{padding:6px}#studio{display:grid;height:calc(100dvh - 54px);grid-template-columns:1fr}main{padding-inline:12px}nav.open{top:54px}#strip{display:flex;overflow-x:auto}#strip button{flex:0 0 92px}#pair{grid-template-columns:1fr}figure{height:205px}#group{max-width:52vw}#swatches{gap:5px}#swatches button{width:28px;min-height:28px}footer{padding:9px;gap:6px;justify-content:center}footer .right>*{padding:8px 12px}#info{display:none}figcaption{font-size:14px}.caption{gap:4px;margin-top:6px}.zoom{border:none}.bar{padding:10px 0}}

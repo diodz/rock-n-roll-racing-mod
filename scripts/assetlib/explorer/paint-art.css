@@ -1,0 +1,62 @@
+#paintArt{
+  width:min(96vw,1360px);
+  height:min(94dvh,980px);
+  max-width:none;
+  max-height:none;
+  padding:0;
+  background:var(--panel);
+  border:1px solid #586570;
+  box-shadow:0 18px 60px #0009;
+}
+#paintArt[open]{display:grid;grid-template-rows:auto auto minmax(145px,1fr) auto}
+#paintArt .paintRow{display:flex;gap:9px;align-items:center;padding:12px 16px}
+#paintArt .paintRow:first-child{border-bottom:1px solid var(--rule);gap:16px}
+#paintArt .paintRow:first-child strong{color:var(--bright);white-space:nowrap}
+#paintArt .paintRow:first-child span,#paintPoint{white-space:pre;color:#b9c2c9;font-variant-numeric:tabular-nums}
+#paintTitle{font-size:clamp(18px,1.6vw,24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:auto}
+#paintArt .paintRow:nth-child(2){gap:6px;flex-wrap:wrap}
+#paintArt .paintRow:nth-child(2) button{border-color:#53616c}
+#paintArt button[aria-pressed=true]{background:#fc920d24;border-color:var(--bright)!important}
+#paintColor{padding:2px;height:37px;width:46px;border-radius:5px;border:1px solid #89949e}
+#paintSize{min-height:37px}
+#paintArt .paintSpace{flex:1}
+#paintUndo{margin-left:10px}
+#paintRedo svg{transform:scaleX(-1)}
+#paintScale{font-variant-numeric:tabular-nums;min-width:54px;text-align:center}
+#paintView{
+  position:relative;
+  overflow:hidden;
+  background:#080c10;
+  border-block:1px solid var(--rule);
+  user-select:none;
+  touch-action:none;
+}
+#paintPaper{position:absolute;overflow:hidden;box-shadow:0 0 0 1px #75828c;background:var(--check)}
+#paintCanvas{display:block;width:100%;height:100%;cursor:crosshair;image-rendering:pixelated}
+#paintCanvas:focus-visible{outline:1px solid var(--bright);outline-offset:-1px}
+#paintView[data-tool=pan],#paintView[data-tool=pan] canvas{cursor:grab}
+#paintView[data-tool=pan]:active,#paintView[data-tool=pan]:active canvas{cursor:grabbing}
+#paintGrid{
+  position:absolute;inset:0;pointer-events:none;
+  background-image:linear-gradient(to right,#9eb1c63d 1px,transparent 1px),
+                   linear-gradient(to bottom,#9eb1c63d 1px,transparent 1px);
+}
+#paintCursor{position:absolute;box-shadow:0 0 0 1px #fff,0 0 0 2px #000;pointer-events:none}
+#paintMessage{font-size:15px;color:var(--soft);margin-right:auto}
+#paintPoint{min-width:114px}
+#paintSave{padding-inline:18px}
+@media(max-width:900px){
+  #paintArt .paintRow{padding:8px;gap:4px}
+  #paintArt .paintRow button{padding:6px 8px}
+  #paintPoint,#paintArt .paintRow:first-child strong{display:none}
+  #paintUndo{margin-left:0}
+  #paintMessage{font-size:13px}
+  #paintSave{white-space:nowrap}
+}
+@media(max-width:570px){
+  #paintArt .paintRow:nth-child(2){gap:4px}
+  #paintArt .paintRow button{padding:4px 7px}
+  #paintArt .paintRow:last-child{flex-wrap:wrap;justify-content:flex-end}
+  #paintMessage{width:100%}
+  #paintArt .paintRow button[aria-pressed] svg,#paintUndo svg,#paintRedo svg{display:none}
+}

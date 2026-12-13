@@ -14,6 +14,7 @@ const file=fileURLToPath(new URL('../.local/build/rnr.wasm',import.meta.url));
 const route='/local/engine';
 const title='/local/title';
 const mods='/local/mods';
+const graphics='/local/graphics';
 const hash=data=>createHash('sha256').update(data).digest('hex');
 
 async function fixture(t,options) {
@@ -36,7 +37,7 @@ async function fixture(t,options) {
             digest.update(chunk);
             if(length<=1024 && res.statusCode!==200) error+=chunk;
           }
-          if(path===route || path===title || path===mods) {
+          if(path===route || path===title || path===mods || path===graphics || /^\/local\/graphics\/[0-9a-f]{64}$/.test(path)) {
             assert.equal(res.headers['cache-control'],'no-store');
             assert.equal(res.headers['cross-origin-resource-policy'],'same-origin');
             assert.equal(res.headers['x-content-type-options'],'nosniff');
@@ -102,7 +103,64 @@ test('no forwarded, public, cross-site, or file-selecting request reaches the pr
   assert.equal((await send({},'POST','other.rnrpack',mods)).code,400);
   assert.equal((await send({},'GET','',mods)).code,405);
   assert.equal((await send({},'POST','',mods+'?name=other.rnrpack')).code,405);
+  for(const path of [graphics,graphics+'/'+hash('asset')]) {
+    assert.equal((await proxy.send({},'POST','',path)).code,403);
+    assert.equal((await custom.send({},'POST','',path)).code,403);
+    assert.equal((await send({origin:null},'POST','',path)).code,403);
+    assert.equal((await send({'x-forwarded-host':host},'POST','',path)).code,403);
+    assert.equal((await send({},'POST','content',path)).code,400);
+    assert.equal((await send({},'GET','',path)).code,405);
+  }
+  for(const path of [graphics+'?name=x',graphics+'/../manifest.json',graphics+'/%2e%2e',graphics+'/file.png'])
+    assert.equal((await send({},'POST','',path)).code,405);
   assert.equal(stat.mock.callCount(),0);
+});
+
+test('graphics loads only current hashed PNGs with the extracted library present',async t=>{
+  const {send}=await fixture(t);
+  const path=name=>fileURLToPath(new URL('../.local/'+name,import.meta.url));
+  const files=new Map(), index=path('graphics/manifest.json'), library=path('assets/manifest.json');
+  const load=async hash=>send({},'POST','',graphics+(hash?'/'+hash:''));
+  const json=data=>Buffer.from(JSON.stringify(data));
+  let redirected=false;
+  t.mock.method(fs,'lstat',async name=>{
+    if(!files.has(name)) throw Object.assign(Error(),{code:'ENOENT'});
+    return {size:files.get(name).length,isFile:()=>true};
+  });
+  t.mock.method(fs,'realpath',async name=>redirected?'unrelated':name);
+  t.mock.method(fs,'readFile',async name=>files.get(name));
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
+  const original=hash(png), missing=hash('unused');
+  const file=path('graphics/objects/'+original+'.png');
+  const entry={category:'test',height:1,images:{2:missing,4:missing,6:missing},original,
+    reviewed:false,source:original,width:1};
+  const state={cartridge:hash('fixture'),entries:{sample:entry},previous:{sample:null},version:1};
+  const revision=hash(json(state));
+  assert.equal((await load()).code,204);
+  files.set(index,json({...state,revision}));
+  files.set(file,png);
+  assert.equal((await load()).code,204);
+  assert.equal((await load(original)).code,404);
+  files.set(library,json({version:1,cartridge:state.cartridge}));
+  const result=await load();
+  assert.equal(result.code,200);
+  assert.equal(result.hash,hash(json({version:1,revision,entries:state.entries})));
+  const image=await load(original);
+  assert.equal(image.code,200);
+  assert.equal(image.hash,original);
+  assert.equal(image.headers['content-type'],'image/png');
+  assert.equal((await load(missing)).code,404);
+  files.set(file,Buffer.concat([png,Buffer.of(0)]));
+  assert.equal((await load(original)).code,422);
+  redirected=true;
+  assert.equal((await load()).code,422);
+  redirected=false;
+  files.set(index,json({entries:{}}));
+  assert.equal((await load()).code,422);
+  const restored={...state,entries:{},previous:{sample:entry}};
+  files.set(index,json({...restored,revision:hash(json(restored))}));
+  assert.equal((await load()).code,204);
+  assert.equal((await load(original)).code,404);
 });
 
 test('only the fixed, regular, bounded local pack is served to the host',async t=>{
