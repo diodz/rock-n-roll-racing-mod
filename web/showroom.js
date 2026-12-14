@@ -202,6 +202,9 @@ function menuSprites(rom) {
   return {labels,parts,merchant:read(0x1c,0x1d,0,0,64,64,false,8)};
 }
 
+// The family editor renders the same local resources at their original size.
+export {decodePicture, menuSprites};
+
 // Identify only native compositions we can verify. The player banners,
 // fading palettes and moving part icons are already in the finished frame.
 // A packed replacement may touch only pixels still owned by its source.

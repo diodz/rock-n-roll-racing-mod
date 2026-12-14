@@ -80,13 +80,26 @@ extern "C" void js_v10_2_apu_shutdown(JSV10_2Apu *apu) {
     std::memset(apu, 0, sizeof(*apu));
 }
 
-extern "C" JSV10_2ApuResult js_v10_2_apu_sync(JSV10_2Apu *apu, uint64_t master_clock) {
+static JSV10_2ApuResult sync_apu(JSV10_2Apu *apu, uint64_t master_clock, bool collect_status) {
     if (!apu || g_owner != apu || !apu->acquired || master_clock < apu->last_master_clock)
         return JSV10_2_APU_PROTOCOL_ERROR;
     const int ok = sc_static_apu_sync_to_master(master_clock, apu->last_error, sizeof(apu->last_error));
     apu->last_master_clock = master_clock;
+    // The audio core still checks both chips at every bus event. Skip only
+    // the diagnostic copy between public frames, and never on error.
+    if (ok && !collect_status) return JSV10_2_APU_OK;
     return update_status(apu, ok != 0);
 }
+
+extern "C" JSV10_2ApuResult js_v10_2_apu_sync(JSV10_2Apu *apu, uint64_t master_clock) {
+    return sync_apu(apu, master_clock, true);
+}
+
+#ifdef __EMSCRIPTEN__
+extern "C" JSV10_2ApuResult js_v10_2_apu_sync_bus(JSV10_2Apu *apu, uint64_t master_clock) {
+    return sync_apu(apu, master_clock, false);
+}
+#endif
 
 extern "C" JSV10_2ApuResult js_v10_2_apu_cpu_read(JSV10_2Apu *apu, uint8_t port, uint8_t *value) {
     int ok = 0;

@@ -2,4 +2,5 @@
 .public/
 .public-*/
 .dev.vars*
+family-site.toml
 node_modules/

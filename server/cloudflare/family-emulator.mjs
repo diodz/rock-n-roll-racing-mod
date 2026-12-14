@@ -1,0 +1,36 @@
+// Loopback only. Share the exact staged website and private local bucket across browser checks.
+import {createRequire} from 'node:module';
+import {readFile,readdir} from 'node:fs/promises';
+import {relative,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import assert from 'node:assert/strict';
+import {builds,shell} from '../family/assets.mjs';
+import {digest,secret} from '../family/credentials.mjs';
+const require = createRequire(import.meta.url);
+const {Miniflare,convertV4MiniflareOptions} = require('miniflare');
+export async function familyEmulator(token=secret(),turnBindings={}){
+  const directory = new URL('../../.local/family-public/',import.meta.url);
+  const files = await readdir(directory,{recursive:true,withFileTypes:true});
+  const root = fileURLToPath(directory);
+  const actual = files.filter(f => f.isFile()).map(f =>
+    relative(root,join(f.parentPath,f.name)).replaceAll('\\','/'));
+  assert.deepEqual(actual.sort(),[...shell].sort());
+  const emulator = new Miniflare(convertV4MiniflareOptions({
+    cf:false, host:'127.0.0.1', modulesRoot:fileURLToPath(new URL('..',import.meta.url)),
+    modules:['family.mjs','../family/assets.mjs','../family/coordinator.mjs','../family/credentials.mjs']
+      .map(path=>({type:'ESModule',path:fileURLToPath(new URL(path,import.meta.url))})),
+    compatibilityDate:'2026-10-01',
+    durableObjects:{FAMILY:{className:'Family',useSQLite:true}},
+    bindings:{...turnBindings,FAMILY_ADMIN_HASH:await digest(token)},
+    serviceBindings:{ASSETS:async request=>{
+      const file = new URL(request.url).pathname.slice(1);
+      if (!shell.includes(file)) return new Response(null,{status:404});
+      return new Response(await readFile(new URL(file,directory)));
+    }},
+    r2Buckets:['FAMILY_BUILD']
+  }));
+  const bucket = await emulator.getR2Bucket('FAMILY_BUILD');
+  for (const file of builds) await bucket.put(file,await readFile(new URL('../../.local/family/'+file,import.meta.url)));
+  const site = (await emulator.ready).origin;
+  return {site,token,emulator};
+}

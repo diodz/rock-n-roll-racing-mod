@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {existsSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import test from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {original,validateRules,fromPreset,describe,details,rulePack,fingerprint} from '../web/family/rules.js';
+import {manifest,verify} from '../web/family/session.js';
+
+// Compare directly to the gameplay editor's synthetic fixture. The test never
+// needs or reads a local cartridge, an extracted asset or a live editor.
+function editorFixture() {
+  const program=`
+import json
+from scripts.assetlib import gameplay
+from scripts.assetlib.test_gameplay import synthetic_tables
+base=gameplay.defaults(synthetic_tables())
+presets=gameplay.presets(base)
+print(json.dumps({
+  'presets':presets,'bounds':gameplay.BOUNDS,
+  'encoded':{k:list(gameplay.encode(v)) for k,v in presets.items()}
+}))
+`;
+  for(const binary of ['python','python3']) {
+    const r=spawnSync(binary,['-B','-c',program],{cwd:new URL('../',import.meta.url),
+      encoding:'utf8',windowsHide:true,timeout:15000});
+    if(r.error?.code==='ENOENT')continue;
+    assert.equal(r.status,0,r.stderr);
+    return JSON.parse(r.stdout);
+  }
+}
+const fixture=editorFixture();
+const canUseEditor={skip:fixture?false:'Python is required to test the editor preset ABI.'};
+const preset=values=>({version:1,values});
+
+test('rules reproduce both editor presets byte for byte and expose the exact prices to guests',canUseEditor,()=>{
+  for(const [name,values] of Object.entries(fixture.presets)) {
+    const rules=fromPreset(preset(Object.fromEntries(Object.entries(values).reverse())));
+    assert.equal(rules.settings.length,152);
+    assert.deepEqual(rules.settings,fixture.encoded[name]);
+    const rows=details(rules).split('\n').map(line=>{
+      const [field,value]=line.split('  ');
+      return [field,Number(value)];
+    });
+    assert.deepEqual(Object.fromEntries(rows),values);
+  }
+  const summary=describe(fromPreset(preset(fixture.presets['Family night'])));
+  assert.ok(summary.includes('$50,000 starting cash'));
+  assert.ok(summary.includes('Prizes $15,000 / $10,000 / $7,000 / $4,000'));
+  assert.ok(summary.includes('Opponents · Rookie'));
+});
+
+test('all 152 field limits, unit restrictions, missing keys and cross-field rules match the editor',canUseEditor,()=>{
+  const base=fixture.presets.Original;
+  for(const [field,[min,max,step]] of Object.entries(fixture.bounds)) {
+    for(const n of [min-step,max+step,min+.5,null,'1',true,...step>1?[min+1]:[]]) {
+      assert.throws(()=>fromPreset(preset({...base,[field]:n})),field+' accepted '+n);
+    }
+    const missing={...base};delete missing[field];
+    assert.throws(()=>fromPreset(preset(missing)));
+  }
+  for(const bad of [null,{version:2,values:base},preset({...base,secret:0}),preset({...base,startingCash:1000}),
+    preset({...base,'upgrade.health.1':2}),preset({...base,'upgrade.topSpeed.0':1})])
+    assert.throws(()=>fromPreset(bad));
+  for(const car of [2,3,4])assert.equal(
+    fromPreset(preset({...base,startingCash:1000,['car.'+car+'.price']:1000})).settings[0],1);
+});
+
+test('pack contains the specified lap changes and only settings the game accepts',canUseEditor,()=>{
+  const rules={...fromPreset(preset(fixture.presets.Original)),laps:[[1,2],[36,8]]};
+  const pack=Buffer.from(rulePack(rules));
+  assert.equal(pack.toString('ascii',0,8),'RNRPACK1');
+  assert.equal(pack.readUInt32LE(8),3);
+  const header=i=>[i,i+4,i+8].map(offset=>pack.readUInt32LE(offset));
+  assert.deepEqual(header(12),[4,1,1]);
+  assert.equal(pack[24],2);
+  assert.deepEqual(header(25),[4,36,1]);
+  assert.equal(pack[37],8);
+  assert.deepEqual(header(38),[5,1,152]);
+  assert.deepEqual([...pack.slice(50)],fixture.encoded.Original);
+  const copy=validateRules(rules);
+  rules.laps[1][0]=12;
+  rules.settings[0]=88;
+  assert.equal(copy.laps[1][0],36);
+  assert.notEqual(copy.settings[0],88);
+});
+
+test('stock settings produce no asset pack, canonical hashes lock all simulation options',async()=>{
+  const v=original();
+  assert.equal(rulePack(v),null);
+  assert.equal(details(v),'');
+  for(const patch of [{v:2},{circuit:-1},{circuit:5},{speed:95},{pack:[1]}, {laps:[[2,1],[1,1]]},
+    {laps:[[2,2],[2,1]]},{laps:[[0,1]]},{laps:[[37,1]]},{laps:[[1,0]]},{laps:[[1,10]]},
+    {laps:[[3,1.5]]},{laps:[[1,1,1]]},{laps:['x']},{settings:[]},{settings:Array(152).fill(0)}])
+    assert.throws(()=>validateRules({...v,...patch}));
+  const digest=await fingerprint(v);
+  assert.match(digest,/^[a-f0-9]{64}$/);
+  assert.equal(await fingerprint(Object.fromEntries(Object.entries(v).reverse())),digest);
+  const claim=manifest('1'.repeat(64),v,digest);
+  assert.deepEqual(await verify(claim),v);
+  for(const patch of [{speed:110},{circuit:2},{laps:[[36,9]]}]) {
+    const rules={...v,...patch};
+    assert.notEqual(await fingerprint(rules),digest);
+    await assert.rejects(verify({...claim,rules}));
+  }
+  for(const patch of [{build:'invalid'},{state:0},{game:'wrong'},{protocol:'wrong'},{wide:false}])
+    await assert.rejects(verify({...claim,...patch}));
+});
+
+let chromium;
+try { ({chromium}=createRequire(import.meta.url)('playwright')); } catch {}
+const executablePath=process.env.RNR_TEST_CHROME??chromium?.executablePath();
+const browserReady=fixture && chromium && existsSync(executablePath);
+test('Play online carries only the current valid draft in a private fragment, without writing the editor',
+  {skip:browserReady?false:'Set up Python, Playwright and RNR_TEST_CHROME.'},async t=>{
+    const browser=await chromium.launch({headless:true,executablePath});
+    t.after(()=>browser.close());
+    const context=await browser.newContext({serviceWorkers:'block'});
+    const origin='http://127.0.0.1:54322';
+    const errors=[],unexpected=[];
+    const files=['editor.html','common.js','editor.js','app.css','editor.css'];
+    const cars=Array.from({length:5},(_,id)=>({id:'car-'+id,name:'Model '+id}));
+    await context.route('**/*',route=>{
+      const req=route.request(), url=new URL(req.url());
+      if(req.method()!=='GET')unexpected.push(req.method());
+      if(url.origin!==origin) {
+        if(url.href!=='http://127.0.0.1:8096/')unexpected.push('unexpected destination');
+        return route.fulfill({contentType:'text/html',body:'<!DOCTYPE html><title>Family test</title>'});
+      }
+      const file=url.pathname.slice(1);
+      if(files.includes(file))return route.fulfill({
+        path:fileURLToPath(new URL('../scripts/assetlib/explorer/'+file,import.meta.url))
+      });
+      if(file==='gameplay')return route.fulfill({json:{
+        ...fixture,values:fixture.presets.Original,token:'local-only-key',saved:{},
+        planets:['Starter'],availability:cars.map(()=>['Starter'])
+      }});
+      if(file==='catalog')return route.fulfill({json:{modified:[],items:cars}});
+      return route.abort();
+    });
+    const page=await context.newPage();
+    page.setDefaultTimeout(6000);
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(origin+'/editor.html');
+    await page.locator('[data-preset="Family night"]').click();
+    await page.locator('[data-page="economy"]').click();
+    const start=page.getByLabel('Starting cash');
+    await start.fill('1000');
+    assert.ok(await page.locator('#family').isDisabled());
+    await start.fill('78000');
+    const opened=context.waitForEvent('page',{timeout:6000});
+    await page.locator('#family').click();
+    const guest=await opened;
+    await guest.waitForLoadState();
+    const hash=new URL(guest.url()).hash;
+    assert.ok(hash.startsWith('#preset='));
+    const values={...fixture.presets['Family night'],startingCash:78000};
+    const payload=JSON.parse(decodeURIComponent(hash.slice(8)));
+    assert.deepEqual(payload,preset(values));
+    assert.equal(fromPreset(payload).settings[0],78);
+    await page.locator('#familySite').click();
+    const site=page.locator('#presetName');
+    await site.fill('https://race.example.org/#race=example');
+    await page.locator('#confirm').click();
+    assert.match(await page.locator('#problem').innerText(),/without an invitation/);
+    await site.fill('https://race.example.org/');
+    await page.locator('#confirm').click();
+    assert.equal(await page.evaluate(()=>localStorage.getItem('rnr-family-site')),'https://race.example.org/');
+    assert.deepEqual(unexpected,[]);
+    assert.deepEqual(errors,[]);
+  });

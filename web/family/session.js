@@ -1,0 +1,280 @@
+import {validateRows} from './storage.js';
+import {validateRules,fingerprint} from './rules.js';
+
+const protocol='rnr-sync-v1', encoder=new TextEncoder(), decoder=new TextDecoder();
+const uint=n=>Number.isInteger(n)&&n>=0&&n<=0xffffffff;
+export function manifest(build,rules,rulesId) {
+  return {protocol,build,rules:validateRules(rules),rulesId,state:1,game:'usa-v1',wide:true};
+}
+export async function verify(m) {
+  if(m?.protocol!==protocol || m.state!==1 || m.game!=='usa-v1'|| m.wide!==true ||
+    !/^[a-f0-9]{64}$/.test(m.build)||m.rulesId!==await fingerprint(m.rules))
+    throw Error('Incompatible game or rules. Reload the website on every device.');
+  return validateRules(m.rules);
+}
+
+// Coordinator membership authenticates the sender of every packet. Only
+// the creator can offer an input history or start a new timeline generation.
+export class Session {
+  constructor(net,{post,render,error,persist,hd}){
+    Object.assign(this,{net,post,render,error,persist,hd});
+    this.ready=new Map(); this.votes=new Map(); this.rtts=new Map();
+    this.samples=new Map();this.remoteWorst=new Map();
+    this.interval=setInterval(()=>this.poll(),400);
+    this.reset();
+  }
+  reset(){
+    clearTimeout(this.timer);
+    this.pendingSave=null;this.started=false;
+    this.roomKey=''; this.phase='lobby'; this.id=null; this.transfer=null;
+    this.ready.clear();this.votes.clear();this.rtts.clear();
+    this.samples.clear();this.remoteWorst.clear();
+    this.attempts=0;this.suspended=false;this.starting=false;
+    this.save={log:[],hash:null,ticks:0};
+  }
+  get room(){return this.net.room;}
+  get leader(){return !!this.room&&this.net.device.id===this.room.leader;}
+  get me(){return this.room?.peers.find(p=>p.id===this.net.device.id);}
+  get others(){return this.room?.peers.filter(p=>p.id!==this.net.device.id)||[];}
+  get linked(){return this.others.every(p=>p.online&&this.net.connected(p.id));}
+  get complete(){return !!this.me && this.room.peers.reduce((m,p)=>m|p.mask,0)===(1<<this.room.seats)-1;}
+  get canStart(){return !document.hidden&&!this.pendingSave&&this.complete&&this.linked&&this.compatible()&&
+    this.others.every(p=>performance.now()-this.ready.get(p.id)<4000&&this.samples.get(p.id)?.length>=3);}
+  compatible(){
+    const r=this.room?.rules;
+    return this.loaded && r && r.build===this.loaded.build && r.rulesId===this.loaded.rulesId && r.protocol===protocol;
+  }
+  send(m,to=null,reliable=true){
+    if(!this.room)return;
+    this.net.send(encoder.encode(JSON.stringify({...m,room:this.room.id,version:this.room.epoch})),reliable,to);
+  }
+  update(){
+    const r=this.room;
+    if(!r){this.reset();return;}
+    const key=r.id+'/'+r.epoch;
+    if(this.roomKey!==key){
+      if(this.id) this.freeze();
+      clearTimeout(this.timer);
+      this.ready.clear();this.id=null;this.votes.clear();this.phase='lobby';
+      this.rtts.clear();this.remoteWorst.clear();this.samples.clear();
+      this.roomKey=key;this.suspended=false;this.starting=false;this.attempts=0;
+    }
+    // A WebRTC message can beat the coordinator's WebSocket broadcast.
+    // Collect fresh acknowledgments from every guest after the start.
+    if(this.started!==r.started){this.started=r.started;this.ready.clear();}
+    if(!this.linked && this.phase!=='lobby')this.pause('Waiting for a driver to reconnect.');
+    this.poll();
+  }
+  poll(){
+    if(!this.room || !this.me)return;
+    if(this.phase==='playing')return;
+    if(this.phase==='restoring'){
+      if(performance.now()-this.progressAt>30000)this.pause('Recovery timed out. Check each connection, then resume.');
+      return;
+    }
+    for(const [id,time] of this.ready)if(performance.now()-time>=4000){this.ready.delete(id);this.render();}
+    if(this.compatible()&&this.linked && !document.hidden){
+      this.send({type:'ready',...this.loaded,at:performance.now(),started:this.room.started,
+        measured:this.others.every(p=>this.samples.get(p.id)?.length>=3),
+        worst:Math.max(0,...this.rtts.values())});
+    }
+    if(this.room.started&&this.leader&&this.canStart&&!this.suspended&&!this.starting&&this.phase==='lobby')
+      this.begin().catch(this.error);
+  }
+  peer(id,connected){
+    if(!connected){
+      this.ready.delete(id);this.rtts.delete(id);this.samples.delete(id);this.remoteWorst.delete(id);
+      if(this.room?.started && this.phase!=='paused')this.pause('Connection interrupted. Reconnecting…');
+    }
+    this.poll();
+  }
+  freeze(){
+    this.post('hold');
+    if(this.leader&&this.id&&this.phase==='playing'){
+      this.pendingSave=this.id;
+      this.post('checkpoint',{kind:'pausedSave'});
+    }
+  }
+  pause(message='Race paused.',notify=true){
+    if(!this.room)return;
+    if(notify)this.send({type:'pause'});
+    if(this.phase!=='paused')this.freeze();
+    clearTimeout(this.timer);
+    this.phase='paused'; this.suspended=true;this.starting=false;
+    this.ready.clear();this.votes.clear();this.transfer=null;
+    this.render(message);
+  }
+  async begin(repair=false){
+    if(!this.leader || !this.canStart || this.starting)return;
+    if(!this.room.started){await this.net.start();return;}
+    this.starting=true;
+    this.suspended=false;
+    this.phase='restoring';this.votes.clear();this.progressAt=performance.now();
+    this.id=crypto.randomUUID();
+    const id=this.id;
+    try{await this.transferSave(id,repair);}
+    catch(e){
+      if(this.id!==id||this.phase!=='restoring')return;
+      this.pause('Could not synchronize the race. Check connections or open an earlier save.');
+      throw e;
+    }
+  }
+  async transferSave(id,repair){
+    const log=this.save.log;
+    const ticks=validateRows(log,this.room.seats);
+    const worst=Math.max(0,...this.rtts.values(),...this.remoteWorst.values());
+    const info={type:'begin',id,hash:this.save.hash,ticks,rows:log.length,
+      delay:worst>190?3:2,window:worst>190?12:10,repair};
+    this.render('Synchronizing drivers…');
+    await Promise.all(this.others.map(async peer=>{
+      this.send(info,peer.id);
+      for(let i=0;i<log.length;i+=160){
+        await this.net.drain(peer.id);
+        if(id!==this.id || this.phase!=='restoring')return;
+        this.progressAt=performance.now();
+        this.send({type:'rows',id,at:i,rows:log.slice(i,i+160)},peer.id);
+      }
+      this.send({type:'end',id},peer.id);
+    }));
+    if(id===this.id && this.phase==='restoring')this.align(info,log);
+  }
+  align(info,log){
+    if(validateRows(log,this.room.seats)!==info.ticks)throw Error('Incomplete race history.');
+    this.post('align',{...this.loaded,session:info.id,mask:this.me.mask,owner:this.leader,
+      seats:this.room.seats,observer:this.room.peers.some(p=>!p.mask),log,hash:info.hash,
+      delay:info.delay,window:info.window,fromStart:!!info.repair,hd:this.hd()});
+  }
+  vote(id,hash){
+    if(!this.leader||this.phase!=='restoring'||!uint(hash))return;
+    this.progressAt=performance.now();
+    this.votes.set(id,hash);
+    if(this.votes.size!==this.room.peers.length)return;
+    if(new Set(this.votes.values()).size!==1){this.mismatch();return;}
+    const delay=Math.min(400,Math.round(Math.max(0,...this.rtts.values())/2));
+    for(const p of this.others)this.send({type:'go',id:this.id,wait:800+delay-Math.round((this.rtts.get(p.id)||0)/2)},p.id);
+    this.go(800+delay);
+  }
+  go(wait){
+    clearTimeout(this.timer);
+    this.render('Drivers ready. Starting…');
+    this.timer=setTimeout(()=>{
+      if(!this.linked||this.phase!=='restoring')return;
+      if(document.hidden){this.pause('Game paused while a player is away.');return;}
+      this.phase='playing';this.starting=false;
+      this.post('run',{session:this.id});
+      this.render('');
+    },Math.min(1500,Math.max(0,wait)));
+  }
+  mismatch(){
+    if(!this.leader){
+      this.send({type:'mismatch',id:this.id},this.room.leader);
+      this.pause('Checking the last agreed frame…',false);return;
+    }
+    if(this.phase==='paused')return;
+    this.pause('Checking the last agreed frame…');
+    const attempt=++this.attempts;
+    if(attempt>2){this.error(Error('The simulations disagree. Reopen the last verified career revision.'));return;}
+    const retry=()=>{
+      if(!this.leader||this.phase!=='paused'||attempt!==this.attempts)return;
+      if(this.canStart)this.begin(true).catch(this.error);
+      else this.timer=setTimeout(retry,500);
+    };
+    this.timer=setTimeout(retry,1200);
+  }
+  receive(id,bytes,reliable){
+    const r=this.room, p=r?.peers.find(p=>p.id===id && p.online);
+    if(!p || !this.me)return;
+    let d;
+    try {d=JSON.parse(decoder.decode(bytes));} catch{return;}
+    if(!d || d.room!==r.id || d.version!==r.epoch || typeof d.type!=='string')return;
+    if(['input','repair','hash'].includes(d.type)){
+      if(d.epoch===this.id && (d.type==='input'||reliable) && ['restoring','playing'].includes(this.phase))
+        this.post('packet',{mask:p.mask,packet:d});
+      return;
+    }
+    if(!reliable)return;
+    if(d.type==='ready'){
+      if(d.build!==r.rules.build||d.rulesId!==r.rules.rulesId){
+        this.error(Error('Incompatible builds. Reload the website on every device.'));return;
+      }
+      this.send({type:'pong',at:d.at},id);
+      if(d.started!==r.started||!d.measured||!Number.isFinite(d.worst)||d.worst<0||d.worst>3000)return;
+      this.remoteWorst.set(id,d.worst);
+      const first=!this.ready.has(id);
+      this.ready.set(id,performance.now());
+      if(first)this.render();
+      return;
+    }
+    if(d.type==='pong'){
+      const ms=performance.now()-d.at;
+      if(ms>=0 && ms<3000){
+        const samples=this.samples.get(id)||[];
+        samples.push(ms);
+        if(samples.length>9)samples.shift();
+        this.samples.set(id,samples);
+        this.rtts.set(id,[...samples].sort((a,b)=>a-b)[Math.floor(samples.length/2)]);
+        if(samples.length===3)this.render();
+      }
+      return;
+    }
+    if(!r.started)return;
+    if(d.type==='progress' && this.phase==='restoring' && d.id===this.id){
+      this.progressAt=performance.now();return;
+    }
+    if(d.type==='pause'){this.pause('Paused by another device.',false);return;}
+    if(d.type==='mismatch' && d.id===this.id){this.mismatch();return;}
+    if(d.type==='aligned' && d.id===this.id){this.vote(id,d.hash);return;}
+    if(id!==r.leader || !this.compatible())return;
+    if(d.type==='begin' && typeof d.id==='string' && d.id.length===36 && d.id!==this.id){
+      if(!uint(d.rows)||!uint(d.ticks)||d.rows>d.ticks||d.ticks>2000000 ||
+         (d.hash!==null&&!uint(d.hash)) || ![2,3].includes(d.delay) || ![10,12].includes(d.window))return;
+      this.transfer={info:d,rows:[]};this.phase='restoring';this.id=d.id;
+      this.progressAt=performance.now();
+      if(document.hidden){this.pause('A driver is away. Return to the race to continue.');return;}
+      this.render('Synchronizing drivers…');return;
+    }
+    if(d.id!==this.id || this.phase!=='restoring')return;
+    if(d.type==='go' && Number.isFinite(d.wait) && !this.transfer){this.go(d.wait);return;}
+    const t=this.transfer;
+    if(!t)return;
+    try{
+      if(d.type==='rows' && d.at===t.rows.length && Array.isArray(d.rows) && d.rows.length &&
+         d.rows.length<=160 && t.rows.length+d.rows.length<=t.info.rows){
+        validateRows(d.rows,r.seats);t.rows.push(...d.rows);this.progressAt=performance.now();
+      }else if(d.type==='end' && t.rows.length===t.info.rows){
+        this.transfer=null;this.align(t.info,t.rows);
+      }else if(d.type==='rows'||d.type==='end')throw Error('Incomplete input history.');
+    }catch(e){
+      this.pause('Invalid recovery data. Resume from a verified save.');this.error(e);
+    }
+  }
+  worker(d){
+    if(d.type==='loaded'){this.loaded={build:d.build,rulesId:d.rulesId};this.poll();return;}
+    if(!this.room)return;
+    if(d.type==='progress'&&this.phase==='restoring'&&d.session===this.id){
+      this.progressAt=performance.now();
+      if(!this.lastProgress||this.progressAt-this.lastProgress>1000){
+        this.lastProgress=this.progressAt;
+        this.send({type:'progress',id:this.id});
+      }
+      return;
+    }
+    if(d.type==='saveUnavailable'&&d.session===this.pendingSave){
+      this.pendingSave=null;this.render('Using the previous verified save.');return;
+    }
+    if(d.type==='pausedSave' || d.type==='checkpoint'){
+      const paused=d.type==='pausedSave';
+      if(!this.leader || !d.session || d.session!==(paused?this.pendingSave:this.id))return;
+      if(paused)this.pendingSave=null;
+      this.save=d;
+      if(d.ticks)this.persist(d);
+      if(paused){this.render();this.poll();}
+    }else if(d.type==='packet' && d.packet.epoch===this.id)this.send(d.packet,null,d.reliable);
+    else if(d.session===this.id){
+      if(d.type==='aligned'){
+        if(this.leader)this.vote(this.net.device.id,d.hash);
+        else this.send({type:'aligned',id:this.id,hash:d.hash},this.room.leader);
+      }else if(d.type==='mismatch') this.mismatch();
+    }
+  }
+}

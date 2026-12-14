@@ -43,6 +43,9 @@ int js_v10_2_apu_power_on(JSV10_2Apu *a);
 int js_v10_2_apu_reset(JSV10_2Apu *a);
 void js_v10_2_apu_shutdown(JSV10_2Apu *a);
 JSV10_2ApuResult js_v10_2_apu_sync(JSV10_2Apu *a, uint64_t master_clock);
+#ifdef __EMSCRIPTEN__
+JSV10_2ApuResult js_v10_2_apu_sync_bus(JSV10_2Apu *a, uint64_t master_clock);
+#endif
 JSV10_2ApuResult js_v10_2_apu_cpu_read(JSV10_2Apu *a, uint8_t port, uint8_t *value);
 JSV10_2ApuResult js_v10_2_apu_cpu_write(JSV10_2Apu *a, uint8_t port, uint8_t value);
 void js_v10_2_apu_set_sink(JSV10_2AudioSink sink, void *context);

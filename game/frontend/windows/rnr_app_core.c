@@ -5,6 +5,9 @@
 #ifdef __EMSCRIPTEN__
 #include "sha256.h"
 #include "rnr_roster.h"
+#ifdef RNR_FAMILY
+#include "sc_static_apu.h"
+#endif
 #else
 #include <windows.h>
 #include <bcrypt.h>
@@ -323,6 +326,7 @@ int rnr_recomp_reset(RockNRollRacingRecomp *instance,
     js_v10_2_apu_set_sink(NULL, NULL);
     js_v10_2_shutdown(&instance->machine);
     memset(&instance->machine, 0, sizeof(instance->machine));
+    memset(instance->mods.pickup, 0, sizeof(instance->mods.pickup));
     instance->audio_read_index = 0u;
     instance->audio_write_index = 0u;
     instance->audio_frames = 0u;
@@ -373,6 +377,8 @@ uint32_t rnr_recomp_event(const RockNRollRacingRecomp *instance, unsigned event)
     case 2: case 3: return instance->mods.bonus[event-2];
     case 4: return instance->mods.division_resets;
     case 5: return instance->mods.trophy_requests;
+    case 6: case 7: case 8: case 9:
+        return instance->mods.pickup[event-6].ticks ? instance->mods.pickup[event-6].tile : 0;
     default: return 0;
     }
 }
@@ -510,6 +516,158 @@ int rnr_recomp_advance_headless(RockNRollRacingRecomp *instance,
     return advance_frames(instance, input_mask, 0u, frame_count, 0,
                           NULL, NULL, result);
 }
+
+#ifdef RNR_FAMILY
+const uint8_t *rnr_recomp_rom(const RockNRollRacingRecomp *instance) {
+    return instance ? instance->rom : NULL;
+}
+
+int rnr_recomp_replay(RockNRollRacingRecomp *instance, uint16_t p1, uint16_t p2) {
+    int ok;
+    js_v10_2_ppu_skip_pixels(1);
+    ok = advance_frames(instance, p1, p2, 1, 0, NULL, NULL, NULL);
+    js_v10_2_ppu_skip_pixels(0);
+    return ok;
+}
+
+/* Worker-private slots at the end of a frame, after draining PCM. Only the
+   live ring and authenticated device cache can supply these bytes. Never
+   parse them from a peer or a portable save. The framebuffers and host's
+   audio queue are outputs. The
+   last tick of a replay should use normal advance to refresh the display. */
+typedef struct RnrRollback {
+    uint32_t check;
+    uint32_t version;
+    uint64_t instructions;
+    uint8_t pack[32];
+    RnrMods mods;
+} RnrRollback;
+
+/* Payload after RnrRollback: machine up to the first framebuffer, PPU
+   counters and APU, machine tail, then the external SMP/DSP state. */
+#define PPU_PIXELS (offsetof(JSV10_2Machine, ppu) + offsetof(JSV10_2Ppu, framebuffer))
+#define PPU_END (offsetof(JSV10_2Machine, ppu) + offsetof(JSV10_2Ppu, frame_count))
+#define PPU_TAIL (offsetof(JSV10_2Machine, published_framebuffer) - PPU_END)
+#define MACHINE_END offsetof(JSV10_2Machine, frame_sequence)
+#define MACHINE_TAIL (sizeof(JSV10_2Machine) - MACHINE_END)
+#define APU_OFFSET (sizeof(RnrRollback) + PPU_PIXELS + PPU_TAIL + MACHINE_TAIL)
+
+static int valid_machine_prefix(const uint8_t *prefix, uint64_t *master) {
+    JSV10_2Scheduler scheduler;
+    JSV10_2DmaController dma;
+    size_t rom_size;
+    uintptr_t rom, plan;
+    memcpy(&scheduler, prefix + offsetof(JSV10_2Machine, scheduler), sizeof(scheduler));
+    memcpy(&dma, prefix + offsetof(JSV10_2Machine, dma), sizeof(dma));
+    memcpy(&rom_size, prefix + offsetof(JSV10_2Machine, rom_size), sizeof(rom_size));
+    memcpy(&rom, prefix + offsetof(JSV10_2Machine, rom), sizeof(rom));
+    memcpy(&plan, prefix + offsetof(JSV10_2Machine, timing.plan), sizeof(plan));
+    if (rom || plan || scheduler.owner || rom_size != RNR_RECOMP_ROM_SIZE ||
+        scheduler.scanline > 262u || scheduler.hclock >= JSV10_2_NORMAL_SCANLINE_CLOCKS ||
+        (scheduler.hclock & 1u) || scheduler.next_primary_event > JSV10_2_EVENT_END_SCANLINE ||
+        scheduler.cpu_stop > JSV10_2_CPU_STP || scheduler.dma_request > JSV10_2_DMA_HDMA_LINE ||
+        scheduler.dma_rendezvous_ready > JSV10_2_DMA_HDMA_LINE) return 0;
+    for (unsigned i = 0; i < 8; ++i)
+        if (dma.channel[i].transfer_mode > 7) return 0;
+    *master = scheduler.master_clock;
+    return 1;
+}
+
+size_t rnr_recomp_state_size(void) {
+    return (APU_OFFSET + js_v10_2_apu_snapshot_size() + 7u) & ~(size_t)7u;
+}
+
+/* A local corruption check and divergence detector, not authentication. */
+static uint32_t state_check(const void *slot, size_t size) {
+    const uint8_t *data = (const uint8_t *)slot;
+    uint32_t hash = UINT32_C(2166136261);
+    for (size_t offset = 4; offset < size; offset += 4) {
+        uint32_t part;
+        memcpy(&part, data + offset, sizeof(part));
+        hash = (hash ^ part) * UINT32_C(16777619);
+    }
+    return hash;
+}
+
+static const uint8_t *state_pack(const RockNRollRacingRecomp *instance) {
+    static const uint8_t stock[32] = {0};
+    return instance->mods.assets ? instance->mods.assets->digest : stock;
+}
+
+int rnr_recomp_state_write(const RockNRollRacingRecomp *instance, void *data, size_t size) {
+    RnrRollback *slot = (RnrRollback *)data;
+    const uint8_t *machine;
+    uint8_t *prefix, *tail;
+    if (!instance || instance->failed || !data || ((uintptr_t)data & 7u) ||
+        size != rnr_recomp_state_size()) return 0;
+    machine = (const uint8_t *)&instance->machine;
+    memset(slot, 0, sizeof(*slot));
+    slot->version = 1;
+    slot->instructions = instance->instruction_count;
+    memcpy(slot->pack, state_pack(instance), sizeof(slot->pack));
+    slot->mods = instance->mods;
+    slot->mods.assets = NULL;
+    prefix = (uint8_t *)data + sizeof(*slot);
+    memcpy(prefix, machine, PPU_PIXELS);
+    memset(prefix + offsetof(JSV10_2Machine, rom), 0, sizeof(instance->machine.rom));
+    memset(prefix + offsetof(JSV10_2Machine, scheduler.owner), 0, sizeof(instance->machine.scheduler.owner));
+    memset(prefix + offsetof(JSV10_2Machine, timing.plan), 0, sizeof(instance->machine.timing.plan));
+    tail = prefix + PPU_PIXELS;
+    memcpy(tail, machine + PPU_END, PPU_TAIL);
+    memcpy(tail + PPU_TAIL, machine + MACHINE_END, MACHINE_TAIL);
+    memset((uint8_t *)data + size - 8, 0, 8);
+    if (!sc_static_apu_rollback_save((uint8_t *)data + APU_OFFSET, size - APU_OFFSET)) return 0;
+    slot->check = state_check(data, size);
+    return 1;
+}
+
+int rnr_recomp_state_read(RockNRollRacingRecomp *instance, const void *data, size_t size) {
+    const RnrRollback *slot = (const RnrRollback *)data;
+    const uint8_t *prefix, *tail;
+    RnrAssets *assets;
+    uint8_t *machine;
+    uint64_t master;
+    if (!instance || !data || ((uintptr_t)data & 7u) ||
+        size != rnr_recomp_state_size() || slot->version != 1 || slot->mods.assets ||
+        slot->mods.seats > 4 || slot->mods.menus.count > 4 || slot->mods.menus.turn > 3 ||
+        memcmp(slot->pack, state_pack(instance), sizeof(slot->pack)) ||
+        slot->check != state_check(data, size)) return 0;
+    prefix = (const uint8_t *)data + sizeof(*slot);
+    if (!valid_machine_prefix(prefix, &master) ||
+        !sc_static_apu_rollback_load((const uint8_t *)data + APU_OFFSET,
+                                    js_v10_2_apu_snapshot_size(), master)) return 0;
+    assets = instance->mods.assets;
+    instance->mods = slot->mods;
+    instance->mods.assets = assets;
+    instance->instruction_count = slot->instructions;
+    machine = (uint8_t *)&instance->machine;
+    memcpy(machine, prefix, PPU_PIXELS);
+    tail = prefix + PPU_PIXELS;
+    memcpy(machine + PPU_END, tail, PPU_TAIL);
+    memcpy(machine + MACHINE_END, tail + PPU_TAIL, MACHINE_TAIL);
+    instance->machine.rom = instance->rom;
+    instance->machine.rom_size = RNR_RECOMP_ROM_SIZE;
+    instance->machine.scheduler.owner = &instance->machine;
+    instance->machine.timing.plan = NULL;
+    instance->audio_read_index = instance->audio_write_index = instance->audio_frames = 0;
+    instance->audio_overflowed = instance->failed = 0;
+    instance->audio_frames_dropped = 0;
+    js_v10_2_stop_clear(&instance->stop);
+    set_instance_error(instance, "");
+    return 1;
+}
+
+uint32_t rnr_recomp_state_hash(const RockNRollRacingRecomp *instance) {
+    /* One instance per module. No heap work or stack growth on hash ticks. */
+    static union {
+        RnrRollback header;
+        uint8_t bytes[sizeof(RnrRollback) + sizeof(JSV10_2Machine)];
+    } scratch;
+    const size_t size = rnr_recomp_state_size();
+    return size <= sizeof(scratch.bytes) && rnr_recomp_state_write(instance, scratch.bytes, size)
+        ? scratch.header.check : 0;
+}
+#endif
 
 const uint32_t *rnr_recomp_frame_bgra(const RockNRollRacingRecomp *instance) {
     return instance ? instance->frame_pixels : NULL;
@@ -772,6 +930,7 @@ int rnr_recomp_snapshot_load(RockNRollRacingRecomp *instance,
     }
     js_v10_2_apu_set_sink(audio_sink, instance);
     instance->instruction_count = header.instruction_count;
+    memset(instance->mods.pickup, 0, sizeof(instance->mods.pickup));
     instance->audio_read_index = 0u;
     instance->audio_write_index = 0u;
     instance->audio_frames = 0u;

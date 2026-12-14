@@ -1,0 +1,131 @@
+# Family rollback hosting
+
+The family site runs a copy of the simulation on each participating device. An approved browser can create a room and invite people for one or more seats. Once the service is deployed, any approved player can host while the original laptop is off. The browser that created that particular room still needs to stay connected. The [existing local and streamed game](NETPLAY.md) remains separate.
+
+## Try it on this computer
+
+Run these commands from the repository root with Node 22 or later and the [browser build prerequisites](../README.md).
+
+```powershell
+npm ci --prefix server
+python scripts/web.py family
+node server/family/server.mjs --open
+```
+
+The server binds only to `127.0.0.1:8096`. On Windows, **Play family.cmd** or `--open` opens the browser with the one-time administrator link, or reopens an existing server. For manual setup, retrieve the pending link privately in a second terminal with `node server/family/server.mjs --link`. It expires on first use or a server restart. Subsequent visits use [the ordinary local address](http://127.0.0.1:8096/) in the same browser profile.
+
+Use separate **browser profiles** for a local test of multiple computers. A second tab in the same profile takes over its device connection. Each device imports its own verified game data and remembers it locally where browser storage permits. The local server never publishes an invitation outside this computer. Close the process with Ctrl+C to end its rooms. A different port or domain creates a different browser storage origin.
+
+The local approval list lives in `.local/family-state/devices.json`. The pending local link is stored in `.local/family-state/bootstrap.url.txt` until registration. Both files are excluded from Git. To recover after losing the registered administrator's browser profile, stop the local service, move the approval file to a private backup outside the working tree, then restart and approve each trusted device again. Browser career saves stay separate. Export a backup before clearing site data or changing devices.
+
+## Edit a new online career
+
+On an approved device, import your game copy once and open **Rules** in the game menu before creating a room. On phones, leave fullscreen to see the toolbar. Choose **Presets → Family night** for $50,000 per driver, Rookie opponents and a payout for every place. Choose **Use these rules** to restart at the title screen, then start a new game. Guests review the host's rules before joining. Existing careers resume with their saved rules.
+
+- **Race** controls game speed, circuit and laps. Enter `1=3, 8=4` for three laps on track 1 and four on track 8. Tracks range from 1 to 36 and laps from 1 to 9.
+- **Economy**, **Vehicles** and **Upgrades** control budgets, rewards, dealer prices, performance, parts and equipment. **Drivers** covers all 15 drivers. **Difficulty** sets computer rivals and qualifying points for each planet.
+- **Presets** can save up to 100 named combinations on this browser. Export a JSON file to move one to another device. The laptop editor reads the gameplay fields. Only the online editor also restores speed, circuit and lap overrides. Importing a laptop preset keeps the current race options.
+- **Discard** restores the last applied values. **Presets → Original → Use these rules** resets all settings for new games. Saving or deleting a named preset leaves the running game untouched.
+
+## Trust and privacy
+
+- Invite only people you trust. A single-use game link grants its bearer the specified seats for one room. An administrator's device link grants ongoing permission to host. Both expire unused after 15 minutes. A guest can preview the invitation before claiming it. Reissuing an overlapping invitation invalidates the previous link. Keep links out of issue reports, logs and screenshots.
+- Device identity uses a non-exportable P-256 key in IndexedDB and a one-use server challenge. The service stores approved fingerprints, browser names and roles. The hosted Worker requires an approval or invitation to open a lobby connection. The loopback test also allows pending local browsers to request approval. Verify a new fingerprint privately before approving it. A name is self-reported. Revoking a device removes its approval and closes its current access. A fresh invitation can allow it back.
+- The shell and shared scripts are public. Only signed-in approved browsers and active room members can fetch the family engine. The browser imports its own cartridge locally. Careers remain in browser storage and can be backed up manually. Peers exchange controller packets, race settings, checksums and bounded input history for synchronization. Treat participants as able to reconstruct a race from its inputs.
+- Signaling sees device IDs, names, rooms, seat assignments, settings and network candidates. The browser chooses a direct WebRTC route or an encrypted path through a TURN relay. A direct link may reveal network addresses to other participants. The relay and service operators can observe connection metadata. No camera, microphone, gameplay video or audio stream is used.
+- Keep the room visible and the device awake. A lost connection reserves the seats for 90 seconds. A reconnecting device signs again. The creator can replace a disconnected player. A departure or reassignment can require a new synchronized start. The creator leaving or exceeding the grace period ends the room. WebSocket sessions renew after eight hours. The Durable Object stays active while ordinary sockets are open. Room state and invitations are in memory, so a restart or deployment can end play. Only approved devices survive a service restart.
+
+## Check the implementation locally
+
+```powershell
+node --test server/family-security.test.mjs
+node server/family/check-mesh.mjs
+node server/family/check-mesh.mjs --worker
+node server/cloudflare/family-check.mjs
+node server/cloudflare/family-stage.mjs
+node server/cloudflare/family-preflight.mjs
+node server/cloudflare/family-shell.mjs
+npx wrangler@4 deploy --dry-run --config server/cloudflare/family.toml
+```
+
+The security suite uses the server's `ws` dependency. The browser and Worker checks also require optional Playwright and Miniflare packages discoverable through Node or `NODE_PATH`. Use `$env:CHROME_CHANNEL='chrome'` with installed Chrome, or install Playwright's matching Chromium. The Worker test uses Miniflare 5 with a matching workerd binary. These tests use disposable profiles and an isolated bucket. The mesh test checks four browser contexts, six direct peer links, reliable and unordered packets, a link interruption, a bulk transfer and reconnection. The Worker test runs the same invitation and access tests against local Durable Object and R2 bindings. The shell check exercises actual device approval, private engine startup and reloading the approved site with a cartridge-free build. No game file is needed for these checks.
+
+Staging copies only the files in `server/family/assets.mjs` into `.local/family-public`. Review the list and the resulting directory before deployment. The only permitted build files in this public directory are license notices. Never publish the checkout, the entire `web` tree, the desktop or embedded browser engine, `.local/build`, a cartridge, asset catalog, title snapshot, input history, backup or private key. Use the dedicated `family.toml` configuration throughout. The old `wrangler.toml` targets a different protocol.
+
+### Optional local relay tests
+
+The isolated relay fixture requires `node-turn@0.0.6`. Keep this dependency in the local test directory. The fixture binds to loopback, creates random credentials and runs in a separate test worker. It signs ChannelBind responses and supplies client ChannelData forwarding for local allocations. The final check uses the local game file and adds a rule change, export, import and a second approved host.
+
+```powershell
+npm install --prefix .cache/family-lab --no-save --no-package-lock --ignore-scripts node-turn@0.0.6
+$env:NODE_PATH += ";$(Get-Location)/.cache/family-lab/node_modules"
+node server/family/check-mesh.mjs --worker --relay
+node server/check-family.mjs --race --worker --relay --edited --backup
+```
+
+After staging, test the online editor with the local family engine and game copy. These commands use disposable profiles and a local Worker.
+
+```powershell
+node server/cloudflare/family-editor-check.mjs
+node server/check-family.mjs --worker --race --edited --backup
+```
+
+## Optional Cloudflare deployment
+
+These steps provision external services and can incur charges. Use an authorized account and a new, dedicated HTTPS subdomain in an active Cloudflare zone. The checked-in configuration has no public route, disables the workers.dev address and preview URLs, and uses the private bucket `rnr-family-private-build`. Choose another name in both the configuration and commands if that name already belongs to another project.
+
+1. Complete the local checks above. The release check compares staged files byte for byte with the source, verifies the family loader and the rollback interface, rejects an invalid game image, and checks for the embedded cartridge when the local image is present. Verify the intended Cloudflare account. Create a private bucket and upload only the two cartridge-free artifacts from the family build. Leave public bucket access, development URLs and bucket custom domains disabled. See [Wrangler R2 commands](https://developers.cloudflare.com/workers/wrangler/commands/r2/).
+
+   ```powershell
+   npx wrangler@4 login
+   npx wrangler@4 whoami
+   npx wrangler@4 r2 bucket create rnr-family-private-build
+   npx wrangler@4 r2 object put rnr-family-private-build/rnr.js --file .local/family/rnr.js --remote
+   npx wrangler@4 r2 object put rnr-family-private-build/rnr.wasm --file .local/family/rnr.wasm --remote
+   npx wrangler@4 deploy --config server/cloudflare/family.toml
+   ```
+
+2. Replace the example hostname below with your own. The bootstrap command prints the hash to enter at the Worker secret prompt and a private, single-use link to open later. Keep the link private. Once an administrator exists, the service refuses additional bootstrap links even if the secret changes.
+
+   ```powershell
+   node server/family/bootstrap.mjs https://race.example.org
+   npx wrangler@4 secret put FAMILY_ADMIN_HASH --config server/cloudflare/family.toml
+   ```
+
+3. For restrictive networks, create a [Cloudflare Realtime TURN key](https://developers.cloudflare.com/realtime/turn/generate-credentials/). API creation uses account-level **Realtime Admin**. Enter only the dedicated TURN key ID and its corresponding key secret at the Worker prompts. Keep the Cloudflare account token out of these settings. The server requests hour-long credentials for authenticated room participants. It refreshes cached credentials on the next connection after 45 minutes. STUN discovery is configured by default on the Worker. Without working TURN credentials some pairs may be unable to connect. The local Node test defaults to no external ICE services.
+
+   ```powershell
+   npx wrangler@4 secret put FAMILY_TURN_KEY_ID --config server/cloudflare/family.toml
+   npx wrangler@4 secret put FAMILY_TURN_API_TOKEN --config server/cloudflare/family.toml
+   ```
+
+   A separately managed coturn server can use `FAMILY_TURN_SECRET` and comma-separated `FAMILY_TURN_URLS` instead. Set discovery endpoints with `FAMILY_STUN_URLS`. Keep all credentials server-side. Secret changes can immediately deploy a Worker version. Schedule changes between races.
+
+4. Choose one approved address. For a dedicated workers.dev test address on an account with an existing Workers subdomain, copy `family.toml` to the ignored `family-site.toml` and change `workers_dev` to `true`. Keep previews disabled and leave out the routes block. For a [Worker Custom Domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/), keep `workers_dev` disabled. This second option changes DNS and certificate provisioning. In the private copy, put the following at the top level before the first section and use that copy for subsequent deployments. Preserve the other settings.
+
+   ```toml
+   routes = [{ pattern = "race.example.org", custom_domain = true }]
+   ```
+
+   ```powershell
+   npx wrangler@4 deploy --config server/cloudflare/family-site.toml
+   ```
+
+5. Check the public root and verify that anonymous requests for `/family/build/rnr.js` and `/family/build/rnr.wasm` return 403. Check that `/local/engine`, `/build/rnr.js` and `/.local/rom/` return 404. Open the private administrator link once on your own device. Confirm a second profile cannot reuse it. Approve a trusted sibling through a single-use device link and confirm that they can host with the first browser closed.
+
+## Real network verification and recovery
+
+To check the real relay with an isolated Worker, pipe a JSON object containing only `FAMILY_TURN_KEY_ID` and `FAMILY_TURN_API_TOKEN` from a trusted secret store to `node server/family/check-mesh.mjs --worker --cloudflare-turn`. Never paste keys into a command line. This test sends synthetic data through the paid service and checks six relay links, both data channels and reconnection. It uses disposable local profiles and no production invitations or game files.
+
+For a driving test, use the same private input with `node server/check-family.mjs --worker --race --cloudflare-turn`. This requires the local game copy and staged release. The test opens the creator page in relay-only mode, follows a new invitation in a second profile, checks the route in **Network**, and tests reconnect and career recovery.
+
+For normal play, use the main address and let WebRTC choose a route. For a relay-only comparison, open the creator page with `?relay=1` and send fresh race invitations. They inherit that setting. Check **Network** on each device during the race. Test on both home networks and a cellular connection, then change Wi-Fi networks mid-race. Compare the slowest player's input response, stalls, correction depth and audio across repeated races. Use the players’ actual networks to measure long-distance performance.
+
+For an upgrade, save the current Worker version ID and matching private artifacts before replacing either R2 object. Schedule an interruption, stage and verify the new shell, then update the matched artifacts and deploy. For a bad release, use [Wrangler deployment and rollback commands](https://developers.cloudflare.com/workers/wrangler/commands/workers/) to restore the previous compatible Worker and shell, then re-upload both matching private files. Worker rollback leaves R2 objects and stored device approvals unchanged.
+
+```powershell
+npx wrangler@4 deployments list --config server/cloudflare/family-site.toml
+npx wrangler@4 rollback PREVIOUS_VERSION_ID --config server/cloudflare/family-site.toml
+```
+
+To shut down public access, remove the dedicated Worker domain and confirm no route, workers.dev endpoint, preview or public R2 URL remains. Revoke the TURN key if it is no longer needed. Removing the site changes access to local browser data, so export career backups first. For an urgent credential incident, isolate the route immediately and review device approvals before reopening it.

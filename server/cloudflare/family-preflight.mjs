@@ -1,0 +1,54 @@
+// Run against the exact release artifacts. A private engine from the desktop
+// launcher must fail even if it was copied to the family build directory.
+import {readFile,readdir,lstat} from 'node:fs/promises';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {relative,join} from 'node:path';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {shell,sourceFile,builds} from '../family/assets.mjs';
+
+const root=new URL('../../',import.meta.url), staged=new URL('.local/family-public/',root);
+const sha=data=>createHash('sha256').update(data).digest('hex');
+export function rejectPrivate(bytes,cartridge) {
+  // The private build has the original 1 MiB image in a data segment.
+  if(cartridge&&bytes.includes(cartridge))throw Error('Embedded cartridge detected. Stop deployment.');
+}
+export function checkLoader(text) {
+  if(/\b_rnr_boot\b/.test(text) || !['_rnr_boot_from_bytes','_rnr_step_replay','_rnr_state_write','_rnr_state_read','_rnr_state_hash']
+     .every(key=>text.includes(key)))throw Error('Wrong game engine. Rebuild the family target.');
+}
+export async function preflight(){
+  const list=await readdir(staged,{recursive:true,withFileTypes:true});
+  const files=list.filter(f=>!f.isDirectory());
+  assert.ok(files.every(f=>f.isFile()),'Expected plain files in the staged website.');
+  assert.deepEqual(files.map(f=>relative(fileURLToPath(staged),join(f.parentPath,f.name)).replaceAll('\\','/')).sort(),
+    [...shell].sort(),'Unexpected, missing or private file in the staged website.');
+  const game=await readFile(new URL(".local/rom/Rock n' Roll Racing (USA).sfc",root)).catch(e=>{
+    if(e.code!=='ENOENT')throw e;
+  });
+  const release=createHash('sha256');
+  for(const file of [...shell].sort()){
+    assert.ok(!/\.(?:sfc|smc|wasm|bin|sav|rnrcareer|rnrpack)$/i.test(file) && !file.endsWith('/rnr.js'));
+    const data=await readFile(new URL(file,staged));
+    rejectPrivate(data,game);
+    assert.ok(data.equals(await readFile(new URL(sourceFile(file),root))),'Stale public file. Restage '+file);
+    release.update(file+'\0'+sha(data));
+  }
+  for(const name of builds)assert.ok((await lstat(new URL('.local/family/'+name,root))).isFile());
+  const js=new URL('.local/family/rnr.js',root), wasm=new URL('.local/family/rnr.wasm',root);
+  const source=await readFile(js), binary=await readFile(wasm);
+  checkLoader(source.toString('utf8'));rejectPrivate(source,game);rejectPrivate(binary,game);
+  const loader=(await import(js.href)).default;
+  const m=await loader({wasmBinary:binary});
+  assert.equal(m._rnr_boot,undefined);
+  assert.equal(typeof m._rnr_boot_from_bytes,'function');
+  assert.ok(m._rnr_state_size()>0);
+  const p=m._malloc(1048576);
+  assert.ok(p);
+  m.HEAPU8.fill(0,p,p+1048576);
+  assert.equal(m._rnr_boot_from_bytes(p,1048576),0);
+  assert.match(m.UTF8ToString(m._rnr_error()),/SHA-256/);
+  m._free(p);
+  return {files:files.length,shell:release.digest('hex'),js:sha(source),wasm:sha(binary),comparedLocalCopy:!!game};
+}
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url)console.log(await preflight());

@@ -1,0 +1,438 @@
+import {digest, iceConfig, secret, verifyDevice} from './credentials.mjs';
+import {headers} from './assets.mjs';
+
+const linkTTL = 15 * 60_000, grace = 90_000, sessionTTL = 8 * 3600_000;
+const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data),
+  {status, headers: {...headers, 'Content-Type':'application/json', ...extra}});
+const deny = () => json({message:'This link or session is unavailable.'}, 403);
+const send = (socket, data) => {
+  if (socket?.readyState === 1) socket.send(JSON.stringify(data));
+};
+const valid = (condition, reason = 'This action is unavailable.') => {
+  if (!condition) throw Error(reason);
+};
+const maskOK = (room, mask) => Number.isInteger(mask) && mask >= 0 && mask < 1 << room.seats;
+const validateRules = rules => valid(rules && typeof rules === 'object' && !Array.isArray(rules) &&
+  JSON.stringify(rules).length <= 16_384, 'Invalid room settings.');
+const tokenPattern = /^[\w-]{43}$/;
+const pair = (a,b) => [a,b].sort().join(':');
+
+// A browser or the gateway may omit Content-Length. Always apply the
+// same limit to the actual body, including multi-chunk requests.
+async function loginPayload(request) {
+  const bytes=new Uint8Array(2048);
+  if(!request.body || Number(request.headers.get('Content-Length'))>bytes.length)return;
+  const reader=request.body.getReader();
+  let used=0;
+  try {
+    for(;;) {
+      const {done,value}=await reader.read();
+      if(done)break;
+      if(value.byteLength>bytes.length-used){
+        await reader.cancel();
+        return;
+      }
+      bytes.set(value,used);
+      used+=value.byteLength;
+    }
+    if(used)return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,used)));
+  } finally { reader.releaseLock(); }
+}
+
+// One coordinator for this private family. Only approved device fingerprints
+// persist. Room state, challenges, links, credentials and leases are ephemeral.
+export class FamilyCoordinator {
+  constructor({env = {}, registry = [], save = async () => {}, now = Date.now, inviteOnly = false}) {
+    this.env = env;
+    this.inviteOnly = inviteOnly;
+    this.registry = new Map(registry.map(device => [device.id, device]));
+    this.save = save;
+    this.now = now;
+    this.challenges = new Map();
+    this.sessions = new Map();
+    this.rooms = new Map();
+    this.links = new Map();
+    this.live = new Map();
+    this.limits = new Map();
+    this.writes = Promise.resolve();
+  }
+
+  async register(device, remove = false) {
+    // Finish writes in order, including when the storage operation yields.
+    const write = this.writes.then(async () => {
+      if (device.admin) valid(![...this.registry.values()].some(d => d.admin));
+      const next = new Map(this.registry);
+      if (remove) next.delete(device.id);
+      else next.set(device.id, device);
+      valid(next.size <= 64, 'Family device limit reached.');
+      await this.save([...next.values()]);
+      this.registry = next;
+      if (this.live.has(device.id)) this.live.get(device.id).device = device;
+    });
+    this.writes = write.catch(() => {});
+    await write;
+  }
+
+  session(request) {
+    const key = request.headers.get('Cookie')?.match(/(?:^|; *)rnrFamily=([\w-]{43})(?:;|$)/)?.[1];
+    const session = this.sessions.get(key);
+    if (session?.expires > this.now()) return session;
+  }
+
+  authorized(session) {
+    return Boolean(session && session.expires > this.now() && this.live.get(session.device.id) === session &&
+      (this.registry.has(session.device.id) || this.roomFor(session.device.id)));
+  }
+
+  async endpoint(request, remote) {
+    const {origin, pathname, protocol} = new URL(request.url);
+    if (request.method !== 'POST' || request.headers.get('Origin') !== origin ||
+        request.headers.get('Content-Type') !== 'application/json') return deny();
+    this.tick();
+    const now = this.now();
+    if (pathname === '/family/challenge') {
+      const limit = this.limits.get(remote) || {n:0, expires:now + 60_000};
+      if (++limit.n > 40 || this.limits.size >= 256 || this.challenges.size >= 256 ||
+          this.sessions.size >= 128) return json({message:'Please try again in a minute.'}, 429);
+      this.limits.set(remote, limit);
+      const challenge = 'rnr-family-v1 ' + origin + ' ' + secret();
+      this.challenges.set(challenge, {remote, expires:now + 30_000});
+      return json({challenge});
+    }
+    if (pathname === '/family/ice') {
+      const session = this.session(request);
+      if (!this.authorized(session) || !this.roomFor(session.device.id)) return deny();
+      if (!session.ice || session.ice.until <= now) {
+        session.ice = {issued:now, until:now + 45 * 60_000, result:iceConfig(this.env, session.device.id)};
+      }
+      const entry = session.ice;
+      try {
+        const ice = await entry.result;
+        const age = Math.ceil((this.now() - entry.issued) / 1000);
+        return json({...ice, ttl:Math.max(0, ice.ttl - age)});
+      } catch {
+        entry.until = Math.min(entry.until, now + 30_000);
+        const direct = await iceConfig({FAMILY_STUN_URLS:this.env.FAMILY_STUN_URLS},session.device.id);
+        return json({...direct, warning:'TURN unavailable. Trying a direct connection.'});
+      }
+    }
+    if (pathname !== '/family/login') return deny();
+    try {
+      const body = await loginPayload(request);
+      if(!body)return deny();
+      const proof = this.challenges.get(body.challenge);
+      this.challenges.delete(body.challenge);
+      if (!proof || proof.remote !== remote || this.now() >= proof.expires) return deny();
+      const id = await verifyDevice(body, body.challenge);
+      if (!id) return deny();
+      const name = String(body.name || '').replace(/[\x00-\x1f\x7f]/g,'').trim().slice(0,40) || 'Driver';
+      let device = this.registry.get(id) || {id, name, approved:false, admin:false};
+      let preview = null;
+      const {kind, token} = body;
+      if (kind) {
+        if (!tokenPattern.test(token)) return deny();
+        const hash = await digest(token);
+        if (kind === 'admin') {
+          if (this.env.FAMILY_ADMIN_HASH !== hash) return deny();
+          device = {id, name, approved:true, admin:true};
+          await this.register(device);
+        } else {
+          const link = this.links.get(hash);
+          if (link?.kind !== kind || link.expires <= this.now()) return deny();
+          if (kind === 'device') {
+            this.links.delete(hash);
+            if (!device.approved) {
+              device = {id, name, approved:true, admin:false};
+              await this.register(device);
+            }
+          } else preview = this.preview(link);
+        }
+      }
+      if (device.approved && device.name !== name) {
+        // Re-check membership inside the write sequence. A rename must never
+        // bring back a concurrently revoked approval.
+        const rename = this.writes.then(async () => {
+          const current = this.registry.get(id);
+          valid(current);
+          device = {...current, name};
+          const next = new Map(this.registry).set(id, device);
+          await this.save([...next.values()]);
+          this.registry = next;
+        });
+        this.writes = rename.catch(() => {});
+        await rename;
+      }
+      if (this.inviteOnly && !device.approved && !preview && !this.roomFor(id))
+        return json({device, preview:null, offline:true});
+      const key = secret();
+      this.sessions.set(key, {key, device, preview, expires:now + 60_000});
+      const cookie = 'rnrFamily=' + key + '; HttpOnly; Path=/family; SameSite=Strict; Max-Age=' +
+        sessionTTL / 1000 + (protocol === 'https:' ? '; Secure' : '');
+      return json({device, preview}, 200, {'Set-Cookie':cookie});
+    } catch { return deny(); }
+  }
+
+  preview(link) {
+    const room = this.rooms.get(link.room);
+    valid(room && room.peers.every(p => !(p.mask & link.mask)));
+    return {id:room.id, seats:room.seats, rules:room.rules, mask:link.mask, expires:link.expires,
+      leader:room.peers[0].name};
+  }
+
+  roomFor(id) {
+    return [...this.rooms.values()].find(r => r.peers.some(p => p.id === id));
+  }
+
+  identity(session) {
+    const {device, preview} = session;
+    const devices = device.admin ? [...this.registry.values(),
+      ...[...this.live.values()].filter(s => !s.device.approved).map(s => s.device)] : [];
+    send(session.socket, {type:'identity', device, devices, preview});
+  }
+
+  refreshAdmin() {
+    for (const s of this.live.values()) if (s.device.admin) this.identity(s);
+  }
+
+  broadcast(room) {
+    for (const {id} of room.peers) send(this.live.get(id)?.socket, {type:'room', room});
+  }
+
+  attach(session, socket) {
+    const {id} = session.device;
+    const old = this.live.get(id);
+    if (old) {
+      this.detach(old);
+      old.socket.close(4001, 'Opened on another tab');
+    }
+    session.socket = socket;
+    session.device = this.registry.get(id) || {...session.device, approved:false, admin:false};
+    session.expires = this.now() + sessionTTL;
+    session.rate = {n:0, actions:0, expires:this.now() + 10_000};
+    this.live.set(id, session);
+    const room = this.roomFor(id);
+    this.identity(session);
+    if (!session.device.admin) this.refreshAdmin();
+    if (room) {
+      Object.assign(room.peers.find(p => p.id === id), {name:session.device.name, online:true, until:null});
+      this.broadcast(room);
+    } else send(socket, {type:'room', room:null});
+  }
+
+  detach(session) {
+    const {id} = session.device;
+    this.sessions.delete(session.key);
+    if (this.live.get(id) !== session) return;
+    this.live.delete(id);
+    const room = this.roomFor(id);
+    if (room) {
+      Object.assign(room.peers.find(p => p.id === id), {online:false, until:this.now() + grace});
+      this.broadcast(room);
+    }
+    this.refreshAdmin();
+  }
+
+  remove(room, id) {
+    if (room.leader === id) {
+      this.rooms.delete(room.id);
+      for (const [k, link] of this.links) if (link.room === room.id) this.links.delete(k);
+      for (const peer of room.peers) send(this.live.get(peer.id)?.socket, {type:'room', room:null});
+    } else {
+      room.peers = room.peers.filter(peer => peer.id !== id);
+      this.pruneLinks(room);
+      room.epoch++;
+      room.started = false;
+      this.broadcast(room);
+      send(this.live.get(id)?.socket, {type:'room', room:null});
+    }
+  }
+
+  pruneLinks(room) {
+    const present = new Set(room.peers.map(p => p.id));
+    for (const key of Object.keys(room.links))
+      if (key.split(':').some(id => !present.has(id))) delete room.links[key];
+  }
+
+  tick() {
+    const now = this.now();
+    if (this.inviteOnly) {
+      for (const s of this.live.values()) {
+        if (this.authorized(s) || s.preview?.expires > now) {
+          s.idle = null;
+        } else if (!s.idle) s.idle = now;
+        else if (now - s.idle >= 15_000) {
+          this.detach(s);
+          s.socket.close(4004,'Invitation required');
+        }
+      }
+    }
+    for (const map of [this.challenges, this.links, this.limits, this.sessions]) {
+      for (const [key, value] of map) if (now >= value.expires) {
+        map.delete(key);
+        if (value.socket) {
+          this.detach(value);
+          value.socket.close(4002, 'Please reconnect');
+        }
+      }
+    }
+    for (const room of this.rooms.values()) {
+      for (const peer of room.peers) if (!peer.online && now >= peer.until) {
+        this.remove(room, peer.id);
+        if (peer.id === room.leader) break;
+      }
+    }
+  }
+
+  async receive(session, text) {
+    if (this.live.get(session.device.id) !== session) return;
+    const now = this.now();
+    if (session.rate.expires <= now) session.rate = {n:0, actions:0, expires:now + 10_000};
+    if (typeof text !== 'string' || text.length > 65536 || ++session.rate.n > 384 ||
+        now >= session.expires) return session.socket.close(1008,'Invalid message');
+    let msg;
+    try {
+      msg = JSON.parse(text);
+      valid(msg && Number.isSafeInteger(msg.seq) && msg.seq > 0);
+      if (msg.type !== 'signal' && ++session.rate.actions > 48)
+        return session.socket.close(1008, 'Too many requests');
+      const data = await this.action(session, msg);
+      send(session.socket, {seq:msg.seq, data});
+    } catch (e) {
+      if (!Number.isSafeInteger(msg?.seq)) session.socket.close(1008, 'Invalid request');
+      else send(session.socket, {seq:msg.seq, error:e.message});
+    }
+  }
+
+  async action(session, msg) {
+    const {device} = session, {id, name} = device;
+    const {type, mask, seats, rules = {}} = msg;
+    const room = this.roomFor(id);
+    if (type === 'ping') return true;
+    if (type === 'approve' || type === 'revoke' || type === 'approvalLink') {
+      valid(device.admin && this.registry.has(id));
+      if (type === 'approvalLink') return this.link({kind:'device'});
+      const target = this.live.get(msg.id);
+      const other = this.registry.get(msg.id) || target?.device;
+      valid(other && !other.admin);
+      const revoke = type === 'revoke';
+      const updated = {...other, approved:!revoke};
+      await this.register(updated, revoke);
+      if (revoke) {
+        const currentRoom = this.roomFor(msg.id);
+        if (currentRoom) this.remove(currentRoom, msg.id);
+        for (const item of this.sessions.values()) if (item.device.id === msg.id) {
+          if (item.socket) {
+            this.detach(item);
+            item.socket.close(4003, 'Device access revoked');
+          } else this.sessions.delete(item.key);
+        }
+      } else if (target) this.identity(target);
+      this.refreshAdmin();
+      return true;
+    }
+    if (type === 'create') {
+      valid(!room && this.registry.has(id), 'Only an approved device can host a new room.');
+      valid(Number.isInteger(seats) && seats >= 2 && seats <= 4 && maskOK({seats}, mask));
+      validateRules(rules);
+      const created = {id:secret().slice(0,16), epoch:1, seats, leader:id, rules, started:false, links:{},
+        peers:[{id, name, mask, online:true, until:null}]};
+      this.rooms.set(created.id, created);
+      this.broadcast(created);
+      return created;
+    }
+    if (type === 'claim') {
+      valid(!room && tokenPattern.test(msg.token));
+      const hash = await digest(msg.token);
+      const link = this.links.get(hash);
+      valid(this.live.get(id) === session && !this.roomFor(id) && link?.kind === 'race' &&
+        link.expires > this.now() && session.preview?.id === link.room &&
+        session.preview.mask === link.mask, 'This invitation has expired or was already claimed.');
+      const current = this.preview(link);
+      valid(JSON.stringify(current.rules) === JSON.stringify(session.preview.rules),
+        'The settings changed. Open the invitation again.');
+      const target = this.rooms.get(link.room);
+      valid(!target.started);
+      this.links.delete(hash);
+      session.preview = null;
+      target.peers.push({id, name, mask:link.mask, online:true, until:null});
+      target.epoch++;
+      this.broadcast(target);
+      return target;
+    }
+    valid(room, 'Join a room first.');
+    if (type === 'leave') {
+      this.remove(room, id);
+      return null;
+    }
+    if (type === 'signal' || type === 'relink') {
+      const peer = room.peers.find(p => p.id === msg.to && p.online);
+      valid(peer && peer.id !== id && msg.room === room.id && msg.epoch === room.epoch);
+      const key = pair(id, peer.id);
+      const generation = room.links[key] || 0;
+      if (type === 'relink') {
+        // Both endpoints may detect a Wi-Fi transition. Only the first
+        // matching request rotates this pair. Other links and the race stay up.
+        if (msg.generation === generation) {
+          room.links[key] = generation + 1;
+          this.broadcast(room);
+        }
+        return true;
+      }
+      valid((msg.generation ?? 0) === generation);
+      const {signal} = msg;
+      valid(signal && (
+        (signal.type === 'offer' && id < peer.id && typeof signal.sdp === 'string') ||
+        (signal.type === 'answer' && id > peer.id && typeof signal.sdp === 'string') ||
+        (signal.type === 'ice' && typeof signal.candidate?.candidate === 'string' &&
+          JSON.stringify(signal).length < 4096)));
+      send(this.live.get(peer.id).socket, {type:'signal', from:id, room:room.id, epoch:room.epoch, generation, signal});
+      return true;
+    }
+    valid(id === room.leader && this.registry.has(id), 'Only the room creator can do this.');
+    if (type === 'start') {
+      valid(!room.started && room.peers.every(p => p.online) &&
+        room.peers.reduce((m,p) => m | p.mask, 0) === (1 << room.seats) - 1,
+      'Connect all drivers first.');
+      room.started = true;
+    } else if (type === 'update') {
+      validateRules(rules);
+      room.rules = rules;
+      room.started = false;
+      room.epoch++;
+    } else if (type === 'assign' || type === 'invite') {
+      valid(maskOK(room, mask) && (type === 'assign' || mask !== 0));
+      valid(!room.started || room.peers.some(p => !p.online), 'Pause the room first.');
+      valid(room.peers.every(p => !(p.mask & mask) || !p.online || (type === 'assign' && p.id === id)),
+        'Another driver holds that seat.');
+      for (const [key, link] of this.links)
+        if (link.room === room.id && link.mask & mask) this.links.delete(key);
+      const changed = room.peers.some(p => !p.online && (p.mask & mask));
+      for (const p of room.peers) if (!p.online && p.mask & mask) p.mask &= ~mask;
+      room.peers = room.peers.filter(p => p.online || p.mask);
+      this.pruneLinks(room);
+      if (type === 'assign' || changed || room.started) {
+        if (type === 'assign') room.peers[0].mask = mask;
+        room.started = false;
+        room.epoch++;
+        this.broadcast(room);
+      }
+      if (type === 'invite') return this.link({kind:'race', room:room.id, mask});
+      return room;
+    } else throw Error('Unknown request.');
+    this.broadcast(room);
+    return room;
+  }
+
+  async link(value) {
+    valid(this.links.size < 128, 'Too many pending invitations.');
+    const token = secret(), expires = this.now() + linkTTL;
+    const hash = await digest(token);
+    if (value.room) {
+      this.preview(value);
+      for (const [key, link] of this.links)
+        if (link.room === value.room && link.mask & value.mask) this.links.delete(key);
+    }
+    this.links.set(hash, {...value, expires});
+    return {token, expires};
+  }
+}

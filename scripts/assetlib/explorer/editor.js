@@ -64,7 +64,7 @@ function refresh(){
   $('status').classList.toggle('invalid',!!error);
   $('apply').disabled=!!error||!diff.length||saving;
   $('discard').disabled=!diff.length||saving;
-  $('play').disabled=saving||!!error;
+  $('family').disabled=$('play').disabled=saving||!!error;
   $('play').title=diff.length?'Apply changes and start the game':'Start the game with the applied settings';
   $('new').disabled=$('export').disabled=saving||!!error;
   for(const b of $('presets').querySelectorAll('[data-preset]'))
@@ -258,7 +258,12 @@ function render(scroll=true){
 
 function dialog(question,message,action,callback,input=false){
   $('question').textContent=question;$('explain').textContent=message;
-  $('presetName').hidden=!input;$('presetName').value='';$('presetName').required=input;
+  const field=$('presetName'),site=input==='site';
+  field.hidden=!input;field.required=!!input;
+  field.maxLength=site?255:40;
+  field.placeholder=site?'https://race.example.org/':'Preset name';
+  field.setAttribute('aria-label',site?'Family site address':'Preset name');
+  field.value=site?localStorage.getItem('rnr-family-site')||'http://127.0.0.1:8096/':'';
   $('problem').textContent='';$('confirm').textContent=action;
   $('prompt').onsubmit=async event=>{
     event.preventDefault();$('confirm').disabled=true;
@@ -338,6 +343,24 @@ async function init(){
   $('cancel').onclick=$('back').onclick=()=>$('dialog').close();
   $('discard').onclick=()=>{draft=copy(applied);render(false);};
   $('apply').onclick=apply;
+  const familySite=value=>{
+    const page=new URL(value);
+    if((page.protocol!=='https:' && page.origin!=='http://127.0.0.1:8096') ||
+       page.username||page.password||page.pathname!=='/'||page.search||page.hash)
+      throw Error('Enter the main HTTPS address without an invitation, or http://127.0.0.1:8096/ for a local test.');
+    return page;
+  };
+  $('familySite').onclick=()=>dialog('Family site address',
+    'Play online opens your gameplay settings at this address. Use only your own family site. For a local test use http://127.0.0.1:8096/.',
+    'Save address',value=>localStorage.setItem('rnr-family-site',familySite(value).href),'site');
+  $('family').onclick=()=>{
+    let page;
+    try{page=familySite(localStorage.getItem('rnr-family-site')||'http://127.0.0.1:8096/');}
+    catch(e){notify(e.message);return;}
+    page.hash='preset='+encodeURIComponent(JSON.stringify({version:1,values:draft}));
+    window.open(page.href,'_blank','noopener,noreferrer');
+    notify(page.protocol==='https:'?'Opening your family site with this draft.':'If the site is unavailable, start Play family.cmd. The gameplay settings travel with this session.');
+  };
   $('play').onclick=()=>{
     if(dirty())dialog('Apply and play?','Apply the pending changes to the local pack and open a new game. Each different pack has its own saves.','Apply and play',async()=>{
       await apply();if(!dirty())await play(revision);

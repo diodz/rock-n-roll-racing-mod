@@ -1,0 +1,269 @@
+// The family site has a separate origin and database from the desktop launcher.
+// Career files never include session credentials or native state. The creator
+// may have a separate encrypted local checkpoint cache for faster resuming.
+import {validateRules} from './rules.js';
+import {clearCheckpoints} from './checkpoint.js';
+
+const ROM_SIZE=1048576;
+const ROM_DIGEST='9d721753301278325c851f1843d669a697aed757dcf6495a31fc31ddf664b182';
+const MAX_TICKS=2000000, RECORD=20, REVISIONS=3;
+const idPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const pad=n=>Number.isInteger(n) && n>=0 && n<=65535 && !(n&15);
+const runCount=n=>Number.isInteger(n) && n>=0 && n<=MAX_TICKS;
+const epochTime=n=>Number.isSafeInteger(n) && n>=0;
+const validSeats=n=>Number.isInteger(n) && n>=2 && n<=4;
+const badLog=()=>Error('Invalid input history. Choose a compatible career file.');
+
+// One row contains the repeat count, four held masks and four tap masks.
+export function validateRows(rows,seats=4) {
+  if(!validSeats(seats) || !Array.isArray(rows) || rows.length>MAX_TICKS) throw badLog();
+  let ticks=0;
+  for(const row of rows) {
+    if(!Array.isArray(row) || row.length!==9 || !runCount(row[0]) || !row[0]) throw badLog();
+    ticks+=row[0];
+    if(ticks>MAX_TICKS) throw badLog();
+    for(let k=1;k<=8;k++) if(!pad(row[k]) || ((k-1)%4>=seats && row[k])) throw badLog();
+  }
+  return ticks;
+}
+
+export class InputLog {
+  constructor(rows=[]) {
+    this.ticks=validateRows(rows);
+    this.rows=rows.map(r=>r.slice());
+  }
+  append(held,tapped) {
+    if(this.ticks===MAX_TICKS) throw Error('This career has reached the input history limit.');
+    if(held?.length!==4 || tapped?.length!==4) throw badLog();
+    const last=this.rows[this.rows.length-1];
+    let same=!!last;
+    for(let i=0;i<4;i++) {
+      if(!pad(held[i]) || !pad(tapped[i])) throw badLog();
+      if(same && (last[1+i]!==held[i] || last[5+i]!==tapped[i])) same=false;
+    }
+    if(same) last[0]++;
+    else this.rows.push([1,...held,...tapped]);
+    this.ticks++;
+  }
+  truncate(ticks) {
+    if(!runCount(ticks) || ticks>this.ticks) throw badLog();
+    while(this.ticks>ticks) {
+      const last=this.rows[this.rows.length-1];
+      const drop=Math.min(last[0],this.ticks-ticks);
+      last[0]-=drop;
+      if(!last[0]) this.rows.pop();
+      this.ticks-=drop;
+    }
+  }
+  slice(start=0,end=this.ticks) {
+    if(!runCount(start) || !runCount(end) || start>end || end>this.ticks) throw badLog();
+    const result=[];
+    let offset=0;
+    for(const row of this.rows) {
+      if(offset>=end) break;
+      const next=offset+row[0];
+      if(next>start) {
+        const record=row.slice();
+        record[0]=Math.min(next,end)-Math.max(offset,start);
+        if(record[0]) result.push(record);
+      }
+      offset=next;
+    }
+    return result;
+  }
+}
+
+function metadata({id,name,seats,updated,rules,hash,build,ticks}) {
+  if(typeof id!=='string' || !idPattern.test(id) ||
+     typeof name!=='string' || !name.trim() || name.trim().length>64 ||
+     /[\x00-\x1f\x7f]/.test(name) || !validSeats(seats) || !epochTime(updated) ||
+     !runCount(ticks) || !Number.isInteger(hash) || hash<0 || hash>0xffffffff ||
+     typeof build!=='string' || !/^[\da-f]{64}$/i.test(build)) throw Error('Invalid career details.');
+  return {id,name:name.trim(),seats,updated,rules:validateRules(rules),hash,build,ticks};
+}
+
+// Fixed-width records avoid large JSON input arrays and keep the encrypted
+// file bounded even if every player changes controls at every tick.
+function pack(rows) {
+  const bytes=new Uint8Array(rows.length*RECORD), view=new DataView(bytes.buffer);
+  let i=0;
+  for(const row of rows) {
+    view.setUint32(i,row[0],true);
+    for(let k=1;k<=8;k++) view.setUint16(i+2+2*k,row[k],true);
+    i+=RECORD;
+  }
+  return bytes;
+}
+function unpack(header,bytes) {
+  const meta=metadata(header);
+  if(!(bytes instanceof Uint8Array) || bytes.length%RECORD || bytes.length>meta.ticks*RECORD) throw badLog();
+  const data=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength), log=[];
+  for(let i=0;i<bytes.length;i+=RECORD) {
+    const row=[data.getUint32(i,true)];
+    for(let k=1;k<=8;k++) row.push(data.getUint16(i+2+2*k,true));
+    log.push(row);
+  }
+  if(validateRows(log,meta.seats)!==meta.ticks) throw badLog();
+  return {...meta,log};
+}
+
+function database() {
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open('rnr-family',1);
+    req.onupgradeneeded=()=>{
+      const db=req.result;
+      db.createObjectStore('game');
+      db.createObjectStore('index',{keyPath:'id'});
+      db.createObjectStore('revisions');
+    };
+    req.onerror=()=>reject(Error('Browser storage unavailable. Enable site storage and try again.'));
+    req.onsuccess=()=>resolve(req.result);
+  });
+}
+async function transact(stores,mode,run) {
+  const db=await database();
+  try {
+    return await new Promise((resolve,reject)=>{
+      const tx=db.transaction(stores,mode);
+      let result;
+      tx.oncomplete=()=>resolve(result);
+      tx.onabort=()=>reject(tx.error?.name==='QuotaExceededError'
+        ? Error('Storage is full. Previous saves are intact. Free space and retry.')
+        : Error('Browser storage failed. Check this device’s storage settings.'));
+      run(tx,value=>{ result=value; });
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export async function persistentStorage() {
+  try {
+    const storage=navigator.storage;
+    return !!(await storage.persisted?.() || await storage.persist?.());
+  } catch { return false; }
+}
+async function verified(bytes) {
+  if(bytes instanceof Uint8Array && bytes.length===ROM_SIZE) {
+    const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+    if(Array.from(hash,n=>n.toString(16).padStart(2,'0')).join('')===ROM_DIGEST) return bytes;
+  }
+  throw Error('Choose an unmodified USA SNES game copy. The checksum does not match.');
+}
+export async function readGame() {
+  const data=await transact('game','readonly',(tx,done)=>{
+    const request=tx.objectStore('game').get('usa');
+    request.onsuccess=()=>done(request.result);
+  });
+  return data ? verified(data) : null;
+}
+export async function importGame(file) {
+  if(file?.size!==ROM_SIZE && file?.size!==ROM_SIZE+512)
+    throw Error('Choose the 1 MiB USA SNES game copy, with or without its 512-byte header.');
+  const bytes=await verified(new Uint8Array(await file.slice(file.size-ROM_SIZE).arrayBuffer()));
+  await transact('game','readwrite',tx=>tx.objectStore('game').put(bytes,'usa'));
+  await persistentStorage();
+  return bytes;
+}
+export async function removeGame() {
+  await clearCheckpoints().catch(()=>{});
+  await transact('game','readwrite',tx=>tx.objectStore('game').delete('usa'));
+}
+
+export async function careers() {
+  const entries=await transact('index','readonly',(tx,done)=>{
+    const req=tx.objectStore('index').getAll();
+    req.onsuccess=()=>done(req.result);
+  });
+  return entries.map(({slot,...meta})=>meta).sort((a,b)=>b.updated-a.updated);
+}
+const careerStores=['index','revisions'];
+export async function saveCareer(save) {
+  const ticks=validateRows(save.log,save.seats);
+  const meta=metadata({...save,id:save.id??crypto.randomUUID(),updated:Date.now(),ticks});
+  const bytes=pack(save.log);
+  // One transaction updates both the current revision and the small list view.
+  // Abort restores the old slot even on a quota failure or concurrent read.
+  await transact(careerStores,'readwrite',tx=>{
+    const index=tx.objectStore('index'), req=index.get(meta.id);
+    req.onsuccess=()=>{
+      const slot=((req.result?.slot??-1)+1)%REVISIONS;
+      const count=Math.min((req.result?.count??0)+1,REVISIONS);
+      tx.objectStore('revisions').put({meta,bytes},[meta.id,slot]);
+      index.put({...meta,slot,count});
+    };
+  });
+  return unpack(meta,bytes);
+}
+export async function readCareer(id,rev=0) {
+  if(!idPattern.test(id) || !Number.isInteger(rev) || rev<0 || rev>=REVISIONS) return null;
+  const stored=await transact(careerStores,'readonly',(tx,done)=>{
+    const req=tx.objectStore('index').get(id);
+    req.onsuccess=()=>{
+      if(!req.result || rev>=req.result.count) return;
+      const slot=(req.result.slot-rev+REVISIONS)%REVISIONS;
+      const record=tx.objectStore('revisions').get([id,slot]);
+      record.onsuccess=()=>done(record.result);
+    };
+  });
+  return stored ? unpack(stored.meta,stored.bytes) : null;
+}
+export async function deleteCareer(id) {
+  if(!idPattern.test(id)) throw Error('Invalid career identifier.');
+  await clearCheckpoints().catch(()=>{});
+  await transact(careerStores,'readwrite',tx=>{
+    tx.objectStore('index').delete(id);
+    for(let i=0;i<REVISIONS;i++) tx.objectStore('revisions').delete([id,i]);
+  });
+}
+
+// File v1: 8-byte magic, random 16-byte salt, 12-byte IV, ciphertext and
+// 16-byte GCM tag. The authenticated plaintext has a u32LE metadata length,
+// UTF-8 JSON metadata and fixed-width controller records. No hosting keys.
+const encoder=new TextEncoder();
+const magic=encoder.encode('RNRCARE1'), HEADER=36, MAX_META=8192;
+async function fileKey(passphrase,header) {
+  if(typeof passphrase!=='string' || passphrase.length<8 || passphrase.length>1024)
+    throw Error('Use a passphrase of 8–1024 characters.');
+  const material=await crypto.subtle.importKey('raw',encoder.encode(passphrase.normalize('NFC')),
+    'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({
+    name:'PBKDF2',salt:header.subarray(8,24),iterations:600000,hash:'SHA-256'
+  },material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+const params=header=>({name:'AES-GCM',iv:header.subarray(24),additionalData:header,tagLength:128});
+export async function exportCareer(id,passphrase) {
+  const saved=await readCareer(id);
+  if(!saved) throw Error('Career not found.');
+  const {log,id:omit,...meta}=saved;
+  const header=crypto.getRandomValues(new Uint8Array(HEADER));
+  header.set(magic);
+  const key=await fileKey(passphrase,header);
+  const json=encoder.encode(JSON.stringify(meta));
+  if(json.length>MAX_META) throw Error('Career metadata exceeds the supported size.');
+  const bytes=new Uint8Array(4+json.length+RECORD*log.length);
+  new DataView(bytes.buffer).setUint32(0,json.length,true);
+  bytes.set(json,4);
+  bytes.set(pack(log),4+json.length);
+  const encrypted=await crypto.subtle.encrypt(params(header),key,bytes);
+  return new Blob([header,encrypted],{type:'application/octet-stream'});
+}
+export async function importCareer(file,passphrase) {
+  if(!file || file.size<HEADER+20 || file.size>HEADER+20+MAX_META+RECORD*MAX_TICKS)
+    throw Error('Choose a valid .rnrcareer file.');
+  const data=new Uint8Array(await file.arrayBuffer());
+  if(magic.some((n,i)=>data[i]!==n)) throw Error('Unsupported career file version.');
+  const header=data.subarray(0,HEADER), key=await fileKey(passphrase,header);
+  let decrypted;
+  try {
+    decrypted=await crypto.subtle.decrypt(params(header),key,data.subarray(HEADER));
+  } catch { throw Error('Incorrect passphrase or damaged career file.'); }
+  const size=new DataView(decrypted).getUint32(0,true);
+  if(size>MAX_META || 4+size>decrypted.byteLength) throw Error('Invalid career metadata.');
+  let meta;
+  try {
+    meta=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(new Uint8Array(decrypted,4,size)));
+  } catch { throw Error('Invalid career metadata.'); }
+  // The caller checks build and rules compatibility before choosing to save.
+  return unpack({...meta,id:crypto.randomUUID()},new Uint8Array(decrypted,4+size));
+}

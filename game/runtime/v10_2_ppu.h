@@ -88,6 +88,9 @@ JSV10_2PpuResult js_v10_2_ppu_read(JSV10_2Ppu *p, uint16_t addr, const JSV10_2Pp
 JSV10_2PpuResult js_v10_2_ppu_write(JSV10_2Ppu *p, uint16_t addr, uint8_t value, const JSV10_2PpuAccess *a);
 uint16_t js_v10_2_ppu_vram_word_address(const JSV10_2Ppu *p);
 int js_v10_2_ppu_render_scanline(JSV10_2Ppu *p, unsigned raster_y, unsigned output_y);
+#ifdef __EMSCRIPTEN__
+void js_v10_2_ppu_skip_pixels(int skip);
+#endif
 int js_v10_2_ppu_render_frame(JSV10_2Ppu *p, JSV10_2PpuFrameInfo *info);
 int js_v10_2_ppu_read_frame_bgr555(const JSV10_2Ppu *p, uint32_t offset, void *out, size_t size);
 #ifdef __cplusplus

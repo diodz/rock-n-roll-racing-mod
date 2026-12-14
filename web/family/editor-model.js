@@ -1,0 +1,97 @@
+// Mirror scripts/assetlib/gameplay.py using the headerless, verified copy
+// returned by storage.js. Only the scalar settings travel with an invitation.
+import {fields, fromPreset, original, validateRules} from './rules.js';
+
+const stats = ['topSpeed','acceleration','tireGrip','cornering','jump'];
+const bonuses = ['topSpeed','acceleration','jump','cornering'];
+const driverRows = [0,1,2,3,4,5,6,0,1,2,3,4,5,1,4];
+const prices = {engine:0x9b96,tires:0x9bae,armor:0x9ba2,suspension:0x9bba};
+const equipment = ['bearClaw','plasma','slipsauce','missile','beam','scatterpack','nitro','jets'];
+const effects = [0x96711,0x96715,0x96719,0x9671d,0x96721,0x213a];
+const incompatible = () => Error('Import a compatible game copy to edit gameplay settings.');
+
+export function createEditorModel(gameBytes) {
+  if (!(gameBytes instanceof Uint8Array) || gameBytes.length !== 1048576) throw incompatible();
+  const planets = ['Chem VI','Drakonis','Bogmire','New Mojave','NHO','Inferno'];
+  const availability = Array.from({length:5}, () => []);
+  const values = {startingCash:20000, difficulty:0, 'prize.4':0};
+
+  // Both tables use packed decimal. Prices are little-endian, while
+  // prize payouts have their most significant 16-bit word first.
+  function money(offset, order = [3,2,1,0]) {
+    let amount = 0;
+    for (const i of order) {
+      const byte = gameBytes[offset + i], high = byte >> 4, low = byte & 15;
+      if (high > 9 || low > 9) throw incompatible();
+      amount = amount * 100 + high * 10 + low;
+    }
+    return amount;
+  }
+  for (let i=0; i<3; i++) values['prize.'+(i+1)] = money(0xfeb8 + 28*i, [1,0,3,2]);
+  planets.forEach((planet,i) => {
+    for (let slot=0; slot<3; slot++) {
+      const car = gameBytes[0x929c + i + 6*slot];
+      const price = money(0x92ae + 4*i + gameBytes[0x9294+slot]);
+      const key = 'car.'+car+'.price';
+      if (!availability[car] || (key in values && values[key] !== price)) throw incompatible();
+      if (!availability[car].includes(planet)) availability[car].push(planet);
+      values[key] = price;
+    }
+    values['points.solo.'+i] = 100*gameBytes[0xaf0c+i];
+    values['points.multi.'+i] = 100*gameBytes[0xaf12+i];
+  });
+  for (const [part,offset] of Object.entries(prices)) {
+    for (let level=1; level<=3; level++) values['price.'+part+'.'+level] = money(offset + 4*(level-1));
+  }
+  equipment.forEach((item,i) => {
+    const slot = gameBytes[0xaf18+i] + (i>=6 ? 6 : 0);
+    values['price.'+item] = money(0x9bc6 + 4*slot);
+  });
+  stats.forEach((stat,i) => {
+    for (let car=0; car<5; car++) values['car.'+car+'.'+stat] = gameBytes[0x966f8+5*i+car];
+  });
+  driverRows.forEach((row,i) => {
+    bonuses.forEach((stat,j) => { values['driver.'+i+'.'+stat] = gameBytes[0xabed+7*j+row]; });
+  });
+  [...stats,'health'].forEach((stat,i) => {
+    for (let n=0; n<=3; n++) values['upgrade.'+stat+'.'+n] = gameBytes[effects[i]+n];
+  });
+
+  const base = exportPreset(values).values;
+  const family = {...base, startingCash:50000, 'prize.1':15000, 'prize.2':10000,
+    'prize.3':7000, 'prize.4':4000, difficulty:1};
+  const bounds = Object.fromEntries(fields.map(([key,lo,hi,unit]) => [key,[lo*unit,hi*unit,unit]]));
+  return {original:base, presets:{Original:base,'Family night':family}, bounds, planets, availability};
+}
+
+function humanValues(settings) {
+  return Object.fromEntries(fields.map(([key,,,unit],i) => [key,settings[i]*unit]));
+}
+
+export function valuesFor(model, rules) {
+  const {settings} = validateRules(rules);
+  return settings ? humanValues(settings) : {...model.original};
+}
+
+export function toRules(model, values, baseRules=original()) {
+  const {settings} = fromPreset({version:1, values});
+  const unchanged = fields.every(([key]) => values[key] === model.original[key]);
+  return validateRules({...baseRules, settings:unchanged ? null : settings});
+}
+
+// Desktop v1 files only carry tuning values. Keep track-specific overrides,
+// room details and local preset names out of exported JSON.
+export function exportPreset(values) {
+  const {settings} = fromPreset({version:1, values});
+  return {version:1, values:humanValues(settings)};
+}
+
+export function presetName(name) {
+  if (typeof name !== 'string' || [...name.trim()].length > 40 ||
+      !/[\p{L}\p{N}]/u.test(name) || /[\p{C}\p{Z}]/u.test(name.replaceAll(' ','')))
+    throw Error('Use 1–40 printable characters and include a letter or number.');
+  const clean = name.trim();
+  if (['original','family night'].includes(clean.toLowerCase()) || Object.hasOwn(Object.prototype,clean))
+    throw Error('This preset name is reserved. Choose another name.');
+  return clean;
+}

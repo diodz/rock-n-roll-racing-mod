@@ -11,6 +11,19 @@ const W=256, WIDE=342, HEIGHT=224, HALF=HEIGHT/2;
 const bases=[0,6,0x60,0x66];
 const priorities=[2,4,7,10];
 const approach=(n,target,step)=>n+Math.max(-step,Math.min(step,target-n));
+const terrainRows=1024*8;
+
+// Expand each planar byte into the low bit of eight 4-bit pixels.
+// The second lookup table handles horizontal flips.
+const spread=new Uint32Array(256), reversed=new Uint32Array(256);
+for(let n=0;n<256;n++) for(let i=0;i<8;i++) {
+  spread[n]|=((n>>(7-i))&1)<<(4*i);
+  reversed[n]|=((n>>i)&1)<<(4*i);
+}
+function tileRow(bytes,k,table) {
+  return table[bytes[k]] | (table[bytes[k+1]]<<1) |
+    (table[bytes[k+16]]<<2) | (table[bytes[k+17]]<<3);
+}
 
 // Native sprite uploads in VRAM. The presentation atlas has three bands
 // (tiles-80, 82 and 68) stacked at rows 0, 64 and 96. Store source
@@ -27,30 +40,30 @@ function effectCell(addr) {
 }
 
 export function createRaceViews() {
+  const rows=new Int32Array(2*terrainRows);
   const palette=new Uint32Array(256);
   const depth=new Uint8Array(WIDE*HEIGHT);
   const offsets=Array(4).fill(null), splitOffsets=Array(4).fill(null);
   let output, ram, vram, height, width, scene, tiles, owners, effects, poses;
 
-  // Draw a single planar tile, clipping to the current viewport.
-  function blit(x,y,addr,pal,flipX,flipY,priority,hud=false,cell=0xffff,owner=0,effect=0xffff) {
+  // Sprites and the HUD share the packed row decoder with the terrain.
+  function blit(x,y,addr,pal,flipX,flipY,priority,hud=false,owner=0,effect=0xffff) {
     if(x>=width || y>=height || x<=-8 || y<=-8) return;
+    const table=flipX?reversed:spread;
     for(let j=Math.max(0,-y);j<8 && y+j<height;j++) {
       const k=addr+2*(flipY?7-j:j);
-      const a=vram[k], b=vram[k+1], c=hud?0:vram[k+16], d=hud?0:vram[k+17];
-      if(!(a|b|c|d)) continue;
+      const row=hud ? (table[vram[k]] | (table[vram[k+1]]<<1)) : tileRow(vram,k,table);
+      if(!row) continue;
       for(let i=Math.max(0,-x);i<8 && x+i<width;i++) {
         const at=(y+j)*width+x+i;
-        if(priority<depth[at]) continue;
-        const bit=flipX?i:7-i;
-        const pixel=((a>>bit)&1)|(((b>>bit)&1)<<1)|(((c>>bit)&1)<<2)|(((d>>bit)&1)<<3);
-        if(pixel) {
+        const pixel=(row>>>(4*i))&15;
+        if(pixel && priority>=depth[at]) {
           output[at]=palette[pal+pixel];
           depth[at]=priority;
           // Only the winning opaque source can be replaced by a pack.
           // The HUD clears all three identities on its opaque pixels.
           if(tiles) {
-            tiles[at]=cell;
+            tiles[at]=0xffff;
             owners[at]=owner;
             effects[at]=effect===65535 ? 65535 :
               effect | (flipX?0x4000+7-i:i) | (flipY?0x8000+((7-j)<<7):j<<7);
@@ -60,18 +73,49 @@ export function createRaceViews() {
     }
   }
 
-  function terrain(base,priority,left,top) {
+  // Both terrain layers share the same scroll. Read their cells together
+  // and write each winning pixel once. The sprite/HUD pass comes later.
+  function terrain(left,top) {
     for(let y=-(top&7),row=top>>3;y<height;y+=8,row++) {
       // Outside the 192 × 57 metatile map, $80:E7E1 and $80:E998
       // alternate two pairs of four-tile rows, even at negative Y.
       const edge=4+(row&3)*2;
+      const first=Math.max(0,-y), last=Math.min(8,height-y);
       for(let x=-(left&7),col=left>>3;x<width;x+=8,col++) {
-        const ref=col<0 || col>=384 || row<0 || row>=114
-          ? edge
-          : word(ram,base+row*192+(col>>2)*2);
-        const cell=word(ram,0x189c0+word(ram,0x15dc0+ref)+(col&3)*2);
-        blit(x,y,0x8000+(cell&1023)*32,((cell>>10)&7)*16,
-          cell&0x4000,cell&0x8000,priority+(cell&0x2000?3:0),false,cell);
+        const outside=col<0 || col>=384 || row<0 || row>=114;
+        const p=row*192+(col>>2)*2;
+        const base=0x189c0+(col&3)*2;
+        const bgRef=outside?edge:word(ram,0x10000+p), fgRef=outside?edge:word(ram,0x3500+p);
+        const bg=word(ram,base+word(ram,0x15dc0+bgRef)), fg=word(ram,base+word(ram,0x15dc0+fgRef));
+        // A priority background beats an ordinary foreground cell.
+        const bgDepth=bg&0x2000?8:5, fgDepth=fg&0x2000?9:6;
+        const front=bgDepth>fgDepth ? bg : fg, back=bgDepth>fgDepth ? fg : bg;
+        const frontDepth=Math.max(bgDepth,fgDepth), backDepth=Math.min(bgDepth,fgDepth);
+        const frontRow=(front&1023)*8+(front&0x4000?terrainRows:0);
+        const backRow=(back&1023)*8+(back&0x4000?terrainRows:0);
+        const frontPal=((front>>10)&7)*16, backPal=((back>>10)&7)*16;
+        const start=Math.max(0,-x), end=Math.min(8,width-x);
+        for(let j=first;j<last;j++) {
+          let a=rows[frontRow+(front&0x8000?7-j:j)], b=rows[backRow+(back&0x8000?7-j:j)];
+          a >>>= 4*start;
+          b >>>= 4*start;
+          let pos=(y+j)*width+x+start;
+          for(let i=start;i<end;i++,pos++,a >>>= 4,b >>>= 4) {
+            if(a&15) {
+              output[pos]=palette[frontPal+(a&15)];
+              depth[pos]=frontDepth;
+              if(tiles) tiles[pos]=front;
+            } else if(b&15) {
+              output[pos]=palette[backPal+(b&15)];
+              depth[pos]=backDepth;
+              if(tiles) tiles[pos]=back;
+            } else {
+              output[pos]=palette[0];
+              depth[pos]=0;
+              if(tiles) tiles[pos]=0xffff;
+            }
+          }
+        }
       }
     }
   }
@@ -87,7 +131,7 @@ export function createRaceViews() {
       const n=((tile+2*j)&240)|((tile+(i>>3))&15);
       const addr=base+n*32;
       blit(x+(flipX?size-8-i:i),y+(flipY?size-8-j:j),addr,pal,flipX,flipY,priority,
-        false,0xffff,owner,fx && effects ? effectCell(addr) : 65535);
+        false,owner,fx && effects ? effectCell(addr) : 65535);
     }
   }
   function vehicle(car,x,y) {
@@ -111,7 +155,7 @@ export function createRaceViews() {
     sprite(x+(flip?0:32),y+16,16,tile+36,attr,car+1);
     for(let i=0;i<3;i++) sprite(x+(flip?2-i:i)*16,y+32,16,tile+64+2*i,attr,car+1);
   }
-  function camera(car,look,seats,target,w=W,metadata,maxHp) {
+  function camera(car,look,seats,target,w=W,metadata,maxHp,pickup) {
     output=target;
     width=w;
     height=output.length/width;
@@ -119,10 +163,7 @@ export function createRaceViews() {
     tiles=scene?.tiles;
     owners=scene?.owners;
     effects=scene?.effects;
-    if(tiles) {
-      tiles.fill(0xffff);
-      effects.fill(0xffff);
-    }
+    if(tiles) effects.fill(0xffff);
     const cx=fixed(ram,0xdc+3*car),cy=fixed(ram,0xee+3*car);
     // $80:C662 uses twice the vertical lead in solo mode, centered at
     // 100 instead of 44. $0C56 increments once per vehicle update. Use
@@ -138,12 +179,9 @@ export function createRaceViews() {
     const originX=prev?approach(prev.x,tx,step):tx, y=prev?approach(prev.y,ty,step):ty;
     history[car]={x:originX,y,tick};
     const x=originX+(width-W)/2;
-    depth.fill(0,0,output.length);
-    output.fill(palette[0]);
     const left=Math.floor(2*cx)+456-x,top=Math.floor(cy)+324-y+1;
     if(scene) Object.assign(scene,{car,left,top,width,height,x,y,planet:ram[0x299],track:ram[0x13bf],cars:[],sprites:[]});
-    terrain(0x10000,5,left,top);
-    terrain(0x3500,6,left,top);
+    terrain(left,top);
     // The game sorts cars into four groups of six OAM entries each.
     for(let slot=18;slot>=0;slot-=6) for(let i=0;i<4;i++) {
       if(ram[0xb3f+i]!==slot) continue;
@@ -160,9 +198,20 @@ export function createRaceViews() {
         scene.sprites.push({slot:k/2,x:sx,y:sy,size,tile,attr});
       sprite(sx,sy,size,tile,attr,0,true);
     }
-    drawRaceHud(ram,vram,car,hudTile,sprite,seats,x,y,full,width,scene,maxHp);
+    drawRaceHud(ram,vram,car,hudTile,sprite,seats,x,y,full,width,scene,maxHp,pickup);
   }
   function prepare(memory,video,colors) {
+    // Decode repeated terrain tiles once per view. Read from live VRAM to
+    // include animated tiles and replacements even on a paused redraw.
+    for(let tile=0;tile<1024;tile++) {
+      for(let y=0;y<8;y++) {
+        const k=0x8000+32*tile+2*y, row=8*tile+y;
+        const bits=tileRow(video,k,spread);
+        if(rows[row]===bits) continue;
+        rows[row]=bits;
+        rows[row+terrainRows]=tileRow(video,k,reversed);
+      }
+    }
     ram=memory;
     vram=video;
     for(let i=0;i<256;i++) {
@@ -184,7 +233,7 @@ export function createRaceViews() {
         options.view.owners=new Uint8Array(frame.length);
         options.view.effects=new Uint16Array(frame.length);
       }
-      camera(car,look,options?.count??4,frame,w,options?.view,options?.maxHp);
+      camera(car,look,options?.count??4,frame,w,options?.view,options?.maxHp,options?.pickup);
       return frame.buffer;
     },
     render(memory,video,colors,look3,look4,seats) {

@@ -1,0 +1,26 @@
+name = "rnr-family-play"
+main = "family.mjs"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
+
+[assets]
+directory = "../../.local/family-public"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
+
+[vars]
+FAMILY_STUN_URLS = "stun:stun.cloudflare.com:3478"
+
+[[r2_buckets]]
+binding = "FAMILY_BUILD"
+bucket_name = "rnr-family-private-build"
+
+[[durable_objects.bindings]]
+name = "FAMILY"
+class_name = "Family"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Family"]

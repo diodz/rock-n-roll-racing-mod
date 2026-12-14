@@ -599,6 +599,44 @@ static int test_profiles(void) {
     return 0;
 }
 
+static int test_pickup_notices(void) {
+    RnrMods mods = {0};
+    JSCPU *cpu = &machine.cpu;
+    uint8_t *r = machine.wram;
+    memset(&machine, 0, sizeof(machine));
+    cpu->pbr = 0x80;
+    cpu->pc = 0xe285;
+    r[0xbff] = r[0x328] = 1;
+    cpu->a = 0x23f9; /* Hazard */
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.pickup[0].ticks);
+    cpu->a = 0x23fd; /* Right half of refill */
+    machine.scheduler.nmi_pending = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.pickup[0].ticks);
+    machine.scheduler.nmi_pending = 0;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.pickup[0].tile == 0x3fc && mods.pickup[0].ticks == 60);
+    CHECK(cpu->a == 0x23fd && !cpu->p && !r[0x13c2]);
+    r[0xbd0] = 3;
+    cpu->a = 0x23fe;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.pickup[3].ticks);
+    r[0xbff] = 2;
+    mods.seats = mods.driving = 4;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.pickup[3].tile == 0x3fe && mods.pickup[3].ticks == 60);
+    CHECK(rnr_mods_set_drivers(&mods, 3, 0, 0));
+    CHECK(!mods.pickup[3].ticks && mods.pickup[0].ticks == 60);
+    cpu->pbr = 0x81;
+    cpu->pc = 0xde00;
+    for (unsigned i = 0; i < 59; ++i) rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.pickup[0].ticks == 1);
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.pickup[0].ticks && !mods.pickup[3].ticks);
+    return 0;
+}
+
 static int test_drivers(void) {
     static const uint16_t excluded[] = {0x255, 0x31c, 0xf0e, 0x33b, 0xe25, 0xe26};
     static const uint16_t human[] = {0xaf63, 0xaf73, 0x9083, 0xb3bb, 0xb501};
@@ -803,5 +841,6 @@ int main(void) {
     CHECK(test_hero_card() == 0);
     CHECK(test_asset_pack() == 0);
     CHECK(test_gameplay() == 0);
+    CHECK(test_pickup_notices() == 0);
     return test_qualification();
 }

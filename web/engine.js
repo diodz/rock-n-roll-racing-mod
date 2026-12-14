@@ -1,4 +1,3 @@
-import createRacer from './build/rnr.js';
 import {createRaceViews} from './race-views.js';
 import {newCareer,beginRound,resizeRound,completeRound,navigate,pack,readGameplay,fourthPrize} from './career.js';
 import {chooseCount,countScreen,menuMemory,creditMenus,finishTurn} from './new-game.js';
@@ -8,6 +7,19 @@ import {decodeShowroom,createMenuScenes} from './showroom.js';
 const rate = 39375000 / 655171;
 const period = 1000 / rate;
 let m, title, running = false, timer, next = 0, outstanding = 0;
+// A chain of short browser timers is clamped to at least 4 ms. A race
+// with several cameras often has less than that left in a 16.64 ms tick.
+// Deliver the next update as a fresh task so controls and pause can still
+// run between steps, even when the frame is already due.
+const clock=new MessageChannel();
+let generation=0;
+clock.port1.onmessage=({data})=>{if(data===generation) step();};
+clock.port1.unref?.();
+function schedule(delay) {
+  const id=generation;
+  if(delay<1) clock.port2.postMessage(id);
+  else timer=setTimeout(()=>clock.port2.postMessage(id),delay);
+}
 const held = new Uint16Array(4), tapped = new Uint16Array(4);
 const disarmed = new Uint8Array(4);
 let speed = 100, circuit = 0, seats=2;
@@ -15,6 +27,9 @@ const views=createRaceViews();
 let graphics={wide:false,hd:false}, menuScene, armor;
 let gameplay, career=newCareer(), events=[], individual=false;
 let choice=0, locked=false;
+// A family worker shares the native menu and career implementation with
+// offline play. Network ticks are driven entirely by its input timeline.
+let familyMode=false, localMask=15, stamp=0, quiet=false;
 let setup=false, confirmFrames=0, awaitingNeutral=0;
 const confirmButtons=0xd0c0; // B, Y, Start, A or X, as in the native count menu.
 const counters=()=>[0,1,2,3,4,5].map(i=>m._rnr_event(i)>>>0);
@@ -47,7 +62,7 @@ function bootToTitle() {
 function sync() {
   for(const [i,d] of career.drivers.entries()) check(m._rnr_profile(i+2,d.hero,d.model,pack(d)));
   check(m._rnr_points(...career.drivers.map(d=>d.points)));
-  postMessage({type:'career',career});
+  if(!familyMode) postMessage({type:'career',career});
 }
 function track(turn) {
   const now=counters(), r=ram(), u=menuMemory(m);
@@ -126,12 +141,14 @@ function paint(audio, force=false) {
       const colors=new Uint16Array(m.HEAPU8.buffer,m._rnr_colors(),256);
       const poses=enhanced && m._rnr_render_pose ? [0,1,2,3].map(i=>m._rnr_render_pose(i)) : null;
       if(enhanced) metadata=[];
-      cameras=Array.from({length:count},(_,i)=>{
+      cameras=Array.from({length:count},(_,i)=>i).filter(i=>localMask & (1<<i)).map(i=>{
         const look=m._rnr_look_ahead(i);
-        if(!enhanced) return views.driver(memory,video,colors,look,i);
+        // Events 6–9 report the active pickup tile for each driver's camera.
+        const pickup=m._rnr_event(6+i);
+        if(!enhanced) return views.driver(memory,video,colors,look,i,{count,pickup});
         const view={};
         const maxHp=armor[memory[0xdfe+i]];
-        const pixels=views.driver(memory,video,colors,look,i,{...graphics,count,view,maxHp,poses});
+        const pixels=views.driver(memory,video,colors,look,i,{...graphics,count,view,maxHp,poses,pickup});
         metadata.push(view);
         if(view.tiles) extras.push(view.tiles.buffer,view.owners.buffer,view.effects.buffer);
         return pixels;
@@ -158,7 +175,7 @@ function paint(audio, force=false) {
     outstanding++;
   }
   const prize=pixels && gameplay?.prizes[3] ? fourthPrize(ram(),seats,gameplay) : undefined;
-  postMessage({type:'frame',pixels,cameras,audio,frame:m._rnr_frame(),prize,
+  postMessage({type:'frame',pixels,cameras,audio,frame:m._rnr_frame(),prize,tick:stamp,
     wide:!!cameras && graphics.wide,views:metadata,scene},
     [pixels,...(cameras||[]),...extras,audio].filter(Boolean));
 }
@@ -170,6 +187,7 @@ function release() {
 }
 function stop() {
   running=false;
+  generation++;
   clearTimeout(timer);
   release();
 }
@@ -187,9 +205,7 @@ function problem(e) {
   stop();
   postMessage({type:'error',message:e.message || String(e)});
 }
-function step() {
-  if (!running) return;
-  try {
+function simulate(replay=false) {
     if(career.champion!==undefined) return;
     // Keep pre-grid shops for legacy saves and drivers added after setup.
     if(career.menus) {
@@ -197,9 +213,7 @@ function step() {
       for(let i=2;i<seats;i++) if(navigate(career,i-2,tapped[i])) changed=true;
       tapped.fill(0);
       if(changed) sync();
-      next=performance.now()+period;
-      timer=setTimeout(step,period);
-      return;
+      return 0;
     }
     career.preGrid=false;
     const r=ram(), turn=menuMemory(m)[1];
@@ -220,7 +234,7 @@ function step() {
           seats=choice;
           setup=true;
           stop();
-          postMessage({type:'setup',seats});
+          if(!quiet) postMessage({type:'setup',seats});
           return;
         }
       } else a&=~0xf00;
@@ -233,27 +247,37 @@ function step() {
       b=held[turn]|tapped[turn];
     }
     if(seats>2) check(m._rnr_drivers(seats,held[2]|tapped[2],held[3]|tapped[3]));
-    check(m._rnr_step(a,b));
+    check(replay?m._rnr_step_replay(a,b):m._rnr_step(a,b));
     if(!choice && countScreen(r)) choice=(seats>2 || locked)?seats:1;
     if(choice && !countScreen(r)) {
       if(r[0xbff] && !locked && seats!==Math.max(choice,2)) {
         seats=Math.max(choice,2);
         check(m._rnr_drivers(seats,0,0));
-        postMessage({type:'count',seats});
+        if(!quiet) postMessage({type:'count',seats});
       }
-      if(r[0xbff]===1) postMessage({type:'solo'});
+      if(r[0xbff]===1 && !quiet) postMessage({type:'solo'});
       choice=0;
       confirmFrames=0;
     }
     track(turn);
     tapped.fill(0);
-    const count=m._rnr_read_audio();
-    const offset=m._rnr_pcm()/2;
-    paint(m.HEAP16.slice(offset,offset+count*2).buffer,career.champion!==undefined);
+    return m._rnr_read_audio();
+}
+function samples(count) {
+  const offset=m._rnr_pcm()/2;
+  return m.HEAP16.slice(offset,offset+count*2).buffer;
+}
+function step() {
+  if (!running) return;
+  try {
+    const count=simulate();
+    if(count===undefined) return;
+    if(count) paint(samples(count),career.champion!==undefined);
+    else next=performance.now();
     next+=period;
     const now=performance.now();
     if (now-next > period*2) next=now;
-    timer=setTimeout(step, Math.max(0,next-now));
+    schedule(next-now);
   } catch (e) { problem(e); }
 }
 function play() {
@@ -262,13 +286,14 @@ function play() {
   next=performance.now();
   step();
 }
-self.onmessage = async ({data}) => {
+async function offlineMessage({data}) {
   try {
     switch(data.type) {
       case 'load': {
         stop();
         resetSelection();
         if(!data.wasm?.byteLength) throw Error('Missing private WebAssembly build.');
+        const {default:createRacer}=await import('./build/rnr.js');
         m=await createRacer({wasmBinary:new Uint8Array(data.wasm)});
         const base=m._rnr_boot();
         check(base);
@@ -405,3 +430,111 @@ self.onmessage = async ({data}) => {
     }
   } catch (e) { problem(e); }
 };
+if(typeof self!=='undefined') self.onmessage=offlineMessage;
+
+// Each online device runs one worker. Only trusted slots allocated by this
+// worker may restore native state. Remote messages supply controller bits.
+export function familyEngine(module,base,config) {
+  m=module;
+  familyMode=quiet=true;
+  graphics={wide:true,hd:true};
+  const rom=m.HEAPU8.subarray(base,base+0x100000);
+  gameplay=readGameplay(m,rom);
+  menuScene=createMenuScenes(decodeShowroom(rom,()=>null),rom);
+  const settings=m._rnr_gameplay();
+  armor=settings?m.HEAPU8.slice(settings+148,settings+152):rom.slice(0x213a,0x213e);
+  speed=config.speed; circuit=config.circuit;
+  check(m._rnr_mods(circuit,speed));
+  seats=2; locked=false; individual=true;
+  outstanding=0; views.reset(); release(); resetSelection();
+  career=newCareer(gameplay); events=counters(); sync();
+  const size=m._rnr_state_size(), slots=20;
+  const pool=m._malloc(size*slots);
+  if(!pool) throw Error('Insufficient memory for multiplayer. Close other tabs and retry.');
+  const checkpoints=new Array(slots);
+  function state() {
+    return {career,events,choice,seats,setup,locked,confirmFrames,awaitingNeutral,disarmed};
+  }
+  function save(i) {
+    check(m._rnr_state_write(pool+size*i,size));
+    checkpoints[i]=structuredClone(state());
+  }
+  function restore(i) {
+    const c=structuredClone(checkpoints[i]);
+    check(m._rnr_state_read(pool+size*i,size));
+    ({career,events,choice,seats,setup,locked,confirmFrames,awaitingNeutral}=c);
+    disarmed.set(c.disarmed);
+    held.fill(0); tapped.fill(0); views.reset();
+  }
+  function hash() {
+    let h=m._rnr_state_hash();
+    const s=JSON.stringify(state());
+    for(let i=0;i<s.length;i++) h=Math.imul(h^s.charCodeAt(i),16777619);
+    return h>>>0;
+  }
+  function advance(buttons,presses,replay,tick,mute=false) {
+    held.set(buttons); tapped.set(presses); stamp=tick;
+    const n=simulate(replay);
+    if(mute || !n) return;
+    const pcm=samples(n);
+    if(replay) postMessage({type:'replace',tick,audio:pcm},[pcm]);
+    else paint(pcm,career.champion!==undefined);
+  }
+  return {
+    save,restore,hash,advance,
+    // Local-only, authenticated resume data for the worker. Slot zero may
+    // be reused during alignment while the correction ring is idle.
+    localSize:size,
+    localCopy(i){
+      if(i!==18 && i!==19)throw Error('Only agreed boundaries can be cached.');
+      const c=checkpoints[i];
+      return {core:m.HEAPU8.slice(pool+size*i,pool+size*(i+1)),
+        state:{...c,disarmed:Array.from(c.disarmed)}};
+    },
+    localRestore(core,c){
+      if(!(core instanceof Uint8Array) || core.length!==size ||
+         !Array.isArray(c.disarmed) || c.disarmed.length!==4 ||
+         !Array.isArray(c.events) || c.events.length!==6 ||
+         !Array.isArray(c.career?.drivers) || c.career.drivers.length!==2)
+        throw Error('Invalid device checkpoint.');
+      // Alignment runs with the timeline stopped. Slot 0 is overwritten by
+      // the first speculative tick that uses it after this new epoch starts.
+      m.HEAPU8.set(core,pool);
+      checkpoints[0]=c;
+      restore(0);
+    },
+    show:()=>paint(new ArrayBuffer(0),true),
+    ack:()=>{outstanding=Math.max(0,outstanding-1);},
+    display:(mask,hd)=>{localMask=mask||1; graphics.hd=hd;},
+    racing:()=>!!m._rnr_render_count(),
+    // Commit only after a subsequent all-peer hash. No display or audio
+    // fields are needed to detect a post-shop or post-race boundary.
+    milestone(){
+      const r=ram();
+      return [events[0],events[1],events[4],events[5],menuMemory(m)[3],
+        +!!career.results, ...r.subarray(0xe06,0xe0e)].join('/');
+    },
+    get status(){
+      const r=ram(), u=menuMemory(m);
+      return {choice,setup,seats,turn:u[1]||r[0x33c],mode:r[0x355],phase:u[2],results:!!career.results,
+        champion:career.champion,round:career.round,driving:!!m._rnr_render_count()};
+    },
+    // All peers start at the same count screen, regardless of how long the
+    // creator spent in the title menus. The original confirm sequence follows.
+    select(n){
+      if(!countScreen(ram()) || !(n>=2&&n<=4)) throw Error('Cannot enter player setup.');
+      check(m._rnr_drivers(n,0,0));
+      seats=choice=n; setup=false; locked=true;
+      release(); confirmFrames=3;
+    },
+    bootTitle(){
+      for(let i=0;i<1044;i++) {
+        check((i===1043?m._rnr_step:m._rnr_step_replay)(0,0));
+        m._rnr_read_audio();
+      }
+      save(16);
+    },
+    countScreen:()=>countScreen(ram()),
+    dispose:()=>m._free(pool)
+  };
+}

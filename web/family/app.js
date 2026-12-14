@@ -1,0 +1,648 @@
+import {FamilyNet} from './net.js';
+import {Session,manifest,verify} from './session.js';
+import {Diagnostics} from './diagnostics.js';
+import {readGame,importGame,removeGame,persistentStorage,careers,saveCareer,readCareer,
+        deleteCareer,exportCareer,importCareer} from './storage.js';
+import {fromPreset,validateRules,describe,details} from './rules.js';
+import {readApplied,setApplied} from './editor-presets.js';
+import {openEditor} from './editor.js';
+import * as input from '../input.js';
+import {presenter,preferences} from '../display.js';
+import {remaster} from '../remaster.js';
+
+const $=id=>document.getElementById(id);
+const make=(tag,text,cls)=>{
+  const el=document.createElement(tag);
+  if(text!=null)el.textContent=text;
+  if(cls)el.className=cls;
+  return el;
+};
+const show=(id,visible)=>{$(id).hidden=!visible;};
+const panel=$('panel'), body=$('body'), stage=$('stage');
+let editor;
+const info=message=>{$('note').textContent=message;};
+const status=message=>{$('line').textContent=message;};
+let alertTimer;
+function error(e){
+  const msg=e.message||String(e);
+  if(panel.open)info(msg);
+  else {
+    clearTimeout(alertTimer);$('alert').textContent=msg;show('alert',true);
+    alertTimer=setTimeout(()=>show('alert',false),10000);
+  }
+}
+const safe=fn=>(...args)=>Promise.resolve().then(()=>fn(...args)).catch(error);
+const button=(text,action,cls)=>{
+  const b=make('button',text,cls);b.onclick=safe(action);return b;
+};
+function dialog(name){
+  $('heading').textContent=name;body.replaceChildren();info('');
+  if(!panel.open)panel.showModal();
+  clearInput();
+}
+$('close').onclick=()=>{if(!editor || editor.canClose())panel.close();};
+panel.oncancel=e=>{if(editor && !editor.canClose())e.preventDefault();};
+panel.onclose=()=>{
+  if(editor){editor.dispose();editor=null;}
+  clearInput();$('close').hidden=false;
+};
+function label(name,field){
+  const l=make('label',name);l.append(field);return l;
+}
+function select(name,values,value,change){
+  const el=make('select');
+  for(const [id,title] of values)el.add(new Option(title,id));
+  el.value=value;el.onchange=()=>change(el.value);
+  return label(name,el);
+}
+function summary(target,r){
+  target.replaceChildren(...describe(r).map(line=>make('div',line)));
+  if(r.settings){
+    const more=make('details');
+    more.append(make('summary','All gameplay values'),make('pre',details(r)));target.append(more);
+  }
+}
+function seats(mask){return [0,1,2,3].filter(i=>mask&(1<<i));}
+const seatList=mask=>seats(mask).map(i=>'P'+(i+1)).join(' + ')||'Spectator';
+const query=new URLSearchParams(location.search);
+let worker,loaded=false,local=false,gameBytes,pending,initial=true,creator,loading=false,leaving=false;
+let hostRules=readApplied(),rules=hostRules,prefs=preferences(JSON.parse(localStorage.getItem('family-graphics')||'null')||
+  {mode:'remastered',wide:true,performance:'auto'});
+const hd=()=>prefs.mode==='remastered';
+const post=(type,fields={})=>worker?.postMessage({type,...fields});
+const net=new FamilyNet({relayOnly:query.get('relay')==='1',onEvent:event=>safe(onEvent)(event),
+  onData:(id,bytes,reliable)=>{
+    try{
+      const d=JSON.parse(decoder.decode(bytes));
+      if(!net.room || d?.room!==net.room.id || d.version!==net.room.epoch)return;
+      if(d.type==='diagnostics')return diagnostics.network(d.body,id);
+      if(d.type==='input')diagnostics.packet(id,d);
+      session.receive(id,bytes,reliable);
+    }catch(e){error(e);}
+  }
+});
+const decoder=new TextDecoder();
+const session=new Session(net,{post,render:roomView,error,persist:safe(persist),hd});
+const stats=make('div');stats.id='stats';
+const diagnostics=new Diagnostics(stats,net,d=>{
+  if(net.room && session.phase==='playing')session.send({type:'diagnostics',body:d});
+});
+const screens=Array.from($('screens').children);
+const screens2d=screens.map(s=>s.getContext('2d',{alpha:false}));
+const plugin=remaster({get:()=>null,entry:()=>null,count:0});
+const filters=screens.map(s=>presenter(s,{plugin,onFailure:()=>status('Original picture · GPU unavailable')}));
+let audio,ctx,gain,muted=false,autoTouch=null,controller=false;
+let shown=0,measureStart=0,slow=0,fast=0,limited=0;
+function unlock(){
+  if(ctx){if(ctx.state==='suspended')ctx.resume().catch(()=>{});return;}
+  if(!window.AudioContext)return;
+  ctx=new AudioContext({latencyHint:'interactive'});
+  gain=ctx.createGain();gain.gain.value=muted?0:1;gain.connect(ctx.destination);
+  ctx.audioWorklet.addModule('/audio.js').then(()=>{
+    audio=new AudioWorkletNode(ctx,'race-audio',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2]});
+    audio.port.onmessage=e=>{if(e.data==='underrun')diagnostics.underrun();};
+    audio.connect(gain);
+  }).catch(()=>error('Audio unavailable in this browser.'));
+}
+for(const name of ['pointerdown','keydown'])addEventListener(name,unlock,true);
+function audioFrame(d){
+  if(!audio||!d.audio?.byteLength||ctx.state!=='running')return;
+  if(net.room)audio.port.postMessage({audio:d.audio,tick:d.tick,replace:d.type==='replace'},[d.audio]);
+  else audio.port.postMessage(d.audio,[d.audio]);
+}
+function paint(d){
+  const count=d.cameras?.length||1,w=d.wide?342:256;
+  const grid=$('screens');
+  const changed=grid.dataset.count!==String(count)||grid.classList.contains('wide')!==!!d.wide;
+  if(changed){grid.dataset.count=String(count);grid.classList.toggle('wide',!!d.wide);}
+  const order=seats(session.me?.mask||1);
+  screens.forEach((s,i)=>{
+    if(i>=count){if(!s.hidden){s.hidden=true;filters[i].hide();}return;}
+    s.hidden=false;
+    if(s.width!==w)s.width=w;
+    const c=screens2d[i];
+    c.putImageData(new ImageData(new Uint8ClampedArray(d.cameras?.[i]||d.pixels),w,224),0,0);
+    if(d.prize){
+      c.fillStyle='#0a1226';c.fillRect(60,210,136,14);c.fillStyle='#ffda65';c.font='700 11px Barlow';
+      c.textAlign='center';c.fillText(d.prize,128,221,132);
+    }
+    if(changed){
+      s.setAttribute('aria-label',d.cameras?'Player '+((order[i]??i)+1):'Game');
+      filters[i].position();
+    }
+    const quality=limited>=2?{...prefs,mode:'original'}:
+      limited?{...prefs,performance:'speed',effects:'off',reducedMotion:true}:prefs;
+    filters[i].paint(quality,
+      {view:d.views?.[i],scene:d.scene,frame:d.frame});
+  });
+  diagnostics.frame(d.tick,!!d.cameras);
+  if(d.cameras && prefs.performance==='auto'){
+    const now=performance.now();
+    if(!measureStart)measureStart=now;
+    if(++shown && now-measureStart>=1000){
+      const rate=shown*1000/(now-measureStart);
+      slow=rate<55?slow+1:0;fast=rate>=58?fast+1:0;
+      if(slow>=2){limited=Math.min(2,limited+1);slow=0;}
+      if(fast>=30){limited=Math.max(0,limited-1);fast=0;}
+      shown=0;measureStart=now;
+    }
+  }else{measureStart=shown=0;}
+}
+let touch=0,previous=[],lastMask=0,lastPad=0;
+function clearInput(){
+  input.clear();touch=0;previous=[];lastPad=0;
+  document.querySelectorAll('#touch .held').forEach(b=>b.classList.remove('held'));
+  post('input',{masks:[0,0,0,0]});
+}
+function setTouch(){
+  const active=local||session.phase==='playing';
+  show('touch',active && !!lastMask && (autoTouch??(matchMedia('(pointer: coarse)').matches&&!controller)));
+  $('touchToggle').setAttribute('aria-pressed',String(!$('touch').hidden));
+}
+function route(mask){
+  lastMask=mask;clearInput();
+  const n=seats(mask).length;
+  input.configureSeats(Math.max(n,2),n===1?[2]:[]);
+  setTouch();
+}
+function sample(){
+  if(!loaded || panel.open)return;
+  if(!local && session.phase!=='playing')return;
+  const indexes=seats(lastMask);
+  const connected=indexes.length===1?input.pollGuest().connected:!!input.poll();
+  if(controller!==connected){controller=connected;touch=0;autoTouch=null;setTouch();}
+  const masks=[0,0,0,0];
+  indexes.forEach((seat,i)=>masks[seat]=input.player(i)|(i===0?touch:0));
+  if(masks.some((v,i)=>v!==previous[i])){
+    diagnostics.input(masks);previous=masks;
+    post('input',{masks,time:performance.now()});
+  }
+}
+function draw(){
+  if(pending){paint(pending);pending=null;post('ack');}
+  if(!panel.open && !$('lobby').hidden && session.leader){
+    const pad=input.menuPad(0), edge=pad&~lastPad;lastPad=pad;
+    if(edge&4096 && !$('start').disabled)$('start').click();
+  }
+  sample();
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+function key(e){
+  if(panel.open||/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName))return;
+  if(e.type==='keydown' && e.code==='Escape' && !e.repeat && net.room){
+    if(session.phase==='playing')session.pause();
+    else if(!$('start').disabled)$('start').click();
+    return;
+  }
+  if(!$('lobby').hidden && e.code==='KeyG' && e.type==='keydown'){if(!$('start').disabled)$('start').click();return;}
+  if((local||session.phase==='playing') && input.key(e)){e.preventDefault();sample();}
+}
+addEventListener('keydown',key);addEventListener('keyup',key);
+addEventListener('blur',clearInput);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){clearInput();if(net.room?.started)session.pause('Game paused while a player is away.');}
+  else session.poll();
+});
+for(const b of document.querySelectorAll('[data-bit]')){
+  const bit=Number(b.dataset.bit);
+  b.onpointerdown=e=>{
+    e.preventDefault();b.setPointerCapture(e.pointerId);b.classList.add('held');touch|=bit;sample();
+  };
+  b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>{touch&=~bit;b.classList.remove('held');sample();};
+  b.oncontextmenu=e=>e.preventDefault();
+}
+$('touchToggle').onclick=()=>{autoTouch=$('touch').hidden;touch=0;setTouch();};
+$('sound').onclick=()=>{
+  muted=!muted;if(gain)gain.gain.value=muted?0:1;
+  $('sound').textContent=muted?'Sound off':'Sound on';
+};
+$('full').onclick=async()=>{
+  if(stage.requestFullscreen){
+    try{await stage.requestFullscreen();}catch{stage.classList.add('expanded');}
+  }else stage.classList.add('expanded');
+  show('unfull',true);
+};
+$('unfull').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();stage.classList.remove('expanded');show('unfull',false);};
+document.addEventListener('fullscreenchange',()=>show('unfull',!!document.fullscreenElement));
+
+const canEdit=()=>net.device?.approved && !net.room && !net.preview && !!gameBytes && loaded && local;
+function controls(){
+  const active=local||session.phase==='playing',owner=net.device?.approved;
+  show('rules',canEdit());
+  if(editor && !canEdit() && panel.open)panel.close();
+  show('careers',owner && !net.room && !net.preview);
+  show('devices',net.device?.admin);
+  show('network',!!net.room);
+  for(const key of ['sound','full','touchToggle'])show(key,loaded && active);
+  show('pause',session.phase==='playing');
+  document.body.classList.toggle('playing',active);
+  setTouch();
+}
+function welcome(title,message,action){
+  show('welcome',true);show('lobby',false);
+  $('title').textContent=title;$('message').textContent=message||'';
+  for(const key of ['join','select','retry','progress'])show(key,key===action);
+  show('leaveSetup',action==='retry' && !!net.room);
+  show('preview',!!net.preview);
+  if(net.preview)summary($('preview'),net.preview.rules.rules);
+  status(title);controls();
+}
+async function enter(){
+  if(initial||loading)return;
+  controls();
+  if(!net.device?.approved && !net.room && !net.preview){
+    welcome('Invitation required','Open a private race invitation, or ask a family host to approve this device.');return;
+  }
+  if(net.preview)rules=await verify(net.preview.rules);
+  if(net.room)rules=await verify(net.room.rules);
+  gameBytes??=await readGame();
+  if(!gameBytes){
+    welcome('Set up this device','Choose your USA SNES game file. It stays in this browser and loads automatically next time.','select');
+    return;
+  }
+  if(net.preview){
+    welcome('Join '+net.preview.leader+'’s race',seatList(net.preview.mask)+' · '+net.preview.seats+' drivers. Check the rules before joining.','join');
+    return;
+  }
+  if(!loaded)launch();
+  else if(net.room)roomView();
+}
+function launch(){
+  currentRules=structuredClone(rules);
+  worker?.terminate();pending=null;session.loaded=null;loading=true;local=loaded=false;
+  welcome('Preparing the game','Checking this browser and game version…','progress');
+  $('progress').value=0;
+  const w=worker=new Worker('/family/worker.js',{type:'module'});
+  w.onmessage=e=>{if(w===worker)safe(onWorker)(e.data);};
+  w.onerror=e=>{if(w===worker)failure(e.message||'Cannot start the game engine. Check your invitation and reload.');};
+  w.postMessage({type:'load',rules,rom:gameBytes,qualified:localStorage.getItem('family-tested'),hd:hd()});
+}
+function failure(message){
+  loading=loaded=local=false;
+  session.loaded=null;session.pendingSave=null;session.id=null;
+  worker?.terminate();worker=null;
+  if(net.room?.started)session.pause('A device needs attention.');
+  welcome('Unable to start',message,'retry');
+  $('progress').hidden=true;
+}
+function localPlay(){
+  show('lobby',false);show('welcome',false);local=true;
+  route(15);post('local',{hd:hd()});status('Choose New Game');
+  $('tip').textContent='G or Start to begin   ·   Arrows to move   ·   D or Xbox A to confirm   ·   F to go back';
+  controls();
+}
+async function onWorker(d){
+  switch(d.type){
+    case 'frame':
+      audioFrame(d);
+      if(d.cameras||d.pixels){
+        if(pending)post('ack');
+        pending=d;
+      }
+      return;
+    case 'replace':audioFrame(d);return;
+    case 'rewind':
+      if(pending && pending.tick>=d.tick){pending=null;post('ack');}return;
+    case 'sample':diagnostics.sample(d.tick,d.time);return;
+    case 'metrics':
+      diagnostics.metrics(d);
+      $('fps').textContent=Math.round(d.fps)+' Hz · '+Math.round(diagnostics.data.displayFps)+' fps';
+      $('stage').dataset.mode=d.status.mode;$('stage').dataset.turn=d.status.turn;
+      $('stage').dataset.racing=String(d.status.driving);
+      if(d.stats)$('stage').dataset.agreed=d.stats.agreed;
+      if(d.status.champion!=null)status('Career complete');
+      return;
+    case 'progress':
+      if(loading){
+        $('title').textContent=d.message;$('progress').value=d.percent;
+        $('message').textContent='Running a local race check. Keep this tab visible. '+d.percent+'%';
+      }else if(d.session===session.id){session.worker(d);status(d.message+' · '+d.percent+'%');}
+      return;
+    case 'tested':
+      if(d.test.pass)localStorage.setItem('family-tested',d.build);
+      else localStorage.removeItem('family-tested');
+      return;
+    case 'error':failure(d.message);return;
+    case 'loaded':
+      loading=false;loaded=true;session.worker(d);
+      if(net.room && !session.compatible()){failure('Your game version differs. Reload all devices.');return;}
+      show('welcome',false);
+      if(net.room){roomView();session.poll();}
+      else if(queuedSave){const s=queuedSave;queuedSave=null;await create(s.seats,s);}
+      else localPlay();
+      return;
+    case 'setup':
+      local=false;controls();
+      if(!net.device?.approved)throw Error('Only approved devices can create a career.');
+      await create(d.seats);return;
+    default:session.worker(d);
+  }
+}
+$('select').onclick=()=>$('gameFile').click();
+$('gameFile').onchange=safe(async()=>{
+  const file=$('gameFile').files[0];if(!file)return;
+  $('gameFile').value='';gameBytes=await importGame(file);
+  if(panel.open)panel.close();await enter();
+});
+$('join').onclick=safe(async()=>{
+  $('join').disabled=true;
+  try{await net.claim();await enter();}finally{$('join').disabled=false;}
+});
+$('retry').onclick=safe(async()=>{
+  if(net.socket?.readyState===1 && gameBytes && !net.preview)launch();
+  else location.reload();
+});
+
+let activeRoom,previousPhase,storedAt=-1,saveQueue=Promise.resolve(),entryMessage='',saveError;
+function rememberCreator(room){
+  localStorage.setItem('family-owner',JSON.stringify({room,id:creator.id,name:creator.name}));
+}
+function persist(data){
+  if(!creator||storedAt===data.ticks || data.hash==null)return;
+  const saved={...creator,log:data.log,hash:data.hash,build:data.build};
+  storedAt=data.ticks;
+  saveQueue=saveQueue.then(()=>saveCareer(saved)).then(()=>{
+    saveError=null;
+    if(creator?.id===saved.id)$('tip').textContent='Saved here · '+saved.name+'   /   '+new Date().toLocaleTimeString();
+  }).catch(e=>{storedAt=-1;saveError=e;error(Error('Could not save this career. '+e.message));});
+  return saveQueue;
+}
+async function create(n,save){
+  post('hold');local=false;clearInput();
+  if(save && save.build!==session.loaded.build)throw Error('This career needs the original engine version.');
+  creator={id:save?.id||crypto.randomUUID(),name:save?.name||'Family race',seats:n,rules};
+  storedAt=save?.ticks??-1;saveError=null;
+  $('careerName').value=creator.name;
+  session.reset(); diagnostics.reset();
+  if(save)session.save=save;
+  try{
+    const room=await net.create({seats:n,mask:(1<<n)-1,rules:manifest(session.loaded.build,rules,session.loaded.rulesId)});
+    rememberCreator(room.id);
+  }catch(e){localPlay();throw e;}
+}
+async function onEvent(e){
+  if(e.type==='error'){error(e.message);return;}
+  if(initial)return;
+  if(e.type==='disconnected'){
+    if(session.id)session.pause('Reconnecting to the room…',false);
+    status('Reconnecting…');return;
+  }
+  if(e.type==='identity'){
+    controls();
+    if(!net.room && !loaded && !loading && e.device.approved)await enter();
+    return;
+  }
+  if(e.type==='peer'){session.peer(e.id,e.connected);roomView();return;}
+  if(e.type!=='room')return;
+  if(!e.room){
+    if(activeRoom){
+      if(session.phase==='playing')post('hold');
+      if(creator)localStorage.removeItem('family-owner');
+      activeRoom=null;session.reset();creator=null;local=false;
+      diagnostics.reset();
+      if(!net.device.approved){worker?.terminate();worker=null;loaded=loading=false;}
+      if(!leaving && !net.device.approved){welcome('Session ended','Ask the creator for another invitation.');return;}
+      if(net.device.approved){
+        // A guest invitation or an older career must never overwrite the
+        // host's chosen settings for the next new career.
+        rules=hostRules;
+        if(loaded && JSON.stringify(currentRules)===JSON.stringify(rules))localPlay();
+        else if(gameBytes)launch();
+        return;
+      }
+    }
+    return;
+  }
+  if(!session.leader && activeRoom!==e.room.id)creator=null;
+  activeRoom=e.room.id;
+  if(loaded && !session.compatible()){failure('Different build or rules. Reopen your invitation.');return;}
+  session.update();roomView();
+}
+function roomView(message){
+  const r=net.room,me=session.me;
+  if(!r || !me || !loaded || loading)return;
+  const playing=session.phase==='playing',paused=session.phase==='paused',busy=session.phase==='restoring';
+  if(message!=null)entryMessage=message;
+  if(previousPhase!==session.phase){
+    previousPhase=session.phase;audio?.port.postMessage(null);
+    if(playing){diagnostics.reset();entryMessage='';measureStart=shown=0;}
+    if(paused && document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  }
+  if(playing){
+    if(lastMask!==me.mask || !$('lobby').hidden)route(me.mask);
+    show('lobby',false);show('welcome',false);
+    status(seatList(me.mask)+' · '+r.seats+' drivers');
+    $('tip').textContent='D or Xbox A to confirm and accelerate   ·   Esc to pause   ·   Network for race diagnostics';
+    controls();return;
+  }
+  show('lobby',true);show('welcome',false);
+  controls();$('players').replaceChildren();
+  $('roomTitle').textContent=(paused?'Paused':busy?'Race check':'Player setup')+'   /   '+r.seats+' drivers';
+  $('lobbyTitle').textContent=busy?'Syncing race':session.leader?'Assign the seats':'Your seats · '+seatList(me.mask);
+  show('careerLabel',session.leader && !busy && !r.started);
+  $('exit').textContent=session.leader?'End session':'Leave';
+  $('exit').disabled=!!session.pendingSave || leaving;
+  let open=0;
+  for(let i=0;i<r.seats;i++){
+    const bit=1<<i, mine=me.mask&bit;
+    const p=r.peers.find(x=>x.mask&bit);
+    const row=make('div',null,'seat');
+    row.append(make('b','P'+(i+1)));
+    const state=!p?'Waiting for an invite':mine?'This screen':!p.online?'Reconnecting':
+      session.ready.has(p.id)?'Ready':net.connected(p.id)?'Testing':'Connecting';
+    row.append(make('span',p && !mine?p.name+' · '+state:state));
+    if(!p || !p.online) open|=bit;
+    if(session.leader && !busy && (!r.started||!p?.online)){
+      if(!p || mine || !p.online){
+        const here=button('Local',()=>net.assign(me.mask|bit)),
+          there=button('Online',async()=>{if(mine)await net.assign(me.mask&~bit);await invite(bit);});
+        here.setAttribute('aria-pressed',String(!!mine));there.setAttribute('aria-pressed',String(!mine));
+        if(!mine)there.textContent='Invite';
+        row.append(here,there);
+      }
+    }
+    $('players').append(row);
+  }
+  show('group',session.leader && seats(open).length>1 && !busy);
+  $('group').onclick=safe(()=>invite(open));
+  show('start',session.leader);
+  $('start').disabled=!session.canStart||busy||session.starting;
+  $('start').textContent=r.started?'Resume':'Continue';
+  $('lobbyNote').textContent=busy||paused?entryMessage:!session.leader?'The creator will start the race.':
+    session.canStart?'Ready. Press G, Start or Continue.':!session.complete?'Send a link for each open seat.':'Checking connections and game versions…';
+  if(!session.leader && !r.started && session.compatible())status('Game ready · Waiting for the creator');
+  else status(busy?'Synchronizing…':paused?'Race paused':'Player setup');
+}
+async function share(link,title){
+  dialog(title);
+  const text=make('input');text.readOnly=true;text.value=link.url;text.setAttribute('aria-label','Private invitation');
+  text.onfocus=()=>text.select();
+  body.append(make('p','One use · Expires '+new Date(link.expires).toLocaleTimeString()),text,
+    button('Copy link',async()=>{
+      try{await navigator.clipboard.writeText(link.url);info('Copied. Send the link privately.');}
+      catch{text.focus();text.select();info('Use Copy on the selected link.');}
+    },'primary'));
+  if(location.hostname==='127.0.0.1')body.append(make('p','Local test only. Open this link in another browser profile on this computer.'));
+}
+async function invite(mask){await share(await net.invite(mask),'Invite '+seatList(mask));}
+$('start').onclick=safe(async()=>{
+  const name=$('careerName').value.trim();
+  if(!name)throw Error('Give this career a name.');
+  creator.name=name;
+  rememberCreator(net.room.id);
+  $('start').disabled=true;
+  try{await session.begin();}catch(e){roomView();throw e;}
+});
+$('pause').onclick=()=>session.pause();
+$('leaveSetup').onclick=()=>$('exit').click();
+$('exit').onclick=safe(async()=>{
+  if(session.pendingSave || leaving)return;
+  leaving=true;
+  $('exit').disabled=true;
+  try{
+    await saveQueue;
+    if(saveError&&!confirm('The latest save failed. End this session and keep the previous save?'))return;
+    await net.leave();panel.close();
+    if(!net.device.approved)welcome('Session ended','You can join again with a new invitation.');
+    else if(!loaded)await enter();
+  }finally{leaving=false;$('exit').disabled=!!session.pendingSave;}
+});
+$('network').onclick=()=>{
+  dialog('Race network');body.append(stats,button('Download report',()=>diagnostics.export()));
+  diagnostics.render();
+};
+$('devices').onclick=()=>{
+  dialog('Host devices');
+  body.append(make('p','A host can create careers and invite drivers. Only this administrator can approve more hosts.'),
+    button('Create approval link',async()=>share(await net.approvalLink(),'Approve a device'),'primary'));
+  for(const d of net.devices){
+    const row=make('div',null,'row');
+    row.append(make('span',d.name+(d.admin?' · Administrator':'')+' · '+d.id.slice(0,6)));
+    if(!d.admin)row.append(button(d.approved?'Revoke':'Approve',async()=>{
+      if(d.approved){if(!confirm('Revoke hosting for this device?'))return;await net.revoke(d.id);}
+      else await net.approve(d.id);
+      $('devices').click();
+    }));
+    body.append(row);
+  }
+};
+$('options').onclick=()=>{
+  dialog('Settings');
+  function display(){
+    limited=0;slow=fast=0;
+    localStorage.setItem('family-graphics',JSON.stringify(prefs));
+    post('display',{mask:local?15:session.me?.mask??1,hd:hd()});
+  }
+  body.append(select('Graphics',[['original','Original'],['enhanced','Enhanced'],['remastered','Remastered']],prefs.mode,
+    v=>{prefs.mode=v;display();}),
+    select('Performance',[['auto','Automatic'],['speed','Speed · 2×'],['quality','Quality · up to 6×']],prefs.performance,
+      v=>{prefs.performance=v;if(v==='speed')prefs.effects='off';else prefs.effects='medium';display();}),
+    make('p','All racers see the same width of track. Plug in a controller and press A, or use the arrow keys and D. On phones, touch controls hide when a controller connects.'));
+  if(!net.room){
+    const name=make('input');name.value=net.name||'Driver';name.maxLength=40;
+    name.onchange=()=>{localStorage.setItem('family-name',name.value.trim());info('Device name saved for the next connection.');};
+    body.append(label('Device name',name));
+    if(gameBytes)body.append(button('Remove local game copy',async()=>{
+      if(!confirm('Remove this browser’s game copy? Career files will be kept.'))return;
+      await removeGame();localStorage.removeItem('family-tested');location.reload();
+    },'danger'));
+    body.append(button('Check local storage',async()=>info(await persistentStorage()?'Persistent storage is enabled.':'This browser may clear local data. Back up your careers.')));
+  }
+};
+$('rules').onclick=safe(()=>{
+  if(!canEdit())return;
+  dialog('Gameplay editor');
+  editor=openEditor({panel,body,gameBytes,rules,apply(next){
+    if(!canEdit())throw Error('Return to the game menu on an approved device to change rules.');
+    const validated=validateRules(next);
+    setApplied(validated);
+    rules=hostRules=validated;
+    panel.close();
+    launch();
+  }});
+});
+
+let queuedSave;
+async function loadSave(s){
+  if(!s || !loaded || s.build!==session.loaded.build)throw Error('Open this career with its original game version.');
+  rules=validateRules(s.rules);
+  panel.close();queuedSave=s;
+  if(JSON.stringify(rules)!==JSON.stringify(currentRules))launch();
+  else {queuedSave=null;await create(s.seats,s);}
+}
+function fileDialog(s){
+  dialog(s?'Export career':'Import career');
+  const pass=make('input');pass.type='password';pass.autocomplete='off';pass.minLength=8;
+  body.append(make('p',s?'Keep your passphrase with your backup. The game file and device approval are separate.':'Choose a protected .rnrcareer file. Your existing careers will stay in place.'),
+    label('Passphrase',pass));
+  const action=button(s?'Download backup':'Select backup',async()=>{
+    if(pass.value.length<8)throw Error('Use at least eight characters.');
+    if(!s){
+      const f=$('careerFile');f.value='';
+      f.onchange=safe(async()=>{
+        if(!f.files[0])return;
+        const backup=await importCareer(f.files[0],pass.value);
+        if(!loaded || backup.build!==session.loaded.build)throw Error('This backup needs its original engine version.');
+        await saveCareer(backup);await library();
+      });f.click();return;
+    }
+    const url=URL.createObjectURL(await exportCareer(s.id,pass.value));
+    const a=make('a');a.href=url;a.download='family-race.rnrcareer';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);panel.close();
+  },'primary');
+  body.append(action);pass.focus();
+}
+async function library(){
+  dialog('My careers');
+  const entries=await careers();
+  body.append(make('p',entries.length?'Resume with the same drivers. You can change who controls each seat.':'Your online careers will appear here. Start a multiplayer game to create one.'));
+  for(const c of entries){
+    const section=make('section'),actions=make('div',null,'bar');
+    section.append(make('strong',c.name),make('small',c.seats+' players · '+new Date(c.updated).toLocaleString()));
+    let revision=0;
+    if(c.count>1)section.append(select('Revision',Array.from({length:c.count},(_,i)=>[i,i?'Earlier · '+i:'Latest']),0,v=>revision=+v));
+    actions.append(button('Continue',async()=>loadSave(await readCareer(c.id,revision)),'primary'),
+      button('Export latest',()=>fileDialog(c)),
+      button('Delete',async()=>{
+        if(confirm('Delete all saved revisions of '+c.name+'?')){await deleteCareer(c.id);await library();}
+      },'danger'));
+    section.append(actions);body.append(section);
+  }
+  body.append(button('Import backup',()=>fileDialog(null)));
+}
+$('careers').onclick=safe(library);
+
+let currentRules;
+async function main(){
+  if(location.hash.startsWith('#preset=')){
+    const raw=location.hash.slice(8);history.replaceState(null,'',location.pathname+location.search);
+    if(raw.length>32768)throw Error('Invalid editor preset.');
+    rules=hostRules=fromPreset(JSON.parse(decodeURIComponent(raw)));
+  }
+  const current=await net.connect(localStorage.getItem('family-name')||'Driver');
+  initial=false;
+  if(current.room){
+    activeRoom=current.room.id;
+    if(session.leader){
+      const saved=JSON.parse(localStorage.getItem('family-owner')||'null');
+      if(saved?.room!==activeRoom){
+        welcome('Career unavailable','The career could not be found here. End the room to select a saved career.');
+        show('leaveSetup',true);return;
+      }
+      creator={id:saved.id,name:saved.name,seats:current.room.seats,rules:await verify(current.room.rules)};
+      $('careerName').value=creator.name;
+      const last=await readCareer(creator.id);
+      if(last){
+        if(last.build!==current.room.rules.build||last.seats!==creator.seats||
+           JSON.stringify(last.rules)!==JSON.stringify(creator.rules))throw Error('This save requires another build or ruleset.');
+        session.save=last;storedAt=last.ticks;
+      }
+    }
+    session.update();
+    if(session.leader&&current.room.started)
+      session.pause(session.save.ticks?'Resume from the last save on this device.':'No verified save yet. Resume starts at player setup.',false);
+  }
+  await enter();
+}
+main().catch(e=>{initial=false;welcome('Unable to connect',e.message,'retry');});

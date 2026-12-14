@@ -114,6 +114,72 @@ static void objline(unsigned y,uint8_t pals[256],uint8_t pris[256]){TgObjectLine
 static uint8_t wnib(unsigned l){if(l<2)return(uint8_t)((regv(0x2123u)>>(l*4u))&15u);if(l<4)return(uint8_t)((regv(0x2124u)>>((l-2u)*4u))&15u);if(l==4)return regv(0x2125u)&15u;return regv(0x2125u)>>4;}static unsigned wlogic(unsigned l){if(l<4)return(regv(0x212au)>>(l*2u))&3u;if(l==4)return regv(0x212bu)&3u;return(regv(0x212bu)>>2)&3u;}static int inside(unsigned x,unsigned a,unsigned b){return a<=b&&x>=a&&x<=b;}static int wmask(unsigned l,unsigned x){uint8_t n=wnib(l);int e1=(n&2)!=0,e2=(n&8)!=0,v1=inside(x,regv(0x2126u),regv(0x2127u)),v2=inside(x,regv(0x2128u),regv(0x2129u));unsigned q;if(!e1&&!e2)return 0;if(n&1)v1=!v1;if(n&4)v2=!v2;if(!e1)return v2;if(!e2)return v1;q=wlogic(l);if(q==0)return v1||v2;if(q==1)return v1&&v2;if(q==2)return v1!=v2;return v1==v2;}static int applies(unsigned s,int in){if(s==0)return 0;if(s==1)return!in;if(s==2)return in;return 1;}
 static TgPixel screenpx(unsigned mask,unsigned wen,unsigned x,unsigned y,uint8_t opal,uint8_t opri){TgPixel best;unsigned mode=regv(0x2105u)&7u,l;memset(&best,0,sizeof(best));best.color=cg(0);best.layer=5;for(l=0;l<4;l++){TgPixel c;if((mask&(1u<<l))==0)continue;if((wen&(1u<<l))&&wmask(l,x))continue;if(mode==7){if(!mode7_pixel(l,x,y,&c))continue;}else{if(!bpp(mode,l)||!tiled_pixel(l,x,y,&c))continue;}if(!c.transparent&&c.priority>best.priority)best=c;}if((mask&0x10u)&&opal){uint8_t pr=objpri(mode,opri);if(!((wen&0x10u)&&wmask(4,x))&&pr>best.priority){best.color=cg(opal);best.palette_index=opal;best.priority=pr;best.layer=4;best.obj_palette=(uint8_t)((opal-128u)>>4);}}return best;}
 
+/* Common Mode 1 scanlines need only a palette index and priority per dot.
+ * Decode a tile row once per span, including partial tiles at either edge.
+ * This keeps the original framebuffer current for saves and mode changes
+ * while the browser also draws an independent camera for each driver. */
+static int mode1_line(unsigned y, uint8_t *dst, uint8_t pal[256], uint8_t pri[256]) {
+    unsigned main = regv(0x212cu), mode = regv(0x2105u);
+    if ((mode & 0x77u) != 1u || (regv(0x2100u) & 0x8fu) != 15u ||
+        ((regv(0x2106u) & 7u) && (regv(0x2106u) >> 4)) ||
+        (regv(0x212eu) & main) || (regv(0x2130u) & 0xc0u) ||
+        (regv(0x2131u) & 0x3fu)) return 0;
+
+    if (main & 0x10u) {
+        for (unsigned x = 0; x < 256; ++x)
+            if (pal[x]) pri[x] = objpri(1, pri[x]);
+    } else {
+        memset(pal, 0, 256);
+        memset(pri, 0, 256);
+    }
+    for (unsigned l = 0; l < 3; ++l) {
+        if (!(main & (1u << l))) continue;
+        unsigned wx = g_i->bg_scroll[2*l], wy = y + g_i->bg_scroll[2*l+1];
+        unsigned nba = regv(l < 2 ? 0x210bu : 0x210cu);
+        unsigned base = ((l & 1u) ? nba >> 4 : nba & 15u) << 13;
+        for (unsigned x = 0; x < 256;) {
+            unsigned offset = wx & 7u;
+            unsigned n = 8u - offset;
+            if (n > 256u - x) n = 256u - x;
+            unsigned e = bg_map_entry(l, wx, wy, 8);
+            unsigned tile = e & 0x3ffu;
+            unsigned row = base + tile * (l < 2 ? 32u : 16u)
+                         + 2u * ((e & 0x8000u) ? 7u - (wy & 7u) : wy & 7u);
+            unsigned lo = vr16(row), hi = l < 2 ? vr16(row + 16u) : 0u;
+            if (lo | hi) {
+                uint8_t rank = bgpri(1, l, e & 0x2000u, mode & 8u);
+                unsigned bank = ((e >> 10) & 7u) << (l < 2 ? 4 : 2);
+                for (unsigned j = 0; j < n; ++j) {
+                    if (rank <= pri[x+j]) continue;
+                    unsigned bit = (e & 0x4000u) ? offset+j : 7u-offset-j;
+                    unsigned a = lo >> bit, b = hi >> bit;
+                    unsigned color = (a & 1u) | ((a >> 7) & 2u) |
+                                     ((b & 1u) << 2) | ((b >> 5) & 8u);
+                    if (color) {
+                        pal[x+j] = (uint8_t)(bank + color);
+                        pri[x+j] = rank;
+                    }
+                }
+            }
+            x += n;
+            wx += n;
+        }
+    }
+    for (unsigned x = 0; x < 256; ++x) {
+        uint16_t color = cg(pal[x]);
+        dst[2*x] = (uint8_t)color;
+        dst[2*x+1] = (uint8_t)(color >> 8);
+    }
+    return 1;
+}
+
+#ifdef __EMSCRIPTEN__
+/* Each WASM module owns a single core. Replay must still evaluate OBJ
+   range/time flags at exactly the original scanline. */
+static int skip_pixels;
+void js_v10_2_ppu_skip_pixels(int skip) { skip_pixels = skip; }
+#endif
+
 int js_v10_2_ppu_render_scanline(JSV10_2Ppu *i,unsigned raster_y,unsigned output_y){
     unsigned x;uint8_t opal[256],opri[256];
     if(!i||raster_y>(i->overscan?239u:224u)||output_y>=(i->overscan?239u:224u))return 0;
@@ -123,6 +189,10 @@ int js_v10_2_ppu_render_scanline(JSV10_2Ppu *i,unsigned raster_y,unsigned output
      * natural non-overscan scanline path, so keep the two source coordinates
      * separate instead of introducing a one-line OBJ displacement. */
     g_i=i;objline(output_y,opal,opri);
+#ifdef __EMSCRIPTEN__
+    if (skip_pixels) return 1;
+#endif
+    if (mode1_line(raster_y, i->framebuffer + output_y*512u, opal, opri)) return 1;
     for(x=0;x<256u;x++){
         TgPixel mp,sp;uint16_t color,add=i->fixed_color;uint8_t inid=regv(0x2100u),main=regv(0x212cu)&0x1fu,sub=regv(0x212du)&0x1fu,mw=regv(0x212eu)&0x1fu,swm=regv(0x212fu)&0x1fu,cgw=regv(0x2130u),cga=regv(0x2131u);unsigned br=inid&15u;int blank=(inid&0x80u)!=0,cw,clip,prevent,math;
         if(blank)color=0;

@@ -1,5 +1,7 @@
 # Playing together in the browser
 
+For the new version with one local simulation per device, follow [Family play with rollback](FAMILY-PLAY.md). This page covers **Play online.cmd** and the original laptop video stream.
+
 The host laptop runs the SNES game and manages setup, invitations, pause and saves. The host's [private browser build](../README.md#build-the-browser-version) contains the cartridge. Guests need only their invitations. In a two- to four-player game, **any driver can join online, including P1**. Up to four guests can play at once. Solo play stays local.
 
 Each guest gets game audio and a full race view centered on their own car. The laptop splits its screen only among local drivers. With no local drivers, it shows P1's full race view for spectators. Everyone shares the hero, car and podium screens. The browser needs no microphone, camera or desktop capture.

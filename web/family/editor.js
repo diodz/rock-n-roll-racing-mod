@@ -1,0 +1,399 @@
+// Family hosts edit a private draft. Only validated rules reach the game or
+// invitation. All preview pixels are decoded from this browser's own copy.
+import {models,heroes,money} from '../career.js';
+import {original,validateRules} from './rules.js';
+import {createEditorModel,toRules,valuesFor} from './editor-model.js';
+import {listPresets,savePreset,deletePreset,parsePreset,serializePreset} from './editor-presets.js';
+import {editorArt} from './editor-art.js';
+
+const pages={Race:'frames',Economy:'economy',Vehicles:'vehicles',Upgrades:'upgrades',
+  Drivers:'characters',Difficulty:'tuning',Presets:'bookmark'};
+const paths={
+  bookmark:'M5 3h14v18l-7-5-7 5z',
+  economy:'M3 11a6 2.7 0 1 1 12 0a6 2.7 0 1 1-12 0M3 11v8c0 3 12 3 12 0v-8M3 15c0 3 12 3 12 0M9 8V5a6 2.7 0 0 1 12 0v10c0 1-3 2-6 2M9 5c0 3 12 3 12 0M15 12q6 0 6-3',
+  upgrades:'M14 4a6 6 0 0 0-2 7l-9 8 2 3 9-9a6 6 0 0 0 7-7l-4 4-3-3 4-4q-2-1-4 1',
+  tuning:'M3 5h3m4 0h11M3 12h11m4 0h3M3 19h5m4 0h9M6 5a2 2 0 1 0 4 0 2 2 0 0 0-4 0M14 12a2 2 0 1 0 4 0 2 2 0 0 0-4 0M8 19a2 2 0 1 0 4 0 2 2 0 0 0-4 0',
+  trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+  characters:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a8 6 0 1 1 16 0v2z',
+  vehicles:'M3 11l3-6h12l3 6M2 11h20v8H2zM5 15h2M17 15h2M5 19v2M19 19v2',
+  frames:'M3 2v20M3 4q4-3 9 0t9 0v11q-4 3-9 0T3 15M3 9q4-3 9 0t9 0M9 3v11M15 5v11',
+};
+const labels={topSpeed:'Top speed',acceleration:'Acceleration',tireGrip:'Tire grip',cornering:'Cornering',jump:'Jump',health:'Health'};
+const effects={Engine:['topSpeed','acceleration'],Tires:['tireGrip','cornering'],Armor:['health'],Suspension:['jump']};
+const equipment=['bearClaw','plasma','slipsauce','missile','beam','scatterpack','nitro','jets'];
+const rivals=['Match game difficulty','Rookie','Veteran','Warrior'];
+const rewards=['1st place','2nd place','3rd place','4th place'];
+const formatLaps=rows=>rows.map(pair=>pair.join('=')).join(', ');
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const el=(tag,cls,text)=>{
+  const n=document.createElement(tag);
+  if(cls)n.className=cls;
+  if(text!=null)n.textContent=text;
+  return n;
+};
+function block(cls,...children){
+  const row=el('div',cls);row.append(...children);return row;
+}
+function icon(name){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+  const path=document.createElementNS(svg.namespaceURI,'path');
+  path.setAttribute('d',paths[name]);svg.append(path);return svg;
+}
+const title=text=>el('h3','ed-title',text);
+const hint=text=>el('p','ed-hint',text);
+const cash=n=>n==null?'—':money(n);
+const choices=(name,options,current,onchange)=>{
+  const select=el('select');
+  select.setAttribute('aria-label',name);
+  options.forEach(([id,text])=>select.add(new Option(text,id)));
+  select.value=current;select.onchange=()=>onchange(+select.value);
+  return select;
+};
+function labeled(text,control){
+  const label=el('label','ed-choice',text);label.append(control);return label;
+}
+function readLaps(text){
+  if(!text.trim())return [];
+  const rows=text.split(',').map(s=>{
+    const pair=/^\s*(\d{1,2})\s*=\s*([1-9])\s*$/.exec(s);
+    if(!pair || +pair[1]<1 || +pair[1]>36)throw Error('Use tracks 1–36 and 1–9 laps. For example, 1=3, 8=4.');
+    return [+pair[1],+pair[2]];
+  }).sort((a,b)=>a[0]-b[0]);
+  if(rows.some(([id],i)=>id===rows[i-1]?.[0]))throw Error('Enter each track only once in Race.');
+  return rows;
+}
+
+export function openEditor({panel,body,gameBytes,rules,apply}){
+  const model=createEditorModel(gameBytes),art=editorArt(gameBytes);
+  const {bounds,planets,availability}=model,keys=Object.keys(bounds);
+  const applied=validateRules(rules),initial=valuesFor(model,applied);
+  let saved=[];
+  try{saved=listPresets();}catch{/* Show the storage error in Presets. */}
+  let values={...initial},speed=applied.speed,circuit=applied.circuit,lapText=formatLaps(applied.laps);
+  let car=2,driver=0,group='Engine',page='Race',live=true;
+  const fields=new Map(),validOnly=[],updates=[];
+  const nav=el('nav','ed-nav'),content=el('div','ed-content'),status=el('span','ed-status');
+  const notice=el('p','ed-notice'),badge=el('span','ed-active');
+  nav.setAttribute('aria-label','Gameplay sections');
+  content.setAttribute('role','region');content.setAttribute('aria-label','Edit race settings');
+  status.setAttribute('role','status');notice.setAttribute('role','alert');
+  panel.classList.add('editing');
+  const warn=e=>{notice.textContent=e.message||String(e);};
+  function button(text,fn,cls){
+    const b=el('button',cls,text);b.type='button';
+    b.onclick=async()=>{
+      notice.textContent='';
+      try{await fn();}catch(e){warn(e);}
+    };
+    return b;
+  }
+  function draftRace(){
+    return {...original(),speed,circuit,laps:readLaps(lapText)};
+  }
+  const current=()=>toRules(model,values,draftRace());
+  function changes(){
+    let total=keys.filter(k=>initial[k]!==values[k]).length+Number(speed!==applied.speed)+Number(circuit!==applied.circuit);
+    try{total+=Number(!same(readLaps(lapText),applied.laps));}catch{total++;}
+    return total;
+  }
+  function load(next){
+    values=valuesFor(model,next);
+    speed=next.speed;circuit=next.circuit;lapText=formatLaps(next.laps);render();
+  }
+  function replace(next){
+    if(changes() && !confirm('Replace your pending changes with this preset?'))return;
+    load(next);
+  }
+  function fieldName(key){
+    const [kind,i,stat]=key.split('.');
+    if(kind==='car')return models[i]+' '+(labels[stat]||'price');
+    if(kind==='driver')return heroes[i]+' '+labels[stat];
+    if(kind==='upgrade')return labels[i]+' level '+stat;
+    if(kind==='points')return planets[stat]+' '+(i==='solo'?'solo':'multiplayer')+' points';
+    if(kind==='price')return stat?i+' level '+stat+' price':art.partName('Equipment',equipment.indexOf(i))+' price';
+    return kind==='prize'?rewards[i-1]:'Starting cash';
+  }
+  const invalid=key=>{
+    const [lo,hi,step]=bounds[key],v=values[key];
+    return !Number.isInteger(v)||v<lo||v>hi||v%step!==0;
+  };
+  function validate(){
+    try{readLaps(lapText);}catch(e){return e.message;}
+    const key=keys.find(invalid);
+    if(key){
+      const [lo,hi,step]=bounds[key],fmt=step===1000?money:n=>n.toLocaleString('en-US');
+      return fieldName(key)+' must be '+fmt(lo)+'–'+fmt(hi)+(step>1?' in steps of '+fmt(step):'')+'.';
+    }
+    if(values.startingCash<Math.min(...[2,3,4].map(i=>values['car.'+i+'.price'])))
+      return 'Starting cash must cover at least one car on Chem VI.';
+    for(const [part,stats] of Object.entries(effects))for(const stat of stats)for(let i=1;i<=3;i++){
+      if(values['upgrade.'+stat+'.'+i]<values['upgrade.'+stat+'.'+(i-1)])
+        return part+' level '+i+' cannot lower '+labels[stat].toLowerCase()+'. Check Upgrades.';
+    }
+    try{current();}catch(e){return e.message;}
+    return '';
+  }
+  const discard=button('Discard',()=>load(applied));
+  const use=button('Use these rules',()=>apply(current()),'primary');
+  function refresh(){
+    const problem=validate(),count=changes();
+    const builtin=Object.entries(model.presets).find(([,preset])=>keys.every(k=>values[k]===preset[k]))?.[0];
+    const next=problem?null:current();
+    const matched=saved.find(p=>same(p.rules,next));
+    badge.textContent=matched?.name||(builtin && speed===100 && !circuit && !lapText.trim()?builtin:'Custom');
+    badge.title=badge.textContent;
+    status.textContent=problem||(count?count+' pending change'+(count===1?'':'s'):'No pending changes');
+    status.classList.toggle('ed-invalid',!!problem);
+    discard.disabled=!count;
+    use.disabled=!!problem;
+    for(const b of validOnly)b.disabled=!!problem;
+    for(const [key,{wrap,input,range,amount}] of fields){
+      wrap.classList.toggle('ed-changed',values[key]!==model.original[key]);
+      input.setAttribute('aria-invalid',String(invalid(key)));
+      if(range)range.value=values[key]??range.min;
+      if(amount)amount.textContent=cash(values[key]);
+    }
+    for(const update of updates)update(next);
+  }
+  function field(key,name,{short=name,slider=false}={}){
+    const [lo,hi,step]=bounds[key],currency=step===1000;
+    const wrap=el('div','ed-field'+(slider?' ed-slider':''));
+    const input=el('input'),label=el('label','',short);
+    input.id='field-'+key;input.type='number';input.inputMode='numeric';
+    input.min=lo;input.max=hi;input.step=step;input.value=values[key]??'';
+    input.setAttribute('aria-label',name);label.htmlFor=input.id;
+    const fmt=currency?money:String;
+    input.title=name+' · '+fmt(lo)+'–'+fmt(hi)+' · Original '+fmt(model.original[key]);
+    wrap.append(label);
+    let range,amount;
+    if(slider){
+      range=el('input');range.type='range';range.min=lo;range.max=hi;range.step=step;
+      range.setAttribute('aria-label',name+' slider');
+      range.oninput=()=>{input.value=range.value;input.oninput();};wrap.append(range);
+    }
+    if(currency){
+      amount=el('span');amount.setAttribute('aria-hidden','true');
+      wrap.append(block('ed-money',input,amount));
+    }else wrap.append(input);
+    input.oninput=()=>{notice.textContent='';values[key]=input.value===''?null:input.valueAsNumber;refresh();};
+    fields.set(key,{wrap,input,range,amount});return wrap;
+  }
+  function heading(text,test){
+    const reset=button('Reset',()=>{
+      for(const k of keys)if(test(k))values[k]=model.original[k];
+      render();
+    },'ed-reset');
+    reset.setAttribute('aria-label','Reset '+text);
+    return block('ed-row',title(text),reset);
+  }
+  function race(){
+    const laps=el('input');laps.value=lapText;laps.placeholder='1=3, 8=4';laps.maxLength=260;
+    laps.oninput=()=>{lapText=laps.value;notice.textContent='';refresh();};
+    const reset=button('Reset',()=>{speed=100;circuit=0;lapText='';render();},'ed-reset');
+    reset.setAttribute('aria-label','Reset race options');
+    const options=block('ed-stack',block('ed-row',title('Race options'),reset),
+      labeled('Speed',choices('Speed',[75,100,110].map(n=>[n,n+'%']),speed,n=>{speed=n;refresh();})),
+      labeled('Circuit',choices('Circuit',[0,1,2,3,4].map(n=>[n,n?'Circuit '+n:'Original order']),circuit,n=>{circuit=n;refresh();})),
+      labeled('Track laps',laps),
+      hint('Enter track number = laps. For example, 1=3, 8=4. Leave blank for original laps.'));
+    updates.push(()=>{try{readLaps(lapText);laps.setAttribute('aria-invalid','false');}catch{laps.setAttribute('aria-invalid','true');}});
+    const starters=block('ed-starters',...[2,3,4].map(i=>art.car(i)));
+    const preview=block('ed-stack',title('New career'),starters,
+      block('ed-line',el('span','','Starting cash'),el('strong','',cash(values.startingCash))),
+      block('ed-line',el('span','','First prize'),el('strong','',cash(values['prize.1']))),
+      block('ed-line',el('span','','Computer drivers'),el('strong','',values.difficulty?rivals[values.difficulty]:'Game difficulty')));
+    content.append(block('ed-split',options,preview),
+      hint('New careers use these rules on every device. Saved careers keep their original settings.'));
+  }
+  function economy(){
+    const balance=hint('');
+    const compare=choices('Compare a car',models.map((n,i)=>[i,n+' · '+cash(values['car.'+i+'.price'])]),car,n=>{car=n;render();});
+    updates.push(()=>{
+      const price=values['car.'+car+'.price'],left=values.startingCash-price;
+      balance.textContent=values.startingCash==null||price==null?'Enter cash and a price to compare.':
+        !availability[car].includes(planets[0])?'Available later in the career.':
+        left>=0?cash(left)+' left after purchase':cash(-left)+' more needed';
+    });
+    const left=block('ed-stack',heading('New career',k=>k==='startingCash'),field('startingCash','Starting cash'),
+      block('ed-art',art.car(car)),compare,balance);
+    const right=block('ed-stack',heading('Race rewards',k=>k.startsWith('prize.')),
+      ...rewards.map((n,i)=>field('prize.'+(i+1),n)),
+      hint('Each place pays the same on every planet. Cash changes in $1,000 steps.'));
+    content.append(block('ed-split',left,right));
+  }
+  function picker(names,selected,draw,choose,cls){
+    const strip=el('div','ed-picks '+cls);
+    names.forEach((name,i)=>{
+      const pick=button('',()=>{
+        choose(i);render();
+        content.querySelector('[data-index="'+i+'"]').focus({preventScroll:true});
+      },'ed-pick');
+      pick.dataset.index=i;pick.setAttribute('aria-pressed',String(i===selected));
+      pick.setAttribute('aria-label',name);pick.title=name;
+      pick.append(block('ed-thumb',draw(i)),el('span','',name));strip.append(pick);
+    });
+    content.append(strip);
+    const item=strip.children[selected];
+    strip.scrollLeft=item.offsetLeft-(strip.clientWidth-item.offsetWidth)/2;
+  }
+  function vehicles(){
+    picker(models,car,art.car,i=>car=i,'ed-cars');
+    const key='car.'+car+'.';
+    const left=block('ed-stack',block('ed-art',art.car(car)),title(models[car]),
+      hint('Available on '+new Intl.ListFormat('en').format(availability[car])),
+      field(key+'price','Dealer price'));
+    const tip=hint('');
+    updates.push(()=>{
+      const best=Math.max(...heroes.map((_,i)=>values['driver.'+i+'.topSpeed']));
+      tip.textContent=values[key+'topSpeed']+values['upgrade.topSpeed.3']+best>48?
+        'Top speed caps at 48, including engine and driver bonuses.':'Base values apply before upgrades and driver bonuses.';
+    });
+    const right=block('ed-stack',heading('Base performance',k=>k.startsWith(key)),
+      ...['topSpeed','acceleration','tireGrip','cornering','jump'].map(s=>field(key+s,labels[s],{slider:true})),tip);
+    content.append(block('ed-split',left,right));
+  }
+  function drivers(){
+    picker(heroes,driver,art.driver,i=>driver=i,'ed-drivers');
+    const key='driver.'+driver+'.';
+    const role=driver<7?'Driver':driver<13?planets[driver-7]+' boss':'Rival';
+    const left=block('ed-stack ed-profile',block('ed-art ed-portrait',art.driver(driver)),
+      block('ed-profile-name',title(heroes[driver]),hint(role)));
+    const right=block('ed-stack',heading('Driver bonuses',k=>k.startsWith(key)),
+      ...['topSpeed','acceleration','cornering','jump'].map(s=>field(key+s,labels[s],{slider:true})),
+      hint('These bonuses are added to the chosen car. Top speed caps at 48.'));
+    content.append(block('ed-split',left,right));
+  }
+  function upgrades(){
+    const tabs=el('div','ed-tabs');
+    for(const part of [...Object.keys(effects),'Equipment']){
+      const tab=button(part,()=>{group=part;render();content.querySelector('.ed-tabs [aria-pressed=true]').focus({preventScroll:true});});
+      tab.setAttribute('aria-pressed',String(group===part));tabs.append(tab);
+    }
+    content.append(tabs);
+    if(group==='Equipment'){
+      const grid=el('div','ed-equipment');
+      equipment.forEach((item,i)=>grid.append(block('ed-piece',art.part(group,i),field('price.'+item,art.partName(group,i)))));
+      content.append(heading('Equipment prices',k=>equipment.some(name=>k==='price.'+name)),grid,
+        hint('Each price buys one additional charge. Prices change in $1,000 steps.'));
+      return;
+    }
+    const stats=effects[group],price='price.'+group.toLowerCase()+'.';
+    content.append(heading(group+' upgrades',k=>k.startsWith(price)||stats.some(s=>k.startsWith('upgrade.'+s+'.'))));
+    const levels=el('div','ed-table');
+    for(let i=0;i<4;i++){
+      const name=block('ed-part',art.part(group,i),
+        block('',el('small','',i?'Level '+i:'Standard'),el('strong','',art.partName(group,i))));
+      const row=block('ed-level',name,i?field(price+i,group+' level '+i+' price',{short:'Price'}):el('span','ed-base','Included'));
+      for(const s of stats){
+        const base=!i && s!=='health';
+        row.append(base?el('span','ed-base','Base'):
+          field('upgrade.'+s+'.'+i,group+' level '+i+' '+labels[s],{short:(s==='health'?'':'+ ')+labels[s]}));
+      }
+      levels.append(row);
+    }
+    content.append(levels,hint(group==='Armor'?'Health is the total at each armor level. Higher levels must keep or increase health.':
+      'Bonuses are totals above base performance. They must stay the same or increase at each level.'));
+  }
+  function difficulty(){
+    const opponents=choices('Computer drivers',rivals.map((n,i)=>[i,n]),values.difficulty,n=>{values.difficulty=n;refresh();});
+    opponents.id='field-difficulty';
+    const table=el('div','ed-table');
+    planets.forEach((name,i)=>table.append(block('ed-world',el('strong','',name),
+      field('points.solo.'+i,name+' solo points',{short:'Solo'}),
+      field('points.multi.'+i,name+' multiplayer points',{short:'2–4 players'}))));
+    content.append(labeled('Computer drivers',opponents),
+      hint('This sets rival performance. Career progression still follows the difficulty selected in game.'),
+      heading('Qualifying points',k=>k.startsWith('points.')),table,
+      hint('Use steps of 100 points. A win earns 400. With three or four players, one qualifying driver advances the group.'));
+  }
+  function presets(){
+    const tools=el('div','ed-actions'),form=el('form','ed-form'),list=el('div','ed-list');
+    const file=el('input');file.type='file';file.accept='application/json,.json';file.hidden=true;
+    file.onchange=async()=>{
+      const selected=file.files[0];if(!selected)return;
+      try{
+        if(selected.size>65536)throw Error('Choose a gameplay JSON file under 64 KB.');
+        const raw=await selected.text();
+        if(!live||!file.isConnected)return;
+        const parsed=parsePreset(raw,draftRace());
+        replace(toRules(model,valuesFor(model,parsed),parsed));
+      }catch(e){warn(e);}
+      finally{file.value='';}
+    };
+    const add=button('New preset',()=>{
+      const input=el('input');input.placeholder='Preset name';input.maxLength=40;input.required=true;
+      input.setAttribute('aria-label','Preset name');input.autocomplete='off';
+      const save=el('button','primary','Save preset');save.type='submit';
+      form.onsubmit=e=>{
+        e.preventDefault();
+        try{savePreset(input.value,current());render();}catch(err){warn(err);}
+      };
+      form.replaceChildren(input,save,button('Cancel',()=>form.replaceChildren()));input.focus();
+    });
+    const download=button('Export',()=>{
+      const a=el('a'),blob=new Blob([serializePreset(model,current())],{type:'application/json'});
+      a.href=URL.createObjectURL(blob);a.download='family-gameplay.json';a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),60_000);
+    });
+    validOnly.push(add,download);
+    tools.append(add,button('Import',()=>file.click()),download,file);
+    try{saved=listPresets();}catch(e){warn(e);}
+    const originalRules=original();
+    const family=toRules(model,model.presets['Family night']);
+    function entry(name,settings,description,builtin){
+      const pick=button(name,()=>{
+        if(name==='Family night')replace({...draftRace(),settings:settings.settings});
+        else replace(settings);
+      },'ed-load');
+      const row=block('ed-entry',pick,hint(description));
+      if(!builtin){
+        const del=button('',()=>{
+          const confirm=button('Delete preset',()=>{deletePreset(name,settings);render();},'danger');
+          form.replaceChildren(el('span','','Remove “'+name+'” from this browser?'),confirm,button('Cancel',()=>form.replaceChildren()));
+          confirm.focus();
+        },'ed-trash');
+        del.setAttribute('aria-label','Delete '+name);del.append(icon('trash'));row.append(del);
+      }
+      updates.push(next=>pick.setAttribute('aria-pressed',String(same(next,settings))));
+      list.append(row);
+    }
+    entry('Original',originalRules,'Reset all gameplay and race settings.',true);
+    entry('Family night',family,'$50,000 to start, Rookie rivals and a prize for every finisher.',true);
+    for(const {name,rules:r} of saved){
+      const s=valuesFor(model,r);
+      entry(name,r,cash(s.startingCash)+' to start · '+r.speed+'% speed · '+(s.difficulty?rivals[s.difficulty]:'Game difficulty'));
+    }
+    content.append(block('ed-row',title('Presets'),tools),form,list,
+      hint('Presets stay in this browser. Export a JSON file to share them. Choose “Use these rules” to apply a preview.'));
+  }
+  const sections={Race:race,Economy:economy,Vehicles:vehicles,Drivers:drivers,Upgrades:upgrades,Difficulty:difficulty,Presets:presets};
+  function render(scroll=false){
+    if(!live)return;
+    const top=scroll?0:content.scrollTop;
+    fields.clear();updates.length=0;validOnly.length=0;notice.textContent='';
+    content.replaceChildren();
+    for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.page===page));
+    sections[page]();refresh();content.scrollTop=top;
+  }
+  for(const [name,symbol] of Object.entries(pages)){
+    const b=button(name,()=>{
+      page=name;render(true);
+      b.scrollIntoView({block:'nearest',inline:'nearest'});
+    });
+    b.prepend(icon(symbol));b.dataset.page=name;nav.append(b);
+  }
+  const beforeUnload=e=>{if(changes()){e.preventDefault();e.returnValue=true;}};
+  const foot=block('ed-footer',block('ed-feedback',status,notice),discard,use);
+  body.append(nav,content,foot);
+  panel.querySelector('.dialogHead').insertBefore(badge,panel.querySelector('#close'));
+  render();
+  window.addEventListener('beforeunload',beforeUnload);
+  return {
+    canClose:()=>!changes()||confirm('Discard pending gameplay changes?'),
+    dispose(){
+      live=false;window.removeEventListener('beforeunload',beforeUnload);
+      panel.classList.remove('editing');badge.remove();body.replaceChildren();
+    }
+  };
+}

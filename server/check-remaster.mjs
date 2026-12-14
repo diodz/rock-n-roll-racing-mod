@@ -8,6 +8,7 @@ import {makeServer} from './server.mjs';
 import createRacer from '../web/build/rnr.js';
 
 const {chromium}=createRequire(import.meta.url)('playwright');
+const timing=process.argv.includes('--timing');
 const wasm=await readFile(new URL('../.local/build/rnr.wasm',import.meta.url));
 const core=await createRacer({wasmBinary:wasm});
 assert(core._rnr_boot());
@@ -25,13 +26,36 @@ for(let f=1;f<=5000;f++){
   if(f===5000)grid=save();
 }
 assert.equal(core._rnr_render_count(),2);
+// Put each car on a pickup in a disposable copy of the first track.
+// Replace just the last pair of tiles so the race includes a refill.
+assert(core._rnr_drivers(4,0,0));
+const advance=()=>{assert(core._rnr_step(0,0));core._rnr_read_audio();};
+for(let i=0;i<130;i++)advance();
+const ram=new DataView(core.HEAPU8.buffer,core._rnr_career_ram(),0x20000);
+const word=p=>ram.getUint16(p,true),write=(p,v)=>ram.setUint16(p,v,true);
+const cell=(x,y)=>0x189c0+word(0x15dc0+word(0x10000+192*y+2*(x>>2)))+2*(x&3);
+for(const [i,[x,y]] of [[72,37],[307,40],[64,39],[76,42]].entries()){
+  write(0xdd+3*i,4*x-238);write(0xef+3*i,8*y-352);
+  ram.setUint8(0xedf+i,2);
+}
+write(cell(76,42),0x23fc);write(cell(77,42),0x23fd);
+const beforePickup=save(), pickupFrame=core._rnr_frame()+1;
+const notices=()=>[6,7,8,9].map(i=>core._rnr_event(i));
+advance();
+assert.deepEqual(notices(),[0x3fa,0x3fe,0x3fa,0x3fc]);
+assert.equal(word(0xe06),0x3000);
+assert.equal(ram.getUint8(0xee0),6);
+assert.equal(core._rnr_event(2),1000);
+for(let i=0;i<60;i++)advance();
+assert.deepEqual(notices(),[0,0,0,0]);
 const server=await makeServer();
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const url='http://127.0.0.1:'+server.address().port;
 let browser;
 try{
-  browser=await chromium.launch({args:['--enable-unsafe-swiftshader']});
+  browser=await chromium.launch(timing ? {channel:'chrome',args:['--enable-gpu']} :
+    {args:['--enable-unsafe-swiftshader']});
   const page=await browser.newPage({viewport:{width:1400,height:940}});
   page.setDefaultTimeout(18000);
   const errors=[];
@@ -46,7 +70,10 @@ try{
         super(...args);
         window.worker=this;
         this.addEventListener('message',({data})=>{
-          if(data.type==='frame' && (data.pixels || data.cameras))window.lastFrame=data;
+          if(data.type!=='frame')return;
+          // Read lengths here, before the app transfers PCM to Web Audio.
+          window.measure?.(data);
+          if(data.pixels || data.cameras)window.lastFrame=data;
         });
       }
     };
@@ -97,7 +124,48 @@ try{
   await restore(select,2);
   await page.waitForFunction(()=>lastFrame?.scene?.art.some(a=>a.id==='hero-0'));
   const ids=await race(2);
-  for(const seats of [3,4])await race(seats);
+  await race(3);
+  if(timing) {
+    // Measure simulation and visible frames separately. The worker can still
+    // run audio and input at full speed when a picture misses the refresh.
+    const result=await page.evaluate(async()=>{
+      const effects=document.getElementById('graphics-effects');
+      effects.value='medium';effects.dispatchEvent(new Event('change'));
+      const sleep=ms=>new Promise(done=>setTimeout(done,ms));
+      const positions=[new Set(),new Set(),new Set()];
+      let samples=0,frames=0,painted=0;
+      const observe=data=>{
+        frames++;
+        samples+=data.audio.byteLength/4;
+        data.views?.forEach(({left,top},i)=>positions[i].add(left+','+top));
+      };
+      const game=document.getElementById('game').getContext('2d');
+      const put=game.putImageData;
+      game.putImageData=function(...args){painted++;return put.apply(this,args);};
+      document.getElementById('resume').click();
+      const controls=setInterval(()=>{
+        const t=Math.floor(lastFrame.frame/18);
+        const pad=i=>0x8000|[0,0x100,0,0x200,0][(t+i)%5];
+        worker.postMessage({type:'controls',a:pad(0),b:pad(1),c:pad(2),d:0});
+      },40);
+      await sleep(2000);
+      painted=0;
+      window.measure=observe;
+      const start=performance.now();
+      await sleep(10000);
+      const seconds=(performance.now()-start)/1000;
+      delete window.measure;
+      clearInterval(controls);
+      document.getElementById('pause').click();
+      delete game.putImageData;
+      return {updates:frames/seconds,display:painted/seconds,pcm:samples/seconds,
+        positions:positions.map(p=>p.size)};
+    });
+    console.log('3P timing',result);
+    assert(result.updates>=58 && result.updates<=62 && result.display>=50);
+    assert(result.pcm>31000 && result.pcm<33000 && result.positions.every(n=>n>50));
+  }
+  await race(4);
   const lighting=await page.evaluate(()=>{
     const layer=document.querySelector('#stage .presentation:not([hidden])'),gl=layer.getContext('webgl2');
     function read(fx){
@@ -112,6 +180,33 @@ try{
   });
   assert.deepEqual(lighting,[true,true,0]);
   console.log('PASS: high lighting changes real race pixels and is stationary when the frame is paused.');
+  await restore(beforePickup,4);
+  await page.waitForFunction(f=>lastFrame?.frame===f-1,pickupFrame);
+  await page.evaluate(()=>{
+    worker.postMessage({type:'play'});
+    worker.postMessage({type:'pause'});
+  });
+  await page.waitForFunction(f=>lastFrame?.frame>=f,pickupFrame);
+  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  const feedback=await page.evaluate(()=>{
+    const layers=[...document.querySelectorAll('#stage .presentation:not([hidden])')];
+    return ['game','p2','p3','p4'].map((id,i)=>{
+      const source=document.getElementById(id);
+      const read=c=>{
+        const gl=c.getContext('webgl2'),pixels=new Uint8Array(224*16*4);
+        gl.readPixels(262,c.height-80,224,16,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        return pixels;
+      };
+      const local=read(layers[i]),guest=read(source.rnrStreamSource());
+      const text=source.getContext('2d').getImageData(131,32,112,8).data;
+      const white=a=>a.reduce((sum,v,k)=>sum+Number(k%4===0 && v>235 && a[k+1]>235 && a[k+2]>235),0);
+      return [white(text),white(local),white(guest)];
+    });
+  });
+  for(const [raw,local,guest] of feedback){
+    assert(raw>100 && local>raw*3 && guest>raw*3,'Missing pickup text '+JSON.stringify(feedback));
+  }
+  console.log('PASS: simultaneous pickup feedback on all four cameras and their guest video sources.');
   if(process.env.RNR_QA_SHOT){
     await page.locator('#stage').screenshot({path:process.env.RNR_QA_SHOT,style:'#resume{visibility:hidden}'});
   }

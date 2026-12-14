@@ -1,0 +1,293 @@
+// Run after family-stage.mjs with the local family engine and game copy.
+// Disposable profiles talk only to the local Worker. No production invitations.
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdir,readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import {familyEmulator} from './family-emulator.mjs';
+import {fields,fingerprint,fromPreset,original} from '../../web/family/rules.js';
+
+const {chromium}=createRequire(import.meta.url)('playwright');
+const game=await readFile(new URL("../../.local/rom/Rock n' Roll Racing (USA).sfc",import.meta.url));
+const build=createHash('sha256').update(await readFile(new URL('../../.local/family/rnr.wasm',import.meta.url))).digest('hex');
+const evidence=new URL('../../.cache/family-editor-check/',import.meta.url);
+await mkdir(evidence,{recursive:true});
+const {site,token,emulator}=await familyEmulator();
+const errors=[];
+let browser;
+
+async function tab(url,mobile=false) {
+  assert.equal(new URL(url).origin,site);
+  const p=await browser.newPage({
+    viewport:mobile?{width:390,height:844}:{width:1280,height:840},
+    isMobile:mobile,hasTouch:mobile,acceptDownloads:true
+  });
+  p.setDefaultTimeout(12000);
+  p.on('pageerror',e=>errors.push(e.message));
+  p.on('console',m=>{if(m.type()==='error'||m.type()==='warning')errors.push(m.text().slice(0,160));});
+  p.on('dialog',d=>d.accept());
+  p.on('response',r=>{if(r.status()>=400)errors.push(r.status()+' '+new URL(r.url()).pathname);});
+  await p.route('**/*',route=>{
+    const req=route.request(), u=new URL(req.url());
+    if(u.origin!==site || (req.postDataBuffer()?.length||0)>16384) {
+      errors.push('Unexpected request from editor');
+      return route.abort();
+    }
+    return route.continue();
+  });
+  await p.addInitScript(build=>{
+    // Skip the one-time speed check. Observe the real engine acknowledging
+    // the rules it actually loaded, without exposing the local game bytes.
+    localStorage.setItem('family-tested',build);
+    window.loadedRules=[];
+    window.Worker=class extends Worker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message',({data})=>{
+          if(data.type==='loaded')window.loadedRules.push(data.rulesId);
+        });
+      }
+    };
+  },build);
+  await p.goto(url).catch(()=>{throw Error('Could not open the local test page.');});
+  await p.waitForFunction(()=>document.querySelector('#title').textContent!=='Connecting…');
+  assert.ok(p.url()===site+'/','Invitation must be cleared from the location');
+  assert.match(await p.title(),/Family play/);
+  assert.equal(await p.locator('vite-error-overlay,nextjs-portal').count(),0);
+  return p;
+}
+
+const button=(p,name)=>p.locator('#panel').getByRole('button',{name,exact:true});
+const click=(p,name)=>button(p,name).click();
+const field=(p,name)=>p.locator('[id="field-'+name+'"]');
+const input=(p,name)=>p.getByLabel(name,{exact:true});
+const fill=(p,name,value)=>field(p,name).fill(String(value));
+
+async function ready(p,rules,count=1) {
+  await p.waitForFunction(count=>window.loadedRules.length>=count,count,{timeout:35000});
+  await p.locator('#sound').waitFor();
+  assert.equal(await p.evaluate(()=>window.loadedRules.at(-1)),await fingerprint(rules));
+}
+
+async function setup(p) {
+  await p.locator('#select').waitFor();
+  assert.ok(await p.locator('#rules').isHidden(),'Editor requires the device’s verified game copy');
+  await p.locator('#gameFile').setInputFiles({name:'game.sfc',mimeType:'application/octet-stream',buffer:game});
+  await ready(p,original());
+}
+
+async function open(p) {
+  await p.locator('#rules').click();
+  await p.getByRole('heading',{name:'Gameplay editor',exact:true}).waitFor();
+  await input(p,'Track laps').waitFor();
+  await p.evaluate(()=>document.fonts.ready);
+}
+
+async function apply(p,rules) {
+  const count=await p.evaluate(()=>window.loadedRules.length);
+  await click(p,'Use these rules');
+  await p.locator('#panel').waitFor({state:'hidden'});
+  await ready(p,rules,count+1);
+}
+
+async function shot(p,name) {
+  const panel=p.locator('#panel');
+  const fit=await panel.evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return r.left>=-1 && r.top>=-1 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1 &&
+      el.scrollWidth<=el.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth+1;
+  });
+  assert.ok(fit,'Editor overflows at '+name);
+  await panel.screenshot({path:fileURLToPath(new URL(name+'.png',evidence))});
+}
+
+async function importPreset(p,buffer) {
+  const [picker]=await Promise.all([p.waitForEvent('filechooser'),click(p,'Import')]);
+  const previous=p.locator('#panel input[type=file]');
+  const control=await previous.elementHandle();
+  await picker.setFiles({name:'gameplay.json',mimeType:'application/json',buffer});
+  // A valid import re-renders Presets, an invalid one shows an alert.
+  await p.waitForFunction(el=>!el.isConnected||el.closest('dialog').querySelector('[role=alert]')?.textContent,control);
+  await control.dispose();
+}
+
+try {
+  browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome'});
+  const visitor=await tab(site+'/');
+  assert.equal(await visitor.locator('#title').textContent(),'Invitation required');
+  assert.ok(await visitor.locator('#rules').isHidden());
+  await visitor.close();
+
+  const p=await tab(site+'/#admin='+token);
+  await setup(p);
+  await open(p);
+  await shot(p,'desktop-race');
+  await input(p,'Speed').selectOption('110');
+  await input(p,'Circuit').selectOption('3');
+  await input(p,'Track laps').fill('1=3, 1=9');
+  assert.ok(await button(p,'Use these rules').isDisabled(),'Duplicate track IDs must be blocked');
+  await input(p,'Track laps').fill('1=3, 36=5');
+  await click(p,'Presets');
+  await click(p,'Family night');
+
+  // Visit every tunable including every car, driver and equipment group.
+  const seen=new Set();
+  async function collect() {
+    const keys=await p.locator('#panel [id^="field-"]:visible').evaluateAll(inputs=>
+      inputs.map(el=>el.id.slice(6)));
+    for(const key of keys)seen.add(key);
+  }
+  await click(p,'Economy');
+  await collect();
+  assert.equal(await field(p,'startingCash').inputValue(),'50000');
+  await fill(p,'startingCash',1000);
+  assert.ok(await button(p,'Use these rules').isDisabled(),'Must be able to afford a starting car');
+  await fill(p,'startingCash',62000);
+  await fill(p,'prize.4',6500);
+  assert.ok(await button(p,'Use these rules').isDisabled(),'Money must use $1,000 steps');
+  await fill(p,'prize.4',6000);
+  await click(p,'Reset Race rewards');
+  assert.equal(await field(p,'prize.4').inputValue(),'0');
+  assert.equal(await field(p,'startingCash').inputValue(),'62000');
+  await fill(p,'prize.4',6000);
+  await shot(p,'desktop-economy');
+  for(const [section,count] of [['Vehicles',5],['Drivers',15]]) {
+    await click(p,section);
+    for(let i=0;i<count;i++) {
+      const pick=p.locator('#panel button[data-index="'+i+'"]');
+      await pick.click();
+      assert.equal(await pick.getAttribute('aria-pressed'),'true');
+      await collect();
+      if(section==='Vehicles' && i===2) {
+        await fill(p,'car.2.price',25000);
+        await fill(p,'car.2.topSpeed',39);
+        await shot(p,'desktop-vehicles');
+      }
+    }
+  }
+  await fill(p,'driver.14.topSpeed',4);
+  await shot(p,'desktop-drivers');
+  await click(p,'Upgrades');
+  for(const part of ['Engine','Tires','Armor','Suspension','Equipment']) {
+    await click(p,part);
+    await collect();
+    if(part==='Armor') {
+      await fill(p,'upgrade.health.1',12);
+      assert.ok(await button(p,'Use these rules').isDisabled(),'Armor cannot weaken at the next level');
+      await fill(p,'upgrade.health.1',9);
+    }
+  }
+  await fill(p,'price.nitro',17000);
+  await click(p,'Difficulty');
+  await collect();
+  await input(p,'Computer drivers').selectOption('2');
+  await fill(p,'points.multi.0',1200);
+  const missing=fields.filter(([key,lo,hi])=>lo!==hi&&!seen.has(key)).map(([key])=>key);
+  assert.deepEqual(missing,[],'Missing editable controls');
+
+  await click(p,'Presets');
+  const name='Friday league';
+  await click(p,'New preset');
+  await input(p,'Preset name').fill(name);
+  await click(p,'Save preset');
+  await button(p,name).waitFor();
+  await shot(p,'desktop-presets');
+  await click(p,'New preset');
+  await input(p,'Preset name').fill(name.toUpperCase());
+  await click(p,'Save preset');
+  await p.getByText(/already in use/).waitFor();
+  await click(p,'Cancel');
+  const [download]=await Promise.all([p.waitForEvent('download'),click(p,'Export')]);
+  const data=await readFile(await download.path());
+  assert.ok(data.length<65536 && !data.includes(game) && !data.includes(token));
+  const preset=JSON.parse(data);
+  assert.deepEqual(Object.keys(preset).sort(),['race','values','version']);
+  assert.deepEqual(preset.race,{speed:110,circuit:3,laps:[[1,3],[36,5]]});
+  assert.equal(Object.keys(preset.values).length,152);
+  for(const [key,value] of Object.entries({startingCash:62000,'prize.4':6000,'car.2.price':25000,
+    'car.2.topSpeed':39,'driver.14.topSpeed':4,'upgrade.health.1':9,'price.nitro':17000,
+    'points.multi.0':1200,difficulty:2}))assert.equal(preset.values[key],value,key);
+  const edited={...fromPreset(preset),speed:110,circuit:3,laps:[[1,3],[36,5]]};
+  await apply(p,edited);
+  await p.reload();
+  await ready(p,edited);
+  await open(p);
+  assert.equal(await input(p,'Speed').inputValue(),'110');
+  assert.equal(await input(p,'Circuit').inputValue(),'3');
+  await click(p,'Presets');
+  await click(p,'Original');
+  await apply(p,original());
+  await open(p);
+  await click(p,'Presets');
+  await click(p,name);
+  await apply(p,edited);
+
+  await open(p);
+  await click(p,'Presets');
+  await click(p,'Delete '+name);
+  await click(p,'Delete preset');
+  assert.equal(await button(p,name).count(),0);
+  await p.reload();
+  await ready(p,edited);
+  await open(p);
+  await click(p,'Presets');
+  assert.equal(await button(p,name).count(),0);
+  await importPreset(p,Buffer.from('{"version":1,"values":{}}'));
+  await p.getByText(/preset exported by/).waitFor();
+  await click(p,'Original');
+  await importPreset(p,data);
+  await click(p,'Race');
+  assert.equal(await input(p,'Speed').inputValue(),'110');
+  assert.equal(await input(p,'Circuit').inputValue(),'3');
+  assert.equal((await input(p,'Track laps').inputValue()).replaceAll(' ',''),'1=3,36=5');
+  await click(p,'Drivers');
+  await p.locator('#panel button[data-index="14"]').click();
+  assert.equal(await field(p,'driver.14.topSpeed').inputValue(),'4');
+  await p.locator('#close').click();
+
+  // A different approved device starts fresh. Desktop JSON includes only
+  // gameplay settings, so importing it must preserve the current race choices.
+  await p.locator('#devices').click();
+  await click(p,'Create approval link');
+  const link=await input(p,'Private invitation').inputValue();
+  assert.ok(link.startsWith(site+'/#device='));
+  await p.close();
+  const phone=await tab(link,true);
+  assert.ok(await phone.locator('#devices').isHidden());
+  await setup(phone);
+  await open(phone);
+  await shot(phone,'phone-race');
+  await input(phone,'Speed').selectOption('75');
+  await click(phone,'Presets');
+  await importPreset(phone,Buffer.from(JSON.stringify({version:1,values:preset.values})));
+  await click(phone,'Economy');
+  assert.equal(await field(phone,'startingCash').inputValue(),'62000');
+  await shot(phone,'phone-economy');
+  await click(phone,'Upgrades');
+  await shot(phone,'phone-upgrades');
+  await apply(phone,{...fromPreset(preset),speed:75});
+  await open(phone);
+  await click(phone,'Economy');
+  await fill(phone,'startingCash',40000);
+  await click(phone,'Discard');
+  await click(phone,'Economy');
+  assert.equal(await field(phone,'startingCash').inputValue(),'62000');
+  await phone.setViewportSize({width:844,height:390});
+  await click(phone,'Drivers');
+  await shot(phone,'phone-landscape');
+  await phone.locator('#close').click();
+  await open(phone);
+  await phone.setViewportSize({width:320,height:640});
+  await click(phone,'Difficulty');
+  await shot(phone,'phone-compact');
+  await fill(phone,'points.multi.5',1400);
+  await click(phone,'Discard');
+  await phone.locator('#close').click();
+  await phone.close();
+  assert.deepEqual(errors,[]);
+  console.log('PASS isolated Worker, invitation gate, all editable fields, limits, presets, export/import, game reload and phone layouts');
+} finally {
+  await browser?.close();
+  await emulator.dispose();
+}

@@ -88,6 +88,10 @@ int sc_static_apu_read_aram(uint32_t offset,void *output,size_t bytes);
 int sc_static_apu_read_dsp_register(uint8_t address,uint8_t *value);
 size_t sc_static_apu_snapshot_size(void);
 int sc_static_apu_snapshot_save(void *data,size_t capacity);
+#ifdef __EMSCRIPTEN__
+int sc_static_apu_rollback_save(void *data,size_t capacity);
+int sc_static_apu_rollback_load(const void *data,size_t size,uint64_t master);
+#endif
 int sc_static_apu_snapshot_load(const void *data,size_t size,
                                 char *error,size_t error_capacity);
 

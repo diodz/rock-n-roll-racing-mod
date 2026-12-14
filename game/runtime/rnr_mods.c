@@ -26,6 +26,7 @@ int rnr_mods_set_drivers(RnrMods *mods, int seats, uint16_t p3, uint16_t p4) {
     mods->seats = (uint8_t)(seats == 2 ? 0 : seats);
     for (i = 0; i < 2; ++i) {
         uint16_t next = i + 2u < mods->seats ? driver_mask(i ? p4 : p3) : 0;
+        if (i + 2u >= mods->seats) mods->pickup[i + 2u].ticks = 0;
         /* A race tick spans several video frames. Keep taps until the game
            consumes them, just like the SNES edge accumulators at $034D. */
         if (i + 2u < mods->seats)
@@ -422,6 +423,24 @@ void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
        Count events and consume presses only when the instruction runs. */
     if (m->cpu.e || m->scheduler.nmi_pending || m->scheduler.nmi_signal ||
         (m->scheduler.irq_source && !(m->cpu.p & JS_P_I))) return;
+    if (!width && m->cpu.pbr == 0x81u && m->cpu.pc == 0xde00u) {
+        /* Tick alongside the original two message timers, even when the
+           browser skips a frame. Repainting a paused race never ticks. */
+        for (unsigned i = 0; i < 4; ++i)
+            if (mods->pickup[i].ticks) --mods->pickup[i].ticks;
+        return;
+    }
+    if (!width && m->cpu.pbr == 0x80u && m->cpu.pc == 0xe285u) {
+        /* The removal routine has the consumed tile in A before clearing
+           both halves. Ignore hazards, CPU drivers and non-career races. */
+        unsigned car = ram[0xbd0], tile = m->cpu.a & 0x3feu;
+        if (tile >= 0x3fau && car < 4 && ram[0x328] == 1 && rnr_roster_career(ram) &&
+            (car < players || (players == 2 && car < mods->driving))) {
+            mods->pickup[car].tile = (uint16_t)tile;
+            mods->pickup[car].ticks = 60;
+        }
+        return;
+    }
     if (mods->assets && mods->assets->gameplay) rnr_gameplay_step(mods->assets->gameplay, m);
     if (m->cpu.pbr == 0x9fu) {
         trophy_step(mods, m);
@@ -451,6 +470,7 @@ void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
     }
     if (m->cpu.pc != 0x80b3u && m->cpu.pc != 0xa01du) {
         if (m->cpu.pc == 0x80a2u) {
+            memset(mods->pickup, 0, sizeof(mods->pickup));
             if (two_player_career(ram)) ++mods->race_requests;
         } else if (m->cpu.pc == 0x8a51u || m->cpu.pc == 0x8a82u) {
             rnr_roster_grid(mods, m);

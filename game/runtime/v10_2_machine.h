@@ -158,6 +158,9 @@ uint8_t js_v10_2_peek8(const JSV10_2Machine *m, uint32_t address);
 uint16_t js_v10_2_reset_vector(const JSV10_2Machine *m);
 
 void js_v10_2_scheduler_init(JSV10_2Scheduler *s);
+#ifdef __EMSCRIPTEN__
+void js_v10_2_batch_bus(int enabled);
+#endif
 void js_v10_2_scheduler_reset_cpu_side(JSV10_2Scheduler *s);
 void js_v10_2_scheduler_advance_wall(JSV10_2Scheduler *s, uint32_t clocks);
 void js_v10_2_scheduler_internal_cycle(JSV10_2Machine *m);

@@ -1,0 +1,83 @@
+// Same ordered scalar ABI as scripts/assetlib/gameplay.py. No custom bytes,
+// URLs or assets from the host ever enter this protocol.
+export const original=()=>({v:1,speed:100,circuit:0,settings:null,laps:[]});
+export const fields=[];
+const add=(name,min,max,step=1)=>fields.push([name,min,max,step]);
+const parts=['engine','tires','armor','suspension'];
+const stats=['topSpeed','acceleration','tireGrip','cornering','jump'];
+add('startingCash',1,250,1000);
+for(let i=1;i<=4;i++) add('prize.'+i,0,99,1000);
+for(let i=0;i<5;i++) add('car.'+i+'.price',1,250,1000);
+for(const name of parts) for(let n=1;n<4;n++) add('price.'+name+'.'+n,1,250,1000);
+for(const name of ['bearClaw','plasma','slipsauce','missile','beam','scatterpack','nitro','jets'])
+  add('price.'+name,1,250,1000);
+for(let i=0;i<5;i++) stats.forEach((s,j)=>add('car.'+i+'.'+s,[28,96,128,2,16][j],[48,208,232,8,64][j]));
+for(let i=0;i<15;i++) ['topSpeed','acceleration','jump','cornering'].forEach((s,j)=>
+  add('driver.'+i+'.'+s,0,[4,24,16,3][j]));
+for(const key of ['solo','multi']) [8,10,12,14,14,14].forEach((n,i)=>add('points.'+key+'.'+i,1,4*n,100));
+add('difficulty',0,3);
+[...stats,'health'].forEach((name,i)=>{
+  for(let n=0;n<4;n++) add('upgrade.'+name+'.'+n,Number(i===5),i===5||n?[6,20,14,3,12,12][i]:0);
+});
+const integer=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+export function validateRules(r) {
+  if(!r || r.v!==1 || !integer(r.circuit,0,4) || ![75,100,110].includes(r.speed) ||
+    !Array.isArray(r.laps) || r.laps.length>36 || Object.keys(r).length!==5)
+    throw Error('Unsupported race settings.');
+  const s=r.settings;
+  if(s!==null){
+    if(!Array.isArray(s) || s.length!==fields.length || s[0]<Math.min(s[7],s[8],s[9]))
+      throw Error('Check starting cash and vehicle prices.');
+    for(let i=0;i<fields.length;i++){
+      const [key,min,max]=fields[i];
+      if(!integer(s[i],min,max) || (i>=128 && i%4 && s[i]<s[i-1])) throw Error('Check '+key+'.');
+    }
+  }
+  const laps=r.laps.map((row,i)=>{
+    if(!Array.isArray(row)||row.length!==2||!integer(row[0],1,36)||!integer(row[1],1,9)||
+       (i && row[0]<=r.laps[i-1][0])) throw Error('Invalid track lap counts.');
+    return [...row];
+  });
+  return {v:1,speed:r.speed,circuit:r.circuit,settings:s?.slice()??null,laps};
+}
+export function fromPreset(preset){
+  if(preset?.version!==1 || !preset.values || Object.keys(preset.values).length!==fields.length)
+    throw Error('Select a gameplay preset exported by this editor.');
+  return validateRules({...original(),settings:fields.map(([name,,,unit])=>{
+    const value=preset.values[name];
+    if(!Number.isInteger(value)) throw Error('Check '+name+'.');
+    return value/unit;
+  })});
+}
+export function describe(rules){
+  const {settings:s,circuit,speed,laps}=validateRules(rules);
+  const edited=s || speed!==100 || circuit || laps.length;
+  const lines=[edited?'Edited rules':'Original rules',speed+'% speed',circuit?'Circuit '+circuit:'Original order'];
+  if(s) lines.push('$'+(s[0]*1000).toLocaleString('en-US')+' starting cash',
+    'Prizes '+s.slice(1,5).map(n=>'$'+(n*1000).toLocaleString('en-US')).join(' / '),
+    'Opponents · '+['Standard','Rookie','Veteran','Warrior'][s[127]]);
+  for(const [track,n] of laps) lines.push('Track '+track+' · '+n+' laps');
+  return lines;
+}
+export function details(rules) {
+  return rules.settings?fields.map(([key,,,unit],i)=>key+'  '+(rules.settings[i]*unit)).join('\n'):'';
+}
+export function rulePack(rules) {
+  const {laps,settings}=validateRules(rules);
+  const entries=laps.map(([id,n])=>[4,id,[n]]);
+  if(settings) entries.push([5,1,settings]);
+  if(!entries.length)return null;
+  const bytes=new Uint8Array(entries.reduce((n,[,,data])=>n+12+data.length,12)), view=new DataView(bytes.buffer);
+  bytes.set(new TextEncoder().encode('RNRPACK1'));
+  view.setUint32(8,entries.length,true);
+  let offset=12;
+  for(const [kind,id,data] of entries) {
+    for(const n of [kind,id,data.length]){view.setUint32(offset,n,true); offset+=4;}
+    bytes.set(data,offset);offset+=data.length;
+  }
+  return bytes;
+}
+export async function digest(data){
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),n=>n.toString(16).padStart(2,'0')).join('');
+}
+export const fingerprint=rules=>digest(new TextEncoder().encode(JSON.stringify(validateRules(rules))));

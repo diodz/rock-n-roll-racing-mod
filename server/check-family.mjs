@@ -1,0 +1,221 @@
+// Private integration run. All state and activation secrets belong to
+// disposable contexts. Only --cloudflare-turn uses an external relay.
+import {createRequire} from 'node:module';
+import {mkdtemp,rm,readFile,mkdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {once} from 'node:events';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {makeFamilyServer} from './family/server.mjs';
+import {liveTurnBindings} from './family/test-turn-bindings.mjs';
+const env=liveTurnBindings(), cloud=!!env.FAMILY_TURN_KEY_ID;
+const {chromium}=createRequire(import.meta.url)('playwright');
+const temp=await mkdtemp(join(tmpdir(),'family-game-'));
+const evidence=join(tmpdir(),'rnr-family-evidence');
+await mkdir(evidence,{recursive:true});
+const server=await makeFamilyServer({stateDir:temp,env});
+server.listen(0,'127.0.0.1');await once(server,'listening');
+const hosted=process.argv.includes('--worker') ?
+  await (await import('./cloudflare/family-emulator.mjs')).familyEmulator(server.adminToken,env):null;
+const url=hosted ? hosted.site+'/' : 'http://127.0.0.1:'+server.address().port+'/';
+const game=await readFile(new URL("../.local/rom/Rock n' Roll Racing (USA).sfc",import.meta.url));
+const build=createHash('sha256').update(await readFile(new URL('../.local/family/rnr.wasm',import.meta.url))).digest('hex');
+const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome',args:['--autoplay-policy=no-user-gesture-required','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
+const pages=[],errors=[];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const lag=process.argv.includes('--lag');
+const relay=process.argv.includes('--relay')?await (await import('./family/test-relay.mjs')).localRelay():null;
+const state=p=>p.evaluate(()=>[document.querySelector('#line').textContent,document.querySelector('#title').textContent,
+  document.querySelector('#lobbyNote').textContent, document.querySelector('#alert').textContent,document.querySelector('#fps').textContent,
+  {...document.querySelector('#stage').dataset}]);
+async function shot(p,name){await p.screenshot({path:join(evidence,name+'.png')});}
+async function wait(p,selector,timeout=40000){
+  await p.waitForFunction(s=>document.querySelector(s)?.getClientRects().length>0,selector,{timeout});
+}
+async function player(href,mobile=false){
+  const ctx=await browser.newContext({viewport:mobile?{width:393,height:852}:{width:1152,height:820},hasTouch:mobile,isMobile:mobile});
+  const p=await ctx.newPage();pages.push(p);
+  if(relay)await ctx.addInitScript(iceServers=>{
+    const Peer=window.RTCPeerConnection;
+    window.RTCPeerConnection=class extends Peer{
+      constructor(init){
+        super({...init,iceServers,iceTransportPolicy:'relay'});
+        this.addEventListener('connectionstatechange',()=>console.warn('Peer state',Math.round(performance.now()),this.connectionState));
+      }
+    };
+    const WS=window.WebSocket;
+    window.WebSocket=class extends WS{
+      constructor(...args){super(...args);this.addEventListener('close',e=>console.warn('Service closed',e.code));}
+    };
+  },relay.iceServers);
+  // Emulate a 175 ms path with jitter and occasional dropped datagrams
+  // at the browser send boundary. Real WebRTC connections stay on loopback.
+  if(lag)await ctx.addInitScript(()=>{
+    const original=RTCDataChannel.prototype.send;
+    let i=0, ordered=0;
+    RTCDataChannel.prototype.send=function(data){
+      const fast=this.label==='inputs';
+      if(fast && ++i%97===0)return;
+      const now=performance.now(),delay=fast?87+(i*13%29)-14:87;
+      const at=fast?now+delay:(ordered=Math.max(ordered+0.1,now+delay));
+      setTimeout(()=>{if(this.readyState==='open')original.call(this,data);},at-now);
+    };
+  });
+  p.on('console',m=>{if(['error','warning'].includes(m.type()))console.log(m.type(),m.text().slice(0,175));});
+  p.on('pageerror',e=>errors.push(e.message));
+  p.on('request',req=>{
+    if(req.url().includes('/local/')||req.postDataBuffer()?.length>16384)errors.push('Unexpected private request');
+  });
+  p.on('response',r=>{if(r.status()>=400)console.log(r.status(),new URL(r.url()).pathname);});
+  if(!process.argv.includes('--cold'))await ctx.addInitScript(build=>localStorage.setItem('family-tested',build),build);
+  await p.goto(href);
+  await wait(p,'#select',8000);
+  assert.equal(p.url(),url+(cloud && !href.includes('#device=')?'?relay=1':''));
+  assert.match(await p.title(),/Family play/);
+  await p.evaluate(()=>document.fonts.ready);
+  await shot(p,mobile?'guest':'setup');
+  await p.locator('#gameFile').setInputFiles({name:'game.sfc',mimeType:'application/octet-stream',buffer:game});
+  return p;
+}
+async function tap(p,key){await p.keyboard.down(key);await sleep(85);await p.keyboard.up(key);}
+try{
+  const a=await player(url+(cloud?'?relay=1':'')+'#admin='+server.adminToken);
+  await wait(a,'#sound',100000);
+  console.log('title',await state(a));
+  if(process.argv.includes('--edited')){
+    await a.locator('#rules').click();
+    await a.getByLabel('Track laps').fill('1=3');
+    await a.getByRole('button',{name:'Economy',exact:true}).click();
+    await a.getByLabel('Starting cash',{exact:true}).fill('50000');
+    await a.getByLabel('4th place',{exact:true}).fill('4000');
+    await a.getByRole('button',{name:'Difficulty',exact:true}).click();
+    await a.getByLabel('Computer drivers',{exact:true}).selectOption('1');
+    await a.getByText('Use these rules').click();
+    await wait(a,'#sound',35000);
+  }
+  await sleep(550);await tap(a,'g');await sleep(1700);await tap(a,'d');
+  await sleep(1800);await tap(a,'ArrowDown');await sleep(550);await tap(a,'d');
+  await wait(a,'#lobby',7000);
+  assert.ok(await a.locator('#rules').isHidden());
+  console.log('host setup',await state(a));
+  await a.locator('.seat').nth(1).getByText('Online').click();
+  const link=await a.getByLabel('Private invitation').inputValue();
+  await a.locator('#close').click();
+  await shot(a,'lobby');
+  const b=await player(link,true);
+  await wait(b,'#join');
+  assert.ok(await b.locator('#rules').isHidden());
+  if(process.argv.includes('--edited')){
+    const summary=await b.locator('#preview').innerText();
+    assert.match(summary,/Track 1 · 3 laps/);
+    assert.match(summary,/\$50,000 starting cash/);
+    assert.match(summary,/\$4,000/);
+    assert.match(summary,/Opponents · Rookie/);
+  }
+  await shot(b,'preview');await b.locator('#join').click();
+  await wait(b,'#lobby',100000);
+  await wait(a,'#start:enabled',18000);
+  console.log('paired',await state(b));
+  await a.locator('#start').click();
+  await wait(b,'#pause',14000);
+  await a.waitForFunction(()=>Number(document.querySelector('#stage').dataset.agreed)>=60,null,{timeout:13000});
+  console.log('synced',await state(a),await state(b));
+  await shot(b,'phone');
+  await wait(b,'#touch',2500);
+  await b.evaluate(()=>Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[
+    {index:0,id:'Test Xbox',connected:true,mapping:'standard',buttons:Array(17).fill({value:0,pressed:false}),axes:[0,0,0,0]}
+  ]}));
+  await b.waitForSelector('#touch',{state:'hidden',timeout:2500});
+  await b.evaluate(()=>delete navigator.getGamepads);
+  await wait(b,'#touch',2500);
+  if(process.argv.includes('--race')){
+    for(let i=0;i<85;i++){
+      const [aa,bb]=await Promise.all(pages.map(state));
+      if(aa[0]==='Race paused'||bb[0]==='Race paused')throw Error('Connection interrupted before the start.');
+      if(i%5===0)console.log('driving',aa[4],aa[5],bb[4],bb[5]);
+      if(aa[5].racing==='true'&&bb[5].racing==='true')break;
+      await Promise.all(pages.map(p=>tap(p,'d')));await sleep(1050);
+    }
+    assert.equal((await state(a))[5].racing,'true');
+    await a.keyboard.down('d');await b.keyboard.down('d');await sleep(1500);
+    await b.keyboard.down('ArrowRight');await sleep(300);await b.keyboard.up('ArrowRight');
+    for(let n=0;n<32;n++){
+      if(n%8===0)assert.ok(await a.locator('#pause').isVisible(),'Interrupted during steering');
+      await Promise.all([tap(a,n%2?'ArrowLeft':'ArrowRight'),tap(b,n%2?'ArrowRight':'ArrowLeft')]);
+      await sleep(305);
+    }
+    await sleep(2000);await a.keyboard.up('d');await b.keyboard.up('d');
+    await shot(a,'race');await shot(b,'guest-race');
+  }
+  await a.locator('#network').click();
+  await sleep(1200);console.log('stats',await a.locator('#stats').innerText());
+  assert.match(await a.locator('#stats').innerText(),relay||cloud?/ · relay/:/ · direct/);
+  await shot(a,'stats');await a.locator('#close').click();
+  if(await a.locator('#pause').isVisible())await a.locator('#pause').click();
+  else throw Error('Unexpected pause before the recovery test.');
+  await wait(b,'#lobby',5000);await wait(a,'#start:enabled',7000);
+  await a.locator('#start').click();await wait(b,'#pause',12000);await sleep(2300);
+  console.log('resumed',await state(a),await state(b));
+  await b.reload();
+  await wait(a,'#lobby',8000);await wait(b,'#lobby',15000);await wait(a,'#start:enabled',12000);
+  await a.locator('#start').click();await wait(b,'#pause',100000);
+  await sleep(2200);console.log('rejoined',await state(a),await state(b));
+  await a.locator('#pause').click();await wait(a,'#exit:enabled');
+  await a.reload();await wait(a,'#start:enabled',30000);
+  assert.equal(await a.locator('#start').innerText(),'Resume');
+  await a.locator('#start').click();await wait(b,'#pause',100000);
+  await sleep(2300);console.log('creator reloaded',await state(a),await state(b));
+  await a.locator('#pause').click();await wait(a,'#lobby');
+  await a.locator('#exit').click();await wait(a,'#careers');
+  await a.locator('#careers').click();await wait(a,'#body section');
+  await shot(a,'career');
+  assert.match(await a.locator('#body').innerText(),/Family race/);
+  await a.locator('#body section').first().getByText('Continue').click();
+  await wait(a,'#start:enabled',10000);
+  await a.locator('#start').click();
+  await wait(a,'#pause',40000);
+  await sleep(2500);
+  console.log('resumed career on one screen',await state(a));
+  if(process.argv.includes('--race'))assert.equal(await a.locator('#screens').getAttribute('data-count'),'2');
+  if(process.argv.includes('--backup')){
+    await a.locator('#pause').click();await a.locator('#exit').click();
+    await a.locator('#careers').click();
+    await a.getByText('Export latest').click();
+    const pass=crypto.randomUUID();
+    await a.getByLabel('Passphrase').fill(pass);
+    const [download]=await Promise.all([a.waitForEvent('download'),a.getByText('Download backup').click()]);
+    const backup=await readFile(await download.path());
+    assert.equal(backup.includes(game),false);
+    await a.locator('#devices').click();
+    await a.getByText('Create approval link').click();
+    const approval=await a.getByLabel('Private invitation').inputValue();
+    await a.close();await b.close();
+    const c=await player(approval);
+    await wait(c,'#sound',100000);
+    await c.locator('#careers').click();
+    await c.getByText('Import backup').waitFor();
+    assert.equal(await c.locator('#body section').count(),0);
+    await c.getByText('Import backup').click();
+    await c.getByLabel('Passphrase').fill(pass);
+    const [chooser]=await Promise.all([c.waitForEvent('filechooser'),c.getByText('Select backup').click()]);
+    await chooser.setFiles({name:'test.rnrcareer',mimeType:'application/octet-stream',buffer:backup});
+    await c.locator('#body section').first().getByText('Continue').click();
+    await wait(c,'#start:enabled',25000);await c.locator('#start').click();
+    await wait(c,'#pause',100000);
+    if(process.argv.includes('--race'))await c.waitForFunction(()=>document.getElementById('stage').dataset.racing==='true');
+    console.log('PASS approved browser hosted and restored the encrypted backup with the first two browsers closed');
+  }
+  assert.deepEqual(errors,[]);
+  console.log('PASS real game, '+(cloud?'Cloudflare TURN':relay?'TURN':'direct')+' WebRTC, pause, refresh, career',evidence);
+}catch(e){
+  console.log('Browser errors',errors);
+  for(const [i,p] of pages.entries()){
+    if(p.isClosed())continue;
+    console.log('At failure',i,await state(p).catch(()=>null));
+    await shot(p,'failure-'+i).catch(()=>{});
+  }
+  throw e;
+}finally{
+  await browser.close();await relay?.close();await server.closeFamily();await hosted?.emulator.dispose();await rm(temp,{recursive:true,force:true});
+}

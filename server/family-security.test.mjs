@@ -1,0 +1,176 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {WebSocket} from 'ws';
+import {makeFamilyServer} from './family/server.mjs';
+import {securitySuite} from './family/suite.mjs';
+import {FamilyCoordinator} from './family/coordinator.mjs';
+import {iceConfig} from './family/credentials.mjs';
+import {checkLoader,rejectPrivate} from './cloudflare/family-preflight.mjs';
+
+test('family release refuses a private loader, a missing rollback ABI and embedded game data',()=>{
+  assert.throws(()=>checkLoader('m._rnr_boot()'),/Wrong game engine/);
+  assert.throws(()=>checkLoader('m._rnr_boot_from_bytes()'),/Wrong game engine/);
+  const bytes=Buffer.from('synthetic cartridge');
+  assert.throws(()=>rejectPrivate(Buffer.concat([Buffer.from('wasm'),bytes]),bytes),/Embedded cartridge/);
+  rejectPrivate(Buffer.from('test'),bytes);
+});
+
+test('family loopback service gates private artifacts and authenticates each device and seat', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'family-'));
+  const sockets = [];
+  const options = {stateDir:dir, buildDir:dir, env:{}};
+  await writeFile(join(dir,'rnr.wasm'),'toy');
+  const server = await makeFamilyServer(options);
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  try {
+    const url = 'http://127.0.0.1:' + server.address().port;
+    const connect = async (cookie, origin = url) => {
+      const ws = new WebSocket(url.replace('http:', 'ws:') + '/family/rooms', 'rnr-family-v1',
+        {origin, headers:{Cookie:cookie}});
+      await once(ws, 'open');
+      return ws;
+    };
+    await assert.rejects(connect('','https://other.invalid'), /403/);
+    await assert.rejects(connect(''), /403/);
+    await securitySuite({url, request:(path,options) => fetch(url + path, options),
+      connect, bootstrap:server.adminToken, sockets});
+    const restarted = await makeFamilyServer(options);
+    assert.equal(restarted.adminToken,null);
+    restarted.closeFamily();
+  } finally {
+    for (const ws of sockets) ws.terminate();
+    server.closeFamily();
+    await rm(dir, {recursive:true, force:true});
+  }
+});
+
+test('login accepts omitted Content-Length and limits actual bytes even across chunks', async () => {
+  const origin='https://family.example';
+  const headers={Origin:origin,'Content-Type':'application/json'};
+  const lobby=new FamilyCoordinator({inviteOnly:true});
+  const req=path=>new Request(origin+'/family/'+path,{method:'POST',headers,body:'{}'});
+  const {challenge}=await (await lobby.endpoint(req('challenge'),'local')).json();
+  const key=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
+  const signed=JSON.stringify({challenge,
+    publicKey:Buffer.from(await crypto.subtle.exportKey('raw',key.publicKey)).toString('base64url'),
+    signature:Buffer.from(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},
+      key.privateKey,Buffer.from(challenge))).toString('base64url')});
+  async function login(chunks,extra={}){
+    const body=new ReadableStream({start(c){for(const part of chunks)c.enqueue(Buffer.from(part));c.close();}});
+    return lobby.endpoint(new Request(origin+'/family/login',
+      {method:'POST',headers:{...headers,...extra},body,duplex:'half'}),'local');
+  }
+  assert.equal((await login([signed,' '.repeat(2049)],{'Content-Length':'32'})).status,403);
+  const result=await login([signed.slice(0,10),signed.slice(10)]);
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).offline,true);
+});
+
+test('disconnected driver keeps a reservation for 90 seconds, then the leader may fill seats', async () => {
+  let now = 0;
+  const device = {id:'creator', approved:true};
+  const lobby = new FamilyCoordinator({registry:[device],now:() => now});
+  const host = {device}, guest = {device:{id:'guest'}};
+  const socket = {readyState:1, send:()=>{}};
+  lobby.attach(host,socket);
+  lobby.attach(guest,socket);
+  const room = await lobby.action(host,{type:'create', seats:3, mask:1});
+  const {token} = await lobby.action(host,{type:'invite', mask:6});
+  guest.preview = {mask:6,id:room.id,rules:room.rules};
+  await lobby.action(guest,{type:'claim',token});
+  await lobby.action(host,{type:'start'});
+  lobby.detach(guest);
+  now += 89_999;
+  lobby.tick();
+  assert.equal(room.peers[1].until,90_000);
+  assert.equal(room.started,true);
+  now += 1;
+  lobby.tick();
+  assert.equal(room.started,false);
+  assert.equal(room.peers.length,1);
+  await lobby.action(host,{type:'assign', mask:7});
+  await lobby.action(host,{type:'start'});
+  lobby.detach(host);
+  now += 90_000;
+  lobby.tick();
+  assert.equal(lobby.rooms.size,0);
+});
+
+test('TURN credential issuance uses server secrets only, filters blocked ports and supports local tests', async () => {
+  const env = {FAMILY_TURN_API_TOKEN:'example-secret', FAMILY_TURN_KEY_ID:'example-key'};
+  const result = await iceConfig(env,'participant',async (url,options) => {
+    assert.ok(url.endsWith('/example-key/credentials/generate-ice-servers'));
+    assert.equal(options.headers.Authorization,'Bearer example-secret');
+    assert.equal(options.redirect,'manual');
+    assert.deepEqual(JSON.parse(options.body), {ttl:3600});
+    return Response.json({iceServers:[{urls:['turn:example.org:53','turn:example.org:3478'],
+      username:'user',credential:'temporary', other:'example-secret'}]});
+  });
+  assert.deepEqual(result.iceServers,[{urls:['turn:example.org:3478'],username:'user',credential:'temporary'}]);
+  await assert.rejects(iceConfig(env,'participant',async () =>
+    Response.redirect('https://other.invalid/')), /TURN unavailable/);
+  for (const urls of [['turn:example.org:53'], ['stun:example.org:3478'], ['turn:example.org:3478']]) {
+    await assert.rejects(iceConfig(env,'participant',async () => Response.json({iceServers:[{urls}]})),/TURN unavailable/);
+  }
+  assert.deepEqual((await iceConfig({},'id')).iceServers,[]);
+});
+
+test('TURN is room-only and reports remaining lifetime until the coordinator refreshes it', async () => {
+  let now = 0;
+  const device = {id:'creator', approved:true};
+  const env = {FAMILY_TURN_URLS:'turn:example.org:3478',FAMILY_TURN_SECRET:'test'};
+  const lobby = new FamilyCoordinator({env, registry:[device],now:() => now});
+  const host = {device,key:'a'.repeat(43)};
+  lobby.sessions.set(host.key,host);
+  lobby.attach(host,{readyState:1,send:()=>{}});
+  const origin = 'https://family.example';
+  const request = () => lobby.endpoint(new Request(origin + '/family/ice',{method:'POST',
+    headers:{Origin:origin,'Content-Type':'application/json',Cookie:'rnrFamily=' + host.key}}),'local');
+  assert.equal((await request()).status,403);
+  await lobby.action(host,{type:'create',seats:2,mask:1});
+  const first = await (await request()).json();
+  assert.equal(first.ttl,3600);
+  now += 40 * 60_000;
+  const cached = await (await request()).json();
+  assert.deepEqual(cached.iceServers,first.iceServers);
+  assert.equal(cached.ttl,1200);
+  now += 5 * 60_000;
+  assert.equal((await (await request()).json()).ttl,3600);
+  await lobby.action(host,{type:'leave'});
+  assert.equal((await request()).status,403);
+});
+
+test('new settings require fresh preview, partial takeovers preserve only the other disconnected seat', async () => {
+  let now = 0;
+  const device = {id:'creator', approved:true};
+  const lobby = new FamilyCoordinator({registry:[device],now:() => now});
+  const host = {device}, guest = {device:{id:'guest'}};
+  const socket = {readyState:1, send:()=>{}};
+  lobby.attach(host,socket);
+  lobby.attach(guest,socket);
+  const room = await lobby.action(host,{type:'create', seats:4, mask:3});
+  const {token} = await lobby.action(host,{type:'invite',mask:12});
+  guest.preview = {mask:12,id:room.id,rules:room.rules};
+  await lobby.action(host,{type:'update', rules:{version:2}});
+  await assert.rejects(lobby.action(guest,{type:'claim',token}), /settings changed/);
+  guest.preview.rules = room.rules;
+  await lobby.action(guest,{type:'claim',token});
+  await lobby.action(host,{type:'start'});
+  lobby.detach(guest);
+  await lobby.action(host,{type:'assign',mask:7});
+  assert.equal(room.started,false);
+  assert.deepEqual(room.peers.map(p => p.mask),[7,8]);
+  const invite = await lobby.action(host,{type:'invite',mask:8});
+  assert.equal(room.peers.length,1);
+  lobby.attach(guest,socket);
+  assert.equal(lobby.roomFor('guest'),undefined);
+  guest.preview = {mask:8,id:room.id,rules:room.rules};
+  now = invite.expires;
+  lobby.tick();
+  await assert.rejects(lobby.action(guest,{type:'claim',token:invite.token}), /expired/);
+});

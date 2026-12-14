@@ -176,9 +176,34 @@ static int jsv10_2_line_ends(const JSV10_2Scheduler *s) {
     return s->hclock==JSV10_2_SHORT_SCANLINE_CLOCKS&&s->scanline==240u&&s->field_odd&&!s->interlace;
 }
 static void jsv10_2_tick2(JSV10_2Scheduler *s);
+#ifdef __EMSCRIPTEN__
+static int batch_bus;
+void js_v10_2_batch_bus(int enabled) {
+    batch_bus = enabled;
+}
+#endif
 void js_v10_2_scheduler_advance_wall(JSV10_2Scheduler *s,uint32_t clocks) {
     JSV10_2Machine *m;
     JSV10_2ApuResult ar;
+#ifdef __EMSCRIPTEN__
+    /* An ordinary CPU or DMA access between observable events
+       has no work except incrementing H on clocks 2 mod 4. Keep the
+       exact two-clock path at all event boundaries and during IRQ/joy.
+       12 clocks can cover at most three horizontal timer positions. */
+    if (batch_bus && clocks <= 12u && !(clocks & 1u) && s->hclock >= 10u &&
+        s->hclock + clocks < s->next_primary_clock &&
+        (s->hclock >= JSV10_2_RENDER_HCLOCK || s->hclock + clocks < JSV10_2_RENDER_HCLOCK) &&
+        s->autojoy_disabled && !s->need_irq && !s->irq_level &&
+        ((!s->enable_hirq && !s->enable_virq) ||
+         (s->enable_virq && s->vcounter != s->vtimer) ||
+         (s->enable_hirq && ((s->htimer - s->hcounter) & 0x1ffu) > 3u))) {
+        unsigned increments = ((s->hclock + clocks + 2u) >> 2) - ((s->hclock + 2u) >> 2);
+        s->hcounter = (uint16_t)((s->hcounter + increments) & 0x1ffu);
+        s->master_clock += clocks;
+        s->hclock += (uint16_t)clocks;
+        clocks = 0;
+    }
+#endif
     while(clocks>=2u){
         jsv10_2_tick2(s);clocks-=2u;
         m=(JSV10_2Machine*)s->owner;
@@ -186,7 +211,18 @@ void js_v10_2_scheduler_advance_wall(JSV10_2Scheduler *s,uint32_t clocks) {
     }
     m=(JSV10_2Machine*)s->owner;
     if(!m||!m->apu.acquired||m->pending_bus_stop!=JSV10_2_STOP_NONE)return;
-    ar=js_v10_2_apu_sync(&m->apu,s->master_clock);
+#ifdef __EMSCRIPTEN__
+    /* The worker can read or save a machine only at startup and after a
+       video frame. Refresh diagnostics through the final CPU instruction. */
+    if (!m->frame_ready && s->master_clock > JSV10_2_RESET_STARTUP_CLOCKS) {
+        /* The family worker batches sound between observable boundaries.
+           APUIO reads/writes below and frame completion always synchronize
+           to the exact master clock, including accesses performed by DMA. */
+        if (batch_bus && s->master_clock - m->apu.last_master_clock < 512u) return;
+        ar=js_v10_2_apu_sync_bus(&m->apu,s->master_clock);
+    } else
+#endif
+        ar=js_v10_2_apu_sync(&m->apu,s->master_clock);
     if(ar!=JSV10_2_APU_OK){
         m->pending_bus_stop=(ar==JSV10_2_APU_AOT_REQUIRED)?JSV10_2_STOP_SMP_AOT_REQUIRED:JSV10_2_STOP_APU_PROTOCOL;
         m->pending_bus_address=0x002140u;

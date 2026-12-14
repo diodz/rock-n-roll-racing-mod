@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rock n’ Roll Racing · Family play</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/family/style.css">
+<link rel="stylesheet" href="/family/editor.css">
+<script type="module" src="/family/app.js"></script>
+</head>
+<body>
+<main id="app">
+<header>
+  <div class="logo"><i aria-hidden="true"></i>RNR <em>Family play</em></div>
+  <nav aria-label="Game options">
+    <button id="careers" hidden>Careers</button>
+    <button id="rules" hidden title="Open the gameplay editor">Rules</button>
+    <button id="devices" hidden>Devices</button>
+    <button id="options">Settings</button>
+  </nav>
+</header>
+<section id="stage" aria-label="Race display">
+  <div id="screens" data-count="1">
+    <canvas width="256" height="224" aria-label="Game" hidden></canvas>
+    <canvas width="256" height="224" hidden></canvas>
+    <canvas width="256" height="224" hidden></canvas>
+    <canvas width="256" height="224" hidden></canvas>
+  </div>
+  <section id="welcome">
+    <div id="intro">
+      <div class="eyebrow">Private multiplayer</div>
+      <h1>Rock n’ Roll<br><strong>Racing</strong></h1>
+      <h2 id="title">Connecting…</h2>
+      <p id="message"></p>
+      <div id="preview" hidden></div>
+      <div class="bar">
+        <button class="primary" id="select" hidden>Select game file</button>
+        <button class="primary" id="join" hidden>Join race</button>
+        <button id="retry" hidden>Retry</button>
+        <button id="leaveSetup" hidden>Leave session</button>
+      </div>
+      <progress id="progress" max="100" hidden></progress>
+    </div>
+  </section>
+  <section id="lobby" class="sheet" hidden>
+    <div class="eyebrow" id="roomTitle">Player setup</div>
+    <h2 id="lobbyTitle">Choose your drivers</h2>
+    <label id="careerLabel">Career name <input id="careerName" maxlength="64" autocomplete="off"></label>
+    <div id="players"></div>
+    <div class="bar">
+      <button id="group" hidden>Share one screen</button>
+      <button id="start" class="primary" disabled>Continue</button>
+      <button id="exit">Leave</button>
+    </div>
+    <p id="lobbyNote" role="status"></p>
+  </section>
+  <div id="touch" hidden aria-label="Touch controller">
+    <div class="side">
+      <button data-bit="32">LB</button>
+      <div class="cross"><button data-bit="2048" aria-label="Up">▲</button><button data-bit="512" aria-label="Left">◀</button><button data-bit="256" aria-label="Right">▶</button><button data-bit="1024" aria-label="Down">▼</button></div>
+      <button data-bit="8192">Select</button>
+    </div>
+    <div class="side actions">
+      <button data-bit="16">RB</button>
+      <div class="cross"><button data-bit="64">Y</button><button data-bit="16384">X</button><button data-bit="128">B</button><button data-bit="32768" aria-label="Accelerate or confirm">A</button></div>
+      <button data-bit="4096">Start</button>
+    </div>
+  </div>
+  <p id="alert" role="alert" hidden></p>
+  <button id="unfull" hidden>Exit fullscreen</button>
+</section>
+<footer>
+  <div class="status"><span id="indicator"></span><span id="line" role="status">Connecting</span><small id="fps"></small></div>
+  <nav>
+    <button id="touchToggle" hidden>Touch</button>
+    <button id="sound" hidden>Sound on</button>
+    <button id="network" hidden>Network</button>
+    <button id="pause" hidden>Pause</button>
+    <button id="full" hidden>Fullscreen</button>
+  </nav>
+</footer>
+<p id="tip">Use your own USA SNES game copy on each device. Game files and careers stay in this browser.</p>
+</main>
+<input id="gameFile" type="file" accept=".sfc,.smc,application/octet-stream" hidden>
+<input id="careerFile" type="file" accept=".rnrcareer,application/octet-stream" hidden>
+<dialog id="panel" aria-labelledby="heading">
+  <div class="dialogHead"><h2 id="heading"></h2><button id="close" aria-label="Close">✕</button></div>
+  <div id="body"></div>
+  <p id="note" role="status"></p>
+</dialog>
+</body>
+</html>

@@ -140,6 +140,12 @@ extern "C" int sc_static_apu_acquire(char *error,size_t cap){
 }
 extern "C" void sc_static_apu_release(void){g_acquired=0;g_sink=nullptr;g_sink_context=nullptr;std::memset(&g_trace,0,sizeof(g_trace));}
 extern "C" void sc_static_apu_reset(void){
+#ifdef __EMSCRIPTEN__
+  // A second boot reuses the global audio processor. Reset the temporary
+  // operands too, so a new session starts with the same bytes as a fresh tab.
+  auto &s = SC_STATIC_SNES::smp;
+  s.rd = s.wr = s.dp = s.sp = s.ya = s.bit = 0;
+#endif
   SC_STATIC_SNES::cpu.reset();SC_STATIC_SNES::smp.power();
   js_dsp_v10_33_power_on(&g_dsp,SC_STATIC_SNES::smp.apuram,SC_STATIC_SNES::smp.aram_known);
   g_master=g_cycles=g_pcm_frames=g_pcm_known_frames=g_pcm_unknown_frames=0;g_phase_remainder=0;
@@ -247,6 +253,56 @@ extern "C" int sc_static_apu_snapshot_save(void *data,size_t capacity){
   std::memcpy(out,&h,sizeof(h));out+=sizeof(h);std::memcpy(out,&SC_STATIC_SNES::smp,sizeof(SC_STATIC_SNES::smp));out+=sizeof(SC_STATIC_SNES::smp);
   std::memcpy(out,SC_STATIC_SNES::smp.apuram,65536u);out+=65536u;std::memcpy(out,SC_STATIC_SNES::smp.aram_known,8192u);out+=8192u;std::memcpy(out,&g_dsp,sizeof(g_dsp));return 1;
 }
+#ifdef __EMSCRIPTEN__
+/* File snapshots historically copy SMP and DSP pointers, then rebind them on
+   load. Keep those process-specific values out of rollback slots and hashes.
+   SMP inherits Processor, so use member addresses instead of offsetof. */
+extern "C" int sc_static_apu_rollback_save(void *data, size_t capacity) {
+  if (!sc_static_apu_snapshot_save(data, capacity)) return 0;
+  const auto &s = SC_STATIC_SNES::smp;
+  auto image = static_cast<unsigned char *>(data) + sizeof(ApuSnapshotHeader);
+  auto clear = [image](auto &member) {
+    auto offset = reinterpret_cast<const unsigned char *>(&member)
+                - reinterpret_cast<const unsigned char *>(&s);
+    std::memset(image + offset, 0, sizeof(member));
+  };
+  clear(s.apuram);
+  clear(s.aram_known);
+  auto dsp = image + sizeof(s) + 65536u + 8192u;
+  std::memset(dsp + offsetof(js_dsp_v10_33, aram), 0, sizeof(g_dsp.aram));
+  std::memset(dsp + offsetof(js_dsp_v10_33, aram_known), 0, sizeof(g_dsp.aram_known));
+  return 1;
+}
+extern "C" int sc_static_apu_rollback_load(const void *data, size_t size, uint64_t master) {
+  if (!data || size != sc_static_apu_snapshot_size()) return 0;
+  ApuSnapshotHeader h;
+  std::memcpy(&h, data, sizeof(h));
+  if (h.master != master || h.cycles != sc_audio_clock_closed_form(master, 0u) ||
+      h.phase_remainder != sc_audio_clock_remainder(master) || h.sdsp_static_failed) return 0;
+  const auto &s = SC_STATIC_SNES::smp;
+  const auto image = static_cast<const unsigned char *>(data) + sizeof(h);
+  auto nullField = [image](auto &member) {
+    auto offset = reinterpret_cast<const unsigned char *>(&member)
+                - reinterpret_cast<const unsigned char *>(&s);
+    uintptr_t p;
+    std::memcpy(&p, image + offset, sizeof(p));
+    return p == 0;
+  };
+  if (!nullField(s.apuram) || !nullField(s.aram_known)) return 0;
+  js_dsp_v10_33 d;
+  std::memcpy(&d, image + sizeof(s) + 65536u + 8192u, sizeof(d));
+  if (d.aram || d.aram_known || d.phase >= JS_V10_33_DSP_PHASES ||
+      d.echo_history_pos >= 8 || d.pcm_count ||
+      d.pcm_read_index >= JS_V10_33_PCM_FIFO_FRAMES || d.pcm_read_index != d.pcm_write_index)
+    return 0;
+  for (const auto &v : d.voices) {
+    if (v.buffer_pos > 8 || v.buffer_pos % 4 || v.interpolation_position > 0x7fffu ||
+        v.envelope_mode > JS_DSP_ENV_V10_33_SUSTAIN) return 0;
+  }
+  // The file reader rebinds both processors' audio memory to this instance.
+  return sc_static_apu_snapshot_load(data, size, nullptr, 0);
+}
+#endif
 extern "C" int sc_static_apu_snapshot_load(const void *data,size_t size,char *error,size_t error_capacity){
   ApuSnapshotHeader h;const unsigned char *in=(const unsigned char*)data;uint8 *apuram,*known;
   if(!g_acquired||!data||size!=sc_static_apu_snapshot_size()){copy_error(error,error_capacity,"Static audio snapshot size is invalid.");return 0;}

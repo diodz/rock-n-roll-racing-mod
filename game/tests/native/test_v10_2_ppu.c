@@ -148,6 +148,42 @@ static void test_register_latches_vram_remap_and_overscan(void) {
     free(p);
 }
 
+static void test_mode1_scanlines(void) {
+    JSV10_2Ppu *p = new_ppu();
+    uint32_t seed = 12345u;
+    unsigned i;
+    /* Exercise every bitplane, map page, tile flip and sprite priority.
+       Set an empty window mask to force the generic pixel path while
+       leaving the picture unchanged. */
+    for (i = 0; i < sizeof(p->vram); ++i) {
+        seed = seed * 1664525u + 1013904223u;
+        p->vram[i] = (uint8_t)(seed >> 24);
+    }
+    memcpy(p->oam, p->vram, sizeof(p->oam));
+    memcpy(p->cgram, p->vram + 512, sizeof(p->cgram));
+    p->registers[0] = 15;
+    p->registers[0x0b] = 0xf4;
+    p->registers[0x0c] = 3;
+    for (i = 0; i < 224; ++i) {
+        uint8_t line[512];
+        unsigned l;
+        p->registers[5] = (uint8_t)(1u | (i & 8u));
+        p->registers[0x2c] = (uint8_t)((i & 7u) | (i & 16u));
+        for (l = 0; l < 3; ++l) {
+            p->registers[7+l] = (uint8_t)(0xfcu | ((i/8u + l) & 3u));
+            p->bg_scroll[2*l] = (uint16_t)(501u + i + 5u*l);
+            p->bg_scroll[2*l+1] = (uint16_t)(250u + 3u*i + 7u*l);
+        }
+        p->registers[0x2e] = 0;
+        CHECK(js_v10_2_ppu_render_scanline(p, i+1, i));
+        memcpy(line, p->framebuffer + 512u*i, sizeof(line));
+        p->registers[0x2e] = 0x1fu;
+        CHECK(js_v10_2_ppu_render_scanline(p, i+1, i));
+        CHECK(memcmp(line, p->framebuffer + 512u*i, sizeof(line)) == 0);
+    }
+    free(p);
+}
+
 static void test_active_display_vram_rules(void) {
     JSV10_2Ppu *p = new_ppu();
     JSV10_2PpuAccess access = blank_access();
@@ -170,6 +206,7 @@ static void test_active_display_vram_rules(void) {
 
 int main(void) {
     test_all_tiled_modes();
+    test_mode1_scanlines();
     test_mode7();
     test_obj_color_math_blank_and_stat77();
     test_register_latches_vram_remap_and_overscan();

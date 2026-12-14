@@ -17,6 +17,14 @@ int rnr_recomp_assets(RockNRollRacingRecomp *instance, const uint8_t *pack,
 const char *rnr_recomp_asset_id(const RockNRollRacingRecomp *instance);
 
 #ifdef __EMSCRIPTEN__
+#ifdef RNR_FAMILY
+const uint8_t *rnr_recomp_rom(const RockNRollRacingRecomp *instance);
+int rnr_recomp_replay(RockNRollRacingRecomp *instance, uint16_t p1, uint16_t p2);
+size_t rnr_recomp_state_size(void);
+int rnr_recomp_state_write(const RockNRollRacingRecomp *instance, void *data, size_t size);
+int rnr_recomp_state_read(RockNRollRacingRecomp *instance, const void *data, size_t size);
+uint32_t rnr_recomp_state_hash(const RockNRollRacingRecomp *instance);
+#endif
 const uint8_t *rnr_recomp_resource(const RockNRollRacingRecomp *instance, unsigned id);
 const uint8_t *rnr_recomp_gameplay(const RockNRollRacingRecomp *instance);
 int rnr_recomp_drivers(RockNRollRacingRecomp *instance, int seats,

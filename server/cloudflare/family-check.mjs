@@ -1,0 +1,50 @@
+// Isolated local Worker and R2. No remote API or account is used.
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import {securitySuite} from '../family/suite.mjs';
+import {digest, secret} from '../family/credentials.mjs';
+import assert from 'node:assert/strict';
+
+const {Miniflare, convertV4MiniflareOptions} = createRequire(import.meta.url)('miniflare');
+const bootstrap = secret();
+let issued = 0;
+const worker = new Miniflare(convertV4MiniflareOptions({
+  cf:false, modulesRoot:fileURLToPath(new URL('..', import.meta.url)),
+  modules:['family.mjs','../family/assets.mjs','../family/coordinator.mjs','../family/credentials.mjs']
+    .map(path => ({type:'ESModule',path:fileURLToPath(new URL(path,import.meta.url))})),
+  compatibilityDate:'2026-10-01',
+  durableObjects:{FAMILY:{className:'Family',useSQLite:true}},
+  bindings:{FAMILY_ADMIN_HASH:await digest(bootstrap), FAMILY_TURN_KEY_ID:'test-key', FAMILY_TURN_API_TOKEN:'test-token'},
+  // Exercise the Worker runtime's fetch options without contacting Cloudflare.
+  outboundService:async request => {
+    assert.equal(request.url,'https://rtc.live.cloudflare.com/v1/turn/keys/test-key/credentials/generate-ice-servers');
+    assert.equal(request.method,'POST');
+    assert.equal(request.headers.get('Authorization'),'Bearer test-token');
+    assert.deepEqual(await request.json(),{ttl:3600});
+    issued++;
+    return Response.json({iceServers:[{urls:['turn:relay.invalid:3478'],username:'test',credential:'temporary'}]});
+  },
+  serviceBindings:{ASSETS:request => new Response(new URL(request.url).pathname)},
+  r2Buckets:['FAMILY_BUILD']
+}));
+const url = 'https://family.example';
+const sockets = [];
+const request = (path, options) => worker.dispatchFetch(url + path, options);
+try {
+  const bucket = await worker.getR2Bucket('FAMILY_BUILD');
+  await bucket.put('rnr.wasm','toy');
+  const connect = async cookie => {
+    const response = await request('/family/rooms', {headers:{Cookie:cookie, Origin:url,
+      Upgrade:'websocket', 'Sec-WebSocket-Protocol':'rnr-family-v1'}});
+    assert.equal(response.status,101);
+    response.webSocket.accept();
+    return response.webSocket;
+  };
+  assert.equal(await (await request('/')).text(),'/family/index.html');
+  await securitySuite({url, request, connect, bootstrap, sockets, inviteOnly:true, expectTurn:true});
+  assert.equal(issued,1);
+  console.log('PASS isolated Worker, Durable Object, private R2 and family security checks');
+} finally {
+  for (const ws of sockets) if (ws.readyState === 1) ws.close(1000);
+  await worker.dispose();
+}

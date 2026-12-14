@@ -14,6 +14,8 @@
 
 Hold **Left Shift** during play or hold **Hold for original** in Graphics to compare the unfiltered camera locally. The comparison retains the camera width and any gameplay mods. It leaves online video alone. If WebGL 2 fails, the raw canvas stays available. A restored context rebuilds the display.
 
+Remastered keeps the original equipment icons beside the HD counts unless you supply a replacement HUD sheet. When you collect cash, armor or charges, a message appears below the icons in your own view for about a second. A new pickup replaces the previous message. The stock one- and two-player views keep their original messages and counts.
+
 **Resolution** selects automatic, 2×, 4× or 6×. Automatic follows the size of each player's on-screen view. **Performance** caps rendering at 2× and simplifies the effects. **Quality** permits the requested resolution. With **Automatic** performance, slow frames lower the resolution cap and sustained faster frames raise it again. Try 2× first on a slower computer or with four local cameras.
 
 **Effects** ranges from off through planet lighting and contact shadows to brake lights, boost glow, dust, damage smoke and impact sparks. **Reduced motion** disables the added particle trails. **Reduced flashes** suppresses the added impact glow and dims sparks. The original game's own flashes and animation remain. These controls affect Remastered.
@@ -45,7 +47,7 @@ The verified library has **6,080 graphics references**. These include shared til
 | Vehicles | A separately viewable and exportable side-view study, plus five shared crash accent frames | Draw and review all 225 drivable poses, five showroom cars and the paint masks as coherent sets. The single study stays out of races. |
 | Drivers | Placement and visibility checks for the 15 selectable portraits | Redraw the portraits and their other appearances. |
 | Tracks | Five paired decals with planet-specific accents, plus 24 terrain detail layers used across the six planets | Finish the remaining terrain and scenery, inspect palette variants and check every course in motion. The catalog has 5,688 terrain tiles and 60 planet-specific decal halves. |
-| Dashboard and menus | Eight equipment symbols, lap, health and finish displays, six title and difficulty choices, player counts and higher-resolution extra-player pit menus | Finish all background illustrations, fonts, banners, transitions and cinematics. |
+| Dashboard and menus | Original equipment symbols with HD counts, per-driver pickup messages, lap, health and finish displays, six title and difficulty choices, player counts and higher-resolution extra-player pit menus | Finish all background illustrations, fonts, banners, transitions and cinematics. |
 
 The game accepts replacements for race and shared crash frames, terrain, decals, driver portraits, showroom cars, shop parts, the merchant, six menu labels, HUD symbols and mapped race effects. It also checks title, difficulty flow, hero and planet selection, dealership, showroom, garage, options, password and podium scenes where artwork matches. Floating text, fades and higher-priority objects retain their native pixels. The graphics editor labels unmapped sheets and cinematics **Editor preview only**. Some appearances in the game use a different sheet from the one being edited.
 
@@ -73,5 +75,7 @@ node server/check-multiplayer.mjs
 node server/check-mobile.mjs
 node server/check-mobile.mjs --iphone
 ```
+
+To check local split-screen speed, run `node server/check-remaster.mjs --timing` with Chrome installed and hardware acceleration available. After a warm-up, it drives three cars for ten seconds with Remastered widescreen graphics and measures game updates, displayed frames and audio samples separately. Run it without competing builds or benchmarks. The game targets about 60 updates and 32,040 stereo sample frames per second.
 
 The local checks use temporary ports, simulated controllers and disposable saves or packs. Desktop WebKit with an iPhone preset covers layout and input. Its silent fallback does not verify sound on a physical iPhone. A real phone, real controller and a remote connection are still needed for device latency and audio checks.

@@ -1,13 +1,25 @@
-add_executable(rnr rnr_web.c ../windows/rnr_app_core.c ../../third_party/sha256/sha256.c)
-set_property(TARGET rnr PROPERTY C_STANDARD 23)
+# The second target must also build on machines without a cartridge. Keep the
+# dependency on the private source instead of sharing an object with #embed.
+function(rnr_browser target main)
+  add_executable(${target} ${main} ../windows/rnr_app_core.c ../../third_party/sha256/sha256.c)
+  set_property(TARGET ${target} PROPERTY C_STANDARD 23)
+  target_include_directories(${target} PRIVATE ../windows ../../third_party/sha256)
+  target_link_libraries(${target} PRIVATE rnr_v10_2_scpu)
+  target_link_options(${target} PRIVATE
+    --no-entry --emit-symbol-map -O3 -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createRacer
+    -sENVIRONMENT=web,worker,node -sSTACK_SIZE=2097152 -sINITIAL_MEMORY=33554432
+    -sINCOMING_MODULE_JS_API=wasmBinary,printErr,onAbort
+    -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16,UTF8ToString,FS
+    -sEXPORTED_FUNCTIONS=_malloc,_free)
+  set_target_properties(${target} PROPERTIES OUTPUT_NAME rnr SUFFIX ".js")
+endfunction()
+
+rnr_browser(rnr rnr_web.c)
 set_property(SOURCE rnr_web.c APPEND PROPERTY OBJECT_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/../../../.local/rom/Rock n' Roll Racing (USA).sfc")
-target_include_directories(rnr PRIVATE ../windows ../../third_party/sha256)
-target_link_libraries(rnr PRIVATE rnr_v10_2_scpu)
-target_link_options(rnr PRIVATE
-  --no-entry --emit-symbol-map -O3 -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createRacer
-  -sENVIRONMENT=web,worker,node -sSTACK_SIZE=2097152 -sINITIAL_MEMORY=33554432
-  -sINCOMING_MODULE_JS_API=wasmBinary,printErr,onAbort
-  -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16,UTF8ToString,FS
-  -sEXPORTED_FUNCTIONS=_malloc,_free)
-set_target_properties(rnr PROPERTIES SUFFIX ".js")
+
+rnr_browser(rnr_family rnr_family.c)
+target_compile_definitions(rnr_family PRIVATE RNR_FAMILY=1)
+target_link_options(rnr_family PRIVATE -sABORTING_MALLOC=0)
+set_target_properties(rnr_family PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/family" EXCLUDE_FROM_ALL TRUE)

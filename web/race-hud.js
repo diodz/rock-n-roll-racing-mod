@@ -16,8 +16,23 @@ function equipment(tile, x, id, count) {
 }
 
 const places = ['1ST', '2ND', '3RD', '4TH'];
+const pickups = {0x3fa:'MONEY POWERUP', 0x3fc:'CHARGE POWERUP', 0x3fe:'ARMOR POWERUP'};
 
-export function drawRaceHud(ram, vram, car, tile, sprite, seats, x, y, full=false, width=256, view, maxHp) {
+function notice(ram, vram, car, tile, x, pickup) {
+  // A new pickup takes precedence even if the native line is still busy.
+  // This also covers refills and the two drivers without a native line.
+  if (pickups[pickup]) return label(tile, x, 32, pickups[pickup]);
+  // $81:DE31 writes 14 BG3 cells on row 4 or 18. Preserve the actual
+  // glyphs for bonuses, last lap, charge warnings and restored saves.
+  if (car >= 2 || !ram[0x13c2+2*car]) return;
+  const start = 0x7800 + 2*(32*(4+14*car)+11);
+  for (let i=0; i<14; i++) {
+    const p = start+2*i, cell = vram[p] | (vram[p+1]<<8);
+    if (cell & 0x3ff) tile(x+8*i, 32, cell);
+  }
+}
+
+export function drawRaceHud(ram, vram, car, tile, sprite, seats, x, y, full=false, width=256, view, maxHp, pickup) {
   // The map stays on the left, equipment stays centered, lap and health
   // indicators stay on the right. No horizontal stretching of HUD text.
   const extra=width-256;
@@ -49,6 +64,7 @@ export function drawRaceHud(ram, vram, car, tile, sprite, seats, x, y, full=fals
   equipment(tile, 88+extra/2, left, l);
   equipment(tile, 120+extra/2, middle+6, m);
   equipment(tile, 152+extra/2, right, r);
+  if (car < seats) notice(ram, vram, car, tile, 88+extra/2, pickup);
 
   const laps = ram[0xef1+car], order = ram[0xefd+car];
   if(view) view.hud={laps,place:order,hp:ram[0xedf+car],maxHp:maxHp??6+2*ram[0xdfe+car],

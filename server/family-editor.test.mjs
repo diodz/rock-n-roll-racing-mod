@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {createEditorModel, exportPreset, presetName, toRules, valuesFor} from '../web/family/editor-model.js';
+import {readApplied, setApplied, listPresets, savePreset, deletePreset,
+  parsePreset, serializePreset} from '../web/family/editor-presets.js';
+import {fromPreset, original, rulePack} from '../web/family/rules.js';
+
+// Compare against the independent desktop reader. By default no private game
+// file is read. The synthetic fixture is sparse, so transmit only nonzero rows.
+function desktop(useGame=false) {
+  const program = `
+from pathlib import Path
+import json, sys
+from scripts.assetlib import gameplay
+from scripts.assetlib.test_gameplay import synthetic_tables
+game = len(sys.argv) > 1
+data = Path(sys.argv[1]).read_bytes() if game else synthetic_tables()
+values = gameplay.defaults(data)
+presets = gameplay.presets(values)
+_,stock = gameplay.dealer(data)
+print(json.dumps(dict(
+    rows=[] if game else [(i,n) for i,n in enumerate(data) if n],
+    encoded={key:list(gameplay.encode(v)) for key,v in presets.items()},
+    model=dict(original=values,presets=presets,bounds=gameplay.BOUNDS,planets=gameplay.PLANETS,
+        availability=[[p for p in gameplay.PLANETS if car in stock[p]] for car in gameplay.MODELS])
+)))
+`;
+  const file = ".local/rom/Rock n' Roll Racing (USA).sfc";
+  const root = new URL('../',import.meta.url);
+  for (const bin of ['python','python3']) {
+    const result = spawnSync(bin,['-B','-c',program,...(useGame ? [file] : [])],
+      {cwd:root,encoding:'utf8',windowsHide:true,timeout:15000});
+    if (result.error?.code === 'ENOENT') continue;
+    assert.equal(result.status,0,result.stderr);
+    const {rows,encoded,model} = JSON.parse(result.stdout);
+    const bytes = useGame ? readFileSync(new URL(file,root)) : new Uint8Array(1048576);
+    for (const [offset,value] of rows) bytes[offset] = value;
+    return {bytes,encoded,model};
+  }
+}
+
+const fixture = desktop();
+const synthetic = {skip:fixture ? false : 'The desktop fixture requires Python.'};
+function compare({bytes,model,encoded}) {
+  const editor = createEditorModel(bytes);
+  assert.deepEqual(editor,model);
+  assert.deepEqual(Object.keys(editor.original),Object.keys(model.bounds));
+  assert.equal(Object.keys(editor.bounds).length,152);
+  for (const [name,values] of Object.entries(editor.presets)) {
+    const file = JSON.parse(JSON.stringify(exportPreset(values)));
+    assert.deepEqual(file,{version:1,values:model.presets[name]});
+    assert.deepEqual(fromPreset(file).settings,encoded[name]);
+    assert.deepEqual(valuesFor(editor,fromPreset(file)),values);
+  }
+}
+test('online editor matches all local preset fields, prices, bounds and dealer stock',synthetic,()=>compare(fixture));
+test('online editor matches desktop for the optional verified local copy',
+  {skip:process.env.RNR_FAMILY_TEST_GAME !== '1' || !fixture},()=>compare(desktop(true)));
+
+test('applying and reverting tuning preserves track choices and leaves presets untouched',synthetic,()=>{
+  const model = createEditorModel(fixture.bytes);
+  const base = {...original(),laps:[[1,3],[36,5]],speed:110,circuit:3};
+  const draft = valuesFor(model,base);
+  assert.deepEqual(draft,model.original);
+  draft.startingCash = 80000;
+  const edited = toRules(model,draft,base);
+  assert.equal(edited.settings[0],80);
+  assert.deepEqual(valuesFor(model,edited),draft);
+  assert.deepEqual({...edited,settings:null},base);
+  assert.deepEqual(toRules(model,model.presets.Original,edited),base);
+  assert.equal(rulePack(toRules(model,model.original)),null);
+  assert.deepEqual(model,fixture.model);
+  edited.laps[0][1] = 7;
+  assert.equal(base.laps[0][1],3);
+});
+
+test('editor refuses unsafe prices, decreasing upgrades, extra data and invalid track overrides',synthetic,()=>{
+  const model = createEditorModel(fixture.bytes);
+  for (const bad of [{startingCash:1000},{'price.engine.2':5555},{difficulty:4},
+    {'upgrade.health.2':1},{extra:'invalid'}]) {
+    const draft = {...model.original,...bad};
+    assert.throws(()=>exportPreset(draft));
+    assert.throws(()=>toRules(model,draft));
+  }
+  assert.throws(()=>toRules(model,model.original,{...original(),laps:[[1,10]]}));
+  assert.throws(()=>valuesFor(model,{...original(),settings:[]}));
+  const invalidBCD = fixture.bytes.slice();
+  invalidBCD[0xfeb8] = 0xaf;
+  assert.throws(()=>createEditorModel(invalidBCD));
+});
+
+test('editor requires imported game data and rejects invalid or reserved names',()=>{
+  assert.throws(()=>createEditorModel(null));
+  assert.throws(()=>createEditorModel(new Uint8Array(524288)));
+  assert.equal(presetName('  Copa del sábado 2  '),'Copa del sábado 2');
+  assert.equal(presetName('A'.repeat(40)).length,40);
+  for (const name of ['',' --- ','a'.repeat(41),'abc\n','x\u202ey','__proto__','constructor',
+    'ORIGINAL','  Family Night  ',null,42]) assert.throws(()=>presetName(name));
+});
+
+function storage(t) {
+  const saved = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  const data = new Map();
+  const store = {
+    getItem:key=>data.get(key) ?? null,
+    setItem:(key,value)=>data.set(key,value)
+  };
+  Object.defineProperty(globalThis,'localStorage',{value:store,configurable:true});
+  t.after(()=>{
+    if (saved) Object.defineProperty(globalThis,'localStorage',saved);
+    else delete globalThis.localStorage;
+  });
+  return {data,store};
+}
+
+test('applied rules stay separate from named presets and stale deletes preserve newer edits',t=>{
+  const {data} = storage(t);
+  const rules = {...original(),speed:75,laps:[[2,4]]};
+  assert.deepEqual(readApplied(),original());
+  assert.deepEqual(listPresets(),[]);
+  setApplied(rules);
+  const custom = {...original(),speed:110};
+  assert.deepEqual(savePreset('  Añejo  ',custom),[{name:'Añejo',rules:custom}]);
+  assert.throws(()=>savePreset('AN\u0303EJO',custom),/already/);
+  assert.throws(()=>savePreset('Original',rules),/reserved/);
+  assert.throws(()=>savePreset('Bad', {...rules,settings:[1]}));
+  assert.throws(()=>setApplied({...rules,speed:130}));
+  assert.throws(()=>deletePreset('Añejo',rules),/changed/);
+  assert.equal(listPresets().length,1);
+  assert.deepEqual(deletePreset('Añejo',custom),[]);
+  savePreset('Añejo',rules);
+  assert.throws(()=>deletePreset('Añejo',custom),/changed/);
+  assert.deepEqual(listPresets(),[{name:'Añejo',rules}]);
+  assert.deepEqual(readApplied(),rules);
+  assert.equal(data.size,2);
+});
+
+test('preset cap, storage errors and corrupt libraries do not silently discard existing data',t=>{
+  const {data,store} = storage(t);
+  const rules = original();
+  for (let i=0; i<100; i++) savePreset('Race '+i,rules);
+  assert.throws(()=>savePreset('Extra',rules),/Delete/);
+  assert.equal(listPresets().length,100);
+  setApplied({...rules,speed:75});
+  for (const key of data.keys()) data.set(key,'{');
+  assert.deepEqual(readApplied(),rules);
+  assert.throws(()=>listPresets(),/read/);
+  assert.throws(()=>savePreset('New',rules),/read/);
+  assert.deepEqual([...data.values()],['{','{']);
+  data.clear();
+  store.setItem=()=>{throw Error('QuotaExceededError');};
+  assert.throws(()=>setApplied(rules),/storage/);
+  assert.throws(()=>savePreset('New',rules),/storage/);
+  store.getItem=()=>{throw Error('SecurityError');};
+  assert.deepEqual(readApplied(),rules);
+  assert.throws(()=>listPresets(),/storage/);
+});
+
+test('desktop imports preserve race options, online exports restore them and exclude unrelated data',synthetic,()=>{
+  const model = createEditorModel(fixture.bytes);
+  const options = {...original(),speed:75,circuit:4,laps:[[2,6],[34,3]]};
+  const values = model.presets['Family night'];
+  const edited = toRules(model,values,options);
+  const legacy = JSON.stringify(exportPreset(values));
+  assert.deepEqual(parsePreset('\uFEFF'+legacy,options),edited);
+  const text = serializePreset(model,edited);
+  assert.deepEqual(parsePreset(text,original()),edited);
+  assert.deepEqual(JSON.parse(text),{version:1,values,race:{speed:75,circuit:4,laps:[[2,6],[34,3]]}});
+  assert.deepEqual(fromPreset(JSON.parse(text)).settings,fixture.encoded['Family night']);
+  const reset = parsePreset(serializePreset(model,original()),edited);
+  assert.deepEqual(toRules(model,valuesFor(model,reset),reset),original());
+});
+
+test('preset parser rejects unknown data, invalid options, oversized UTF-8 and malformed files',synthetic,()=>{
+  const valid = exportPreset(fixture.model.original);
+  const race = {speed:100,circuit:2,laps:[[1,4]]};
+  for (const file of [null,{}, {...valid,version:2},{...valid,extra:1},
+    {...valid,values:{...valid.values,startingCash:5}},{...valid,race:null},
+    ...[{...race,speed:80},{...race,circuit:9},{...race,laps:[[1,1],[1,2]]},
+      {...race,settings:null},{speed:75}].map(race=>({...valid,race}))])
+    assert.throws(()=>parsePreset(JSON.stringify(file)));
+  assert.throws(()=>parsePreset('x'.repeat(65537)),/64 KB/);
+  assert.throws(()=>parsePreset('ñ'.repeat(32769)),/64 KB/);
+  assert.throws(()=>parsePreset('{'),/JSON/);
+});

@@ -1,0 +1,177 @@
+// Local-only integration test. Each device runs the real browser simulation
+// in its own JS realm and WASM heap. The synthetic network exchanges control
+// packets only, with jitter, asymmetric delay, duplicate packets and outages.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {isMainThread,parentPort,Worker,workerData} from 'node:worker_threads';
+import {once} from 'node:events';
+import {RollbackTimeline} from '../web/family/timeline.js';
+import {InputLog} from '../web/family/storage.js';
+import {prepare,atCount,catchUp} from '../web/family/game.js';
+import {original} from '../web/family/rules.js';
+import {raceInput} from '../web/family/benchmark.js';
+import createRacer from '../.local/family/rnr.js';
+
+const path=s=>new URL('../.local/'+s,import.meta.url);
+const gas=32768, left=512, right=256;
+
+async function device({id,mask,seats,rules}) {
+  const m=await createRacer({wasmBinary:readFileSync(path('family/rnr.wasm'))});
+  if(id) assert.ok(m._malloc(96*id)); // Require different heap addresses.
+  const rom=readFileSync(path("rom/Rock n' Roll Racing (USA).sfc"));
+  const game=prepare(m,rom,rules);
+  atCount(game,seats);
+  const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
+  const turns=[], history=new InputLog(), packets=[], confirmedHashes=new Map();
+  let previous,started,raceTick,resumed=false;
+  const tl=new RollbackTimeline({
+    seats,localSeatMask:mask,epoch:1,retainLog:false,
+    save:game.save,restore:game.restore,hash:game.hash,racing:game.racing,
+    advance:(h,p,replay,t)=>game.advance(h,p,replay,t,true),
+    send:(packet,reliable)=>{
+      if(packet.type==='hash')confirmedHashes.set(packet.tick,packet.hash);
+      packets.push({packet,reliable});
+    },
+    onConfirm:(tick,h,p)=>{
+      assert.equal(history.ticks,tick);
+      history.append(h,p);
+    },
+    onMismatch:(tick,mine,remote,from)=>assert.fail(
+      'Mismatched game state at '+tick+' for mask '+mask+' vs '+from+': '+mine+' vs '+remote)
+  });
+  function drive() {
+    const {mode,turn,phase,choice,driving}=game.status;
+    const key=[mode,turn,phase,choice].join('/');
+    if(key!==previous) {
+      previous=key;
+      started=tl.tick;
+      if([6,10,24].includes(mode)) turns.push([mode,turn]);
+    }
+    const age=tl.tick-started;
+    if(driving) {
+      if(raceTick===undefined) {
+        raceTick=tl.tick;
+        assert.deepEqual(turns,[24,6,10].flatMap(scene=>
+          Array.from({length:seats},(_,car)=>[scene,car])));
+        assert.deepEqual([...ram.slice(0x29c,0x29c+seats)],[0,1,3,2].slice(0,seats));
+        assert.deepEqual([...ram.slice(0xdf2,0xdf2+seats)],[3,2,2,3].slice(0,seats));
+        assert.deepEqual([...ram.slice(0x2a2,0x2a2+seats)],[4,0,5,3].slice(0,seats));
+      }
+      return raceInput(tl.tick-raceTick);
+    }
+    const local=[0,0,0,0];
+    if(mode===12 && age%100===70) local[0]=gas;
+    if(mode===24 && turn===2 && age===70) local[2]=right;
+    if(mode===6 && turn===3 && age===70) local[3]=left;
+    if([6,10,24].includes(mode) && age===140) local[turn]=gas;
+    return local;
+  }
+  parentPort.on('message',async msg=>{
+    if(msg.kind==='resume') {
+      // The reset scope includes the game, every local slot, journal and
+      // controller history. Restore from a verified local count checkpoint.
+      assert.ok(!resumed);
+      resumed=true;
+      tl.rewindToConfirmed();
+      game.restore(17);
+      history.truncate(msg.tick);
+      const tick=await catchUp(game,history.rows,0);
+      assert.equal(tick,msg.tick);
+      assert.equal(game.hash(),confirmedHashes.get(tick),
+        'Reconstructed game must match its original verified race state');
+      assert.ok(game.racing());
+      mask=msg.mask;
+      tl.reset({epoch:2,startTick:tick,localSeatMask:mask});
+      parentPort.postMessage({hash:game.hash(),tick});
+      return;
+    }
+    if(msg.kind==='close') {
+      tl.rewindToConfirmed();
+      assert.equal(tl.tick,history.ticks);
+      const {rows}=history;
+      parentPort.postMessage({tick:tl.tick,rows,hash:game.hash(),stats:tl.stats});
+      game.dispose();
+      return;
+    }
+    packets.length=0;
+    for(const {packet,from} of msg.batch) tl.receive(packet,from);
+    tl.step(drive());
+    parentPort.postMessage({tick:tl.tick,raceTick,agreed:tl.agreed,
+      confirmed:tl.confirmed,stats:tl.stats,packets});
+  });
+  parentPort.postMessage({hash:game.hash()});
+}
+
+async function main() {
+  const seats=process.argv.includes('--two')?2:process.argv.includes('--three')?3:4;
+  const masks=seats===2?[2,1]:seats===3?[1,6]:[5,10];
+  const rules={...original(),laps:[[1,2]]};
+  const workers=masks.map((mask,id)=>new Worker(new URL(import.meta.url),{
+    workerData:{id,mask,seats,rules}
+  }));
+  const exchange=async next=>Promise.all(workers.map(async (w,i)=>{
+    const received=once(w,'message');
+    if(next) w.postMessage(next(i));
+    return (await received)[0];
+  }));
+  let seed=50;
+  const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const queue=new Map();
+  function deliver(t,sender,peer) {
+    for(const {packet,reliable} of peer.packets) {
+      const age=peer.tick-peer.raceTick;
+      if(!reliable && (random()<.01 || (sender===0 && age>=110 && age<131))) continue;
+      const due=t+4+sender+Math.floor(random()*3);
+      const inbox=queue.get(due)??[[],[]];
+      const message={from:masks[sender],packet};
+      inbox[1-sender].push(message);
+      if(!reliable && random()<.05) inbox[1-sender].push(message);
+      queue.set(due,inbox);
+    }
+  }
+  try {
+    const initial=await exchange();
+    assert.equal(initial[0].hash,initial[1].hash);
+    console.log('Independent WASM workers matched the initial '+seats+'-seat checkpoint.');
+    let originalRace,atPause;
+    for(let t=0;t<6300;t++) {
+      const inbox=queue.get(t);
+      queue.delete(t);
+      const peers=await exchange(i=>({batch:inbox?.[i]||[]}));
+      peers.forEach((p,i)=>deliver(t,i,p));
+      const agreed=Math.min(...peers.map(p=>p.agreed));
+      const active=peers.every(p=>p.raceTick!==undefined);
+      if(active && !originalRace) {
+        assert.equal(peers[0].raceTick,peers[1].raceTick);
+        originalRace=peers[0].raceTick;
+        console.log('Hero, dealership, color and garage selections reached the race at tick '+originalRace+'.');
+      }
+      if(active && !atPause && agreed>=originalRace+215) {
+        assert.ok(peers.every(p=>p.stats.rollbacks>0 && p.stats.mismatches===0));
+        assert.ok(peers[1].stats.repairs>0);
+        console.log('Before pause',JSON.stringify(peers.map(p=>p.stats)));
+        atPause=agreed;
+        masks[0]=seats===2?1:seats===4?3:5;
+        masks[1]=seats===4?12:2;
+        const restored=await exchange(i=>({kind:'resume',tick:atPause,mask:masks[i]}));
+        assert.deepEqual(restored[0],restored[1]);
+        console.log('Confirmed controller journal replay and reassignment matched at tick '+atPause+'.');
+      }
+      if(atPause && agreed>atPause+160) {
+        const final=await exchange(()=>({kind:'close'}));
+        assert.ok(final.every(p=>p.stats.rollbacks>0 && p.stats.mismatches===0));
+        const logs=final.map(p=>new InputLog(p.rows));
+        assert.deepEqual(logs[0].slice(0,agreed),logs[1].slice(0,agreed));
+        if(final[0].tick===final[1].tick) assert.equal(final[0].hash,final[1].hash);
+        console.log('PASS through verified tick '+agreed+' after seat changes.',JSON.stringify(final.map(p=>p.stats)));
+        return;
+      }
+    }
+    assert.fail('Timed out entering or finishing the network race.');
+  } finally {
+    await Promise.all(workers.map(w=>w.terminate()));
+  }
+}
+
+if(isMainThread) await main();
+else await device(workerData);

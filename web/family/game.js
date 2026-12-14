@@ -1,0 +1,53 @@
+import {familyEngine} from '../engine.js';
+import {rulePack} from './rules.js';
+
+function bytes(m,src,op) {
+  const p=m._malloc(src.length);
+  if(!p) throw Error('Not enough game memory.');
+  try{
+    m.HEAPU8.set(src,p);
+    const result=op(p,src.length);
+    if(!result) throw Error(m.UTF8ToString(m._rnr_error()));
+    return result;
+  } finally {m._free(p);}
+}
+export const boot=(m,rom)=>bytes(m,rom,m._rnr_boot_from_bytes);
+export function prepare(m,rom,rules) {
+  const base=boot(m,rom), pack=rulePack(rules);
+  if(pack) bytes(m,pack,m._rnr_assets);
+  const game=familyEngine(m,base,rules);
+  game.bootTitle();
+  return game;
+}
+const idle=[0,0,0,0];
+// Reproduce the same New Game entry from the local title on every device.
+// This also removes arbitrary waits and input timing from the lobby.
+export function atCount(game,seats) {
+  game.restore(16);
+  for(let n=1045;n<1600 && !game.countScreen();n++) {
+    const press=n===1200?4096:n===1350?32768:0;
+    const buttons=press?[press,0,0,0]:idle;
+    game.advance(buttons,buttons,true,-1,true);
+  }
+  game.select(seats);
+  game.save(17);
+}
+
+// An input journal is portable between approved browsers. Never interpret a
+// remote game's CPU registers, pointers, RAM, audio or native state blobs.
+export async function catchUp(game,rows,start,onProgress=()=>{},current=()=>true) {
+  let t=start, at=performance.now();
+  for(const [count,...bits] of rows){
+    const held=bits.slice(0,4), tapped=bits.slice(4);
+    for(let i=0;i<count;i++) {
+      game.advance(held,tapped,true,t++,true);
+      if(performance.now()-at>180){
+        onProgress(t);
+        await new Promise(resolve=>setTimeout(resolve,0));
+        if(!current())throw Error('Recovery was interrupted.');
+        at=performance.now();
+      }
+    }
+  }
+  return t;
+}

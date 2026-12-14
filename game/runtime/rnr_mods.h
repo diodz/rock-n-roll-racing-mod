@@ -38,6 +38,8 @@ typedef struct RnrMods {
     uint8_t points[2];
     /* Cumulative in-race rewards in dollars, indexed by car_index - 2. */
     uint32_t bonus[2];
+    /* Transient camera feedback. Never written into SNES memory or saves. */
+    struct { uint16_t tile; uint8_t ticks; } pickup[4];
     RnrAssets *assets;
 } RnrMods;
 
@@ -99,7 +101,7 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
         case 0xabeb: case 0xf9c1: case 0xfabf: case 0xfaf3:
         case 0xc690: case 0xc6f5: case 0xc8d2:
         case 0xc94d: case 0xc95d: case 0xc99f: case 0xc9a7:
-        case 0xcf6d: case 0xd883: case 0xd899:
+        case 0xcf6d: case 0xd883: case 0xd899: case 0xde00:
             rnr_mods_apply(mods, m);
             break;
         case 0x80ca:
@@ -110,7 +112,8 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
     }
     if (mods->assets && (m->cpu.pc == 0x85b5u || m->cpu.pc == 0x8458u)) {
         rnr_assets_after_decode(mods->assets, m);
-    } else if (m->cpu.pc == 0x80a2u || m->cpu.pc == 0x8a51u || (mods->circuit && m->cpu.pc == 0x80b3u) ||
+    } else if (m->cpu.pc == 0x80a2u || m->cpu.pc == 0x8a51u || m->cpu.pc == 0xe285u ||
+        (mods->circuit && m->cpu.pc == 0x80b3u) ||
         (mods->assets && (m->cpu.pc == 0x80b7u || m->cpu.pc == 0xe086u)) ||
         (mods->speed_percent && m->cpu.pc == 0xa01du)) {
         rnr_mods_apply(mods, m);

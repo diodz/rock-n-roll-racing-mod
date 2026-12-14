@@ -1,5 +1,7 @@
 # Rock n' Roll Racing Mod
 
+**Family play with rollback** is available in [Play family.cmd](Play%20family.cmd). Each browser runs the game with its own local import. Choose two to four drivers, mix local and remote seats, and keep personal careers on the creator's device. [Setup, controls and online testing](docs/FAMILY-PLAY.md) · [Private hosting](docs/FAMILY-HOSTING.md)
+
 Play and modify the **USA SNES** game in Chrome or on Windows. Chrome supports up to **four drivers** on one laptop, online or a mix of both. The Windows launcher supports up to two. Both use the same C/C++ core and run without a separate emulator.
 
 The native C/C++ core, launcher, source generators, research notes, and tests are copied into `game/` from [Junior-Jones' static recompilation](https://github.com/Junior-Jones/Rock-N-Roll-Racing-SNES-Static-Recomp). The exact imported revision is recorded in `upstream.json`. This is generated native game code, rather than a fully recovered high-level game engine.
@@ -31,6 +33,8 @@ With the local server running, [try Remastered with widescreen racing](http://12
 The [graphics editor](http://127.0.0.1:8095/graphics) lets you draw 6× masters, edit paint masks and check seams across all 36 courses. The [graphics guide](docs/GRAPHICS.md) lists the new art, the parts that still use the original picture and how to preview your changes.
 
 ## Explore and change the game assets
+
+On the [family website](docs/FAMILY-HOSTING.md#edit-a-new-online-career), open **Rules** from the game menu on an approved device. Try **Presets → Family night → Use these rules** and start a new game. The editor runs in the browser even when the laptop is off.
 
 Double-click **Open asset explorer.cmd** on the host or open the [running explorer](http://127.0.0.1:8095/). Try **Tracks → Chem VI · Track 1 → 2 laps → Save laps → Play with mods**. Visit **Modified** and choose **Restore** to remove a change. **Play in browser.cmd** uses the original gameplay and asset data with your saved display preferences.
 
