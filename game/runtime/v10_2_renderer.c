@@ -120,7 +120,50 @@ static uint8_t sw(unsigned m){static const uint8_t v[8]={8,8,8,16,16,32,16,16};r
 /* OBJ/OAM path.  Rendering is derived solely from the target's OAM, VRAM,
  * CGRAM and PPU registers; there are no game-state or slot assumptions. */
 static TgObject decobj(unsigned n){TgObject o;uint8_t hi=g_i->oam[512u+n/4u],pair=(uint8_t)((hi>>((n&3u)*2u))&3u),at=g_i->oam[n*4u+3u],sel=regv(0x2101u),large=(pair>>1)&1u,sm=sel>>5;o.x=(uint16_t)(g_i->oam[n*4u]|((pair&1u)<<8));o.y=(uint8_t)(g_i->oam[n*4u+1u]+1u);o.character=g_i->oam[n*4u+2u];o.name_select=at&1u;o.palette=(at>>1)&7u;o.priority=(at>>4)&3u;o.hflip=(at>>6)&1u;o.vflip=(at>>7)&1u;o.width=large?lw(sm):sw(sm);o.height=large?lh(sm):sh(sm);o.index=(uint8_t)n;return o;}
-static void objline(unsigned y,uint8_t pals[256],uint8_t pris[256]){TgObjectLine items[32];TgObjectTile tiles[34];unsigned ic=0,tc=0,scan,i,t,p;uint8_t sel=regv(0x2101u);unsigned first=g_i->enable_oam_priority?((unsigned)g_i->internal_oam_address>>1)&127u:0u;memset(pals,0,256);memset(pris,0,256);for(scan=0;scan<128;scan++){unsigned n=(first+scan)&127u;TgObject o=decobj(n);uint8_t line=(uint8_t)((y+1u-o.y)&0xffu);if((o.x<=256u||(uint32_t)o.x+o.width-1u>=512u)&&line<o.height){if(ic>=32){g_i->range_over=1u;break;}items[ic].object=o;items[ic].line=line;ic++;}}for(i=ic;i>0;i--){TgObject o=items[i-1].object;unsigned yy=items[i-1].line,xx=o.x&511u,base=(sel&7u)<<13,cx=o.character&15u,cy,tw,tx;if(o.vflip){if(o.width==o.height)yy=o.height-1u-yy;else if(yy<o.width)yy=o.width-1u-yy;else yy=o.width+(o.width-1u)-(yy-o.width);}if(o.name_select)base+=(1u+((sel>>3)&3u))<<12;cy=(((o.character>>4)+(yy>>3))&15u)<<4;tw=o.width>>3;for(tx=0;tx<tw;tx++){unsigned ox=(xx+(tx<<3))&511u,mx,ad,a0,a1;uint16_t w0,w1;if(xx!=256u&&ox>=256u&&ox+7u<512u)continue;mx=o.hflip?tw-1u-tx:tx;ad=base+((cy+((cx+mx)&15u))<<4);ad=(ad&0xfff0u)+(yy&7u);a0=(ad*2u)&0xffffu;a1=((ad+8u)*2u)&0xffffu;w0=vr16(a0);w1=vr16(a1);if(tc>=34){g_i->time_over=1u;break;}tiles[tc].x=(uint16_t)ox;tiles[tc].priority=o.priority;tiles[tc].palette=(uint8_t)(128u+(o.palette<<4));tiles[tc].hflip=o.hflip;tiles[tc].data=(uint32_t)w0|((uint32_t)w1<<16);tc++;}if(tc>=34){g_i->time_over=1u;break;}}for(t=0;t<tc;t++){unsigned xx=tiles[t].x;for(p=0;p<8;p++){unsigned shift;uint8_t col;xx&=511u;if(xx<256u){shift=tiles[t].hflip?p:7u-p;col=(uint8_t)(((tiles[t].data>>shift)&1u)|(((tiles[t].data>>(shift+8u))&1u)<<1)|(((tiles[t].data>>(shift+16u))&1u)<<2)|(((tiles[t].data>>(shift+24u))&1u)<<3));if(col){pals[xx]=(uint8_t)(tiles[t].palette+col);pris[xx]=tiles[t].priority;}}xx++;}}}
+/* The column at X=256 still consumes tiles. Otherwise a tile counts when
+ * its left edge is on screen or its right edge wraps into view. */
+static int obj_tile_visible(unsigned x, unsigned ox) {
+    return x == 256u || ox < 256u || ox + 7u >= 512u;
+}
+
+/* Replay only needs the two overflow flags. Count the same first 32
+ * objects in scan order. Their tile total is independent of paint order,
+ * so no tile fetches, sprite list or pixel buffers are needed. */
+static unsigned obj_select(unsigned y, TgObjectLine *items) {
+    unsigned first = g_i->enable_oam_priority ? ((unsigned)g_i->internal_oam_address >> 1) & 127u : 0u;
+    unsigned max_height = lh(regv(0x2101u) >> 5);
+    unsigned count = 0, tiles = 0;
+    for (unsigned scan = 0; scan < 128; ++scan) {
+        unsigned n = (first + scan) & 127u;
+        unsigned line = (y - g_i->oam[n*4+1]) & 255u;
+        if (line >= max_height) continue;
+        TgObject o = decobj(n);
+        if (line >= o.height || (o.x > 256u && (unsigned)o.x + o.width <= 512u)) continue;
+        if (count == 32) {
+            g_i->range_over = 1u;
+            break;
+        }
+        if (items) {
+            items[count].object = o;
+            items[count].line = (uint8_t)line;
+        } else if (tiles < 34) {
+            for (unsigned dx = 0; dx < o.width; dx += 8)
+                tiles += obj_tile_visible(o.x, (o.x + dx) & 511u);
+            if (tiles >= 34) g_i->time_over = 1u;
+        }
+        ++count;
+    }
+    return count;
+}
+
+static void objline(unsigned y, uint8_t pals[256], uint8_t pris[256]) {
+    TgObjectLine items[32];
+    TgObjectTile tiles[34];
+    unsigned ic = obj_select(y, items), tc = 0, i, t, p;
+    uint8_t sel = regv(0x2101u);
+    memset(pals, 0, 256);
+    memset(pris, 0, 256);
+    for(i=ic;i>0;i--){TgObject o=items[i-1].object;unsigned yy=items[i-1].line,xx=o.x&511u,base=(sel&7u)<<13,cx=o.character&15u,cy,tw,tx;if(o.vflip){if(o.width==o.height)yy=o.height-1u-yy;else if(yy<o.width)yy=o.width-1u-yy;else yy=o.width+(o.width-1u)-(yy-o.width);}if(o.name_select)base+=(1u+((sel>>3)&3u))<<12;cy=(((o.character>>4)+(yy>>3))&15u)<<4;tw=o.width>>3;for(tx=0;tx<tw;tx++){unsigned ox=(xx+(tx<<3))&511u,mx,ad,a0,a1;uint16_t w0,w1;if(!obj_tile_visible(xx,ox))continue;mx=o.hflip?tw-1u-tx:tx;ad=base+((cy+((cx+mx)&15u))<<4);ad=(ad&0xfff0u)+(yy&7u);a0=(ad*2u)&0xffffu;a1=((ad+8u)*2u)&0xffffu;w0=vr16(a0);w1=vr16(a1);if(tc>=34){g_i->time_over=1u;break;}tiles[tc].x=(uint16_t)ox;tiles[tc].priority=o.priority;tiles[tc].palette=(uint8_t)(128u+(o.palette<<4));tiles[tc].hflip=o.hflip;tiles[tc].data=(uint32_t)w0|((uint32_t)w1<<16);tc++;}if(tc>=34){g_i->time_over=1u;break;}}for(t=0;t<tc;t++){unsigned xx=tiles[t].x;for(p=0;p<8;p++){unsigned shift;uint8_t col;xx&=511u;if(xx<256u){shift=tiles[t].hflip?p:7u-p;col=(uint8_t)(((tiles[t].data>>shift)&1u)|(((tiles[t].data>>(shift+8u))&1u)<<1)|(((tiles[t].data>>(shift+16u))&1u)<<2)|(((tiles[t].data>>(shift+24u))&1u)<<3));if(col){pals[xx]=(uint8_t)(tiles[t].palette+col);pris[xx]=tiles[t].priority;}}xx++;}}}
 static uint8_t wnib(unsigned l){if(l<2)return(uint8_t)((regv(0x2123u)>>(l*4u))&15u);if(l<4)return(uint8_t)((regv(0x2124u)>>((l-2u)*4u))&15u);if(l==4)return regv(0x2125u)&15u;return regv(0x2125u)>>4;}static unsigned wlogic(unsigned l){if(l<4)return(regv(0x212au)>>(l*2u))&3u;if(l==4)return regv(0x212bu)&3u;return(regv(0x212bu)>>2)&3u;}static int inside(unsigned x,unsigned a,unsigned b){return a<=b&&x>=a&&x<=b;}static int wmask(unsigned l,unsigned x){uint8_t n=wnib(l);int e1=(n&2)!=0,e2=(n&8)!=0,v1=inside(x,regv(0x2126u),regv(0x2127u)),v2=inside(x,regv(0x2128u),regv(0x2129u));unsigned q;if(!e1&&!e2)return 0;if(n&1)v1=!v1;if(n&4)v2=!v2;if(!e1)return v2;if(!e2)return v1;q=wlogic(l);if(q==0)return v1||v2;if(q==1)return v1&&v2;if(q==2)return v1!=v2;return v1==v2;}static int applies(unsigned s,int in){if(s==0)return 0;if(s==1)return!in;if(s==2)return in;return 1;}
 static TgPixel screenpx(unsigned mask,unsigned wen,unsigned x,unsigned y,uint8_t opal,uint8_t opri){TgPixel best;unsigned mode=regv(0x2105u)&7u,l;memset(&best,0,sizeof(best));best.color=cg(0);best.layer=5;for(l=0;l<4;l++){TgPixel c;if((mask&(1u<<l))==0)continue;if((wen&(1u<<l))&&wmask(l,x))continue;if(mode==7){if(!mode7_pixel(l,x,y,&c))continue;}else{if(!bpp(mode,l)||!tiled_pixel(l,x,y,&c))continue;}if(!c.transparent&&c.priority>best.priority)best=c;}if((mask&0x10u)&&opal){uint8_t pr=objpri(mode,opri);if(!((wen&0x10u)&&wmask(4,x))&&pr>best.priority){best.color=cg(opal);best.palette_index=opal;best.priority=pr;best.layer=4;best.obj_palette=(uint8_t)((opal-128u)>>4);}}return best;}
 
@@ -198,10 +241,14 @@ int js_v10_2_ppu_render_scanline(JSV10_2Ppu *i,unsigned raster_y,unsigned output
      * scanline N-1. BG fetches use N itself.  output_y is exactly N-1 for the
      * natural non-overscan scanline path, so keep the two source coordinates
      * separate instead of introducing a one-line OBJ displacement. */
-    g_i=i;objline(output_y,opal,opri);
+    g_i=i;
 #ifdef __EMSCRIPTEN__
-    if (skip_pixels) return 1;
+    if (skip_pixels) {
+        obj_select(output_y, NULL);
+        return 1;
+    }
 #endif
+    objline(output_y,opal,opri);
     display_start = rnr_hero_row(i,raster_y,display_tiles);
     if (mode1_line(raster_y, i->framebuffer + output_y*512u, opal, opri)) {
         display_start = 0;

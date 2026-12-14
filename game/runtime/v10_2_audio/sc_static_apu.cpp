@@ -50,6 +50,16 @@ void copy_error(char *out, size_t cap, const char *text) {
 uint64_t mix8(uint64_t h,uint8_t v){h^=v;return h*kFnvPrime;}
 uint64_t mix32(uint64_t h,uint32_t v){for(unsigned i=0;i<4u;++i)h=mix8(h,(uint8_t)(v>>(i*8u)));return h;}
 uint64_t mix64(uint64_t h,uint64_t v){for(unsigned i=0;i<8u;++i)h=mix8(h,(uint8_t)(v>>(i*8u)));return h;}
+// FNV-1a over zero bytes is multiplication by a fixed power of the prime.
+// Fold only the known zero suffix, preserving the full 64-bit snapshot hash.
+constexpr uint64_t kFnvPrime2 = kFnvPrime * kFnvPrime;
+constexpr uint64_t kFnvPrime4 = kFnvPrime2 * kFnvPrime2;
+uint64_t mix_cycles(uint64_t h, uint32_t cycles) {
+  return cycles < 256u ? (h ^ cycles) * kFnvPrime4 : mix32(h, cycles);
+}
+uint64_t mix_brr_count(uint64_t h, uint64_t count) {
+  return count <= UINT32_MAX ? mix32(h, (uint32_t)count) * kFnvPrime4 : mix64(h, count);
+}
 bool is_code_byte(uint16_t address){return(sc_smp_aot_code_bitmap[address>>3]&(uint8)(1u<<(address&7u)))!=0u;}
 uint8_t timer_enable_mask(){return (SC_STATIC_SNES::smp.timer0.enable?1u:0u)|(SC_STATIC_SNES::smp.timer1.enable?2u:0u)|(SC_STATIC_SNES::smp.timer2.enable?4u:0u);}
 template <typename TimerT> void mix_timer(uint64_t &h,const TimerT &timer){h=mix8(h,timer.target);h=mix8(h,timer.stage1_ticks);h=mix8(h,timer.stage2_ticks);h=mix8(h,timer.stage3_ticks);}
@@ -118,11 +128,23 @@ int sync_impl(uint64_t master,char *error,size_t cap){
   if(SC_STATIC_SNES::smp.sc_aot_failed_value)return fail_message(error,cap);
   if(g_sdsp_static_failed)return fail_dsp_message(error,cap);
   const uint64_t master_delta=master-g_master;
-  uint64_t delta=sc_audio_clock_advance(master_delta,&g_phase_remainder);
+  constexpr uint32_t num=SC_AUDIO_CLOCK_RATIO_NUMERATOR, den=SC_AUDIO_CLOCK_RATIO_DENOMINATOR;
+  uint64_t delta;
+  // A normal bus interval is at most a few hundred clocks. Compute the
+  // same quotient and remainder with one 32-bit divide on this path.
+  if(master_delta<=(UINT32_MAX-den)/num && g_phase_remainder<den){
+    const uint32_t ticks=(uint32_t)master_delta*num+g_phase_remainder;
+    const uint32_t whole=ticks/den;
+    delta=whole;
+    g_phase_remainder=ticks-whole*den;
+  }else delta=sc_audio_clock_advance(master_delta,&g_phase_remainder);
   const uint64_t target=g_cycles+delta;
-  const uint64_t closed_form=sc_audio_clock_closed_form(master,0u);
-  const uint32_t closed_remainder=sc_audio_clock_remainder(master);
-  if(target!=closed_form||g_phase_remainder!=closed_remainder){copy_error(error,cap,"Static S-SMP AOT clock accumulator invariant failed.");return 0;}
+  // A bounded remainder and this equality uniquely determine both results.
+  // Fall back to the overflow-safe closed form for arbitrary long clocks.
+  const bool valid=master<=UINT64_MAX/num && target<UINT64_MAX/den
+    ? target*den+g_phase_remainder==master*num
+    : target==sc_audio_clock_closed_form(master,0u) && g_phase_remainder==sc_audio_clock_remainder(master);
+  if(!valid){copy_error(error,cap,"Static S-SMP AOT clock accumulator invariant failed.");return 0;}
   while(delta){
     unsigned chunk=(delta>131072u)?131072u:(unsigned)delta;
     SC_STATIC_SNES::smp.clock-=(int32)chunk;
@@ -174,9 +196,11 @@ extern "C" void sc_static_sdsp_advance(uint32_t cycles){
   const uint8_t first=js_dsp_v10_33_phase(&g_dsp);
   const uint64_t before_brr=g_dsp.brr_groups_decoded;
   const js_stop_reason result=js_dsp_v10_33_step_smp_cycles(&g_dsp,cycles);
-  g_sdsp_primitive_steps+=cycles;g_sdsp_primitive_hash=mix8(g_sdsp_primitive_hash,first);g_sdsp_primitive_hash=mix32(g_sdsp_primitive_hash,cycles);
+  g_sdsp_primitive_steps+=cycles;
+  g_sdsp_primitive_hash=mix_cycles(mix8(g_sdsp_primitive_hash,first),cycles);
   const uint64_t after_brr=g_dsp.brr_groups_decoded;
-  g_sdsp_brr_steps+=after_brr-before_brr;g_sdsp_brr_hash=mix64(g_sdsp_brr_hash,after_brr);
+  g_sdsp_brr_steps+=after_brr-before_brr;
+  g_sdsp_brr_hash=mix_brr_count(g_sdsp_brr_hash,after_brr);
   if(result!=JS_STOP_NONE){g_sdsp_static_failed=1u;g_sdsp_fail_reason=(uint32_t)result;g_sdsp_fail_phase=js_dsp_v10_33_phase(&g_dsp);}
 }
 extern "C" uint8_t sc_static_sdsp_read(uint8_t address){

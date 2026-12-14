@@ -15,8 +15,9 @@ import createRacer from '../.local/family/rnr.js';
 
 const path=s=>new URL('../.local/'+s,import.meta.url);
 const gas=32768, left=512, right=256;
+const singleView=process.argv.includes('--single-view');
 
-async function device({id,mask,seats,rules}) {
+async function device({id,mask,seats,rules,measure}) {
   const m=await createRacer({wasmBinary:readFileSync(path('family/rnr.wasm'))});
   if(id) assert.ok(m._malloc(96*id)); // Require different heap addresses.
   const rom=readFileSync(path("rom/Rock n' Roll Racing (USA).sfc"));
@@ -25,7 +26,24 @@ async function device({id,mask,seats,rules}) {
   const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
   const turns=[], history=new InputLog(), packets=[], confirmedHashes=new Map();
   let previous,started,raceTick,resumed=false;
+  const normal=[], corrected=[];
+  let images=0, replacements=0;
+  if(measure) {
+    game.display(mask,true,5);
+    // Consume the worker's actual HD camera and replacement audio messages.
+    // The other worker simulates remote seats without drawing a second view.
+    globalThis.postMessage=msg=>{
+      if(msg.type==='frame'){
+        if(msg.cameras){
+          assert.equal(msg.cameras.length,1);
+          images++;
+        }
+        game.ack();
+      } else if(msg.type==='replace') replacements++;
+    };
+  }
   const tl=new RollbackTimeline({
+    frame:(tick,replay,n)=>{if(measure && game.racing())game.frame(tick,replay,n);},
     seats,localSeatMask:mask,epoch:1,retainLog:false,
     module:m,pool:game.pool,resetViews:game.resetViews,
     send:(packet,reliable)=>{
@@ -78,6 +96,7 @@ async function device({id,mask,seats,rules}) {
         'Reconstructed game must match its original verified race state');
       assert.ok(game.racing());
       mask=msg.mask;
+      if(measure)game.display(mask,true,5);
       tl.reset({epoch:2,startTick:tick,localSeatMask:mask});
       confirmedHashes.clear();
       parentPort.postMessage({hash:game.hash(),tick});
@@ -87,13 +106,22 @@ async function device({id,mask,seats,rules}) {
       tl.rewindToConfirmed();
       assert.equal(tl.tick,history.ticks);
       const {rows}=history;
-      parentPort.postMessage({tick:tl.tick,rows,hash:game.hash(),stats:tl.stats});
+      const timing=values=>{
+        values.sort((a,b)=>a-b);
+        const ms=p=>+values[Math.ceil(p*values.length)-1].toFixed(2);
+        return {count:values.length,medianMs:ms(.5),p95Ms:ms(.95)};
+      };
+      const view=measure ? {images,replacements,normal:timing(normal),corrected:timing(corrected)} : undefined;
+      parentPort.postMessage({tick:tl.tick,rows,hash:game.hash(),stats:tl.stats,view});
       game.dispose();
       return;
     }
     packets.length=0;
     for(const {packet,from} of msg.batch) tl.receive(packet,from);
-    tl.step(drive());
+    const input=drive(), start=measure && performance.now();
+    const result=tl.step(input);
+    if(measure && game.racing() && result.advanced)
+      (result.replayed ? corrected : normal).push(performance.now()-start);
     assert.ok(history.ticks>=tl.agreed && history.ticks<=tl.confirmed);
     if(confirmedHashes.has(tl.agreed))assert.equal(tl.agreedHash,confirmedHashes.get(tl.agreed));
     parentPort.postMessage({tick:tl.tick,raceTick,agreed:tl.agreed,
@@ -104,10 +132,10 @@ async function device({id,mask,seats,rules}) {
 
 async function main() {
   const seats=process.argv.includes('--two')?2:process.argv.includes('--three')?3:4;
-  const masks=seats===2?[2,1]:seats===3?[1,6]:[5,10];
+  const masks=singleView?[1,(1<<seats)-2]:seats===2?[2,1]:seats===3?[1,6]:[5,10];
   const rules={...original(),laps:[[1,2]]};
   const workers=masks.map((mask,id)=>new Worker(new URL(import.meta.url),{
-    workerData:{id,mask,seats,rules}
+    workerData:{id,mask,seats,rules,measure:singleView && !id}
   }));
   const exchange=async next=>Promise.all(workers.map(async (w,i)=>{
     const received=once(w,'message');
@@ -151,14 +179,19 @@ async function main() {
         assert.ok(peers[1].stats.repairs>0);
         console.log('Before pause',JSON.stringify(peers.map(p=>p.stats)));
         atPause=agreed;
-        masks[0]=seats===2?1:seats===4?3:5;
-        masks[1]=seats===4?12:2;
+        masks[0]=singleView?1<<Math.min(2,seats-1):seats===2?1:seats===4?3:5;
+        masks[1]=((1<<seats)-1)^masks[0];
         const restored=await exchange(i=>({kind:'resume',tick:atPause,mask:masks[i]}));
         assert.deepEqual(restored[0],restored[1]);
         console.log('Confirmed controller journal replay and reassignment matched at tick '+atPause+'.');
       }
       if(atPause && agreed>atPause+160) {
         const final=await exchange(()=>({kind:'close'}));
+        if(singleView){
+          const {view}=final[0];
+          assert(view.images>350 && view.replacements>0);
+          console.log('One camera, simulated packet delivery, including presentation work',JSON.stringify(view));
+        }
         assert.ok(final.every(p=>p.stats.rollbacks>0 && p.stats.mismatches===0));
         const logs=final.map(p=>new InputLog(p.rows));
         assert.deepEqual(logs[0].slice(0,agreed),logs[1].slice(0,agreed));

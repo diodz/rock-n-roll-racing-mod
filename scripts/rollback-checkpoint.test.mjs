@@ -141,7 +141,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     const histories=await page.evaluate(async()=>{
       const storage=await import('/family/storage.js');
       const {original}=await import('/family/rules.js');
-      if(build!==storage.libraryBuild)throw Error('Verify the built engine before pinning a migration target');
+      if(build!==storage.mobileBuild)throw Error('Verify the built engine before pinning a migration target');
       // Old engine recordings. P3 chooses the first custom driver, slot 15.
       const idle=n=>[n,0,0,0,0,0,0,0,0];
       function press(i,button=32768){
@@ -162,7 +162,8 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
         {build:storage.unifiedBuild,hash:nativeHash,log:customLog,drivers:[driver]},
         {build:storage.rollbackBuild,hash:nativeHash,log:customLog,drivers:[driver]},
         {build:storage.heroDisplayBuild,hash:nativeHash,log:customLog,drivers:[driver]},
-        {build:storage.graphicsBuild,hash:nativeHash,log:customLog,drivers:[driver]}
+        {build:storage.graphicsBuild,hash:nativeHash,log:customLog,drivers:[driver]},
+        {build:storage.libraryBuild,hash:nativeHash,log:customLog,drivers:[driver]}
       ];
       async function replay({drivers,...source}){
         const rules={...original(),laps:[[1,2]],...(drivers?{drivers}:{})};
@@ -236,7 +237,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       for(const save of saves)ticks.push(await replay(save));
       return ticks;
     });
-    assert.deepEqual(histories,[180,1260,1260,1260,1260,1260]);
+    assert.deepEqual(histories,[180,1260,1260,1260,1260,1260,1260]);
   });
   if (process.env.RNR_RACE_PROBE === '1') {
     const report = await page.evaluate(async () => {

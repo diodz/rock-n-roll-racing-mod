@@ -129,6 +129,41 @@ static void test_obj_color_math_blank_and_stat77(void) {
     free(p);
 }
 
+static void check_object_limits(JSV10_2Ppu *p, unsigned range, unsigned time) {
+    CHECK(js_v10_2_ppu_render_scanline(p, 1, 0));
+    CHECK(p->range_over == range && p->time_over == time);
+#ifdef __EMSCRIPTEN__
+    memset(p->framebuffer, 0x5a, 512);
+    js_v10_2_ppu_skip_pixels(1);
+    CHECK(js_v10_2_ppu_render_scanline(p, 1, 0));
+    js_v10_2_ppu_skip_pixels(0);
+    CHECK(p->range_over == range && p->time_over == time);
+    for (unsigned i = 0; i < 512; ++i) CHECK(p->framebuffer[i] == 0x5a);
+#endif
+}
+
+static void test_object_limits(void) {
+    JSV10_2Ppu *p = new_ppu();
+    memset(p->oam, 0, sizeof(p->oam));
+    p->registers[1] = 0;  /* 8x8 small sprites, 16x16 large sprites. */
+    for (unsigned i = 32; i < 128; ++i) p->oam[i*4+1] = 80;
+    check_object_limits(p, 0, 0);
+    p->oam[512] = 0x0b;   /* 30 small + two large, one at X=256. */
+    check_object_limits(p, 0, 1);
+    p->oam[0] = 240;      /* X=496 ends just before wrap. */
+    check_object_limits(p, 0, 0);
+    p->oam[0] = 248;      /* Only the second tile wraps. */
+    check_object_limits(p, 0, 0);
+    p->oam[0] = 249;      /* Both tiles intersect the screen. */
+    check_object_limits(p, 0, 1);
+    p->oam[32*4+1] = 0;
+    check_object_limits(p, 1, 1);
+    p->enable_oam_priority = 1;
+    p->internal_oam_address = 2;  /* Rotate sprite 0 past the first 32. */
+    check_object_limits(p, 1, 0);
+    free(p);
+}
+
 static void test_register_latches_vram_remap_and_overscan(void) {
     JSV10_2Ppu *p = new_ppu();
     JSV10_2PpuAccess access = blank_access();
@@ -209,6 +244,7 @@ int main(void) {
     test_mode1_scanlines();
     test_mode7();
     test_obj_color_math_blank_and_stat77();
+    test_object_limits();
     test_register_latches_vram_remap_and_overscan();
     test_active_display_vram_rules();
     if (failures) fprintf(stderr, "V10.2 PPU failures: %u\n", failures);

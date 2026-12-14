@@ -67,10 +67,24 @@ if(EMSCRIPTEN)
   set_source_files_properties(runtime/v10_2_audio/sc_static_apu.cpp PROPERTIES
     COMPILE_OPTIONS "-Wno-nested-anon-types;-Wno-nontrivial-memcall")
   add_subdirectory(frontend/web)
+  if(NOT RNR_ROM_AUDIT)
+    # Only the generated shard calls have resolved a context to a template.
+    # Keep the template bodies, native build and audit dispatcher unchanged.
+    set(dispatch_shards ${V10_2_SCPU_SOURCES})
+    list(FILTER dispatch_shards INCLUDE REGEX "/js_v10_2_compact_group_.*[.]c$")
+    set_property(SOURCE ${dispatch_shards} APPEND PROPERTY COMPILE_DEFINITIONS
+      js_v10_2_compact_execute=rnr_dispatch_record)
+    target_sources(rnr_v10_2_scpu PRIVATE runtime/rnr_dispatch.c runtime/rnr_audio.cpp)
+  endif()
   return()
 endif()
 
 enable_testing()
+add_executable(test_rnr_dispatch tests/native/test_rnr_dispatch.c runtime/rnr_dispatch.c)
+target_compile_definitions(test_rnr_dispatch PRIVATE RNR_LIBRARY=1)
+target_link_libraries(test_rnr_dispatch PRIVATE rnr_v10_2_scpu)
+add_test(NAME rnr_dispatch COMMAND test_rnr_dispatch)
+
 add_executable(test_rnr_mods tests/native/test_rnr_mods.c)
 target_link_libraries(test_rnr_mods PRIVATE rnr_v10_2_scpu)
 if(MSVC)

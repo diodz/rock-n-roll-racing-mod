@@ -6,6 +6,7 @@
 #include "sha256.h"
 #include "rnr_roster.h"
 #include "sc_static_apu.h"
+#include "rnr_audio.h"
 #else
 #include <windows.h>
 #include <bcrypt.h>
@@ -195,6 +196,9 @@ done:
 #endif
 
 static void audio_sink(void *context, int16_t left, int16_t right) {
+#if defined(RNR_FAMILY) && defined(RNR_LIBRARY)
+    rnr_audio_sample(left, right);
+#endif
     RockNRollRacingRecomp *instance = (RockNRollRacingRecomp *)context;
     size_t index;
     if (!instance || instance->failed) return;
@@ -254,6 +258,9 @@ static void convert_frame(RockNRollRacingRecomp *instance) {
 }
 
 static int cold_power_on(RockNRollRacingRecomp *instance) {
+#if defined(RNR_FAMILY) && defined(RNR_LIBRARY)
+    rnr_audio_reset();
+#endif
     js_v10_2_stop_clear(&instance->stop);
     if (!js_v10_2_power_on(&instance->machine, instance->rom,
                            RNR_RECOMP_ROM_SIZE, NULL)) {
@@ -472,6 +479,9 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
         uint32_t watchdog = 0u;
         js_v10_2_set_controller_state(&instance->machine, 0u, input_mask);
         js_v10_2_set_controller_state(&instance->machine, 1u, player2);
+#if defined(RNR_FAMILY) && defined(RNR_LIBRARY)
+        rnr_audio_begin(&instance->machine.apu, sequence, !render_output);
+#endif
         while (js_v10_2_frame_sequence(&instance->machine) == sequence) {
             rnr_mods_before_step(&instance->mods, &instance->machine);
             JSExecResult execution =
@@ -493,6 +503,13 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
                 return 0;
             }
         }
+#if defined(RNR_FAMILY) && defined(RNR_LIBRARY)
+        if (!rnr_audio_end(&instance->machine.apu, audio_sink, instance)) {
+            instance->failed = 1;
+            set_instance_error(instance, "Audio replay diverged.");
+            return 0;
+        }
+#endif
         if (render_output) convert_frame(instance);
         js_v10_2_frame_acknowledge(&instance->machine);
     }

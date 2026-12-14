@@ -171,4 +171,37 @@ for (const seats of [4,3,2]) {
   console.log(`${seats} seats, ${frames} live ticks, identical state after every correction.`);
 }
 if (embedded) console.log('Private build and family RAM, pixels and PCM matched at every tested 4P tick.');
+// Run a clean reference against real rendered predictions. Unlike the cold
+// qualification, these corrections can change both the sound commands and
+// their timestamps. Verify every stereo sample, including the first mismatch
+// after a shared prefix and corrections longer than the audio history.
+for (const e of [a,b]) e.restore(14);
+let changedAudio = 0, divergent = 0;
+for (let f=0, group=0; f<frames; group++) {
+  const depth = Math.min([4,4,4,12][group % 4], frames-f);
+  b.write(13);
+  const expected = [];
+  for (let j=0; j<depth; j++) {
+    const pads = raceInput(f+j);
+    expected.push(Buffer.from(step(a.m,4,pads,false)));
+    pads[1] = (pads[1] & ~0x300) | (pads[1] & 0x100 ? 0x200 : 0x100);
+    if (group % 3 === 0) pads[1] |= 0x4000;
+    if (group % 2 === 0) pads[3] = 0;
+    if (!step(b.m,4,pads,false).equals(expected[j])) changedAudio++;
+  }
+  // The game can ignore a changed button during a transition.
+  if (a.hash() !== b.hash()) divergent++;
+  timed('changed inputs ' + depth, () => {
+    b.restore(13);
+    for (let j=0; j<depth; j++) {
+      b.write(j);
+      assert(step(b.m,4,raceInput(f+j),true).equals(expected[j]),
+        'Wrong audio after changing remote inputs at ' + (f+j));
+    }
+  });
+  f += depth;
+  compare('changed inputs ' + f);
+}
+assert(divergent > 0, 'Remote input changes never affected the race');
+console.log(`Corrected ${frames} frames, including ${divergent} divergent predictions and ${changedAudio} frames of changed audio.`);
 for (const [name, samples] of Object.entries(timing)) report(name, samples);

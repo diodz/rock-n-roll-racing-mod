@@ -106,6 +106,12 @@ extern "C" JSV10_2ApuResult js_v10_2_apu_cpu_read(JSV10_2Apu *apu, uint8_t port,
     if (!apu || g_owner != apu || !value || !apu->acquired) return JSV10_2_APU_PROTOCOL_ERROR;
     *value = sc_static_apu_cpu_read_port(apu->last_master_clock, port & 3u, &ok,
                                          apu->last_error, sizeof(apu->last_error));
+#ifdef __EMSCRIPTEN__
+    // The browser bus synchronizes and refreshes this status immediately
+    // before each port operation. Reading at the same clock changes only
+    // the internal trace hashes, which are saved by the audio core itself.
+    if (ok) return JSV10_2_APU_OK;
+#endif
     return update_status(apu, ok != 0);
 }
 
@@ -113,6 +119,10 @@ extern "C" JSV10_2ApuResult js_v10_2_apu_cpu_write(JSV10_2Apu *apu, uint8_t port
     if (!apu || g_owner != apu || !apu->acquired) return JSV10_2_APU_PROTOCOL_ERROR;
     const int ok = sc_static_apu_cpu_write_port(apu->last_master_clock, port & 3u, value,
                                                 apu->last_error, sizeof(apu->last_error));
+#ifdef __EMSCRIPTEN__
+    // Writing the CPU latch also leaves the synchronized status unchanged.
+    if (ok) return JSV10_2_APU_OK;
+#endif
     return update_status(apu, ok != 0);
 }
 

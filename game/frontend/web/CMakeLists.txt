@@ -32,6 +32,11 @@ if(RNR_ROM_AUDIT)
   target_compile_definitions(rnr_family PRIVATE RNR_ROM_AUDIT=1)
   target_sources(rnr_family PRIVATE rnr_rom_audit.c)
 else()
+  target_compile_options(rnr_v10_2_scpu PRIVATE -flto)
+  foreach(target rnr rnr_family)
+    target_compile_options(${target} PRIVATE -flto)
+    target_link_options(${target} PRIVATE -flto)
+  endforeach()
   target_compile_definitions(rnr_v10_2_scpu PUBLIC RNR_LIBRARY=1)
   target_sources(rnr_v10_2_scpu PRIVATE
     ../../runtime/rnr_library.c ../../runtime/rnr_track.c

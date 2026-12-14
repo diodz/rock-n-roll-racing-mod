@@ -1,0 +1,27 @@
+#ifndef RNR_AUDIO_H
+#define RNR_AUDIO_H
+
+#include "v10_2_apu.h"
+
+#ifdef RNR_LIBRARY
+#ifdef __cplusplus
+extern "C" {
+#endif
+void rnr_audio_reset(void);
+void rnr_audio_begin(JSV10_2Apu *apu, uint64_t frame, int replay);
+void rnr_audio_sample(int16_t left, int16_t right);
+int rnr_audio_end(JSV10_2Apu *apu, JSV10_2AudioSink sink, void *context);
+JSV10_2ApuResult rnr_audio_sync(JSV10_2Apu *apu, uint64_t clock);
+JSV10_2ApuResult rnr_audio_bus(JSV10_2Apu *apu, uint64_t clock);
+JSV10_2ApuResult rnr_audio_read(JSV10_2Apu *apu, uint8_t port, uint8_t *value);
+JSV10_2ApuResult rnr_audio_write(JSV10_2Apu *apu, uint8_t port, uint8_t value);
+#ifdef __cplusplus
+}
+#endif
+#else
+#define rnr_audio_sync js_v10_2_apu_sync
+#define rnr_audio_bus js_v10_2_apu_sync_bus
+#define rnr_audio_read js_v10_2_apu_cpu_read
+#define rnr_audio_write js_v10_2_apu_cpu_write
+#endif
+#endif

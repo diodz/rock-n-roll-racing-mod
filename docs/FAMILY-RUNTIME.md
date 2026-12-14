@@ -47,7 +47,9 @@ The native state includes the CPU, scheduler, RAM, PPU registers and video memor
 | `_rnr_play_input(a,b,c,d)`, `_rnr_play_local()` | Accumulate local controller samples, then process one tick with the same native rules. |
 | `_rnr_step_replay(p1,p2)` | Low-level machine step for the introduction, qualification and diagnostic tests. |
 
-Replay still evaluates sprite overflow flags, CPU timing, port accesses and audio. The family build combines short bus intervals only between observable events. The audio processor catches up on every CPU or DMA audio port access, at the completed frame and at regular intervals in between. The last displayed frame and audio output queue are excluded from the rollback slots. Use a normal step before presenting native menu pixels after a rewind.
+Phone testing uses one local seat and one camera while all four drivers remain in the simulation. Replay skips drawing but still computes sprite overflow flags. The browser dispatch cache checks the complete CPU context key. The family build combines short bus intervals only between observable events and discards the timing shortcut on frame entry and device accesses.
+
+The [audio replay cache](../game/runtime/rnr_audio.cpp) holds eight frames in about 2.3 MiB of worker memory. Reuse requires a byte-for-byte match of the starting sound state and every synchronization time, read, and write. At the first difference the processor executes the matching prefix from its untouched starting state and continues with the new events. A full match restores the ending sound state and emits the stereo samples once. Long rewinds and full logs fall back to ordinary emulation. The cache, displayed pixels and playback queue stay outside rollback slots and career saves. Use a normal step before presenting native menu pixels after a rewind.
 
 ## Race graphics
 
@@ -83,9 +85,12 @@ node scripts/rollback-bench.mjs --compare-private
 node scripts/phase1-parity.mjs
 node scripts/phase1-offline.mjs
 node scripts/family-simulation-test.mjs
+node scripts/family-simulation-test.mjs --single-view
 node --test scripts/rollback-checkpoint.test.mjs
 python scripts/dev.py test
 ```
+
+Use `--single-view` for phone performance checks. One worker prepares a single widescreen HD camera and stereo audio while the second worker supplies the other three drivers. The simulated link delays, duplicates and drops packets. After a pause, the local seat changes from player one to player three. The reported correction time includes both replay and preparation of the next visible frame. The two workers share the test machine, and this check excludes physical playback, browser compositing and Internet latency.
 
 The Phase 3 comparison checks camera pixels, HUD values, sprites and HD maps against the earlier JavaScript renderer on a four-driver race. It exercises different seat selections, picture settings, resets and repeated draws while checking that the simulation hash stays unchanged. With `--tracks` it also checks all 36 starting grids across six planets. The optional timing run measures the worker's preparation of three and four widescreen HD cameras. Use [the Chrome check](GRAPHICS.md) to measure displayed frames.
 
@@ -93,6 +98,6 @@ The Phase 2 comparison runs the compiled controller and the test-only JS referen
 
 The Phase 1 comparison checks stock three-seat and edited four-seat careers against recordings of the earlier JS implementation. It controls the first finishing order to exercise payouts, then buys an upgrade and starts the next race. Separate branches set the last race and qualification target to test a division advance, a custom champion and rewinding both outcomes. The offline check needs the embedded build and its cached title. It exercises a legacy save with an open shop, restores a new quicksave in a fresh module and checks held buttons and corrupt inputs.
 
-The benchmark creates two modules at different heap offsets, compares state bytes, invalidates predictions and corrects them at depths of 2–12 ticks for two, three and four seats. The optional comparison additionally checks every tested four-player picture, audio chunk and WRAM byte against the private build. Keep snapshots, cache records, private game data and generated binaries out of version control.
+The benchmark creates two modules at different heap offsets, compares state bytes, invalidates predictions and corrects them at depths of 2–12 ticks for two, three and four seats. The optional comparison additionally checks every tested four-player picture, audio chunk and WRAM byte against the private build. The changed-input test renders different predictions for remote seats, then checks every corrected stereo sample and each group's final state against a clean run. Its timings include the cost of recalculating changed audio. The initial speed check repeats identical inputs, so it can be faster. Keep snapshots, cache records, private game data and generated binaries out of version control.
 
 For a cross-browser comparison, set `RNR_RACE_PROBE=1` and run the checkpoint test twice. Run once in Chromium and again with `RNR_WEBKIT` set to the path of Playwright's WebKit executable. Compare the printed digests of 90 state checks and 5,400 frames of stereo PCM, plus the final race hash after rewinding 12 frames. Desktop WebKit provides a second JavaScript engine for testing. Physical phones still need their own performance and controller tests.

@@ -236,8 +236,11 @@ static js_stop_reason voice_step3c(js_dsp_v10_33 *d, unsigned index) {
         v->interpolation_position = (v->key_on_delay & 3u) ? 0x4000u : 0u;
         d->pitch = 0u;
     }
-    out = gaussian4(v->sample_buffer, v->buffer_pos, v->interpolation_position);
-    if (d->noise_on_latch & bit) out = (int16_t)(d->noise_lfsr * 2u);
+    // Interpolation is pure. Keep all side effects of a silent voice (BRR,
+    // envelopes, key transitions and register latches) on their usual phases.
+    if (!v->envelope) out = 0;
+    else if (d->noise_on_latch & bit) out = (int16_t)(d->noise_lfsr * 2u);
+    else out = gaussian4(v->sample_buffer, v->buffer_pos, v->interpolation_position);
     d->voice_output = (out * v->envelope) >> 11;
     d->voice_output &= ~1;
     v->output = (int16_t)d->voice_output;
