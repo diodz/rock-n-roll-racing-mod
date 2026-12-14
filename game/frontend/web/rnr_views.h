@@ -1,0 +1,27 @@
+#ifndef RNR_VIEWS_H
+#define RNR_VIEWS_H
+
+#include <stdint.h>
+#include "rnr_hud.h"
+#include "rnr_light.h"
+
+/* Worker-local, borrowed until the next draw. The Wasm adapter reads the
+   words in web/race-views.js. Only the selected camera leaves the worker. */
+enum { RNR_CAR_WORDS = 12, RNR_SPRITE_WORDS = 6 };
+typedef struct {
+    int32_t car, left, top, width, height, x, y, planet, track;
+    int32_t car_count, sprite_count, light_count;
+    uint32_t *pixels;
+    uint16_t *maps;
+    uint8_t *visible;
+    float *light;
+    int32_t hud[RNR_HUD_WORDS];
+    int32_t cars[4 * RNR_CAR_WORDS];
+    int32_t sprites[24 * RNR_SPRITE_WORDS];
+} RnrView;
+
+void rnr_views_reset(void);
+void rnr_views_prepare(const uint8_t *ram, const uint8_t *video, const uint16_t *colors,
+                       const int poses[4], int seats, int wide, int hd, int light, int frame);
+const RnrView *rnr_view_draw(int car, int look, int max_hp, int pickup);
+#endif

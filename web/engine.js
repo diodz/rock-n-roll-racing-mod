@@ -20,8 +20,7 @@ function schedule(delay) {
   if(delay<1) clock.port2.postMessage(id);
   else timer=setTimeout(()=>clock.port2.postMessage(id),delay);
 }
-const views=createRaceViews();
-let graphics={wide:false,hd:false}, menuScene, armor;
+let views,graphics={wide:false,hd:false}, menuScene;
 let gameplay, session, individual=false, localMask=15, stamp=0;
 const ram=()=>m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
 const rgba = new Uint32Array(256*224);
@@ -61,30 +60,12 @@ function paint(audio, force=false) {
   const extras=[];
   if (outstanding < 2 || force) {
     const enhanced=graphics.wide || graphics.hd;
-    const nativeViews=seats>2 || individual;
-    // The original multiplayer gate intentionally rejects solo careers.
-    // Use the separate, read-only export for enhanced cameras, never to
-    // select drivers, accept input or settle results.
-    const count=enhanced && m._rnr_render_count ? m._rnr_render_count() :
-      nativeViews && m._rnr_race_ram() && ram()[0x355]!==0x20 ? seats : 0;
-    if(count) {
-      const memory=ram(), v=m._rnr_vram();
-      const video=m.HEAPU8.subarray(v,v+0x10000);
-      const colors=new Uint16Array(m.HEAPU8.buffer,m._rnr_colors(),256);
-      const poses=enhanced && m._rnr_render_pose ? [0,1,2,3].map(i=>m._rnr_render_pose(i)) : null;
-      if(enhanced) metadata=[];
-      cameras=Array.from({length:count},(_,i)=>i).filter(i=>localMask & (1<<i)).map(i=>{
-        const look=m._rnr_look_ahead(i);
-        // Events 6–9 report the active pickup tile for each driver's camera.
-        const pickup=m._rnr_event(6+i);
-        if(!enhanced) return views.driver(memory,video,colors,look,i,{count,pickup});
-        const view={};
-        const maxHp=armor[memory[0xdfe+i]];
-        const pixels=views.driver(memory,video,colors,look,i,{...graphics,count,view,maxHp,poses,pickup});
-        metadata.push(view);
-        if(view.tiles) extras.push(view.tiles.buffer,view.owners.buffer,view.effects.buffer);
-        return pixels;
-      });
+    // The native renderer reads live course data once per displayed tick.
+    // Keep the solo and two-seat original paths on the console framebuffer.
+    const race=enhanced || seats>2 || individual ? views.render(localMask,graphics,extras) : null;
+    if(race){
+      cameras=race.cameras;
+      metadata=race.views;
     } else {
       views.reset();
       const bgra=new Uint32Array(m.HEAPU8.buffer,m._rnr_pixels(),rgba.length);
@@ -193,8 +174,7 @@ async function offlineMessage({data}) {
           return p?m.HEAPU8.slice(p,p+size):null;
         },setCharacters(data.pack?new Uint8Array(data.pack):null));
         menuScene=createMenuScenes(showroom,rom);
-        const settings=m._rnr_gameplay?.();
-        armor=settings?m.HEAPU8.slice(settings+148,settings+152):rom.slice(0x213a,0x213e);
+        views=createRaceViews(m);
         outstanding=0;
         session=sessionView(m,gameplay);
         publishCareer();
@@ -212,7 +192,7 @@ async function offlineMessage({data}) {
         m._rnr_play_setup_done(data.proceed);
         break;
       case 'graphics':
-        graphics={wide:!!data.wide,hd:!!data.hd};
+        graphics={wide:!!data.wide,hd:!!data.hd,light:data.light};
         if(m && menuScene && !running) paint(new ArrayBuffer(0),true);
         break;
       case 'individual':
@@ -296,12 +276,10 @@ export function familyEngine(module,base,config,assetPack) {
   const rom=m.HEAPU8.subarray(base,base+0x100000);
   gameplay=readGameplay(m,rom);
   menuScene=createMenuScenes(decodeShowroom(rom,()=>null,setCharacters(assetPack)),rom);
-  const settings=m._rnr_gameplay();
-  armor=settings?m.HEAPU8.slice(settings+148,settings+152):rom.slice(0x213a,0x213e);
+  views=createRaceViews(m);
   check(m._rnr_mods(config.circuit,config.speed));
   individual=true;
   outstanding=0;
-  views.reset();
   session=sessionView(m,gameplay);
   const size=m._rnr_state_size(), slots=20;
   const pool=m._malloc(size*slots);
@@ -358,7 +336,7 @@ export function familyEngine(module,base,config,assetPack) {
     },
     show:()=>paint(new ArrayBuffer(0),true),
     ack:()=>{outstanding=Math.max(0,outstanding-1);},
-    display:(mask,hd)=>{localMask=mask||1; graphics.hd=hd;},
+    display:(mask,hd,light=graphics.light)=>{localMask=mask||1; graphics.hd=!!hd; graphics.light=light;},
     racing:()=>!!m._rnr_render_count(),
     // Commit only after a subsequent all-peer hash. No display or audio
     // fields are needed to detect a post-shop or post-race boundary.

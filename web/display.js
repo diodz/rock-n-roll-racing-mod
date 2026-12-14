@@ -80,6 +80,7 @@ export function pipeline(canvas,plugin){
   const input=texture(gl,0);
   gl.uniform1i(uniform('picture'),0);
   const update=plugin?.init(gl,uniform);
+  let inputWidth=0,inputHeight=0;
   return (source,opt,scale,frame)=>{
     if(gl.isContextLost())return false;
     gl.useProgram(p);
@@ -90,7 +91,15 @@ export function pipeline(canvas,plugin){
     }
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D,input);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
+    // Race workers already send RGBA. Upload directly instead of round-
+    // tripping the 2D canvas. Menus can contain additional browser text.
+    if(inputWidth!==source.width || inputHeight!==source.height){
+      inputWidth=source.width;inputHeight=source.height;
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,inputWidth,inputHeight,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    }
+    if(frame?.pixels && frame.pixels.byteLength===inputWidth*inputHeight*4)
+      gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,inputWidth,inputHeight,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(frame.pixels));
+    else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,source);
     gl.uniform2f(size,source.width,source.height);
     gl.uniform3f(style,[0,.62,1][opt.smooth],[0,.38,.72][opt.sharp],[0,.11,.24][opt.crt]);
     update?.(source,frame,opt,scale);

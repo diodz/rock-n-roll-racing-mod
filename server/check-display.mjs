@@ -16,7 +16,7 @@ await once(server,'listening');
 const url='http://127.0.0.1:'+server.address().port;
 let browser;
 try {
-  browser=await chromium.launch();
+  browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||undefined});
   const page=await browser.newPage({serviceWorkers:'block'});
   const errors=[], requests=[];
   page.on('pageerror',err=>errors.push(err.message));

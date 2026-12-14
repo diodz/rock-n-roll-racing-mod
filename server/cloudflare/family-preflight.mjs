@@ -15,9 +15,10 @@ export function rejectPrivate(bytes,cartridge) {
 }
 const timelineExports=['open','step_frame','packet','controls','accept','stop','replay']
   .map(name=>'_rnr_timeline_'+name);
+const cameraExports=['_rnr_camera_reset','_rnr_camera_begin','_rnr_camera_draw'];
 export function checkLoader(text) {
   if(/\b_rnr_boot\b/.test(text) || !['_rnr_boot_from_bytes','_rnr_step_replay','_rnr_state_write','_rnr_state_read','_rnr_state_hash',
-    '_rnr_play_step','_rnr_play_view','_rnr_play_select','_rnr_legacy_hash',...timelineExports]
+    '_rnr_play_step','_rnr_play_view','_rnr_play_select','_rnr_legacy_hash',...timelineExports,...cameraExports]
      .every(key=>text.includes(key)))throw Error('Wrong game engine. Rebuild the family target.');
 }
 export async function preflight(){
@@ -45,7 +46,7 @@ export async function preflight(){
   const m=await loader({wasmBinary:binary});
   assert.equal(m._rnr_boot,undefined);
   assert.equal(typeof m._rnr_boot_from_bytes,'function');
-  for(const name of timelineExports)assert.equal(typeof m[name],'function',name);
+  for(const name of [...timelineExports,...cameraExports])assert.equal(typeof m[name],'function',name);
   assert.ok(m._rnr_state_size()>0);
   const p=m._malloc(1048576);
   assert.ok(p);

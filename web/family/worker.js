@@ -92,7 +92,7 @@ function step(){
   if(now-target>period*4)target=now;
   schedule();
 }
-async function load({rom,rules,qualified,hd}){
+async function load({rom,rules,qualified,hd,light}){
   stop();
   const response=await fetch('./build/rnr.wasm',{cache:'no-store'});
   if(!response.ok) throw Error('Game access expired. Open the invitation again.');
@@ -110,7 +110,7 @@ async function load({rom,rules,qualified,hd}){
   timeline=journal=null;anchors=[];loadedSeats=0;owner=false;
   activeRules=validateRules(rules);
   game=prepare(m,rom,activeRules);
-  game.display(15,hd);
+  game.display(15,hd,light);
   game.show();send('loaded',{build,rulesId});
 }
 async function align(d){
@@ -187,7 +187,7 @@ self.onmessage=({data:d})=>{
   try {
     switch(d.type){
       case 'load':load(d).catch(fail);break;
-      case 'local':timeline=null;game.restore(16);game.display(15,d.hd);clear();start('local');break;
+      case 'local':timeline=null;game.restore(16);game.display(15,d.hd,d.light);clear();start('local');break;
       case 'hold':stop();break;
       case 'checkpoint':publish(d.kind);break;
       case 'align':{
@@ -198,7 +198,7 @@ self.onmessage=({data:d})=>{
       case 'run':
         if(d.session===session && timeline && !timeline.frozen){clear();start('room');}
         break;
-      case 'display':game?.display(d.mask,d.hd);break;
+      case 'display':game?.display(d.mask,d.hd,d.light);break;
       case 'ack':game?.ack();break;
       case 'input':
         for(let i=0;i<4;i++){

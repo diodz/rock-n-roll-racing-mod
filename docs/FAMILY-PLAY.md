@@ -63,12 +63,13 @@ node server/cloudflare/family-stage.mjs
 node server/cloudflare/family-preflight.mjs
 node server/check-family.mjs --race --lag --cold
 node server/check-family-four.mjs --race --worker
+node server/check-family-four.mjs --race --worker --mixed-graphics
 node scripts/family-simulation-test.mjs --two
 node scripts/family-simulation-test.mjs --three
 node scripts/family-simulation-test.mjs
 ```
 
 - The two-profile test adds approximately 175 ms round-trip delay, jitter and 1% unreliable packet loss at the browser send boundary. The browser's own RTT counter still measures loopback. The test covers both page reloads, reconnecting, the touch overlay, simulated gamepad detection and continuing with two seats on one screen.
-- The four-profile test uses original graphics and a cached device benchmark. It checks six peer connections in both directions before and during a race, replaces P4 with a new browser, and verifies synchronization after resuming.
+- The four-profile test uses a cached device benchmark. It defaults to Original graphics. With `--mixed-graphics` it combines Original, Enhanced and two Remastered configurations and checks that each player sees only their own widescreen view. It checks six peer connections in both directions before and during a race, replaces P4 with a new browser, and verifies synchronization after resuming.
 - Recovery replays a verified input history on a new device. Long careers may take minutes to restore. The initial history limit is 2,000,000 simulation ticks per career, about nine hours and fourteen minutes. The creator's encrypted local checkpoint cache can accelerate recovery.
 - Desktop WebKit, Chrome's phone-sized viewport and simulated network delays cannot establish actual phone performance or California–Chile latency. Before relying on it for a full career, check physical phones, controller reconnection, cellular networks, real relay access, a sustained hour of play and restoring a backup after changing devices.

@@ -88,6 +88,15 @@ add_executable(test_rnr_timeline tests/native/test_rnr_timeline.c runtime/rnr_ti
 target_include_directories(test_rnr_timeline PRIVATE runtime)
 add_test(NAME rnr_timeline COMMAND test_rnr_timeline)
 
+foreach(component hud light raster)
+    add_executable(test_rnr_${component} tests/native/test_rnr_${component}.c frontend/web/rnr_${component}.c)
+    target_include_directories(test_rnr_${component} PRIVATE frontend/web)
+    add_test(NAME rnr_${component} COMMAND test_rnr_${component})
+endforeach()
+if(UNIX)
+    target_link_libraries(test_rnr_light PRIVATE m)
+endif()
+
 add_executable(test_v10_2_native tests/native/test_v10_2_native.c)
 target_link_libraries(test_v10_2_native PRIVATE rnr_v10_2_scpu)
 if(MSVC)

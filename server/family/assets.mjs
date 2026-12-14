@@ -6,7 +6,7 @@ export const shell = [
   'family/rules.js', 'family/worker.js', 'family/session.js', 'family/timeline.js',
   'family/benchmark.js', 'family/game.js', 'family/net.js', 'family/routes.js', 'family/diagnostics.js', 'family/checkpoint.js',
   'audio.js', 'engine.js', 'input.js', 'display.js', 'career.js', 'count-menu.js',
-  'new-game.js', 'pit.js', 'race-views.js', 'race-hud.js', 'showroom.js',
+  'new-game.js', 'pit.js', 'race-views.js', 'showroom.js',
   'graphics-pack.js', 'hd-hud.js', 'hd-labels.js', 'remaster.js', 'decal-art.js',
   'race-light.js', 'crash-art.js', 'surface-art.js', 'vehicle-detail.js',
   'assets/regular.woff2', 'assets/bold.woff2', 'assets/title.woff2', 'assets/canyon.png',

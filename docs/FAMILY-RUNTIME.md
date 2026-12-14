@@ -22,7 +22,7 @@ A slow result retries the timed part once. A mismatch in audio or game state fai
 
 Both browser targets compile [the session](../game/frontend/web/rnr_session.c) and [the career rules](../game/runtime/rnr_career.c). The session owns the player count, controller routing, native menu turns, late-join shops, payouts, upgrades, division points and winner. It reads the validated rules and roster once per pack. Live play and replay run the same logic.
 
-The browser handles physical input, clock scheduling, WebRTC, storage, sound output and rendering. The read-only view in `web/new-game.js` converts the native words to display data on demand. Update this adapter and the snapshot version together if the layout changes. The earlier JS implementation lives in `scripts/career-reference.mjs` for tests only.
+The browser handles physical input, clock scheduling, WebRTC, storage, sound output and final presentation. The read-only view in `web/new-game.js` converts the native words to display data on demand. Update this adapter and the snapshot version together if the layout changes. The earlier JS implementation lives in `scripts/career-reference.mjs` for tests only.
 
 ## Rollback
 
@@ -49,9 +49,15 @@ The native state includes the CPU, scheduler, RAM, PPU registers and video memor
 
 Replay still evaluates sprite overflow flags, CPU timing, port accesses and audio. The family build combines short bus intervals only between observable events. The audio processor catches up on every CPU or DMA audio port access, at the completed frame and at regular intervals in between. The last displayed frame and audio output queue are excluded from the rollback slots. Use a normal step before presenting native menu pixels after a rewind.
 
+## Race graphics
+
+Phase 3 runs the same camera renderer in the private and family WebAssembly builds. The worker calls `_rnr_camera_begin` once per displayed race frame to prepare the live palette, terrain and car poses. It calls `_rnr_camera_draw` only for the seats on this screen. The return value points to reusable scratch memory described in [rnr_views.h](../game/frontend/web/rnr_views.h). [The browser adapter](../web/race-views.js) copies each camera before drawing the next one. Only those copies cross the worker boundary.
+
+Camera smoothing and lighting history are local. They stay out of rollback snapshots, agreement hashes and saves. Replaying inputs requires no camera drawing. The browser applies the requested artwork, lighting and screen filters. Changing graphics quality leaves the shared field of view and simulation alone.
+
 ## Resuming a career
 
-For the four earlier family builds listed in `canResume` in [storage.js](../web/family/storage.js), each browser replays the original history from the beginning and verifies its old hash before adopting the current build. The two earliest versions use the legacy career hash. Phase 1, Phase 2 and the hero display update use the same native session hash. A mismatch blocks the resume. The earlier stock build cannot supply custom drivers. Old encrypted checkpoints are cache misses. To support another build, compare the complete journal and the original hashes, register the verified build pair and rerun the migration tests.
+For the five earlier family builds listed in `canResume` in [storage.js](../web/family/storage.js), each browser replays the original history from the beginning and verifies its old hash before adopting the current build. The two earliest versions use the legacy career hash. Phase 1, Phase 2, the hero display update and Phase 3 use the same native session hash. A mismatch blocks the resume. The earlier stock build cannot supply custom drivers. Old encrypted checkpoints are cache misses. To support another build, compare the complete journal and the original hashes, register the verified build pair and rerun the migration tests.
 
 The portable save contains settings, a validated controller history and an agreed hash. A joining device reconstructs the game by replaying the history. A long career can take time to restore on another device. A live worker can resume from a recent matching point. A repair requested after a disagreement bypasses these shortcuts.
 
@@ -67,6 +73,7 @@ The checks below use a locally verified USA image at `.local/rom/Rock n' Roll Ra
 python scripts/web.py family
 node --test server/family-timeline.test.mjs
 node scripts/phase2-parity.mjs
+node scripts/phase3-parity.mjs --tracks --timing
 node --test scripts/rollback-qualification.test.mjs
 node scripts/rollback-bench.mjs
 node scripts/rollback-bench.mjs --compare-private
@@ -76,6 +83,8 @@ node scripts/family-simulation-test.mjs
 node --test scripts/rollback-checkpoint.test.mjs
 python scripts/dev.py test
 ```
+
+The Phase 3 comparison checks camera pixels, HUD values, sprites and HD maps against the earlier JavaScript renderer on a four-driver race. It exercises different seat selections, picture settings, resets and repeated draws while checking that the simulation hash stays unchanged. With `--tracks` it also checks all 36 starting grids across six planets. The optional timing run measures the worker's preparation of three and four widescreen HD cameras. Use [the Chrome check](GRAPHICS.md) to measure displayed frames.
 
 The Phase 2 comparison runs the compiled controller and the test-only JS reference in `scripts/timeline-reference.mjs` with identical clocks and packet deliveries. It checks correction depth, confirmed inputs, outbound packets and agreement under jitter, loss and reordering. This test needs no game image. The family simulation test then exercises the live native host, including a pause, a cold replay and new seat assignments.
 

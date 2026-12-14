@@ -3,6 +3,7 @@
 #include <string.h>
 #include "rnr_app_core.h"
 #include "rnr_session.h"
+#include "rnr_views.h"
 
 #ifndef RNR_FAMILY
 /* Private web build. The compiler places the verified local import in a
@@ -176,6 +177,34 @@ EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_pixels(void) {
 }
 EMSCRIPTEN_KEEPALIVE unsigned rnr_frame(void) {
     return rnr_recomp_current_frame(game);
+}
+
+/* Every view borrows the same worker scratch area. Decode the track and
+   match the four uploaded car poses once per displayed frame. */
+EMSCRIPTEN_KEEPALIVE void rnr_camera_reset(void) {
+    rnr_views_reset();
+}
+EMSCRIPTEN_KEEPALIVE int rnr_camera_begin(int wide, int hd, int light) {
+    unsigned seats = rnr_render_count();
+    if (!seats || seats > 4) return 0;
+    const JSV10_2Machine *m = rnr_recomp_render_state(game);
+    if (!m) return 0;
+    int poses[4];
+    for (int i = 0; i < 4; ++i)
+        poses[i] = hd || wide ? rnr_render_pose(i) : -1;
+    rnr_views_prepare(m->wram, m->ppu.vram, m->ppu.cgram, poses, seats,
+                      wide, hd, light & 31, rnr_frame());
+    return (int)seats;
+}
+EMSCRIPTEN_KEEPALIVE const RnrView *rnr_camera_draw(unsigned car) {
+    if (car >= 4) return NULL;
+    const JSV10_2Machine *m = rnr_recomp_render_state(game);
+    if (!m) return NULL;
+    const uint8_t *settings = rnr_gameplay();
+    const uint8_t *armor = settings ? settings + 148 : m->rom + 0x213a;
+    unsigned level = m->wram[0xdfe + car];
+    return rnr_view_draw((int)car, rnr_look_ahead(car), level < 4 ? armor[level] : -1,
+                         (int)rnr_event(6 + car));
 }
 EMSCRIPTEN_KEEPALIVE double rnr_instructions(void) {
     return (double)rnr_recomp_instruction_count(game);

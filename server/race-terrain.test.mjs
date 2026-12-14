@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRaceViews} from '../web/race-views.js';
+import {createRaceViews} from '../scripts/race-views-reference.mjs';
 
 test('both scrolling layers preserve palette, priority, transparent edges and live VRAM changes',()=>{
   const ram=new Uint8Array(0x20000), video=new Uint8Array(65536), colors=new Uint16Array(256);

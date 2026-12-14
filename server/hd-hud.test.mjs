@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {drawHud} from '../web/hd-hud.js';
-import {drawRaceHud} from '../web/race-hud.js';
+import {drawRaceHud} from '../scripts/race-hud-reference.mjs';
 
 // The overlay uses only integer rectangles at 2x, 4x and 6x. Check their
 // footprints against the game's actual icon and map locations.

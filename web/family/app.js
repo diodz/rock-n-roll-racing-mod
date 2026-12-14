@@ -9,6 +9,7 @@ import {openEditor} from './editor.js';
 import * as input from '../input.js';
 import {presenter,preferences} from '../display.js';
 import {remaster} from '../remaster.js';
+import {lightFlags} from '../race-light.js';
 import {palette} from '../showroom.js';
 
 const $=id=>document.getElementById(id);
@@ -69,7 +70,10 @@ const query=new URLSearchParams(location.search);
 let worker,loaded=false,local=false,gameBytes,pending,initial=true,creator,loading=false,leaving=false;
 let hostRules,rules,prefs=preferences(JSON.parse(localStorage.getItem('family-graphics')||'null')||
   {mode:'remastered',wide:true,performance:'auto'});
-const hd=()=>prefs.mode==='remastered';
+let shown=0,measureStart=0,slow=0,fast=0,limited=0;
+const hd=()=>prefs.mode==='remastered' && limited<2;
+const light=()=>!limited && hd()?lightFlags(prefs):0;
+const updateDisplay=()=>post('display',{mask:local?15:session.me?.mask??1,hd:hd(),light:light()});
 const post=(type,fields={})=>worker?.postMessage({type,...fields});
 const net=new FamilyNet({relayOnly:query.get('relay')==='1',onEvent:event=>safe(onEvent)(event),
   onData:(id,bytes,reliable)=>{
@@ -93,7 +97,6 @@ const screens2d=screens.map(s=>s.getContext('2d',{alpha:false}));
 const plugin=remaster({get:()=>null,entry:()=>null,count:0});
 const filters=screens.map(s=>presenter(s,{plugin,onFailure:()=>status('Original picture · GPU unavailable')}));
 let audio,ctx,gain,muted=false,autoTouch=null,controller=false;
-let shown=0,measureStart=0,slow=0,fast=0,limited=0;
 function unlock(){
   if(ctx){if(ctx.state==='suspended')ctx.resume().catch(()=>{});return;}
   if(!window.AudioContext)return;
@@ -134,17 +137,18 @@ function paint(d){
     const quality=limited>=2?{...prefs,mode:'original'}:
       limited?{...prefs,performance:'speed',effects:'off',reducedMotion:true}:prefs;
     filters[i].paint(quality,
-      {view:d.views?.[i],scene:d.scene,frame:d.frame});
+      {view:d.views?.[i],pixels:d.cameras?.[i],scene:d.scene,frame:d.frame});
   });
   diagnostics.frame(d.tick,!!d.cameras);
   if(d.cameras && prefs.performance==='auto'){
     const now=performance.now();
     if(!measureStart)measureStart=now;
     if(++shown && now-measureStart>=1000){
-      const rate=shown*1000/(now-measureStart);
+      const rate=shown*1000/(now-measureStart),prior=limited;
       slow=rate<55?slow+1:0;fast=rate>=58?fast+1:0;
       if(slow>=2){limited=Math.min(2,limited+1);slow=0;}
       if(fast>=30){limited=Math.max(0,limited-1);fast=0;}
+      if(limited!==prior)updateDisplay();
       shown=0;measureStart=now;
     }
   }else{measureStart=shown=0;}
@@ -328,7 +332,7 @@ function launch(){
   const w=worker=new Worker('/family/worker.js',{type:'module'});
   w.onmessage=e=>{if(w===worker)safe(onWorker)(e.data);};
   w.onerror=e=>{if(w===worker)failure(e.message||'Cannot start the game engine. Check your invitation and reload.');};
-  w.postMessage({type:'load',rules,rom:gameBytes,qualified:localStorage.getItem('family-tested'),hd:hd()});
+  w.postMessage({type:'load',rules,rom:gameBytes,qualified:localStorage.getItem('family-tested'),hd:hd(),light:light()});
 }
 function failure(message){
   loading=loaded=local=false;
@@ -347,7 +351,7 @@ function playStatus(){
 }
 function localPlay(){
   show('lobby',false);show('welcome',false);local=true;
-  route(15);post('local',{hd:hd()});
+  route(15);post('local',{hd:hd(),light:light()});
   playStatus();
   $('tip').textContent='G or Start to begin   ·   Arrows to move   ·   D or Xbox A to confirm   ·   F to go back';
   controls();
@@ -388,7 +392,9 @@ async function onWorker(d){
       return;
     case 'error':failure(d.message);return;
     case 'loaded':
-      loading=false;loaded=true;session.worker(d);
+      loading=false;loaded=true;
+      // Preferences may have changed during first-run qualification.
+      updateDisplay();session.worker(d);
       if(net.room && !session.compatible()){failure('Your game version differs. Reload all devices.');return;}
       show('welcome',false);
       if(net.room){roomView();session.poll();}
@@ -614,7 +620,7 @@ $('options').onclick=()=>{
   function display(){
     limited=0;slow=fast=0;
     localStorage.setItem('family-graphics',JSON.stringify(prefs));
-    post('display',{mask:local?15:session.me?.mask??1,hd:hd()});
+    updateDisplay();
   }
   body.append(select('Graphics',[['original','Original'],['enhanced','Enhanced'],['remastered','Remastered']],prefs.mode,
     v=>{prefs.mode=v;display();}),

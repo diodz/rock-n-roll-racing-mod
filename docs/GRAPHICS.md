@@ -57,7 +57,7 @@ A useful order for the art pass is to finish the 45 frames of one vehicle first.
 
 The host stores immutable PNGs, the manifest and previous versions in `.local/graphics/`. Back up the whole directory. Superseded files may remain on disk. Only active hashes are available through the host's origin-checked local POST requests. Private packs stay out of Git and the guest page. Artwork has its own manifest and does not change the gameplay save key. Gameplay and original asset packs still have their own save slots.
 
-The worker exposes presentation metadata through read-only WASM accessors. The compositor checks the vehicle pose against live video memory, then samples visible tile, sprite and effect coordinates. Assets decode on demand. Missing graphics fall back to the game. The local and online compositors use separate output buffers. The stream omits the host's CRT setting.
+The WebAssembly renderer prepares terrain and vehicle poses from live video memory once per displayed race frame. Each selected camera gets its own pixels, dashboard and pickup feedback. For remastered graphics, the renderer also supplies tile, sprite and effect maps, a list of visible tiles and lighting commands. The browser draws the lighting layer and composes the final picture with WebGL. The [JavaScript reference](../scripts/race-views-reference.mjs) is used only for offline asset tools and regression tests. Assets decode on demand. Missing graphics fall back to the game. The local and online compositors use separate output buffers. The stream omits the host's CRT setting.
 
 Run these checks from the repository root with the private build and extracted library present. Browser checks need Playwright and its browser binaries as described in [online testing](NETPLAY.md#repeatable-checks).
 
@@ -66,6 +66,8 @@ python -B -m unittest discover -s scripts/assetlib -t scripts
 python -B scripts/assets.py verify
 npm.cmd --prefix server test
 node scripts/graphics-replay-test.mjs
+python scripts/web.py family
+node scripts/phase3-parity.mjs --tracks --timing
 node server/check-display.mjs
 node server/check-graphics.mjs
 node server/check-remaster.mjs
@@ -76,6 +78,6 @@ node server/check-mobile.mjs
 node server/check-mobile.mjs --iphone
 ```
 
-To check local split-screen speed, run `node server/check-remaster.mjs --timing` with Chrome installed and hardware acceleration available. After a warm-up, it drives three cars for ten seconds with Remastered widescreen graphics and measures game updates, displayed frames and audio samples separately. Run it without competing builds or benchmarks. The game targets about 60 updates and 32,040 stereo sample frames per second.
+To check local split-screen speed, run `node server/check-remaster.mjs --timing` with Chrome installed and hardware acceleration available. After a warm-up, it drives three cars and then four for ten seconds each with Remastered widescreen graphics. It checks that every camera moves and measures game updates, displayed frames and audio samples separately. The Phase 3 timing test above isolates the cost of preparing cameras, excluding simulation, audio, message delivery and GPU presentation. Run it without competing builds or benchmarks. The game targets about 60 updates and 32,040 stereo sample frames per second.
 
 The local checks use temporary ports, simulated controllers and disposable saves or packs. Desktop WebKit with an iPhone preset covers layout and input. Its silent fallback does not verify sound on a physical iPhone. A real phone, real controller and a remote connection are still needed for device latency and audio checks.

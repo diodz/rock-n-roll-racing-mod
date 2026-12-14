@@ -6,6 +6,7 @@ import {heroes,models,money,setCharacters} from './career.js';
 import {displaySettings,presenter,pipeline} from './display.js';
 import {createGraphicsPack} from './graphics-pack.js';
 import {remaster} from './remaster.js';
+import {lightFlags} from './race-light.js';
 
 const el = id => document.getElementById(id);
 const canvas=el('game'), stage=el('stage');
@@ -32,9 +33,10 @@ function displayStatus(){
 }
 const graphics=displaySettings(el('displaySettings'),{hd:true,change(prefs){
   const hd=prefs.mode==='remastered',wide=prefs.wide;
-  if(loaded && graphicsKey!==hd+'-'+wide){
-    graphicsKey=hd+'-'+wide;
-    send('graphics',{hd,wide});
+  const light=hd?lightFlags(prefs):0,key=[hd,wide,light].join('-');
+  if(loaded && graphicsKey!==key){
+    graphicsKey=key;
+    send('graphics',{hd,wide,light});
   }
   for(const s of screens)s.dataset.hd=hd?'1':'0';
   if(hd)pack.start().then(n=>{
@@ -197,7 +199,7 @@ function paintFrame(data) {
     const n=data.cameras?.length||players.count;
     for(let i=0;i<n;i++){
       resize(screens[i],data.wide);
-      framesBySeat[i]={view:data.views?.[i],scene:data.scene,frame:data.frame};
+      framesBySeat[i]={view:data.views?.[i],pixels:data.cameras?.[i],scene:data.scene,frame:data.frame};
     }
     if(cameras) data.cameras.forEach((buffer,i)=>displays[i].putImageData(new ImageData(new Uint8ClampedArray(buffer),screens[i].width,224),0,0));
     else {

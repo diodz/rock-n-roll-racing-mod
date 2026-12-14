@@ -1,4 +1,4 @@
-// Transparent race overlay, in the same logical coordinates as race-hud.js.
+// Transparent race overlay, in the same logical coordinates as rnr_hud.c.
 // Keep the map, moving markers and grid label in the game layer.
 const cached = new WeakMap();
 const colors = ['#60e1ff','#ffcd48','#f09eff','#94ef65'];

@@ -243,19 +243,20 @@ const rosterBuild='7ca5c05724a5c0792d7d497964f29eb0fab9db931596d5aa51c018a60be2c
 export const unifiedBuild='c187bd4cbd0f3b0faab934869fb838911529f3f9b4fa3fe1fa0810004acc5c8e';
 export const rollbackBuild='001afc41bfab458de9c0a8f219c943f2ed04ceb4e2297b7a030e60a0a70aa79a';
 export const heroDisplayBuild='c58aab6ed29423d5eecf1fe6d04ff3d5dc4db8ae3bfcae059a61cd56d9d86cb2';
+export const graphicsBuild='5b9dc9e2b52483354df1d6b892cb595f842af32facc3d4d4c7e28e6814f2f601';
 // Only the two original engines included the JS career in their hash.
 // The new timeline leaves the native session checksum unchanged.
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild];
 export function canResume(save,build){
   if(!save?.rules || typeof build!=='string' || !/^[a-f0-9]{64}$/.test(build))return false;
   if(save.build===originalBuild && save.rules.drivers)return false;
-  return save.build===build ||
-    (build===rosterBuild && save.build===originalBuild) ||
-    (build===unifiedBuild && usesLegacyHash(save.build)) ||
-    (build===rollbackBuild && (usesLegacyHash(save.build) || save.build===unifiedBuild)) ||
-    (build===heroDisplayBuild && (usesLegacyHash(save.build) || save.build===unifiedBuild || save.build===rollbackBuild));
+  // Newer releases can replay verified predecessors. Unknown builds
+  // can only open saves of their own exact version.
+  const source=releases.indexOf(save.build);
+  return save.build===build || (source>=0 && releases.indexOf(build)>source);
 }
 
 const magic=encoder.encode('RNRCARE1'), HEADER=36, MAX_META=131072;

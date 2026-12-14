@@ -2,6 +2,7 @@
 # dependency on the private source instead of sharing an object with #embed.
 function(rnr_browser target main)
   add_executable(${target} ${main} rnr_session.c ../../runtime/rnr_career.c
+    rnr_views.c rnr_raster.c rnr_hud.c rnr_light.c
     ../windows/rnr_app_core.c ../../third_party/sha256/sha256.c)
   set_property(TARGET ${target} PROPERTY C_STANDARD 23)
   target_include_directories(${target} PRIVATE ../windows ../../third_party/sha256)

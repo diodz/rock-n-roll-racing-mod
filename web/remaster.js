@@ -195,6 +195,18 @@ export function remaster(base){
     function upload(x,y,picture){
       gl.texSubImage2D(target,0,x,y,gl.RGBA,gl.UNSIGNED_BYTE,picture);
     }
+    // Allocate a new integer texture only when the camera size changes.
+    const widths=new Map();
+    function plane(name,view,data){
+      use(name);
+      const {width,height}=view,byte=data.BYTES_PER_ELEMENT===1;
+      const type=byte?gl.UNSIGNED_BYTE:gl.UNSIGNED_SHORT;
+      if(widths.get(name)!==width){
+        gl.texImage2D(target,0,byte?gl.R8UI:gl.R16UI,width,height,0,gl.RED_INTEGER,type,null);
+        widths.set(name,width);
+      }
+      gl.texSubImage2D(target,0,0,0,width,height,gl.RED_INTEGER,type,data);
+    }
     let lastScale,lastPlanet,lastCar=[],lastMenu,lastBg,panels,menu,lastEffects=[];
     function effectArt(view,scale){
       if(!view.effects)return false;
@@ -206,8 +218,7 @@ export function remaster(base){
         gl.texImage2D(target,0,gl.RGBA,128*scale,128*scale,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
         parts.forEach((part,i)=>{if(part)upload(0,[0,64,96][i]*scale,part);});
       }
-      use('effectMap');
-      gl.texImage2D(target,0,gl.R16UI,view.width,view.height,0,gl.RED_INTEGER,gl.UNSIGNED_SHORT,view.effects);
+      plane('effectMap',view,view.effects);
       return true;
     }
     let remaining=[],tileCount=0;
@@ -232,8 +243,7 @@ export function remaster(base){
       }
       if(!remaining.length)return;
       // Prefer visible terrain, leave the rest of the planet demand-loaded.
-      const visible=new Uint8Array(1024);
-      for(let i=0;i<view.tiles.length;i++)if(view.tiles[i]!==65535)visible[view.tiles[i]&1023]=1;
+      const visible=view.visible;
       remaining=remaining.filter(([n,id])=>{
         if(!visible[n])return true;
         const pic=pack.get(id,scale);
@@ -280,13 +290,19 @@ export function remaster(base){
       let bits=0;
       if(view?.tiles && view.owners){
         bits=1;
-        const {width,height,left,top}=view;
+        const {width,left,top}=view;
         gl.uniform2f(scroll,left&7,top&7);
-        use('cells');gl.texImage2D(target,0,gl.R16UI,width,height,0,gl.RED_INTEGER,gl.UNSIGNED_SHORT,view.tiles);
-        use('owners');gl.texImage2D(target,0,gl.R8UI,width,height,0,gl.RED_INTEGER,gl.UNSIGNED_BYTE,view.owners);
+        plane('cells',view,view.tiles);
+        plane('owners',view,view.owners);
         vehicles(view,scale);terrain(view,scale);lastScale=scale;
-        const fx=light(view,frame.frame,opt);
-        if(fx){bits|=8;image('lighting',fx.canvas);gl.uniform3fv(tint,fx.tint);}
+        const fx=light(view,opt);
+        if(fx){
+          bits|=8;
+          if(!fx.unchanged){
+            image('lighting',fx.canvas);
+            gl.uniform3fv(tint,fx.tint);
+          }
+        }
         if(effectArt(view,scale))bits|=16;
         if(panels?.canvas.width!==width*scale||panels.canvas.height!==84*scale)
           panels=surface(width*scale,84*scale);

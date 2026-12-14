@@ -22,14 +22,18 @@ const hosted=process.argv.includes('--worker') ?
   await (await import('./cloudflare/family-emulator.mjs')).familyEmulator(server.adminToken):null;
 const url=hosted ? hosted.site+'/' : 'http://127.0.0.1:'+server.address().port+'/';
 const pages=[],errors=[];
+const mixed=process.argv.includes('--mixed-graphics');
 let browser;
 async function player(href,seat) {
   const context=await browser.newContext({viewport:{width:1024,height:760}});
-  await context.addInitScript(({build,seat})=>{
+  await context.addInitScript(({build,seat,mixed})=>{
     localStorage.setItem('family-tested',build);
     localStorage.setItem('family-name','Driver '+seat);
-    localStorage.setItem('family-graphics',JSON.stringify({mode:'original',wide:true,performance:'speed'}));
-  },{build,seat});
+    const mode=mixed?['original','enhanced','remastered','remastered'][seat-1]:'original';
+    localStorage.setItem('family-graphics',JSON.stringify({mode,wide:true,scale:2,
+      performance:mode==='original'?'speed':'quality',effects:seat===4?'high':'medium',
+      reducedMotion:seat===3,reducedFlash:seat===3}));
+  },{build,seat,mixed});
   const page=await context.newPage();
   pages[seat-1]=page;
   page.setDefaultTimeout(30_000);
@@ -83,6 +87,19 @@ async function synchronize(minimum){
   console.log('Confirmed ticks',snapshots.map(s=>Number(s.agreed)),'simulation rates',snapshots.map(s=>s.fps));
   return Math.max(...snapshots.map(s=>Number(s.agreed)));
 }
+async function inspectCameras(){
+  await Promise.all(pages.map(async(page,index)=>{
+    await page.waitForFunction(()=>document.getElementById('stage').dataset.racing==='true');
+    const raw=page.locator('#screens canvas:not(.presentation):not([hidden])');
+    await raw.first().waitFor();
+    assert.equal(await raw.count(),1);
+    assert.equal(await raw.getAttribute('aria-label'),'Player '+(index+1));
+    assert.equal(await raw.getAttribute('width'),'342');
+    const layers=page.locator('#screens canvas.presentation:not([hidden])');
+    assert.equal(await layers.count(),mixed && index>0?1:0);
+  }));
+  console.log('Verified one widescreen camera per player and each local graphics setting');
+}
 async function inspectLinks(){
   await Promise.all(pages.map(async page=>{
     await page.locator('#network').click();
@@ -127,6 +144,7 @@ try{
     await Promise.all(pages.map(page=>page.keyboard.up('d')));
     last=Math.max(...(await states()).map(s=>Number(s.agreed)));
     console.log('All drivers racing at',last,'ticks');
+    await inspectCameras();
     await inspectLinks();
   }
   await pages.pop().context().close();
@@ -134,6 +152,7 @@ try{
   const replacement=await invite(host,3,'Invite');
   await player(replacement,4);
   await synchronize(last+120);
+  if(process.argv.includes('--race'))await inspectCameras();
   await inspectLinks();
   await host.locator('#pause').click();
   await host.locator('#exit').click();

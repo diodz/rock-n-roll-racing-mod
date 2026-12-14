@@ -24,7 +24,7 @@ def _snapshots(rom: bytes):
     binaries = [ROOT/'.local/build/rnr.wasm', ROOT/'web/build/rnr.js']
     if not all(p.is_file() for p in binaries):
         return {}
-    sources = [helper, *binaries, ROOT/'web/race-views.js', ROOT/'web/race-hud.js']
+    sources = [helper, *binaries, ROOT/'scripts/race-views-reference.mjs', ROOT/'scripts/race-hud-reference.mjs']
     key = digest((''.join(digest(p.read_bytes()) for p in sources) + digest(rom)).encode())
     cache = ROOT/'.cache'/('terrain-' + key + '.bin')
     data = b''

@@ -1,3 +1,4 @@
+// Reference implementation for parity and asset extraction only.
 // The race BG3 font starts at the space character. Its high-priority cells
 // sit above the cars, with palette 0 for text and icons.
 function label(tile, x, y, text) {

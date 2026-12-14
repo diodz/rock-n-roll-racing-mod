@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import createRacer from '../web/build/rnr.js';
-import { createRaceViews } from '../web/race-views.js';
+import { createRaceViews } from './race-views-reference.mjs';
 import { newCareer,beginRound,navigate,completeRound,pack } from './career-reference.mjs';
 import {menuMemory,countScreen,chooseCount,finishTurn,creditMenus} from './career-reference.mjs';
 import {checkRosterVoices} from './roster-voices.mjs';

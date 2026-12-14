@@ -98,8 +98,7 @@ try{
   const restore=async(bytes,seats)=>{
     await page.evaluate(({bytes,seats})=>{
       window.lastFrame=null;
-      worker.postMessage({type:'drivers',seats});
-      worker.postMessage({type:'restore',bytes:Uint8Array.from(atob(bytes),c=>c.charCodeAt(0)),circuit:0,speed:100});
+      worker.postMessage({type:'restore',seats,bytes:Uint8Array.from(atob(bytes),c=>c.charCodeAt(0)),circuit:0,speed:100});
     },{bytes,seats});
   };
   const race=async n=>{
@@ -125,14 +124,15 @@ try{
   await page.waitForFunction(()=>lastFrame?.scene?.art.some(a=>a.id==='hero-0'));
   const ids=await race(2);
   await race(3);
-  if(timing) {
+  if(timing) for(const count of [3,4]) {
     // Measure simulation and visible frames separately. The worker can still
     // run audio and input at full speed when a picture misses the refresh.
-    const result=await page.evaluate(async()=>{
+    if(count===4)await race(count);
+    const result=await page.evaluate(async count=>{
       const effects=document.getElementById('graphics-effects');
       effects.value='medium';effects.dispatchEvent(new Event('change'));
       const sleep=ms=>new Promise(done=>setTimeout(done,ms));
-      const positions=[new Set(),new Set(),new Set()];
+      const positions=Array.from({length:count},()=>new Set());
       let samples=0,frames=0,painted=0;
       const observe=data=>{
         frames++;
@@ -146,7 +146,7 @@ try{
       const controls=setInterval(()=>{
         const t=Math.floor(lastFrame.frame/18);
         const pad=i=>0x8000|[0,0x100,0,0x200,0][(t+i)%5];
-        worker.postMessage({type:'controls',a:pad(0),b:pad(1),c:pad(2),d:0});
+        worker.postMessage({type:'controls',a:pad(0),b:pad(1),c:pad(2),d:count===4?pad(3):0});
       },40);
       await sleep(2000);
       painted=0;
@@ -160,22 +160,30 @@ try{
       delete game.putImageData;
       return {updates:frames/seconds,display:painted/seconds,pcm:samples/seconds,
         positions:positions.map(p=>p.size)};
-    });
-    console.log('3P timing',result);
+    },count);
+    console.log(count+'P timing',result);
     assert(result.updates>=58 && result.updates<=62 && result.display>=50);
     assert(result.pcm>31000 && result.pcm<33000 && result.positions.every(n=>n>50));
   }
   await race(4);
-  const lighting=await page.evaluate(()=>{
+  const lighting=await page.evaluate(async()=>{
     const layer=document.querySelector('#stage .presentation:not([hidden])'),gl=layer.getContext('webgl2');
-    function read(fx){
+    async function read(fx){
       const select=document.getElementById('graphics-effects');
+      // Lighting is prepared with the next worker picture, including a
+      // paused redraw. Wait for that exact setting before sampling WebGL.
       select.value=fx;select.dispatchEvent(new Event('change'));
+      const until=performance.now()+4000;
+      while(!!lastFrame.views[0].light!==(fx!=='off')){
+        if(performance.now()>until)throw Error('No updated lighting from worker');
+        await new Promise(requestAnimationFrame);
+      }
+      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
       const rgba=new Uint8Array(layer.width*layer.height*4);
       gl.readPixels(0,0,layer.width,layer.height,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
       return rgba;
     }
-    const raw=read('off'),lit=read('high'),again=read('high');
+    const raw=await read('off'),lit=await read('high'),again=await read('high');
     return [raw.some((b,i)=>b!==lit[i]),lit.every((b,i)=>b===again[i]),gl.getError()];
   });
   assert.deepEqual(lighting,[true,true,0]);

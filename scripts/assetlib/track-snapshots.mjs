@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import createRacer from '../../web/build/rnr.js';
-import {createRaceViews} from '../../web/race-views.js';
+import {createRaceViews} from '../race-views-reference.mjs';
 
 if (process.stdout.isTTY) throw Error('Use the local asset extractor to capture terrain.');
 const wasmBinary = readFileSync(new URL('../../.local/build/rnr.wasm',import.meta.url));

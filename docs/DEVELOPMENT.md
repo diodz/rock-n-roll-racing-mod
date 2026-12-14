@@ -10,7 +10,8 @@
 | `scripts/assetlib/gameplay.py`, `scripts/assetlib/explorer/editor.js`, `game/runtime/rnr_gameplay.c` | Gameplay fields, local presets, editor, shared economy and race settings |
 | `game/frontend/web/rnr_web.c` | Emscripten entry points for the shared game core |
 | `web/app.js`, `web/players.js`, `web/input.js` | Browser UI, seat assignment, keyboard, gamepads and IndexedDB quick save |
-| `web/race-views.js`, `web/race-hud.js` | Extra cameras, vehicle sprites, minimap and driver information |
+| `game/frontend/web/rnr_views.c`, `rnr_raster.c`, `rnr_hud.c`, `rnr_light.c` | WebAssembly race cameras, terrain, sprites, minimap, pickup indicators and lighting commands |
+| `web/race-views.js`, `web/remaster.js` | Transfer the selected views to the browser and composite the HD artwork on the GPU |
 | `game/frontend/web/rnr_session.c`, `game/runtime/rnr_mods.c` | Shared local and family ticks, seat selection, original menu turns, profile switching, race hooks and checkpoints |
 | `game/runtime/rnr_career.c` | Extra drivers, purchases, late-join shops, prizes and progression |
 | `game/runtime/rnr_timeline.c`, `game/frontend/web/rnr_rollback.c` | Family input history, prediction, corrections, pacing, state agreement and replay |
