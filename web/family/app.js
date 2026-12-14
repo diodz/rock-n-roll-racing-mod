@@ -270,7 +270,7 @@ async function prepareHost(){
 }
 function showSource(failed){
   welcome(failed?'Couldn’t load the game':'Game removed from this browser',
-    failed?'Try again or choose a USA SNES game file on this device.':'Load the family game again or choose a file on this device.',
+    failed?'Try again or choose a private .rnrlib library or USA SNES game file.':'Load the family game again or choose a file on this device.',
     'downloadGame');
   $('downloadGame').textContent=failed?'Try again':'Load game';
   show('select',true);show('leaveSetup',!!net.room);
@@ -291,8 +291,9 @@ async function enter(){
     return;
   }
   const room=net.room?.id;
+  let damaged=false;
   try{gameBytes??=await readGame();}
-  catch(e){if(!net.autoGame)throw e;}
+  catch{damaged=true;}
   if(room!==net.room?.id || fetchingGame || loading)return;
   if(!gameBytes && net.autoGame){
     if(localStorage.getItem('family-game-removed'))return showSource(false);
@@ -309,7 +310,9 @@ async function enter(){
     if(room!==net.room?.id || loading)return;
   }
   if(!gameBytes){
-    welcome('Set up this device','Choose your USA SNES game file. It stays in this browser and loads automatically next time.','select');
+    welcome(damaged?'Couldn’t read the saved game files':'Set up this device',
+      'Choose a private .rnrlib library or USA SNES game file. This browser will remember it.','select');
+    show('leaveSetup',!!net.room);
     return;
   }
   if(net.preview){
@@ -332,7 +335,7 @@ function launch(){
   const w=worker=new Worker('/family/worker.js',{type:'module'});
   w.onmessage=e=>{if(w===worker)safe(onWorker)(e.data);};
   w.onerror=e=>{if(w===worker)failure(e.message||'Cannot start the game engine. Check your invitation and reload.');};
-  w.postMessage({type:'load',rules,rom:gameBytes,qualified:localStorage.getItem('family-tested'),hd:hd(),light:light()});
+  w.postMessage({type:'load',rules,library:gameBytes,qualified:localStorage.getItem('family-tested'),hd:hd(),light:light()});
 }
 function failure(message){
   loading=loaded=local=false;

@@ -126,11 +126,19 @@ done:
 #endif
 }
 
+#ifdef RNR_LIBRARY
+static const uint8_t boot_digest[32] = RNR_LIBRARY_DIGEST;
+#define BOOT_SIZE RNR_LIBRARY_SIZE
+#else
+#define boot_digest k_expected_sha256
+#define BOOT_SIZE RNR_RECOMP_ROM_SIZE
+#endif
+
 static int supported_rom(const uint8_t *rom, size_t rom_size) {
     uint8_t digest[32];
-    return rom && rom_size == RNR_RECOMP_ROM_SIZE &&
+    return rom && rom_size == BOOT_SIZE &&
         digest_bytes(rom, rom_size, digest) &&
-        memcmp(digest, k_expected_sha256, sizeof(digest)) == 0;
+        memcmp(digest, boot_digest, sizeof(digest)) == 0;
 }
 
 int rnr_recomp_assets(RockNRollRacingRecomp *instance, const uint8_t *pack,
@@ -262,15 +270,27 @@ int rnr_recomp_create(RockNRollRacingRecomp **out_instance,
                          char *error, size_t error_capacity) {
     RockNRollRacingRecomp *instance;
     if (out_instance) *out_instance = NULL;
-    if (!out_instance || !rom || rom_size != RNR_RECOMP_ROM_SIZE) {
+    if (!out_instance || !rom || rom_size != BOOT_SIZE) {
+#ifdef RNR_LIBRARY
+        set_error(error, error_capacity, "Expected a verified game library.");
+#else
         set_error(error, error_capacity,
             "Select the exact supported 1 MiB Rock n' Roll Racing USA ROM.");
+#endif
         return 0;
     }
     if (!supported_rom(rom, rom_size)) {
+#ifdef RNR_LIBRARY
+        set_error(error, error_capacity, "Game library SHA-256 mismatch.");
+        return 0;
+    }
+    if (!rnr_library_init(rom)) {
+        set_error(error, error_capacity, "Invalid game library directory.");
+#else
         set_error(error, error_capacity,
             "The selected ROM is not the supported Rock n' Roll Racing "
             "(USA) revision (SHA-256 mismatch).");
+#endif
         return 0;
     }
     instance = (RockNRollRacingRecomp *)calloc(1u, sizeof(*instance));

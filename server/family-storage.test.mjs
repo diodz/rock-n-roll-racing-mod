@@ -4,8 +4,9 @@ import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {InputLog,validateRows,importGame,importCareer,saveCareer,canResume,unifiedBuild,
-  rollbackBuild,heroDisplayBuild,graphicsBuild,usesLegacyHash} from '../web/family/storage.js';
+  rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,usesLegacyHash} from '../web/family/storage.js';
 import {original} from '../web/family/rules.js';
+import {LIBRARY_SIZE,LIBRARY_SHA256} from '../web/library.js';
 
 const h=[32768,512,0,0], taps=[16384,0,0,0], idle=[0,0,0,0];
 const a=[4,...h,...idle], b=[2,...h,...taps], c=[3,...idle,...idle];
@@ -16,7 +17,7 @@ test('cross-build replay is restricted to verified releases and their original r
   const roster='7ca5c05724a5c0792d7d497964f29eb0fab9db931596d5aa51c018a60be2cff5';
   const custom={...record,rules:{...rules,drivers:[{}]}};
   assert.ok(canResume(record,build));
-  const releases=[previous,roster,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild];
+  const releases=[previous,roster,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild];
   assert.equal(new Set(releases).size,releases.length);
   for(const [index,source] of releases.entries()){
     assert.equal(usesLegacyHash(source),index<2);
@@ -90,7 +91,9 @@ test('input records are strictly bounded eight-mask runs, with neutral unassigne
 });
 test('reject invalid imports, corrupted local game data and unsupported rules before writing',async()=>{
   await assert.rejects(importGame(new Blob([new Uint8Array(64)])),/1 MiB/);
-  for(const n of [1048576,1049088])
+  assert.ok(LIBRARY_SIZE!==1048576 && LIBRARY_SIZE!==1049088);
+  assert.match(LIBRARY_SHA256,/^[0-9a-f]{64}$/);
+  for(const n of [1048576,1049088,LIBRARY_SIZE])
     await assert.rejects(importGame(new Blob([new Uint8Array(n)])),/checksum/);
   await assert.rejects(importCareer(new Blob([]),'password'),/valid/);
   await assert.rejects(importCareer(new Blob([new Uint8Array(86)]),'password'),/version/);
@@ -117,8 +120,8 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       const url=route.request().url();
       requests.push(url);
       if(url===origin+'/') return route.fulfill({contentType:'text/html',body:'<input type="file">'});
-      if(url===origin+'/characters.js')return route.fulfill({contentType:'text/javascript',
-        path:fileURLToPath(new URL('../web/characters.js',import.meta.url))});
+      for(const name of ['characters.js','library.js']) if(url===origin+'/'+name)
+        return route.fulfill({contentType:'text/javascript',path:fileURLToPath(new URL('../web/'+name,import.meta.url))});
       for(const name of ['storage.js','rules.js','checkpoint.js']) if(url===origin+'/'+name)
         return route.fulfill({contentType:'text/javascript',path:fileURLToPath(new URL('../web/family/'+name,import.meta.url))});
       return route.abort();
@@ -173,14 +176,96 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       await page.locator('input').setInputFiles(path);
       const verified=await page.evaluate(async()=>{
         const store=await import('/storage.js'), file=document.querySelector('input').files[0];
+        const {LIBRARY_SIZE,LIBRARY_SHA256}=await import('/library.js');
+        const {digest}=await import('/rules.js');
+        const raw=new Uint8Array(await file.arrayBuffer());
+        const valid=async data=>data?.length===LIBRARY_SIZE && data.buffer.byteLength===LIBRARY_SIZE &&
+          await digest(data)===LIBRARY_SHA256;
+        const check=async data=>{
+          if(!await valid(data))throw Error('Unexpected stored package');
+        };
+        const reject=async operation=>{
+          try { await operation(); } catch { return; }
+          throw Error('Corrupt game accepted');
+        };
+        // Inspect and seed the existing game store without touching the
+        // career stores. The test origin and database are disposable.
+        const cache=value=>new Promise((resolve,reject)=>{
+          const open=indexedDB.open('rnr-family');
+          open.onerror=()=>reject(open.error);
+          open.onsuccess=()=>{
+            const db=open.result, tx=db.transaction('game',value?'readwrite':'readonly');
+            const data=tx.objectStore('game');
+            if(value)data.put(value,'usa');
+            const req=data.get('usa');
+            tx.oncomplete=()=>{db.close();resolve(req.result);};
+            tx.onabort=()=>{db.close();reject(tx.error);};
+          };
+        });
         const data=await store.importGame(file);
-        await store.importGame(new Blob([new Uint8Array(512),file]));
-        const current=await store.readGame();
+        await check(data);
+        await check(await cache());
+        await check(await store.importGame(new Blob([new Uint8Array(512),file])));
+        await check(await store.importGame(new Blob([data])));
+        await check(await store.readGame());
+        const damaged=data.slice();
+        damaged[damaged.length-1]^=1;
+        await reject(()=>store.importGame(new Blob([damaged])));
+        await check(await cache());
+        await cache(damaged);
+        await reject(()=>store.readGame());
+        const badRaw=raw.slice();
+        badRaw[0]^=1;
+        await cache(badRaw);
+        await reject(()=>store.readGame());
+        if(await digest(await cache())!==await digest(badRaw)) throw Error('Failed migration changed data');
+        await cache(raw);
+        // Aborting the write must retain the original until a future retry.
+        const put=IDBObjectStore.prototype.put;
+        try {
+          IDBObjectStore.prototype.put=function(...args){
+            const request=put.apply(this,args);
+            if(this.name==='game')this.transaction.abort();
+            return request;
+          };
+          await reject(()=>store.readGame());
+        } finally { IDBObjectStore.prototype.put=put; }
+        if(await digest(await cache())!==await digest(raw)) throw Error('Lost game on aborted migration');
+        const readers=await Promise.all([store.readGame(),store.readGame()]);
+        for(const value of readers)await check(value);
+        await check(await cache());
+        await check(await store.readGame());
+        // If removal wins while the old record is being verified, it
+        // must remain removed when migration finishes.
+        await cache(raw);
+        const hash=crypto.subtle.digest;
+        try {
+          crypto.subtle.digest=async function(...args){
+            crypto.subtle.digest=hash;
+            await store.removeGame();
+            return hash.apply(this,args);
+          };
+          if(await store.readGame()!==null || await cache()!==undefined)
+            throw Error('A stale migration restored a removed copy');
+        } finally { crypto.subtle.digest=hash; }
+        // Simulate the approved download entirely in-page.
+        const originalFetch=window.fetch;
+        try {
+          window.fetch=async()=>new Response(file,{headers:{'Content-Type':'application/octet-stream'}});
+          await check(await store.downloadGame());
+          await check(await cache());
+          window.fetch=async()=>new Response(data,{headers:{'Content-Type':'application/octet-stream',
+            'Content-Length':String(LIBRARY_SIZE)}});
+          await check(await store.downloadGame());
+          await check(await cache());
+          window.fetch=async()=>new Response(badRaw,{headers:{'Content-Type':'application/octet-stream'}});
+          await reject(()=>store.downloadGame());
+          await check(await cache());
+        } finally { window.fetch=originalFetch; }
         await store.removeGame();
-        return data.length===1048576 && data.every((n,k)=>n===current[k]) &&
-          (await store.readGame())===null && (await store.careers()).length===1;
+        return (await store.readGame())===null && (await store.careers()).length===1;
       });
       assert.equal(verified,true);
     }
-    assert.ok(requests.every(url=>['/','/rules.js','/characters.js','/storage.js','/checkpoint.js','/favicon.ico'].includes(url.slice(origin.length))));
+    assert.ok(requests.every(url=>['/','/rules.js','/characters.js','/library.js','/storage.js','/checkpoint.js','/favicon.ico'].includes(url.slice(origin.length))));
   });

@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {qualify} from '../web/family/benchmark.js';
+import {boot} from '../web/family/game.js';
+import {packLibrary} from '../web/library.js';
 
 function fixture({retry=false, fail=false, corrupt=false} = {}) {
   let tick = 0, ms = 0, displayed = 0, freed = 0;
@@ -60,15 +62,8 @@ test('fresh family engine runs a four-driver qualification from cold boot', asyn
   const {default:createRacer} = await import('../.local/family/rnr.js');
   const read = path => readFileSync(new URL('../.local/' + path, import.meta.url));
   const m = await createRacer({wasmBinary:read('family/rnr.wasm')});
-  const rom = read("rom/Rock n' Roll Racing (USA).sfc");
-  const boot = () => {
-    const p = m._malloc(rom.length);
-    assert(p);
-    m.HEAPU8.set(rom,p);
-    assert(m._rnr_boot_from_bytes(p,rom.length));
-    m._free(p);
-  };
-  boot();
+  const source = read("rom/Rock n' Roll Racing (USA).sfc");
+  boot(m,packLibrary(source));
   const hash = m._rnr_state_hash();
   const progress = [];
   const result = await qualify(m, percent => progress.push(percent));
@@ -81,6 +76,7 @@ test('fresh family engine runs a four-driver qualification from cold boot', asyn
   assert([1,2].includes(result.attempts));
   assert(result.normalMs > 0 && result.replayMs > 0 && result.correctionMs > 0);
   assert.equal(result.pass, result.normalMs <= 10 && result.replayMs <= 5 && result.correctionMs <= 22);
-  boot();
+  assert.throws(()=>boot(m,source),/library/);
+  boot(m,packLibrary(source));
   assert.equal(m._rnr_state_hash(), hash);
 });

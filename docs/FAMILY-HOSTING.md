@@ -91,7 +91,7 @@ node server/check-family.mjs --worker --race --edited --backup
 
 These steps provision external services and can incur charges. Use an authorized account and a new, dedicated HTTPS subdomain in an active Cloudflare zone. The checked-in configuration has no public route, disables the workers.dev address and preview URLs, and uses the private bucket `rnr-family-private-build`. Choose another name in both the configuration and commands if that name already belongs to another project.
 
-1. Complete the local checks above. The release check compares staged files byte for byte with the source, verifies the family loader and the rollback interface, rejects an invalid game image, and checks for the embedded cartridge when the local image is present. Verify the intended Cloudflare account. Create a private bucket and upload the two cartridge-free artifacts from the family build. Leave public bucket access, development URLs and bucket custom domains disabled. See [Wrangler R2 commands](https://developers.cloudflare.com/workers/wrangler/commands/r2/).
+1. Complete the local checks above. The release check compares staged files byte for byte with the source, verifies the family loader and the rollback interface, rejects raw images and corrupt libraries, and checks both artifacts and initialized memory for private game data. Verify the intended Cloudflare account. Create a private bucket and upload the two cartridge-free artifacts from the family build. Leave public bucket access, development URLs and bucket custom domains disabled. See [Wrangler R2 commands](https://developers.cloudflare.com/workers/wrangler/commands/r2/).
 
    ```powershell
    npx wrangler@4 login
@@ -132,9 +132,17 @@ These steps provision external services and can incur charges. Use an authorized
 
 ### Optional automatic first load
 
-By default, each browser imports its own copy. For a private family installation, place a verified, headerless 1 MiB USA game file at `game/usa-v1.sfc` in the same private R2 bucket as the engine. Set `FAMILY_AUTO_GAME = "1"` under `[vars]` in the ignored `family-site.toml` and deploy that configuration. Keep the object separate from both engine files and the public shell. The browser needs no external file-sharing service. For a loopback test, use `.local/family/game/usa-v1.sfc` and the same environment variable.
+By default, each browser imports a private library or a verified USA copy. Existing devices automatically convert their cached game. A private installation can serve one fixed object to authorized devices. Keep this object outside the public shell and separate from the two engine files. The setting belongs under `[vars]` in the ignored `family-site.toml`.
 
-Verify the uploaded object against the original SHA-256. Anonymous requests for `/family/game` must return 403 and the raw storage path must return 404. The authenticated endpoint only accepts a same-site GET for the configured object. The browser verifies the checksum before saving. The `--auto-game` test above uses disposable R2 storage and checks that a guest must join first, each fresh browser downloads once, and reloads reuse the verified copy. Removing the setting and redeploying disables future downloads.
+| `FAMILY_AUTO_GAME` | Private object | Behavior |
+| --- | --- | --- |
+| Unset | None | Manual import only |
+| `"library"` | `game/usa-v1.rnrlib` | Uses the verified library directly |
+| `"1"` | `game/usa-v1.sfc` | Preserves existing installations and converts the verified import on the device |
+
+The server never falls back to another object. The loopback server uses the same relative keys under `.local/family/`. After building both browser targets and staging the shell, run `node server/check-family.mjs --worker --library --creator --race --cold` for a library-only race on a disposable local Worker.
+
+Check the configured object against its matching SHA-256 in `web/library.js`. Anonymous requests for `/family/game` must return 403 and the raw storage path must return 404. The authenticated endpoint only accepts a same-site GET for the configured object. The browser verifies the checksum before saving. The `--auto-game` test above uses disposable R2 storage and checks that a guest must join first, each fresh browser downloads once, and reloads reuse the verified copy. Removing the setting and redeploying disables future downloads.
 
 ## Real network verification and recovery
 

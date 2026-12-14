@@ -1,21 +1,29 @@
 // Private, headless grid capture. stdout is a binary stream consumed by tracks.py.
-// The only saved game is the pre-race checkpoint in the module's in-memory FS.
+// The pre-race checkpoint lives only in a private in-memory rollback slot.
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
-import createRacer from '../../web/build/rnr.js';
 import {createRaceViews} from '../race-views-reference.mjs';
+import {boot} from '../../web/family/game.js';
+import {LIBRARY_SIZE,LIBRARY_SHA256,SOURCE_SHA256,libraryView} from '../../web/library.js';
 
 if (process.stdout.isTTY) throw Error('Use the local asset extractor to capture terrain.');
-const wasmBinary = readFileSync(new URL('../../.local/build/rnr.wasm',import.meta.url));
+const audit=process.argv.includes('--audit');
+const {default:createRacer}=await import(audit?'../../.local/rom-audit/rnr.js':'../../web/build/rnr.js');
+const wasmBinary = readFileSync(new URL(audit?'../../.local/rom-audit/rnr.wasm':'../../.local/build/rnr.wasm',import.meta.url));
 const m = await createRacer({wasmBinary,print:console.error});
 const check = result => {
   if(!result) throw Error(m.UTF8ToString(m._rnr_error()) || 'Game operation failed.');
   return result;
 };
-const base = check(m._rnr_boot());
-const rom = m.HEAPU8.subarray(base,base+0x100000);
-assert.equal(createHash('sha256').update(rom).digest('hex'),process.argv[2],'Private engine and source cartridge differ.');
+const base = check(audit
+  ? boot(m,readFileSync(new URL("../../.local/rom/Rock n' Roll Racing (USA).sfc",import.meta.url)))
+  : m._rnr_boot());
+const source = m.HEAPU8.subarray(base,base+(audit?0x100000:LIBRARY_SIZE));
+assert.equal(process.argv[2],SOURCE_SHA256,'Unexpected terrain source.');
+assert.equal(createHash('sha256').update(source).digest('hex'),audit?SOURCE_SHA256:LIBRARY_SHA256,
+  'Private engine and terrain source differ.');
+const rom = libraryView(source);
 const wram = check(m._rnr_career_ram());
 const r = m.HEAPU8.subarray(wram,wram+0x20000);
 function step(p1=0,p2=0) {
@@ -33,7 +41,10 @@ for(let f=1;f<=4669;f++) {
 }
 assert.equal(r[0xbff],2);
 assert.equal(m._rnr_event(1),0,'Already past the race request.');
-check(m._rnr_save());
+const slotSize=m._rnr_state_size(),slot=check(m._malloc(slotSize));
+check(m._rnr_state_write(slot,slotSize));
+const seed=r.slice(0x1f45,0x1f4f);
+const checkpoint=m._rnr_state_hash();
 const seen = new Set();
 const emit = (bytes,start,length) => {
   const block = bytes.subarray(start,start+length);
@@ -65,12 +76,29 @@ function terrainDigest(v) {
   assert.deepEqual(center,new Uint32Array(frame),'Wide viewport shifted the racing line.');
   return createHash('sha256').update(Buffer.from(frame)).digest();
 }
+function compareTerrain(track) {
+  // Use the live C renderer across the entire map. Clip the final band
+  // to its last 16 rows. No vehicles, HUD or camera smoothing.
+  const state=m._rnr_state_hash(),hash=createHash('sha256');
+  for(let top=0;top<912;top+=224)for(let left=0;left<3072;left+=256) {
+    const ptr=check(m._rnr_track_window(left,top));
+    hash.update(m.HEAPU8.subarray(ptr,ptr+4*256*Math.min(224,912-top)));
+  }
+  assert.equal(m._rnr_state_hash(),state,'Terrain draws changed the simulation');
+  process.stdout.write(hash.digest());
+  const ptr=check(m._rnr_track_audit());
+  assert.equal(m.HEAPU8[ptr],track,'Layout load missed');
+  assert.equal(m.HEAPU8[ptr+1],track,'Map build missed');
+  process.stdout.write(seed);
+  emit(m.HEAPU8,ptr+2,20+0x4d3+2*114*192);
+}
 for(let planet=0;planet<6;planet++) {
   const begin=rom[0x2a4+planet], count=rom[0x29e+planet];
   for(let race=0;race<count;race++) {
     const track=rom[0x2aa+begin+race];
     if(seen.has(track)) continue;
-    check(m._rnr_restore());
+    check(m._rnr_state_read(slot,slotSize));
+    assert.equal(m._rnr_state_hash(),checkpoint,'Grid checkpoint changed');
     r.set([planet,1,race],0x299);
     r[0x336]=2;
     r[0x2ab]=rom[0xaf12+planet];
@@ -99,7 +127,9 @@ for(let planet=0;planet<6;planet++) {
     emit(m.HEAPU8,v+0x6000,0x1800);
     for(let y=1;y<=8;y++) emit(m.HEAPU8,v+0x7800+64*y+2,16);
     process.stdout.write(terrainDigest(v));
+    if(audit)compareTerrain(track);
     seen.add(track);
   }
 }
 assert.equal(seen.size,36);
+m._free(slot);

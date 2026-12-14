@@ -1,4 +1,5 @@
 #include "rnr_roster.h"
+#include "rnr_rom_audit.h"
 #include "rnr_gameplay.h"
 #include <stdio.h>
 #include <string.h>
@@ -14,8 +15,8 @@ uint8_t rnr_voice(const JSV10_2Machine *m, unsigned id) {
     /* Each custom slot owns a command even if no name is recorded. */
     if (id >= RNR_ROSTER && id < RNR_ROSTER + RNR_CUSTOM_LIMIT)
         return (uint8_t)(40 + id - RNR_ROSTER);
-    if (id < RNR_HEROES) return m->rom[0xaf28u + id];
-    if (id < RNR_RIP) return m->rom[0x4356u + id - RNR_HEROES];
+    if (id < RNR_HEROES) return RNR_BYTE(m->rom, 0xaf28u + id, RNR_DIRECT);
+    if (id < RNR_RIP) return RNR_BYTE(m->rom, 0x4356u + id - RNR_HEROES, RNR_DIRECT);
     return id == RNR_RIP ? 0x19 : 0x1a;
 }
 
@@ -110,7 +111,7 @@ void rnr_roster_grid(const RnrMods *mods, JSV10_2Machine *m) {
 
 static unsigned text_start(const uint8_t *rom, unsigned id) {
     unsigned entry = 0xdfb6 + 2 * id;
-    return rom[entry] | ((unsigned)rom[entry+1] << 8);
+    return RNR_BYTE(rom, entry, RNR_DIRECT) | ((unsigned)RNR_BYTE(rom, entry+1, RNR_DIRECT) << 8);
 }
 
 /* Keep the original raw increments in the queue and VRAM. These bytes
@@ -125,7 +126,7 @@ static void hero_bonuses(const RnrMods *mods, JSV10_2Machine *m, unsigned id, un
         if (!g || !rnr_roster_career(m->wram) || id >= RNR_ROSTER) return;
         b = g + RNR_GAMEPLAY_HEROES + id * 4;
         for (i = 0; i < 4; ++i)
-            if (b[i] != m->rom[0xabed + 7*i + base]) break;
+            if (b[i] != RNR_BYTE(m->rom, 0xabed + 7*i + base, RNR_DIRECT)) break;
         if (i == 4) return;
     }
     if (b[0] && b[1] && b[2] && b[3]) {
@@ -222,12 +223,12 @@ static void hero_card(const RnrMods *mods, JSV10_2Machine *m, unsigned id) {
         unsigned name = text_start(m->rom, name_id(id));
         unsigned planet = id < RNR_RIP ? text_start(m->rom, 0x93u + id - RNR_HEROES) : 0;
         for (i = 0; i < 15; ++i) {
-            uint8_t ch = m->rom[name];
+            uint8_t ch = RNR_BYTE(m->rom, name, RNR_DIRECT);
             q[(first+i)&1023] = (uint8_t)(ch ? ch - 32 : 0);
             if (ch) ++name;
         }
         for (i = 0; i < 10; ++i) {
-            uint8_t ch = planet ? m->rom[planet+i] : (uint8_t)"RIVAL     "[i];
+            uint8_t ch = planet ? RNR_BYTE(m->rom, planet+i, RNR_DIRECT) : (uint8_t)"RIVAL     "[i];
             if (planet && ch == 13) {
                 for (; i < 10; ++i) q[(first+17+i)&1023] = 0;
                 break;
@@ -285,9 +286,9 @@ void rnr_roster_menu(const RnrMods *mods, JSV10_2Machine *m) {
         if (rnr_roster_career(r) && planet < RNR_PLANETS) {
             unsigned rival = opponent(mods,r,RNR_HEROES + planet);
             if (rival >= RNR_ROSTER)
-                cpu->a = (uint16_t)(0xbc + m->rom[0xb62a+planet]);
+                cpu->a = (uint16_t)(0xbc + RNR_BYTE(m->rom, 0xb62a+planet, RNR_DIRECT));
             else if (rival < RNR_HEROES)
-                cpu->a = (uint16_t)(0xbc + m->rom[0xb62a+planet] - m->rom[0xac09+rival]);
+                cpu->a = (uint16_t)(0xbc + RNR_BYTE(m->rom, 0xb62a+planet, RNR_DIRECT) - RNR_BYTE(m->rom, 0xac09+rival, RNR_DIRECT));
         }
         break;
     case 0xb409: case 0xb40e: case 0xb420:
@@ -318,7 +319,7 @@ void rnr_roster_menu(const RnrMods *mods, JSV10_2Machine *m) {
                 unsigned i;
                 for (i = 0; i < 4; ++i) {
                     unsigned p = stat[i] + car;
-                    m->wram[p] = (uint8_t)(r[p] - m->rom[0xabed+7*i] + d[26+i]);
+                    m->wram[p] = (uint8_t)(r[p] - RNR_BYTE(m->rom, 0xabed+7*i, RNR_DIRECT) + d[26+i]);
                 }
                 if (r[0xee5+car] > 48) m->wram[0xee5+car] = 48;
             }

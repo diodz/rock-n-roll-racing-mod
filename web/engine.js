@@ -3,6 +3,7 @@ import {readGameplay,fourthPrize,setCharacters} from './career.js';
 import {sessionView,menuMemory,restoreLegacy} from './new-game.js';
 import {drawPlayerCount} from './count-menu.js';
 import {decodeShowroom,createMenuScenes} from './showroom.js';
+import {LIBRARY_SIZE,libraryView} from './library.js';
 
 const rate = 39375000 / 655171;
 const period = 1000 / rate;
@@ -23,6 +24,9 @@ function schedule(delay) {
 let views,graphics={wide:false,hd:false}, menuScene;
 let gameplay, session, individual=false, localMask=15, stamp=0;
 const ram=()=>m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
+// Project the asset tables once at boot. The editor and menu decoders use
+// logical resource offsets, while the engine retains the compact archive.
+const assets=base=>libraryView(m.HEAPU8.subarray(base,base+LIBRARY_SIZE));
 const rgba = new Uint32Array(256*224);
 function check(value) {
   if (!value) throw Error(m.UTF8ToString(m._rnr_error()) || 'Game operation failed.');
@@ -167,7 +171,7 @@ async function offlineMessage({data}) {
           const id=m._rnr_asset_id();
           if(id) packId=m.UTF8ToString(id);
         }
-        const rom=m.HEAPU8.subarray(base,base+0x100000);
+        const rom=assets(base);
         gameplay=readGameplay(m,rom);
         const showroom=decodeShowroom(rom,(id,size)=>{
           const p=packId && m._rnr_resource(id);
@@ -273,7 +277,7 @@ if(typeof self!=='undefined') self.onmessage=offlineMessage;
 export function familyEngine(module,base,config,assetPack) {
   m=module;
   graphics={wide:true,hd:true};
-  const rom=m.HEAPU8.subarray(base,base+0x100000);
+  const rom=assets(base);
   gameplay=readGameplay(m,rom);
   menuScene=createMenuScenes(decodeShowroom(rom,()=>null,setCharacters(assetPack)),rom);
   views=createRaceViews(m);

@@ -6,12 +6,13 @@ import {readFileSync} from 'node:fs';
 import createRacer from '../.local/family/rnr.js';
 import {gridInput} from '../web/family/benchmark.js';
 import {boot} from '../web/family/game.js';
+import {packLibrary} from '../web/library.js';
 import {original,rulePack} from '../web/family/rules.js';
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url));
 const m=await createRacer({wasmBinary:read('.local/family/rnr.wasm')});
 const ok=value=>assert.ok(value,m.UTF8ToString(m._rnr_error()));
-boot(m,read(".local/rom/Rock n' Roll Racing (USA).sfc"));
+boot(m,packLibrary(read(".local/rom/Rock n' Roll Racing (USA).sfc")));
 function tone(blocks,byte) {
   const data=Buffer.alloc(9*blocks,byte);
   for(let k=0;k<blocks;k++)data[9*k]=0xa0+Number(k===blocks-1);

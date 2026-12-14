@@ -18,11 +18,26 @@ endfunction()
 
 rnr_browser(rnr rnr_web.c)
 set_property(SOURCE rnr_web.c APPEND PROPERTY OBJECT_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/../../../.local/rom/Rock n' Roll Racing (USA).sfc")
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../../.local/build/game.rnrlib")
 
 rnr_browser(rnr_family rnr_family.c)
 target_sources(rnr_family PRIVATE rnr_rollback.c ../../runtime/rnr_timeline.c)
 target_compile_definitions(rnr_family PRIVATE RNR_FAMILY=1)
+
+# scripts/web.py audit configures a separate, local build directory. Never
+# stage this diagnostic target as a private or family release.
+option(RNR_ROM_AUDIT "Record cartridge access masks in an offline family build" OFF)
+if(RNR_ROM_AUDIT)
+  target_compile_definitions(rnr_v10_2_scpu PRIVATE RNR_ROM_AUDIT=1)
+  target_compile_definitions(rnr_family PRIVATE RNR_ROM_AUDIT=1)
+  target_sources(rnr_family PRIVATE rnr_rom_audit.c)
+else()
+  target_compile_definitions(rnr_v10_2_scpu PUBLIC RNR_LIBRARY=1)
+  target_sources(rnr_v10_2_scpu PRIVATE
+    ../../runtime/rnr_library.c ../../runtime/rnr_track.c
+    ../../runtime/rnr_track_roads.c ../../runtime/rnr_track_scenery.c
+    ../../runtime/rnr_track_pickups.c)
+endif()
 target_link_options(rnr_family PRIVATE -sABORTING_MALLOC=0)
 set_target_properties(rnr_family PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/family" EXCLUDE_FROM_ALL TRUE)

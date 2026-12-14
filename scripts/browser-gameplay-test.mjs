@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import createRacer from '../web/build/rnr.js';
+import {LIBRARY_SIZE,libraryView} from '../web/library.js';
 import {readGameplay,newCareer,beginRound,navigate,completeRound,partList,pack,fourthPrize} from './career-reference.mjs';
 import {countScreen,chooseCount,menuMemory,creditMenus,finishTurn} from './career-reference.mjs';
 import {drawPit} from '../web/pit.js';
@@ -72,7 +73,7 @@ const m=await createRacer({wasmBinary:readFileSync(new URL('../.local/build/rnr.
 const ok=n=>assert(n,m.UTF8ToString(m._rnr_error()));
 const base=m._rnr_boot();
 ok(base);
-const rom=m.HEAPU8.subarray(base,base+0x100000);
+const rom=libraryView(m.HEAPU8.subarray(base,base+LIBRARY_SIZE));
 assert.equal(readGameplay(m,rom),undefined);
 const p=m._malloc(settingsPack.length);
 ok(p);

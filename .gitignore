@@ -7,6 +7,7 @@
 /game/generated/current/v10_2/rnr_v10_2_initial_aram*.bin
 *.wasm
 *.rnrpack
+*.rnrlib
 *.rnrcareer
 node_modules/
 *.scsnap

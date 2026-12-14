@@ -58,7 +58,9 @@ async function run(dir,seats){
   const rules=custom?toRules(model,{...model.presets['Family night'],'price.jets':5000},
     {...original(),drivers:[driver]}):original();
   const m=await createRacer({wasmBinary:readFileSync(resolve(dir,'.local/family/rnr.wasm'))});
-  const game=prepare(m,rom,rules);
+  // Older comparison checkouts predate the resource library.
+  const data=m._rnr_track_stats ? (await load('web/library.js')).packLibrary(rom) : rom;
+  const game=prepare(m,data,rules);
   const bytes=(p,n)=>m.HEAPU8.subarray(p,p+n);
   const ram=bytes(m._rnr_career_ram(),0x20000), bank=bytes(m._rnr_menu(),82);
   const legacy=()=>game.legacyHash?.()??game.hash();

@@ -6,7 +6,7 @@ See [Family hosting](FAMILY-HOSTING.md) for setup, local testing and invitations
 
 `python scripts/web.py family` builds only the Emscripten `rnr_family` target. Its two files are `.local/family/rnr.js` and `.local/family/rnr.wasm`. Building this target requires no game data. It leaves the embedded launcher, its title snapshot and the existing browser build alone.
 
-Each participating browser imports and verifies its own 1 MiB USA image. The worker copies the bytes into a temporary allocation and calls `_rnr_boot_from_bytes`. The core checks the SHA-256 digest again and keeps its own copy. The worker frees the temporary allocation immediately.
+Each participating browser stores a verified private `.rnrlib` library. The importer accepts the library directly or converts a verified USA copy once. It migrates existing local copies in a single IndexedDB transaction after verifying their checksums. The worker stages the library for `_rnr_boot_from_bytes`, which rejects full cartridge images. The core checks the library SHA-256 again, makes its own mutable copy and releases the staging allocation to the caller. [Phase 4](ROM-AUDIT.md) documents the data layout, track checks and separate audit target.
 
 When a browser first sees a new build it runs a stock four-driver race from power-on. The worker plays through the menus and grid, then measures 72 rendered ticks and 72 replay ticks in 18 groups. Each group restores the same starting point, repeats four frames and compares stereo audio bytes and ending state. A successful test requires all three timing thresholds.
 
@@ -74,6 +74,9 @@ python scripts/web.py family
 node --test server/family-timeline.test.mjs
 node scripts/phase2-parity.mjs
 node scripts/phase3-parity.mjs --tracks --timing
+python scripts/web.py audit
+python -B scripts/rom_audit.py --tracks --compare
+node --test scripts/library-frontend.test.mjs
 node --test scripts/rollback-qualification.test.mjs
 node scripts/rollback-bench.mjs
 node scripts/rollback-bench.mjs --compare-private

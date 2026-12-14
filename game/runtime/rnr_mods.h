@@ -5,6 +5,9 @@
 #include "rnr_course.h"
 #include "rnr_assets.h"
 #include "rnr_voice.h"
+#ifdef RNR_LIBRARY
+#include "rnr_track.h"
+#endif
 
 typedef struct RnrDriverProfile {
     uint8_t enabled;
@@ -64,6 +67,10 @@ void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *machine);
 
 /* Keep the default path free of function calls per instruction. */
 static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
+#ifdef RNR_ROM_AUDIT
+    if (m->cpu.pbr == 0x80u && (m->cpu.pc == 0xc254u || m->cpu.pc == 0xdcbfu))
+        rnr_track_checkpoint(m);
+#endif
     if (m->cpu.pbr != 0x80u) {
         if (m->cpu.pbr == 0x92u) {
             rnr_course_before_step(m);
@@ -115,6 +122,10 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
         }
         return;
     }
+#ifdef RNR_LIBRARY
+    if (m->cpu.pc == 0xc258u || m->cpu.pc == 0xdcbfu || m->cpu.pc == 0xb99cu)
+        rnr_track_before_step(m);
+#endif
     if (mods->assets && (m->cpu.pc == 0xfbceu || m->cpu.pc == 0xfc5bu)) {
         rnr_custom_voice(mods->assets, m);
     } else if (mods->assets && (m->cpu.pc == 0x85b5u || m->cpu.pc == 0x8458u)) {

@@ -1,0 +1,134 @@
+/* Library build only. Keep the generated execution for its exact bus timing,
+   interrupts and scratch work. Hand off the finished planes at the boundary
+   before the game converts the original course records to driving cells. */
+#ifdef RNR_LIBRARY
+#include "rnr_track.h"
+#include "rnr_library.h"
+#include "v10_2_machine.h"
+#include <string.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
+
+enum {
+    FOREGROUND = 0x3500, BACKGROUND = 0x10000,
+    STRIP_INDEX = 0x185c0, STRIP_DATA = 0x1b1c0, FIRST_STRIP = 0x2800
+};
+
+static unsigned counters[RNR_TRACK_STAT_COUNT];
+
+#ifdef __EMSCRIPTEN__
+EMSCRIPTEN_KEEPALIVE
+#endif
+unsigned rnr_track_stats(unsigned key) {
+    return key < RNR_TRACK_STAT_COUNT ? counters[key] : 0;
+}
+
+static unsigned word(const uint8_t *p) {
+    return (unsigned)p[0] | (unsigned)p[1] << 8;
+}
+
+/* Diagnostic prediction only. A restore into the middle of placement can
+   skip the start hook. Nothing here is ever read into simulation state. */
+static struct {
+    RnrTrack map;
+    uint8_t clones[2400];
+    unsigned track, terrain, used;
+} prediction;
+
+static int same_planes(const RnrTrack *map, const uint8_t *ram) {
+    /* WebAssembly and the game both store 16-bit words little-endian.
+       Compare the 115th scratch row as well as the 114 displayed rows. */
+    return !memcmp(ram + BACKGROUND, map->back, sizeof map->back) &&
+           !memcmp(ram + FOREGROUND, map->front, sizeof map->front);
+}
+
+static void build_planes(JSV10_2Machine *m) {
+    uint8_t *ram = m->wram;
+    uint8_t bank[0x8000];
+    unsigned track = ram[0x13bf], terrain = ram[0x1f44];
+    RnrTrack map = {.bank = bank};
+    prediction.track = 0;
+    rnr_library_copy(m->rom, 0x90000, bank, sizeof bank);
+    if (!rnr_track_roads(&map, ram + 0x1b00, terrain)) {
+        ++counters[RNR_MAP_FAILURE];
+        return;
+    }
+    unsigned handler = rnr_track_decorate(&map, track, terrain);
+    if (!handler) {
+        ++counters[RNR_MAP_FAILURE];
+        return;
+    }
+    /* The dispatch selector doubles as two bytes of the pickup seed.
+       Keep the timed result intact on any unverified map or selector. */
+    if (word(ram + 0x1f47) != handler || !same_planes(&map, ram)) {
+        ++counters[RNR_MAP_MISMATCH];
+        return;
+    }
+    memcpy(ram + BACKGROUND, map.back, sizeof map.back);
+    memcpy(ram + FOREGROUND, map.front, sizeof map.front);
+    ram[0x1f47] = (uint8_t)handler;
+    ram[0x1f48] = (uint8_t)(handler >> 8);
+    counters[RNR_MARKERS_NORMAL] += map.markers[0];
+    counters[RNR_MARKERS_ALTERNATE] += map.markers[1];
+    ++counters[RNR_MAP_MATCH];
+}
+
+static void predict_pickups(const JSV10_2Machine *m) {
+    const uint8_t *ram = m->wram;
+    uint8_t tables[0x63a3] = {0};
+    RnrTrack *map = &prediction.map;
+    prediction.track = 0;
+    /* Only the count, type and paired decal tables are needed. Use the
+       exact live state at $80:DCBF, including the arbitrary ten-byte seed. */
+    rnr_library_copy(m->rom, 0x5cfe, tables + 0x5cfe, 0x35);
+    rnr_library_copy(m->rom, 0x638f, tables + 0x638f, 0x14);
+    memcpy(map->back, ram + BACKGROUND, sizeof map->back);
+    memcpy(map->front, ram + FOREGROUND, sizeof map->front);
+    map->failed = 0;
+    int count = rnr_track_pickups(map, tables, ram, ram + 0x1f45, prediction.clones);
+    if (count < 0 || (unsigned)count > sizeof prediction.clones / 8) {
+        ++counters[RNR_PICKUP_FAILURE];
+        return;
+    }
+    prediction.track = ram[0x13bf];
+    prediction.terrain = ram[0x1f44];
+    prediction.used = (unsigned)count;
+}
+
+static int same_pool(const uint8_t *ram) {
+    unsigned count = prediction.used;
+    if (word(ram + 0x1264) != FIRST_STRIP + 2 * count ||
+        word(ram + 0x1266) != FIRST_STRIP + 8 * count) return 0;
+    for (unsigned i = 0; i < sizeof prediction.clones / 8; ++i)
+        if (word(ram + STRIP_INDEX + 2 * i) != FIRST_STRIP + 8 * i) return 0;
+    /* Only allocated strips have defined contents. */
+    return !memcmp(ram + STRIP_DATA, prediction.clones, 8 * count);
+}
+
+static void check_pickups(const uint8_t *ram) {
+    if (!prediction.track || prediction.track != ram[0x13bf] ||
+        prediction.terrain != ram[0x1f44]) {
+        ++counters[RNR_PICKUP_SKIPPED];
+    } else if (!same_planes(&prediction.map, ram) || !same_pool(ram)) {
+        ++counters[RNR_PICKUP_MISMATCH];
+    } else {
+        ++counters[RNR_PICKUP_MATCH];
+        counters[RNR_CLONED_STRIPS] += prediction.used;
+    }
+    prediction.track = 0;
+}
+
+void rnr_track_before_step(JSV10_2Machine *m) {
+    /* An interrupt may defer an instruction to a later step. */
+    if (m->cpu.pbr != 0x80 || m->cpu.e || !m->rom ||
+        m->scheduler.cpu_stop != JSV10_2_CPU_RUNNING || m->pending_bus_stop ||
+        m->scheduler.nmi_pending || m->scheduler.nmi_signal ||
+        (m->scheduler.irq_source && !(m->cpu.p & JS_P_I))) return;
+    switch (m->cpu.pc) {
+    case 0xc258: build_planes(m); break;
+    case 0xdcbf: predict_pickups(m); break;
+    case 0xb99c: check_pickups(m->wram); break;
+    }
+}
+#endif

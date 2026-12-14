@@ -8,6 +8,7 @@ import {once} from 'node:events';
 import {RollbackTimeline} from '../web/family/timeline.js';
 import {InputLog} from '../web/family/storage.js';
 import {prepare,atCount,catchUp} from '../web/family/game.js';
+import {packLibrary} from '../web/library.js';
 import {original} from '../web/family/rules.js';
 import {raceInput} from '../web/family/benchmark.js';
 import createRacer from '../.local/family/rnr.js';
@@ -19,7 +20,7 @@ async function device({id,mask,seats,rules}) {
   const m=await createRacer({wasmBinary:readFileSync(path('family/rnr.wasm'))});
   if(id) assert.ok(m._malloc(96*id)); // Require different heap addresses.
   const rom=readFileSync(path("rom/Rock n' Roll Racing (USA).sfc"));
-  const game=prepare(m,rom,rules);
+  const game=prepare(m,packLibrary(rom),rules);
   atCount(game,seats);
   const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
   const turns=[], history=new InputLog(), packets=[], confirmedHashes=new Map();

@@ -1,5 +1,5 @@
 import {digest, iceConfig, secret, verifyDevice} from './credentials.mjs';
-import {headers, validTeam} from './assets.mjs';
+import {autoGame, headers, validTeam} from './assets.mjs';
 
 const linkTTL = 15 * 60_000, grace = 90_000, sessionTTL = 8 * 3600_000;
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data),
@@ -184,7 +184,7 @@ export class FamilyCoordinator {
       this.sessions.set(key, {key, device, preview, routes, expires:now + 60_000});
       const cookie = 'rnrFamily=' + key + '; HttpOnly; Path=/family; SameSite=Strict; Max-Age=' +
         sessionTTL / 1000 + (protocol === 'https:' ? '; Secure' : '');
-      return json({device, preview:publicPreview(preview), autoGame:this.env.FAMILY_AUTO_GAME==='1'}, 200, {'Set-Cookie':cookie});
+      return json({device, preview:publicPreview(preview), autoGame:autoGame(this.env)}, 200, {'Set-Cookie':cookie});
     } catch { return deny(); }
   }
 

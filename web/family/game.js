@@ -1,4 +1,5 @@
 import {familyEngine} from '../engine.js';
+import {LIBRARY_SIZE} from '../library.js';
 import {rulePack} from './rules.js';
 
 function bytes(m,src,op) {
@@ -11,9 +12,15 @@ function bytes(m,src,op) {
     return result;
   } finally {m._free(p);}
 }
-export const boot=(m,rom)=>bytes(m,rom,m._rnr_boot_from_bytes);
-export function prepare(m,rom,rules) {
-  const base=boot(m,rom), pack=rulePack(rules);
+export function boot(m,data) {
+  // Conversion belongs to the verified importer. Never accept an unchecked
+  // raw source here, even if only its omitted instruction bytes were changed.
+  const expected=m._rnr_rom_audit?0x100000:LIBRARY_SIZE;
+  if(!(data instanceof Uint8Array) || data.length!==expected) throw Error('Expected a verified game library.');
+  return bytes(m,data,m._rnr_boot_from_bytes);
+}
+export function prepare(m,library,rules) {
+  const base=boot(m,library), pack=rulePack(rules);
   if(pack) bytes(m,pack,m._rnr_assets);
   const game=familyEngine(m,base,rules,pack);
   game.bootTitle();

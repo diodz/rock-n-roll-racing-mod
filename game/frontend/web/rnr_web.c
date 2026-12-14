@@ -4,14 +4,15 @@
 #include "rnr_app_core.h"
 #include "rnr_session.h"
 #include "rnr_views.h"
+#include "rnr_rom_audit.h"
 
 #ifndef RNR_FAMILY
 /* Private web build. The compiler places the verified local import in a
    WebAssembly data segment. No file system access is needed at runtime. */
-static const uint8_t cartridge[] = {
-#embed "../../../.local/rom/Rock n' Roll Racing (USA).sfc"
+static const uint8_t library[] = {
+#embed "../../../.local/build/game.rnrlib"
 };
-_Static_assert(sizeof(cartridge) == RNR_RECOMP_ROM_SIZE, "Expected the imported USA cartridge");
+_Static_assert(sizeof(library) == RNR_LIBRARY_SIZE, "Expected the private resource library");
 #endif
 static RockNRollRacingRecomp *game;
 static char error[512];
@@ -28,8 +29,13 @@ static int in_memory(const void *data, size_t size) {
 #ifdef RNR_FAMILY
 /* The caller can free the staging buffer immediately after boot. */
 EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_boot_from_bytes(const uint8_t *bytes, size_t size) {
+#ifdef RNR_LIBRARY
+    if (!in_memory(bytes, size) || size != RNR_LIBRARY_SIZE) {
+        strcpy(error, "Expected a verified game library.");
+#else
     if (!in_memory(bytes, size) || size != RNR_RECOMP_ROM_SIZE) {
         strcpy(error, "Expected a verified 1 MiB USA cartridge.");
+#endif
         return NULL;
     }
     if (game) rnr_recomp_destroy(game);
@@ -72,9 +78,9 @@ EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_boot(void) {
     if (game) rnr_recomp_destroy(game);
     game = NULL;
     error[0] = 0;
-    if (!rnr_recomp_create(&game, cartridge, sizeof(cartridge), error, sizeof(error)))
+    if (!rnr_recomp_create(&game, library, sizeof(library), error, sizeof(error)))
         return NULL;
-    return rnr_session_init(game, 0) ? cartridge : NULL;
+    return rnr_session_init(game, 0) ? library : NULL;
 }
 #endif
 EMSCRIPTEN_KEEPALIVE int rnr_assets(const uint8_t *pack, size_t size) {
@@ -136,11 +142,15 @@ EMSCRIPTEN_KEEPALIVE unsigned rnr_render_count(void) {
    overlays never lead the car or its shadow on quick turns. */
 static int same_pose(const JSV10_2Machine *m, unsigned car, unsigned frame) {
     static const unsigned tiles[] = {0,6,0x60,0x66};
-    const uint8_t *src = m->rom + 0x50000u + frame * 0x480u;
+    const uint8_t *src = RNR_TABLE(m->rom, 0x50000u + frame * 0x480u);
     const uint8_t *dst = m->ppu.vram + 0x4000u + tiles[car] * 32u;
     unsigned y;
-    for (y=0; y<6; ++y)
+    for (y=0; y<6; ++y) {
+#ifdef RNR_ROM_AUDIT
+        rnr_rom_mark(RNR_CAMERA, (unsigned)(src - m->rom) + 192u*y, 192u);
+#endif
         if (memcmp(src + 192u*y, dst + 512u*y, 192u)) return 0;
+    }
     return 1;
 }
 EMSCRIPTEN_KEEPALIVE int rnr_render_pose(unsigned car) {
@@ -169,8 +179,8 @@ EMSCRIPTEN_KEEPALIVE int rnr_look_ahead(unsigned car) {
     const JSV10_2Machine *m = rnr_recomp_render_state(game);
     if (!m || car >= 4) return 0;
     unsigned angle = m->wram[0x0c7a + car] & 31u;
-    int y = 44 + (int8_t)m->rom[0x5bcc + angle];
-    return m->rom[0x5b8c + angle] | (y << 8);
+    int y = 44 + (int8_t)RNR_BYTE(m->rom, 0x5bcc + angle, RNR_CAMERA);
+    return RNR_BYTE(m->rom, 0x5b8c + angle, RNR_CAMERA) | (y << 8);
 }
 EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_pixels(void) {
     return rnr_recomp_frame_bgra(game);
@@ -201,8 +211,11 @@ EMSCRIPTEN_KEEPALIVE const RnrView *rnr_camera_draw(unsigned car) {
     const JSV10_2Machine *m = rnr_recomp_render_state(game);
     if (!m) return NULL;
     const uint8_t *settings = rnr_gameplay();
-    const uint8_t *armor = settings ? settings + 148 : m->rom + 0x213a;
+    const uint8_t *armor = settings ? settings + 148 : RNR_TABLE(m->rom, 0x213a);
     unsigned level = m->wram[0xdfe + car];
+#ifdef RNR_ROM_AUDIT
+    if (!settings && level < 4) rnr_rom_mark(RNR_CAMERA, 0x213a + level, 1);
+#endif
     return rnr_view_draw((int)car, rnr_look_ahead(car), level < 4 ? armor[level] : -1,
                          (int)rnr_event(6 + car));
 }

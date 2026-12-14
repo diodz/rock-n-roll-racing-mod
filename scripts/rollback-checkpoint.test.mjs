@@ -38,7 +38,8 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       const {default:createRacer} = await import('/family/build/rnr.js');
       const {prepare,atCount,catchUp} = await import('/family/game.js');
       const {original,digest,fingerprint} = await import('/family/rules.js');
-      const bytes = new Uint8Array(await document.querySelector('input').files[0].arrayBuffer());
+      const {importGame}=await import('/family/storage.js');
+      const bytes = await importGame(document.querySelector('input').files[0]);
       const wasmBinary = new Uint8Array(await (await fetch('/family/build/rnr.wasm')).arrayBuffer());
       const m = await createRacer({wasmBinary});
       const rules = {...original(),laps:[[1,2]]};
@@ -140,7 +141,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     const histories=await page.evaluate(async()=>{
       const storage=await import('/family/storage.js');
       const {original}=await import('/family/rules.js');
-      if(build!==storage.graphicsBuild)throw Error('Verify the built engine before pinning a migration target');
+      if(build!==storage.libraryBuild)throw Error('Verify the built engine before pinning a migration target');
       // Old engine recordings. P3 chooses the first custom driver, slot 15.
       const idle=n=>[n,0,0,0,0,0,0,0,0];
       function press(i,button=32768){
@@ -160,7 +161,8 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
           hash:jsHash,log:customLog,drivers:[driver]},
         {build:storage.unifiedBuild,hash:nativeHash,log:customLog,drivers:[driver]},
         {build:storage.rollbackBuild,hash:nativeHash,log:customLog,drivers:[driver]},
-        {build:storage.heroDisplayBuild,hash:nativeHash,log:customLog,drivers:[driver]}
+        {build:storage.heroDisplayBuild,hash:nativeHash,log:customLog,drivers:[driver]},
+        {build:storage.graphicsBuild,hash:nativeHash,log:customLog,drivers:[driver]}
       ];
       async function replay({drivers,...source}){
         const rules={...original(),laps:[[1,2]],...(drivers?{drivers}:{})};
@@ -186,7 +188,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
           return storage.importCareer(await storage.exportCareer(saved.id,pass),pass);
         }
         try{
-          const {rulesId}=await exchange({type:'load',rom:bytes,rules,qualified:build,hd:false},'loaded');
+          const {rulesId}=await exchange({type:'load',library:bytes,rules,qualified:build,hd:false},'loaded');
           const align=(s,want='aligned',owner=true,observer=false)=>exchange({type:'align',build,rulesId,seats:4,session:crypto.randomUUID(),observer,
             owner,mask:owner?15:4,fromStart:s.build===build,log:s.log,hash:s.hash,saveBuild:s.build},want);
           const old=await backup(source);
@@ -234,7 +236,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       for(const save of saves)ticks.push(await replay(save));
       return ticks;
     });
-    assert.deepEqual(histories,[180,1260,1260,1260,1260]);
+    assert.deepEqual(histories,[180,1260,1260,1260,1260,1260]);
   });
   if (process.env.RNR_RACE_PROBE === '1') {
     const report = await page.evaluate(async () => {

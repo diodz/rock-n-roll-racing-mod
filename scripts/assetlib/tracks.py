@@ -13,6 +13,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .catalog import ROOT, digest, slug, word, write
 from .graphics import PLANETS, colors, decode, indexed, rgbhex
+from .track_graphics import decoded_graphics
+from .track_maps import decode_map
 
 MAP_BYTES = 114 * 192
 # Binary ranges in track-snapshots.mjs. Every word uses little-endian order.
@@ -24,7 +26,8 @@ def _snapshots(rom: bytes):
     binaries = [ROOT/'.local/build/rnr.wasm', ROOT/'web/build/rnr.js']
     if not all(p.is_file() for p in binaries):
         return {}
-    sources = [helper, *binaries, ROOT/'scripts/race-views-reference.mjs', ROOT/'scripts/race-hud-reference.mjs']
+    sources = [helper, *binaries, ROOT/'web/library.js', ROOT/'scripts/race-views-reference.mjs',
+               ROOT/'scripts/race-hud-reference.mjs']
     key = digest((''.join(digest(p.read_bytes()) for p in sources) + digest(rom)).encode())
     cache = ROOT/'.cache'/('terrain-' + key + '.bin')
     data = b''
@@ -283,16 +286,11 @@ def _objects(words):
             yield dict(tileX=i%384, tileY=i//384, tiles=[tile,tile+1], effect=effects[(tile-1014)//2])
 
 
-def _terrain(dest, capture, layout, planet, group, tile_resource, decals):
-    (p, laps, start, offset, cells, back, front, rows, groups, extra_rows,
-     extra_groups, tiles, palette, hud, mini, screen_hash) = capture
-    if (p, laps, start, offset) != (planet, layout['laps'], layout['startCell'], layout['startOffset']):
-        raise ValueError('Captured grid and decoded layout disagree')
-    if (rows != group[0] or not groups.startswith(group[1]) or not tiles.startswith(group[2])
-            or tiles[0x7ec0:] != decals):
-        raise ValueError('Captured terrain resources differ from those in the cartridge')
+def render_layers(rows, groups, tiles, palette, back, front, extra_rows, extra_groups, tile_count):
+    """Resolve two strip planes using only decoded data, including pickup clones."""
+    if len(back) != MAP_BYTES or len(front) != MAP_BYTES:
+        raise ValueError('Incomplete terrain reference planes')
     pal = colors(palette)
-    _minimap(dest, hud, mini, pal)
     tile = _tile_reader(tiles, 4)
 
     @lru_cache(maxsize=4096)
@@ -300,15 +298,16 @@ def _terrain(dest, capture, layout, planet, group, tile_resource, decals):
         # $80:F7F0. A map entry points into a row-index table, then to
         # four consecutive tile words. References >= $2800 are live copies.
         if ref >= 0x2800:
-            i = word(extra_rows, ref-0x2800) - 0x2800
-            data = extra_groups
+            start, table, data = 0x2800, extra_rows, extra_groups
         else:
-            i = word(rows, ref)
-            data = groups
+            start, table, data = 0, rows, groups
+        if ref & 1 or ref-start+2 > len(table):
+            raise ValueError('Invalid terrain reference')
+        i = word(table, ref-start) - start
         if i < 0 or i % 8 or i+8 > len(data):
             raise ValueError('Invalid terrain strip')
         cells = struct.unpack_from('<4H', data, i)
-        if any(len(group[2])//32 <= (v & 1023) < 1014 for v in cells):
+        if any(tile_count <= (v & 1023) < 1014 for v in cells):
             raise ValueError('Unidentified tile in terrain strip')
         return cells
 
@@ -334,11 +333,32 @@ def _terrain(dest, capture, layout, planet, group, tile_resource, decals):
         for canvas, block in zip(layers,section(a,b)):
             canvas.paste(block, (i%96*32, i//96*8))
     image = indexed(layers[0].tobytes(), *layers[0].size, pal, alpha=False)
+    return image, layers[1], layers[2], strip
+
+
+def _terrain(dest, rom, resources, track, planet, tile_resource, logic, reference=None):
+    grid = decode_map(rom, resources, track, planet)
+    back, front = grid.back, grid.front
+    extra_rows, extra_groups = grid.extra_rows, grid.extra_groups
+    rows, groups, tiles, palette, hud, mini = decoded_graphics(rom, resources, track, planet)
+    tile_count = len(resources[tile_resource])//32
+    cells = b''.join(bytes(c['runtimeBytes']) for c in logic['cells'])
+    pal = colors(palette)
+    _minimap(dest, hud, mini, pal)
+    image, ground, road, strip = render_layers(rows, groups, tiles, palette, back, front,
+                                               extra_rows, extra_groups, tile_count)
     check = image.crop((1408,344,1664,568)).convert('RGBA')
-    if digest(check.tobytes()) != screen_hash.hex():
-        raise ValueError('Terrain preview differs from the game renderer')
+    if reference is not None:
+        layout = resources[0x96+track]
+        if (reference[:5] != (planet, layout[0x4d2], layout[0x4d0], layout[0x4d1], cells)
+                or reference[5:8] != (back, front, rows) or not reference[8].startswith(groups)
+                or reference[9] != extra_rows or not reference[10].startswith(extra_groups)
+                or not reference[11].startswith(resources[tile_resource])
+                or reference[11][0x7ec0:] != resources[0x78] or reference[12:15] != (palette, hud, mini)
+                or digest(check.tobytes()) != reference[15].hex()):
+            raise ValueError(f'Track {track} differs from the game renderer')
     image.save(dest/'map.png')
-    for name, layer in zip(('terrain.png','foreground.png'), layers[1:]):
+    for name, layer in zip(('terrain.png','foreground.png'), (ground, road)):
         indexed(layer.tobytes(), *layer.size, pal).save(dest/name)
     # Keep the two live reference planes and the resolved tile words. Each
     # resolved layer can be rendered without any snapshot or lookup tables.
@@ -356,11 +376,11 @@ def _terrain(dest, capture, layout, planet, group, tile_resource, decals):
         layerImages=['terrain.png','foreground.png'], objectSource='80:DED8',
         objectNote='Tile coordinates are from the starting grid, before cars move. Dynamic sprites are excluded.',
         initialObjects=objects,
-        tileSources=[dict(resourceId=tile_resource, first=0, count=len(group[2])//32),
+        tileSources=[dict(resourceId=tile_resource, first=0, count=tile_count),
                      dict(resourceId=0x78, first=1014, count=10)],
         priorities=dict(back=[5,8], front=[6,9]), liveReferences=['back.refs','front.refs'],
         referenceColumns=96, referenceRows=114, referenceWidth=32,
-        cells='runtime-cells.bin', browserFrameSha256=screen_hash.hex(),
+        cells='runtime-cells.bin', browserFrameSha256=digest(check.tobytes()),
         browserFrameRect=[1408,344,256,224]))
     return ['map.json','minimap.png','terrain.png','foreground.png','back.refs','front.refs','back.tiles','front.tiles',
             'runtime-cells.bin','runtime-palette.bin']
@@ -385,7 +405,7 @@ def _planet(dest, group, decals):
 def extract(rom: bytes, out: Path, add, resources: dict[int, bytes]) -> None:
     grids = _snapshots(rom)
     if not grids:
-        print('Terrain previews require Node.js and the private web build. Exporting track records only.', flush=True)
+        print('Decoding terrain offline without the optional browser comparison.', flush=True)
     for planet, name in enumerate(PLANETS):
         base = rom[0x2a4+planet]
         schedule = list(rom[0x2aa+base:0x2aa+base+rom[0x29e+planet]])
@@ -432,11 +452,9 @@ def extract(rom: bytes, out: Path, add, resources: dict[int, bytes]) -> None:
                         respawnCells=sum(cell['respawn'] is not None for cell in logic['cells']),
                         triggerZones=sum(cell['trigger'] is not None for cell in logic['cells']),
                         note='Only laps can be changed, from 1 to 9. Cell numbers start at 0 in an 8 × 8 grid.')
-            preview = {}
             files = ['logic.json','route.png','collision.png']
-            if grids:
-                files.extend(_terrain(dest, grids[track], layout, planet, group, ids[2], resources[0x78]))
-                preview = dict(preview=path+'/map.png', width=3072, height=912)
+            files.extend(_terrain(dest, rom, resources, track, planet, ids[2], logic, grids.get(track)))
+            preview = dict(preview=path+'/map.png', width=3072, height=912)
             add(f'track-{track:02}', 'tracks', f'{name} · Track {number}', path+'/layout.json',
                 editable=True, details=info, source=dict(resourceId=rid),
                 related=[planet_id,f'resource-{rid:02x}'], attachments=[path+'/'+f for f in files], **preview)

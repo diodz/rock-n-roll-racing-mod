@@ -1,4 +1,5 @@
 #include "rnr_mods.h"
+#include "rnr_rom_audit.h"
 #include "rnr_gameplay.h"
 #include "rnr_roster.h"
 #include <string.h>
@@ -270,7 +271,7 @@ static void init_profile(const RnrMods *mods, JSV10_2Machine *m) {
     /* Use the chosen paint and advance the two opponent counters exactly
        as the ordinary $80:8A68 setup does, even if only P3 is customized. */
     r[0x02a2u + car] = car < mods->menus.count ? mods->menus.bank[car-1][3] :
-                         m->rom[0x2168u + r[0x0e31]];
+                         RNR_BYTE(m->rom, 0x2168u + r[0x0e31], RNR_DIRECT);
     ++r[0x0e31];
     ++r[0x0e32];
     r[0x029cu + car] = p->hero;
@@ -282,7 +283,7 @@ static void init_profile(const RnrMods *mods, JSV10_2Machine *m) {
     /* The game's model table chooses the three equipped types. $81:8054
        doubles type 2 charges for P1/P2 only, so account for it here. */
     for (i = 0; i < 3; ++i) {
-        unsigned id = m->rom[0x21b1u + 5u * i + p->model];
+        unsigned id = RNR_BYTE(m->rom, 0x21b1u + 5u * i + p->model, RNR_DIRECT);
         unsigned type = id + (i == 2 ? 6u : 0u);
         unsigned count = 1u + ((p->upgrades >> (8u + 3u * i)) & 7u);
         if (type >= 8u) continue;
@@ -491,9 +492,9 @@ void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
         unsigned index;
         uint8_t course;
         if (planet >= 6u || !m->rom || m->rom_size != JSV10_2_ROM_SIZE) return;
-        index = m->rom[0x02a4u + planet] + mods->circuit - 1u;
+        index = RNR_BYTE(m->rom, 0x02a4u + planet, RNR_DIRECT) + mods->circuit - 1u;
         if (index >= 72u) return;
-        course = m->rom[0x02aau + index];
+        course = RNR_BYTE(m->rom, 0x02aau + index, RNR_DIRECT);
         if (course >= 1u && course <= 36u) ram[0x13bf] = course;
     } else if (m->cpu.pc == 0xa01du && mods->speed_percent) {
         /* $80:A01A just stored the per-update limit in $0BD4. Use its

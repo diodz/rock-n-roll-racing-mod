@@ -42,15 +42,15 @@
 | `game/tests/native/`, frontend `*_test.c` | ROM-free tests and ROM-dependent diagnostic programs |
 | `game/docs/` | Upstream reconstruction evidence and milestone notes |
 
-The browser build embeds the owner's verified cartridge in WebAssembly. The Windows launcher reads the owner's ROM at runtime. Applying an IPS/BPS ROM patch changes its identity and can invalidate the generated code's source-byte and control-flow checks. Change native source deliberately, or regenerate and audit the affected generated code and manifests for a new supported input. Keep cartridge validation enabled.
+Both browser targets use the same private resource library and compiled instructions. The [Phase 4 audit](ROM-AUDIT.md) compares these paths with an independent cartridge-based reference. The Windows launcher reads the owner's ROM at runtime. Applying an IPS/BPS ROM patch changes its identity and can invalidate the generated code's source-byte and control-flow checks. Change native source deliberately, or regenerate and audit the affected generated code and manifests for a new supported input. Keep cartridge validation enabled.
 
 Generated CPU code uses shared semantic templates and per-address context records. A change to a shared template can affect many game instructions. Keep behavior changes localized and preserve the upstream graph/timing invariants unless that change is intentional. Do not regenerate the whole graph as a routine build step; several upstream scripts are historical and require the original ROM or external research tools.
 
 ## Browser startup
 
-Each `python scripts/web.py build` needs the verified `.local/rom/Rock n' Roll Racing (USA).sfc` created by [import-rom](../README.md#your-game-copy). The build emits the JavaScript wrapper at `web/build/rnr.js` and the private WebAssembly engine at `.local/build/rnr.wasm`.
+The first `python scripts/web.py build` uses the verified USA copy created by [import-rom](../README.md#your-game-copy). When that copy is absent, the builder accepts the pinned `.local/build/game.rnrlib` alone. The build emits the JavaScript wrapper at `web/build/rnr.js` and the private WebAssembly engine at `.local/build/rnr.wasm`.
 
-The [C entry point](../game/frontend/web/rnr_web.c) uses `#embed` to store the cartridge bytes inside the module. The `rnr_boot()` function initializes the game from this data and returns a pointer to the bytes. The simulation worker supplies the embedded data to the host's [showroom decoder](../web/showroom.js), which reads the driver portraits and car graphics.
+The [C entry point](../game/frontend/web/rnr_web.c) uses `#embed` to store the private resource library inside the module. The `rnr_boot()` function initializes the game from this data and returns a pointer to the immutable library. The simulation worker supplies a data-only view to the host's [showroom decoder](../web/showroom.js), which reads the driver portraits and car graphics.
 
 The host browser loads the engine with `POST /local/engine`. Once the build exists, launching, playing and restarting the browser game need no separate `.sfc`. Use `python scripts/web.py open` or **Play in browser.cmd** to reuse the build. The first key press or click may be needed to start browser audio.
 
@@ -58,7 +58,7 @@ For fast startup, the build runs `node scripts/title.mjs` to prepare a private s
 
 The [asset pack launcher](ASSETS.md) opens `/?mods=1`. In that mode the host requests `POST /local/mods`, skips the cached title and installs the pack before advancing the first frame. Nonempty packs get a separate save slot per SHA-256 digest. Reopen the game to pick up new edits.
 
-The server checks the origin of local requests and accepts them only over loopback. Setting `publicOrigin` through `RNR_PUBLIC_ORIGIN` disables the local routes. The guest listener exposes none of them. Remastered can request the private graphics manifest and its active PNGs using the same checks. [Browser graphics](GRAPHICS.md) describes how to test this path. **Never stage or publish the engine, cartridge, graphics packs or snapshots.** Keep these files outside `web/`, Cloudflare staging directories and shared build artifacts.
+The server checks the origin of local requests and accepts them only over loopback. Setting `publicOrigin` through `RNR_PUBLIC_ORIGIN` disables the local routes. The guest listener exposes none of them. Remastered can request the private graphics manifest and its active PNGs using the same checks. [Browser graphics](GRAPHICS.md) describes how to test this path. **Never stage or publish the local engine, private library, cartridge, graphics packs or snapshots.** Keep these files outside `web/`, Cloudflare staging directories and shared build artifacts.
 
 ## Multiplayer
 
@@ -94,9 +94,9 @@ node server/check-multiplayer.mjs
 
 With no ROM, CTest checks 11 targets and skips the two-player scenario. With an imported ROM, all 12 run. Set `RNR_ROM` to an unheadered cartridge to override the CTest input. The verifier checks upstream evidence, and smoke runs 600 headless frames.
 
-`python scripts/web.py test` rebuilds the private engine, so it requires the imported cartridge. To run the standard replay against an existing build, use `node scripts/web-test.mjs`. It compares 21 reference pictures, audio and a replay, then checks both players. The `--mods` variant tests the modified race and rejection of invalid settings. Both verify the starting grid, the picture while racing and the instruction count.
+`python scripts/web.py test` rebuilds the private engine from the library or the verified import. To run the standard replay against an existing build, use `node scripts/web-test.mjs`. It compares 21 reference pictures, audio and a replay, then checks both players. The `--mods` variant tests the modified race and rejection of invalid settings. Both verify the starting grid, the picture while racing and the instruction count.
 
-`node server/check-setup.mjs` uses the private browser build and Playwright Chromium. It blocks access to separate cartridge files in the test process and checks the title picture, engine retry, reload and audio activation. It also exercises solo play, the multiplayer setup screen for every count, full screen, controller navigation, Back, Retry, and returning to local play. It simulates an unavailable online service on an isolated port and keeps its save in a temporary browser profile.
+`node server/check-setup.mjs` uses the private browser build and Playwright Chromium. It blocks access to separate library and cartridge files in the test process and checks the title picture, engine retry, reload and audio activation. It also exercises solo play, the multiplayer setup screen for every count, full screen, controller navigation, Back, Retry, and returning to local play. It simulates an unavailable online service on an isolated port and keeps its save in a temporary browser profile.
 
 The `--menus` replays run the native character, dealership and garage turns through two starting grids. They call the WASM module directly and bypass the host's setup panel. A controlled first-place finish for P3 funds an upgrade in the second garage. The `--four` replay checks the fallback garage, cameras, steering, finishes, prizes, equipment, snapshots and CPU handoff. The multiplayer check uses Playwright with synthetic frames. See [repeatable checks](NETPLAY.md#repeatable-checks) for dependencies and optional live tests.
 

@@ -6,20 +6,37 @@ import {relative,join} from 'node:path';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {shell,sourceFile,builds} from '../family/assets.mjs';
+import {LIBRARY_SIZE,LIBRARY_SHA256} from '../../web/library.js';
 
 const root=new URL('../../',import.meta.url), staged=new URL('.local/family-public/',root);
 const sha=data=>createHash('sha256').update(data).digest('hex');
 export function rejectPrivate(bytes,cartridge) {
-  // The private build has the original 1 MiB image in a data segment.
+  // The decoder may contain the format magic. Only reject the complete
+  // package, even if it was embedded on a machine without the original.
+  bytes=Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   if(cartridge&&bytes.includes(cartridge))throw Error('Embedded cartridge detected. Stop deployment.');
+  for(let pos=0;pos+LIBRARY_SIZE<=bytes.length;){
+    pos=bytes.indexOf('RNRLIB01',pos);
+    if(pos<0 || pos+LIBRARY_SIZE>bytes.length)break;
+    if(sha(bytes.subarray(pos,pos+LIBRARY_SIZE))===LIBRARY_SHA256)
+      throw Error('Embedded private library detected. Stop deployment.');
+    pos+=8;
+  }
 }
 const timelineExports=['open','step_frame','packet','controls','accept','stop','replay']
   .map(name=>'_rnr_timeline_'+name);
 const cameraExports=['_rnr_camera_reset','_rnr_camera_begin','_rnr_camera_draw'];
 export function checkLoader(text) {
-  if(/\b_rnr_boot\b/.test(text) || !['_rnr_boot_from_bytes','_rnr_step_replay','_rnr_state_write','_rnr_state_read','_rnr_state_hash',
+  if(/\b_rnr_(boot|rom_audit|rom_readers|track_audit|track_window)\b/.test(text) || !['_rnr_boot_from_bytes','_rnr_step_replay','_rnr_state_write','_rnr_state_read','_rnr_state_hash',
     '_rnr_play_step','_rnr_play_view','_rnr_play_select','_rnr_legacy_hash',...timelineExports,...cameraExports]
      .every(key=>text.includes(key)))throw Error('Wrong game engine. Rebuild the family target.');
+}
+export async function loadFamilyEngine(loader,binary,game) {
+  const m=await loader({wasmBinary:binary});
+  // Emscripten can split a private library across data segments and omit
+  // zero runs. Inspect their assembled contents before staging any input.
+  rejectPrivate(m.HEAPU8,game);
+  return m;
 }
 export async function preflight(){
   const list=await readdir(staged,{recursive:true,withFileTypes:true});
@@ -32,7 +49,7 @@ export async function preflight(){
   });
   const release=createHash('sha256');
   for(const file of [...shell].sort()){
-    assert.ok(!/\.(?:sfc|smc|wasm|bin|sav|rnrcareer|rnrpack)$/i.test(file) && !file.endsWith('/rnr.js'));
+    assert.ok(!/\.(?:sfc|smc|wasm|bin|sav|rnrcareer|rnrpack|rnrlib)$/i.test(file) && !file.endsWith('/rnr.js'));
     const data=await readFile(new URL(file,staged));
     rejectPrivate(data,game);
     assert.ok(data.equals(await readFile(new URL(sourceFile(file),root))),'Stale public file. Restage '+file);
@@ -43,16 +60,22 @@ export async function preflight(){
   const source=await readFile(js), binary=await readFile(wasm);
   checkLoader(source.toString('utf8'));rejectPrivate(source,game);rejectPrivate(binary,game);
   const loader=(await import(js.href)).default;
-  const m=await loader({wasmBinary:binary});
+  const m=await loadFamilyEngine(loader,binary,game);
   assert.equal(m._rnr_boot,undefined);
+  assert.equal(m._rnr_rom_audit,undefined);
+  assert.equal(m._rnr_rom_readers,undefined);
+  assert.equal(m._rnr_track_audit,undefined);
+  assert.equal(m._rnr_track_window,undefined);
   assert.equal(typeof m._rnr_boot_from_bytes,'function');
   for(const name of [...timelineExports,...cameraExports])assert.equal(typeof m[name],'function',name);
   assert.ok(m._rnr_state_size()>0);
-  const p=m._malloc(1048576);
+  const size=Math.max(1048576,LIBRARY_SIZE), p=m._malloc(size);
   assert.ok(p);
-  m.HEAPU8.fill(0,p,p+1048576);
+  m.HEAPU8.fill(0,p,p+size);
   assert.equal(m._rnr_boot_from_bytes(p,1048576),0);
-  assert.match(m.UTF8ToString(m._rnr_error()),/SHA-256/);
+  assert.match(m.UTF8ToString(m._rnr_error()),/library|package/i);
+  assert.equal(m._rnr_boot_from_bytes(p,LIBRARY_SIZE),0);
+  assert.match(m.UTF8ToString(m._rnr_error()),/SHA-256|checksum/i);
   m._free(p);
   return {files:files.length,shell:release.digest('hex'),js:sha(source),wasm:sha(binary),comparedLocalCopy:!!game};
 }

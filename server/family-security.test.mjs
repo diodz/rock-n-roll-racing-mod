@@ -1,16 +1,48 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {WebSocket} from 'ws';
 import {makeFamilyServer} from './family/server.mjs';
 import {securitySuite} from './family/suite.mjs';
-import {teamKey} from './family/assets.mjs';
+import {asset,autoGame,libraryKey,validGameSize,teamKey} from './family/assets.mjs';
 import {FamilyCoordinator} from './family/coordinator.mjs';
 import {iceConfig} from './family/credentials.mjs';
-import {checkLoader,rejectPrivate} from './cloudflare/family-preflight.mjs';
+import {checkLoader,loadFamilyEngine,rejectPrivate} from './cloudflare/family-preflight.mjs';
+import {LIBRARY_SIZE,packLibrary} from '../web/library.js';
+
+test('only the private library decoder is part of the family shell',()=>{
+  const env={FAMILY_AUTO_GAME:'library'};
+  assert.equal(autoGame(env),true);
+  assert.equal(autoGame({FAMILY_AUTO_GAME:'typo'}),false);
+  assert.deepEqual(asset('/family/game',env),{private:true,game:true,file:libraryKey});
+  assert.equal(validGameSize(libraryKey,LIBRARY_SIZE),true);
+  assert.equal(validGameSize(libraryKey,1048576),false);
+  assert.equal(asset('/'+libraryKey,env),undefined);
+  assert.deepEqual(asset('/library.js'),{private:false,file:'library.js'});
+  for(const path of ['/game.rnrlib','/family/game.rnrlib','/family/build/rnr.rnrlib'])
+    assert.equal(asset(path),undefined);
+  assert.doesNotThrow(()=>rejectPrivate(Buffer.from('RNRLIB01')));
+});
+
+test('family preflight detects an embedded private package even without a cartridge',
+  {skip:process.env.RNR_FAMILY_TEST_GAME!=='1'},async()=>{
+    const raw=await readFile(new URL("../.local/rom/Rock n' Roll Racing (USA).sfc",import.meta.url));
+    const binary=Buffer.concat([Buffer.from('wasm RNRLIB01 '),packLibrary(raw),Buffer.from('end')]);
+    assert.throws(()=>rejectPrivate(binary),/Embedded private library/);
+  });
+
+test('family preflight checks initialized Wasm memory for segmented private data before boot',
+  {skip:process.env.RNR_FAMILY_TEST_GAME!=='1'},async()=>{
+    const {default:privateLoader}=await import('../web/build/rnr.js');
+    const binary=await readFile(new URL('../.local/build/rnr.wasm',import.meta.url));
+    await assert.rejects(loadFamilyEngine(privateLoader,binary),/Embedded private library/);
+    const {default:familyLoader}=await import('../.local/family/rnr.js');
+    const family=await readFile(new URL('../.local/family/rnr.wasm',import.meta.url));
+    await assert.doesNotReject(loadFamilyEngine(familyLoader,family));
+  });
 
 test('family release refuses a private loader, a missing rollback ABI and embedded game data',()=>{
   assert.throws(()=>checkLoader('m._rnr_boot()'),/Wrong game engine/);
@@ -23,6 +55,9 @@ test('family release refuses a private loader, a missing rollback ABI and embedd
   assert.throws(()=>checkLoader(rollback),/Wrong game engine/);
   const current=rollback+' _rnr_camera_reset _rnr_camera_begin _rnr_camera_draw';
   assert.doesNotThrow(()=>checkLoader(current));
+  assert.throws(()=>checkLoader(current+' _rnr_rom_audit'),/Wrong game engine/);
+  assert.throws(()=>checkLoader(current+' _rnr_track_audit'),/Wrong game engine/);
+  assert.throws(()=>checkLoader(current+' _rnr_track_window'),/Wrong game engine/);
   assert.throws(()=>checkLoader(current.replace('_rnr_camera_draw','')),/Wrong game engine/);
   assert.throws(()=>checkLoader(current.replace('_rnr_timeline_accept','')),/Wrong game engine/);
   const bytes=Buffer.from('synthetic cartridge');

@@ -76,7 +76,7 @@ The explorer groups related files into 1,106 entries in the verified USA build. 
 
 For **Tracks**, switch the image selector between full map, minimap, terrain, foreground, route and collision. Expand the preview for fine detail. The route marks checkpoints and local computer-driver targets. Branches can leave gaps. Collision colors represent a static cell response before speed and height checks. The initial objects in `map.json` reflect the starting grid. `logic.json` describes elevations, trigger areas, candidate respawn locations and fields that still need interpretation.
 
-The gameplay tables in the library show the original values. Use the editor to change supported fields. Music, text and track geometry remain available for inspection and export. `coverage.json` accounts for all 1,048,576 cartridge bytes in disjoint ranges, including instructions and 44,166 unresolved bytes. `manifest.json` links files and SHA-256 checksums to stable asset IDs. The catalog also contains multiple views of the same source data.
+The gameplay tables in the library show the original values. Use the editor to change supported fields. Music, text and track geometry remain available for inspection and export. `coverage.json` accounts for all 1,048,576 cartridge bytes in disjoint ranges, including instructions and 44,166 unresolved bytes. The [Phase 4 dependency audit](ROM-AUDIT.md) measures runtime reads and records additional source evidence separately. `manifest.json` links files and SHA-256 checksums to stable asset IDs. The catalog also contains multiple views of the same source data.
 
 ## Setup on another host
 
@@ -91,7 +91,7 @@ python scripts/assets.py explore
 
 **Extract game assets.cmd** refreshes the library. **Open asset explorer.cmd** also extracts on first use. The first run takes longer because it builds the audio preview helper and captures the starting grids. The verified full library occupies about 56 MiB. Leave extra space for the staging copy and local build cache.
 
-The extractor needs Python 3.12 or newer and Pillow. It uses the [Windows C++ build tools](../README.md#build-the-windows-version) for song and sound previews. Without that toolchain it still exports the programs and samples. Node and the private browser build supply the actual terrain layers and starting grids. Without them, track records and diagrams remain available. Build any missing components, run **Extract game assets.cmd** again and refresh the explorer.
+The extractor needs Python 3.12 or newer and Pillow. It uses the [Windows C++ build tools](../README.md#build-the-windows-version) for song and sound previews. Without that toolchain it still exports the programs and samples. The extractor builds the terrain, minimaps and starting grids directly from your verified local game data. Node and the private browser build provide an optional comparison. Without that comparison, `verifiedAgainstSnapshot` in each track's `logic.json` is false. The [Phase 4 track audit](ROM-AUDIT.md#independent-course-decoding) compares every track with freshly rendered WebAssembly graphics.
 
 ## Private files and manual edits
 

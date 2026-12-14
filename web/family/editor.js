@@ -1,6 +1,7 @@
 // Family hosts edit a private draft. Only validated rules reach the game or
 // invitation. Stock previews come from this browser's own copy.
 import {models,heroes,money} from '../career.js';
+import {libraryView} from '../library.js';
 import {createCreator,bonusHint} from '../creator.js';
 import {fieldUnit} from '../characters.js';
 import {original,validateRules} from './rules.js';
@@ -67,6 +68,7 @@ function readLaps(text){
 }
 
 export function openEditor({panel,body,gameBytes,rules,team,apply}){
+  gameBytes=libraryView(gameBytes);
   const model=createEditorModel(gameBytes),art=editorArt(gameBytes);
   const {bounds,planets,availability}=model,keys=Object.keys(bounds);
   const applied=validateRules(rules),initial=valuesFor(model,applied);

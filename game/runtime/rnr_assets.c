@@ -1,4 +1,5 @@
 #include "rnr_assets.h"
+#include "rnr_rom_audit.h"
 #include "rnr_gameplay.h"
 #include "rnr_roster.h"
 #include <stdlib.h>
@@ -20,7 +21,10 @@ static unsigned portrait_size(unsigned id) {
     return id <= 0x45u || (id >= 0x4du && id <= 0x53u) ? 2048u : 32u;
 }
 static unsigned voice_start(const uint8_t *image, unsigned id) {
-    return VOICE_DIRECTORY + address(image + VOICE_DIRECTORY + 3u * id);
+#ifdef RNR_ROM_AUDIT
+    rnr_rom_mark(RNR_DIRECT, VOICE_DIRECTORY + 3u * id, 3);
+#endif
+    return VOICE_DIRECTORY + address(RNR_TABLE(image, VOICE_DIRECTORY + 3u * id));
 }
 
 static int label_ok(const uint8_t *s, unsigned length) {
@@ -90,9 +94,15 @@ int rnr_assets_load(RnrAssets **out, uint8_t *image, const uint8_t *pack,
             unsigned source;
             if (id < RNR_PORTRAIT_FIRST || id > RNR_PORTRAIT_LAST ||
                 assets->resource[id] || n != portrait_size(id)) goto invalid;
-            entry = image + DIRECTORY + 4u * id;
+#ifdef RNR_ROM_AUDIT
+            rnr_rom_mark(RNR_DIRECT, DIRECTORY + 4u * id, 4);
+#endif
+            entry = RNR_TABLE(image, DIRECTORY + 4u * id);
             source = DIRECTORY + word(entry) + 0x8000u * word(entry + 2);
-            if (source > JSV10_2_ROM_SIZE - 2u || word(image + source) != n) goto invalid;
+#ifdef RNR_ROM_AUDIT
+            if (source <= JSV10_2_ROM_SIZE - 2u) rnr_rom_mark(RNR_DIRECT, source, 2);
+#endif
+            if (source > JSV10_2_ROM_SIZE - 2u || word(RNR_TABLE(image, source)) != n) goto invalid;
             assets->source[id] = source;
             assets->resource[id] = data;
         } else if (kind == 2u) {
@@ -126,11 +136,11 @@ int rnr_assets_load(RnrAssets **out, uint8_t *image, const uint8_t *pack,
     /* Only constant-length, non-executable payloads can be replaced in
        this copy. Preserve all directory bytes, bus reads and DMA timing. */
     for (i = 0; i < FRAME_COUNT; ++i)
-        if (frames[i]) memcpy(image + FRAME_BASE + FRAME_BYTES * i, frames[i], FRAME_BYTES);
+        if (frames[i]) memcpy(RNR_TABLE(image, FRAME_BASE + FRAME_BYTES * i), frames[i], FRAME_BYTES);
     for (i = 0; i < VOICE_COUNT; ++i) {
         if (voices[i]) {
             unsigned start = voice_start(image, i);
-            memcpy(image + start, voices[i], voice_start(image, i + 1u) - start);
+            memcpy(RNR_TABLE(image, start), voices[i], voice_start(image, i + 1u) - start);
         }
     }
     if (assets->gameplay) rnr_gameplay_tables(image, assets->gameplay);

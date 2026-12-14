@@ -73,6 +73,8 @@ export async function securitySuite({url, request, connect, bootstrap, sockets, 
 
   for (const path of ['/local/engine', '/local/title', '/.local/build/rnr.wasm', '/.local/rom/foo.sfc',
     '/build/rnr.js', '/build/rnr.wasm', '/family/build/rom.sfc', '/family/build/rnr.js.map',
+    '/game.rnrlib', '/family/build/game.rnrlib', '/.local/build/game.rnrlib',
+    '/game/usa-v1.rnrlib', '/family/build/game/usa-v1.rnrlib',
     '/family/server.mjs', '/family/state.json', '/family/team']) assert.equal((await get(path)).status,404, path);
   assert.equal((await get('/family/build/rnr.wasm')).status,403);
   assert.equal((await get('/family/build/rnr.js')).status,403);

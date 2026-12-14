@@ -1,11 +1,11 @@
 // The family site has a separate origin and database from the desktop launcher.
 // Career files never include session credentials or native state. The creator
 // may have a separate encrypted local checkpoint cache for faster resuming.
-import {validateRules} from './rules.js';
+import {digest,validateRules} from './rules.js';
 import {clearCheckpoints} from './checkpoint.js';
+import {LIBRARY_SIZE,LIBRARY_SHA256,SOURCE_SHA256,packLibrary} from '../library.js';
 
 const ROM_SIZE=1048576;
-const ROM_DIGEST='9d721753301278325c851f1843d669a697aed757dcf6495a31fc31ddf664b182';
 const MAX_TICKS=2000000, RECORD=20, REVISIONS=3;
 const idPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const pad=n=>Number.isInteger(n) && n>=0 && n<=65535 && !(n&15);
@@ -146,24 +146,47 @@ export async function persistentStorage() {
     return !!(await storage.persisted?.() || await storage.persist?.());
   } catch { return false; }
 }
-async function verified(bytes) {
-  if(bytes instanceof Uint8Array && bytes.length===ROM_SIZE) {
-    const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
-    if(Array.from(hash,n=>n.toString(16).padStart(2,'0')).join('')===ROM_DIGEST) return bytes;
-  }
-  throw Error('Choose an unmodified USA SNES game copy. The checksum does not match.');
+async function verifiedLibrary(bytes) {
+  if(!(bytes instanceof Uint8Array) || bytes.length!==LIBRARY_SIZE || await digest(bytes)!==LIBRARY_SHA256)
+    throw Error('The private library checksum does not match. Choose a compatible .rnrlib file.');
+  // IndexedDB clones the whole backing buffer, even for a small view.
+  return bytes.buffer.byteLength===bytes.length ? bytes : bytes.slice();
+}
+async function convertGame(raw) {
+  if(!(raw instanceof Uint8Array) || raw.length!==ROM_SIZE || await digest(raw)!==SOURCE_SHA256)
+    throw Error('Choose an unmodified USA SNES game copy. The checksum does not match.');
+  return verifiedLibrary(packLibrary(raw));
 }
 export async function readGame() {
   const data=await transact('game','readonly',(tx,done)=>{
     const request=tx.objectStore('game').get('usa');
     request.onsuccess=()=>done(request.result);
   });
-  return data ? verified(data) : null;
+  if(data===undefined) return null;
+  if(data?.length!==ROM_SIZE) return verifiedLibrary(data);
+  // Existing devices have a verified raw image at the same key. Hash and
+  // convert outside IndexedDB, then replace only that exact record in one
+  // transaction. Another tab may have removed or replaced it meanwhile.
+  const library=await convertGame(data);
+  const current=await transact('game','readwrite',(tx,done)=>{
+    const store=tx.objectStore('game'), request=store.get('usa');
+    request.onsuccess=()=>{
+      const old=request.result;
+      if(old instanceof Uint8Array && old.length===data.length && old.every((n,i)=>n===data[i])){
+        store.put(library,'usa');
+        done(library);
+      }else done(old);
+    };
+  });
+  if(current===undefined) return null;
+  return current===library ? library : verifiedLibrary(current);
 }
 export async function importGame(file) {
-  if(file?.size!==ROM_SIZE && file?.size!==ROM_SIZE+512)
-    throw Error('Choose the 1 MiB USA SNES game copy, with or without its 512-byte header.');
-  const bytes=await verified(new Uint8Array(await file.slice(file.size-ROM_SIZE).arrayBuffer()));
+  if(file?.size!==ROM_SIZE && file?.size!==ROM_SIZE+512 && file?.size!==LIBRARY_SIZE)
+    throw Error('Choose a private .rnrlib library or a 1 MiB USA SNES game copy with or without its 512-byte header.');
+  const bytes=file.size===LIBRARY_SIZE
+    ? await verifiedLibrary(new Uint8Array(await file.arrayBuffer()))
+    : await convertGame(new Uint8Array(await file.slice(file.size-ROM_SIZE).arrayBuffer()));
   await transact('game','readwrite',tx=>tx.objectStore('game').put(bytes,'usa'));
   await persistentStorage();
   return bytes;
@@ -173,12 +196,15 @@ export async function downloadGame(){
     redirect:'error',signal:AbortSignal.timeout(20000)});
   const length=response.headers.get('Content-Length');
   if(response.status!==200 || response.headers.get('Content-Type')!=='application/octet-stream' ||
-     (length!==null && Number(length)!==ROM_SIZE)){
+     (length!==null && ![ROM_SIZE,LIBRARY_SIZE].includes(Number(length)))){
     await response.body?.cancel();
     throw Error('The family game is unavailable.');
   }
-  // Use exactly the same checksum and storage path as a manual import.
-  return importGame(await response.blob());
+  // Support both the existing private source and library-only hosts.
+  // Verify the payload even when a proxy omits the Content-Length header.
+  const file=await response.blob();
+  if(file.size!==ROM_SIZE && file.size!==LIBRARY_SIZE) throw Error('The family game is unavailable.');
+  return importGame(file);
 }
 export async function removeGame() {
   await clearCheckpoints().catch(()=>{});
@@ -244,12 +270,13 @@ export const unifiedBuild='c187bd4cbd0f3b0faab934869fb838911529f3f9b4fa3fe1fa081
 export const rollbackBuild='001afc41bfab458de9c0a8f219c943f2ed04ceb4e2297b7a030e60a0a70aa79a';
 export const heroDisplayBuild='c58aab6ed29423d5eecf1fe6d04ff3d5dc4db8ae3bfcae059a61cd56d9d86cb2';
 export const graphicsBuild='5b9dc9e2b52483354df1d6b892cb595f842af32facc3d4d4c7e28e6814f2f601';
+export const libraryBuild='e4d5002f86f31cc016a85f9e86ccfa61e045c1dbc153f0f64e5514e5116603b7';
 // Only the two original engines included the JS career in their hash.
 // The new timeline leaves the native session checksum unchanged.
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild];
 export function canResume(save,build){
   if(!save?.rules || typeof build!=='string' || !/^[a-f0-9]{64}$/.test(build))return false;
   if(save.build===originalBuild && save.rules.drivers)return false;

@@ -5,27 +5,35 @@ import {readFileSync} from 'node:fs';
 import {performance} from 'node:perf_hooks';
 import createRacer from '../.local/family/rnr.js';
 import {gridInput, raceInput} from '../web/family/benchmark.js';
+import {LIBRARY_SIZE,packLibrary} from '../web/library.js';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url));
 const wasmBinary = read('.local/family/rnr.wasm');
 const rom = read(".local/rom/Rock n' Roll Racing (USA).sfc");
+const library = Buffer.from(packLibrary(rom));
+assert.equal(library.length,LIBRARY_SIZE);
 const frames = Number(process.argv.find(s => s.startsWith('--frames='))?.slice(9) ?? 300);
 assert(Number.isInteger(frames) && frames >= 60 && frames <= 3600, '--frames must be 60–3600');
 assert.equal(wasmBinary.includes(rom), false, 'Embedded image in family build');
+assert.equal(wasmBinary.includes(library), false, 'Embedded library in family build');
 const slots = 16;
 function boot(m) {
-  const p = m._malloc(rom.length);
+  const p = m._malloc(Math.max(rom.length,LIBRARY_SIZE));
   assert(p);
+  // Only the offline diagnostic accepts an original image directly.
   m.HEAPU8.set(rom, p);
-  m.HEAPU8[p] ^= 1;
   assert.equal(m._rnr_boot_from_bytes(p, rom.length), 0);
+  m.HEAPU8.set(library, p);
+  assert.equal(m._rnr_boot_from_bytes(p, LIBRARY_SIZE-1), 0);
+  m.HEAPU8[p+LIBRARY_SIZE-1] ^= 1;
+  assert.equal(m._rnr_boot_from_bytes(p, LIBRARY_SIZE), 0);
   assert.match(m.UTF8ToString(m._rnr_error()), /SHA-256/);
-  m.HEAPU8[p] ^= 1;
-  const image = m._rnr_boot_from_bytes(p, rom.length);
+  m.HEAPU8[p+LIBRARY_SIZE-1] ^= 1;
+  const image = m._rnr_boot_from_bytes(p, LIBRARY_SIZE);
   assert(image && image !== p);
-  m.HEAPU8.fill(0, p, p + rom.length);
+  m.HEAPU8.fill(0, p, p + Math.max(rom.length,LIBRARY_SIZE));
   m._free(p);
-  assert(rom.equals(m.HEAPU8.subarray(image, image + rom.length)));
+  assert(library.equals(m.HEAPU8.subarray(image, image + LIBRARY_SIZE)));
 }
 
 async function engine(offset) {

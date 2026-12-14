@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import createRacer from '../web/build/rnr.js';
+import {LIBRARY_SIZE,LIBRARY_SHA256,libraryView} from '../web/library.js';
 import {decodeShowroom} from '../web/showroom.js';
 
 const wasmBinary=readFileSync(new URL('../.local/build/rnr.wasm',import.meta.url));
@@ -29,13 +30,27 @@ function apply(bytes) {
 }
 const boot=m._rnr_boot();
 check(boot);
-const original=m.HEAPU8.subarray(boot,boot+0x100000);
-const identity=hash(original);
-const voice=id=>{
-  const a=0x20b49+3*id;
-  return 0x20b49+original[a]+(original[a+1]<<8)+(original[a+2]<<16);
-};
-const silence=Buffer.alloc(voice(18)-voice(17));
+const archive=m.HEAPU8.subarray(boot,boot+LIBRARY_SIZE);
+assert.equal(hash(archive),LIBRARY_SHA256);
+const original=libraryView(archive);
+// Menu data deliberately omits audio. Read only the adjacent voice offsets
+// from the verified package to size a synthetic sample for the native mixer.
+function voiceLength(id) {
+  const bytes=Buffer.from(archive.buffer,archive.byteOffset,archive.length);
+  const addr=0x20b49+3*id, count=bytes.readUInt32LE(8);
+  let pos=12+8*count;
+  for(let i=0;i<count;i++){
+    const start=bytes.readUInt32LE(12+8*i), size=bytes.readUInt32LE(16+8*i);
+    if(addr>=start && addr+6<=start+size){
+      const ptr=pos+addr-start;
+      return bytes.readUIntLE(ptr+3,3)-bytes.readUIntLE(ptr,3);
+    }
+    pos+=size;
+  }
+  assert.fail('Missing voice table in library');
+}
+const silence=Buffer.alloc(voiceLength(17));
+assert.ok(silence.length>=18 && silence.length%9===0);
 silence[silence.length-9]=1;
 const tiles=Buffer.alloc(2048,0xff), colors=Buffer.alloc(32);
 colors.writeUInt16LE(0x7c1f,30);
@@ -128,7 +143,7 @@ assert.deepEqual(showroom.drivers[0].colors[15],[255,0,255]);
 const modified=race(true);
 assert.equal(modified.menuInstructions,stock.menuInstructions);
 for(const key of ['hero','video','grid','audio']) assert.notEqual(stock[key],modified[key],key);
-assert.equal(hash(original),identity);
+assert.equal(hash(archive),LIBRARY_SHA256);
 check(m._rnr_reset());
 check(load(modified.atGrid));
 check(m._rnr_boot());

@@ -1,4 +1,5 @@
 #include "rnr_gameplay.h"
+#include "rnr_rom_audit.h"
 #include "rnr_roster.h"
 #include <string.h>
 
@@ -59,26 +60,29 @@ void rnr_gameplay_tables(uint8_t *image, const uint8_t *g) {
     static const unsigned equipment[] = {5, 3, 4, 2, 1, 0, 7, 6};
     unsigned i, j;
     for (i = 0; i < 3 * RNR_PLANETS; ++i) {
-        unsigned model = image[0x929c + i];
-        if (model < 5) price(image + 0x92ae + 4*i, g[VEHICLES + model]);
+#ifdef RNR_ROM_AUDIT
+        rnr_rom_mark(RNR_DIRECT, 0x929c + i, 1);
+#endif
+        unsigned model = *RNR_TABLE(image, 0x929c + i);
+        if (model < 5) price(RNR_TABLE(image, 0x92ae + 4*i), g[VEHICLES + model]);
     }
     for (i = 0; i < 12; ++i)
-        price(image + 0x9b96 + 4*i, g[PARTS + parts[i/3]*3 + i%3]);
+        price(RNR_TABLE(image, 0x9b96 + 4*i), g[PARTS + parts[i/3]*3 + i%3]);
     for (i = 0; i < 8; ++i)
-        price(image + 0x9bc6 + 4*equipment[i], g[EQUIPMENT + i]);
+        price(RNR_TABLE(image, 0x9bc6 + 4*equipment[i]), g[EQUIPMENT + i]);
     for (i = 0; i < 5; ++i)
         for (j = 0; j < 5; ++j)
-            image[0x966f8 + 5*j + i] = g[MODELS + 5*i + j];
-    memcpy(image + 0xaf0c, g + QUALIFY, 12);
-    memcpy(image + 0x96711, g + UPGRADES, 20);
-    memcpy(image + 0x213a, g + HEALTH, 4);
+            *RNR_TABLE(image, 0x966f8 + 5*j + i) = g[MODELS + 5*i + j];
+    memcpy(RNR_TABLE(image, 0xaf0c), g + QUALIFY, 12);
+    memcpy(RNR_TABLE(image, 0x96711), g + UPGRADES, 20);
+    memcpy(RNR_TABLE(image, 0x213a), g + HEALTH, 4);
     /* The three podium rows store the high BCD word first, including
        an extra entry after the six planets. */
     for (i = 0; i < 3; ++i) {
         uint8_t value[4];
         price(value, g[PRIZES + i]);
         for (j = 0; j <= RNR_PLANETS; ++j) {
-            uint8_t *p = image + 0xfeb8 + 28*i + 4*j;
+            uint8_t *p = RNR_TABLE(image, 0xfeb8 + 28*i + 4*j);
             memcpy(p, value + 2, 2);
             memcpy(p + 2, value, 2);
         }
@@ -134,7 +138,7 @@ void rnr_gameplay_step(const uint8_t *g, JSV10_2Machine *m) {
         base = rnr_ability(hero);
         for (i = 0; i < 4; ++i) {
             unsigned p = stat[i] + car;
-            r[p] = (uint8_t)(r[p] - m->rom[0xabed + 7*i + base] + g[HEROES + 4*hero + i]);
+            r[p] = (uint8_t)(r[p] - RNR_BYTE(m->rom, 0xabed + 7*i + base, RNR_DIRECT) + g[HEROES + 4*hero + i]);
         }
         /* Nitro at $80:8E6F caps the boosted speed at 48. */
         if (r[0xee5 + car] > 48) r[0xee5 + car] = 48;

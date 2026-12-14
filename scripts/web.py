@@ -11,6 +11,7 @@ import time
 import webbrowser
 
 from dev import LOCAL_ROM, ROOT, build_paths, ensure_source_alias, toolchain, validated_rom
+from assetlib.library import prepare
 
 PRIVATE_ENGINE = ROOT / ".local/build/rnr.wasm"
 
@@ -128,14 +129,14 @@ def open_game(port, online=False, mods=False, launch=True):
         sys.exit("Open the game address shown above in Chrome.")
 
 
-def build(jobs, family=False):
+def build(jobs, family=False, audit=False):
+    if audit and not family:
+        raise ValueError('Audits require a separate family build')
     if not family:
         try:
-            _, headered = validated_rom(LOCAL_ROM)
-            if headered:
-                raise ValueError("The imported file still contains a copier header.")
+            prepare(validated_rom(LOCAL_ROM)[0] if LOCAL_ROM.exists() else None)
         except (OSError, ValueError) as exc:
-            sys.exit(f"Rebuilding requires the imported USA cartridge. Run python scripts/dev.py import-rom with your file path.\n{exc}")
+            sys.exit(f"Rebuilding requires a verified private library or USA import. Run python scripts/dev.py import-rom with your file path.\n{exc}")
     if os.name == "nt":
         src, native = build_paths()
         ensure_source_alias(src)
@@ -149,6 +150,8 @@ def build(jobs, family=False):
         cmake, ninja = shutil.which("cmake"), shutil.which("ninja")
         if not cmake or not ninja:
             sys.exit("Install CMake and Ninja and add them to PATH.")
+    if audit:
+        out = out.with_name(out.name + '-audit')
     sdk = Path(os.environ.get("EMSDK", sdk_default))
     compiler = sdk / "upstream/emscripten"
     tool = compiler / "cmake/Modules/Platform/Emscripten.cmake"
@@ -161,7 +164,8 @@ def build(jobs, family=False):
     out.mkdir(parents=True, exist_ok=True)
     subprocess.run([cmake, "-S", src / "game", "-B", out, "-G", "Ninja",
                     f"-DCMAKE_TOOLCHAIN_FILE={tool.as_posix()}", "-DCMAKE_BUILD_TYPE=Release",
-                    f"-DCMAKE_MAKE_PROGRAM={Path(ninja).as_posix()}"],
+                    f"-DCMAKE_MAKE_PROGRAM={Path(ninja).as_posix()}",
+                    "-DRNR_ROM_AUDIT=" + ("ON" if audit else "OFF")],
                    env=env, cwd=out, check=True)
     target = "rnr_family" if family else "rnr"
     subprocess.run([cmake, "--build", out, "--target", target, "-j", str(jobs)],
@@ -170,15 +174,16 @@ def build(jobs, family=False):
         # Never pull from the private output directory, even if a previous
         # embedded build exists. No title snapshot, ROM import or public copy.
         engine = out / "frontend/web/family"
-        dest = ROOT / ".local/family"
+        dest = ROOT / (".local/rom-audit" if audit else ".local/family")
         dest.mkdir(parents=True, exist_ok=True)
         for name in ("rnr.wasm", "rnr.js"):
             shutil.copyfile(engine / name, dest / name)
-        print("Built the cartridge-free family engine in .local/family.")
+        print("Built the offline trace engine in .local/rom-audit." if audit else
+              "Built the cartridge-free family engine in .local/family.")
         return
     dest = ROOT / "web/build"
     dest.mkdir(parents=True, exist_ok=True)
-    # Never place the cartridge-bearing binary in web/ or a public staging tree.
+    # Never place the private library-bearing binary in web/ or public staging.
     PRIVATE_ENGINE.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(out / "frontend/web/rnr.wasm", PRIVATE_ENGINE)
     shutil.copyfile(out / "frontend/web/rnr.js", dest / "rnr.js")
@@ -189,7 +194,7 @@ def build(jobs, family=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("build", "family", "run", "serve", "test", "open", "online"))
+    parser.add_argument("command", choices=("build", "family", "audit", "run", "serve", "test", "open", "online"))
     parser.add_argument("--jobs", type=int, default=6)
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
@@ -202,7 +207,7 @@ if __name__ == "__main__":
     if args.command in ("open", "online"):
         open_game(args.port, online=args.command=="online")
     elif args.command != "serve":
-        build(args.jobs, family=args.command == "family")
+        build(args.jobs, family=args.command in ("family", "audit"), audit=args.command == "audit")
     if args.command in ("serve", "run"):
         subprocess.run(["node", "server/server.mjs", "--port", str(args.port)], cwd=ROOT, check=True)
     if args.command == "test":

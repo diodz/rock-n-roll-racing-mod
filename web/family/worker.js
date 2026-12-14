@@ -92,7 +92,7 @@ function step(){
   if(now-target>period*4)target=now;
   schedule();
 }
-async function load({rom,rules,qualified,hd,light}){
+async function load({library,rules,qualified,hd,light}){
   stop();
   const response=await fetch('./build/rnr.wasm',{cache:'no-store'});
   if(!response.ok) throw Error('Game access expired. Open the invitation again.');
@@ -101,7 +101,7 @@ async function load({rom,rules,qualified,hd,light}){
   rulesId=await fingerprint(rules);
   const m=await createRacer({wasmBinary});
   if(qualified!==build){
-    boot(m,rom);
+    boot(m,library);
     const test=await qualify(m,percent=>send('progress',{message:'Testing race performance',percent}));
     send('tested',{build,test});
     if(!test.pass)throw Error(test.reason+' Close busy apps and retry, or switch devices.');
@@ -109,7 +109,7 @@ async function load({rom,rules,qualified,hd,light}){
   send('progress',{message:'Starting your game',percent:100});
   timeline=journal=null;anchors=[];loadedSeats=0;owner=false;
   activeRules=validateRules(rules);
-  game=prepare(m,rom,activeRules);
+  game=prepare(m,library,activeRules);
   game.display(15,hd,light);
   game.show();send('loaded',{build,rulesId});
 }

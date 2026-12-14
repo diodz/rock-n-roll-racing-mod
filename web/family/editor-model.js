@@ -1,5 +1,5 @@
-// Mirror scripts/assetlib/gameplay.py using the headerless, verified copy
-// returned by storage.js. Only the scalar settings travel with an invitation.
+// Mirror scripts/assetlib/gameplay.py using logical game data offsets.
+import {LIBRARY_SIZE,libraryView} from '../library.js';
 import {fields, fromPreset, original, validateRules} from './rules.js';
 
 const stats = ['topSpeed','acceleration','tireGrip','cornering','jump'];
@@ -11,6 +11,8 @@ const effects = [0x96711,0x96715,0x96719,0x9671d,0x96721,0x213a];
 const incompatible = () => Error('Import a compatible game copy to edit gameplay settings.');
 
 export function createEditorModel(gameBytes) {
+  // Legacy preset migration can request just the model without opening the UI.
+  if (gameBytes?.length === LIBRARY_SIZE) gameBytes = libraryView(gameBytes);
   if (!(gameBytes instanceof Uint8Array) || gameBytes.length !== 1048576) throw incompatible();
   const planets = ['Chem VI','Drakonis','Bogmire','New Mojave','NHO','Inferno'];
   const availability = Array.from({length:5}, () => []);

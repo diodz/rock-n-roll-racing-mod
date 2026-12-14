@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import createRacer from '../web/build/rnr.js';
+import {LIBRARY_SIZE} from '../web/library.js';
 import { createRaceViews } from './race-views-reference.mjs';
 import { newCareer,beginRound,navigate,completeRound,pack } from './career-reference.mjs';
 import {menuMemory,countScreen,chooseCount,finishTurn,creditMenus} from './career-reference.mjs';
@@ -14,10 +15,10 @@ const mods = process.argv.includes('--mods');
 // Check validation on an isolated in-memory copy. Leave the build untouched.
 const ptr=m._rnr_boot();
 ok(ptr);
-m.HEAPU8[ptr]^=1;
+m.HEAPU8[ptr+LIBRARY_SIZE-1]^=1;
 assert.equal(m._rnr_boot(),0);
 assert.match(error(), /SHA-256/);
-m.HEAPU8[ptr]^=1;
+m.HEAPU8[ptr+LIBRARY_SIZE-1]^=1;
 ok(m._rnr_boot());
 
 function digest() {
@@ -292,4 +293,4 @@ run(1,5500,true);
 assert.equal(digest(),mods ? '40755117' : '329CDA77');
 assert.equal(m._rnr_instructions(),mods ? 68938095 : 68937073);
 console.log(mods ? 'WASM PASS: circuit 2, 75% speed, invalid tuning rejected, two players' :
-  'WASM PASS: ROM checks, 21 Windows frames, race PCM, snapshot replay and two players');
+  'WASM PASS: library checks, 21 Windows frames, race PCM, snapshot replay and two players');

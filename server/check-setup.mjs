@@ -11,7 +11,7 @@ const {chromium}=createRequire(import.meta.url)('playwright');
 const forbidden=[], modules=[], titles=[];
 function checkRequest(method,url) {
   const path=decodeURIComponent(new URL(url,'http://127.0.0.1').pathname);
-  if(/\.(sfc|smc)$/i.test(path) || path==='/local/cartridge' ||
+  if(/\.(sfc|smc|rnrlib)$/i.test(path) || path==='/local/cartridge' ||
      method==='GET' && /\.wasm$/i.test(path)) forbidden.push(method+' '+path);
 }
 // Make even a silent fallback to the original ROM fail this check. Avoid
@@ -20,7 +20,7 @@ for(const method of ['access','lstat','stat','realpath','open','readFile']) {
   const original=fs[method];
   mock.method(fs,method,async (file,...args)=>{
     const path=file instanceof URL?file.pathname:String(file);
-    if(/\.(sfc|smc)$/i.test(path)) {
+    if(/\.(sfc|smc|rnrlib)$/i.test(path)) {
       forbidden.push('fs.'+method);
       throw Object.assign(Error('Cartridge access is disabled.'),{code:'ENOENT'});
     }

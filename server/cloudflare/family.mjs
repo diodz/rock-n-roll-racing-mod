@@ -1,5 +1,5 @@
 import {DurableObject} from 'cloudflare:workers';
-import {asset, fileHeaders, headers, gameRequestError, gameSize, teamKey, maxTeamBytes} from '../family/assets.mjs';
+import {asset, fileHeaders, headers, gameRequestError, validGameSize, teamKey, maxTeamBytes} from '../family/assets.mjs';
 import {FamilyCoordinator} from '../family/coordinator.mjs';
 
 const refuse = status => new Response(null, {status, headers});
@@ -8,7 +8,7 @@ export default {
     const {pathname, origin, protocol, hostname} = new URL(request.url);
     if (protocol !== 'https:' && hostname !== '127.0.0.1') return refuse(403);
     const api = ['/family/challenge', '/family/login', '/family/rooms', '/family/ice'].includes(pathname);
-    const entry = asset(pathname);
+    const entry = asset(pathname,env);
     if (entry?.game) {
       const failure = gameRequestError(request,env);
       if (failure) return refuse(failure);
@@ -25,7 +25,7 @@ export default {
       ? await env.FAMILY_BUILD.get(entry.file)
       : await env.ASSETS.fetch(new URL('/' + entry.file, origin));
     if (!source || source.status && source.status !== 200) return refuse(404);
-    if (entry.game && source.size !== gameSize) {
+    if (entry.game && !validGameSize(entry.file,source.size)) {
       await source.body.cancel();
       return refuse(502);
     }

@@ -41,6 +41,20 @@ try {
   assert.equal(result,'function');
   await sibling.reload();
   await sibling.locator('#select').waitFor();
+  // A damaged local record must not strand a manual-only device on Retry.
+  await sibling.evaluate(()=>new Promise((resolve,reject)=>{
+    const req=indexedDB.open('rnr-family',1);
+    req.onsuccess=()=>{
+      const db=req.result,tx=db.transaction('game','readwrite');
+      tx.objectStore('game').put(new Uint8Array(11),'usa');
+      tx.oncomplete=()=>{db.close();resolve();};
+      tx.onabort=()=>reject(tx.error);
+    };
+    req.onerror=()=>reject(req.error);
+  }));
+  await sibling.reload();
+  await sibling.locator('#select').waitFor();
+  assert.match(await sibling.locator('#title').textContent(),/read the saved game files/);
   const disabled=await sibling.evaluate(async()=> (await fetch('/family/game')).status);
   assert.equal(disabled,404);
   assert.deepEqual(errors.splice(0),['404 /family/game']);

@@ -13,7 +13,7 @@ The native C/C++ core, launcher, source generators, research notes, and tests ar
 3. Select **New Game**, use Up or Down to choose **1 Player** through **4 Player**, then confirm with **D** or Xbox **A**. **1 Player** stays local. For two to four players, [set up each driver](#race-with-family) before P1 chooses the difficulty. For a first race, try **Rookie**.
 4. On **Select Hero**, use **Left / Right** to browse [all 15 drivers](docs/GAMEPLAY.md#choose-a-hero). Olaf is unlocked. Press Left from Snake Sanders to reach Shred. Each local or online player gets a turn, skipping heroes already taken.
 
-**After the browser version is built, you can launch, play and restart without a separate `.sfc` file.** Keep your original cartridge dump for future builds. On a new host laptop, [build the browser version](#build-the-browser-version) first. Guests need only their invitations.
+**After the browser version is built, you can launch, play and restart without a separate `.sfc` file.** Keep your original cartridge dump for Windows, extraction and verification. On a new host laptop, [build the browser version](#build-the-browser-version) first. Guests need only their invitations.
 
 | Action | Player 1 | Player 2 on the same keyboard |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ Keep your game tab visible. If a guest disconnects, the game pauses and prompts 
 
 ## Build the browser version
 
-Each build requires your verified USA SNES cartridge in `.local/rom/`. [Import it once](#your-game-copy) if it is missing. The build embeds the cartridge in the private WebAssembly module.
+[Import your USA SNES game once](#your-game-copy). The first build makes a verified private library at `.local/build/game.rnrlib` and embeds it in the local WebAssembly module. Subsequent builds can reuse the library if the original dump is absent. The [Phase 4 guide](docs/ROM-AUDIT.md) explains how to verify the library and all 36 courses.
 
 Use Node.js 22 or newer and Python 3.12 or newer. The build uses CMake and Ninja from Visual Studio on Windows and Emscripten 7.0.5. Install and activate the SDK using [emsdk](https://github.com/emscripten-core/emsdk) and set `EMSDK` to its root, or install it at `%LOCALAPPDATA%\RockNRollRacingMod\emsdk`. This Windows on Arm setup uses the x64 SDK with `EMSDK_ARCH=x86_64` during installation.
 
@@ -75,9 +75,9 @@ python scripts/web.py build
 python scripts/web.py open
 ```
 
-The build writes the JavaScript loader to `web/build/rnr.js` and the private game engine to `.local/build/rnr.wasm`, outside the web directory. **Keep the engine, ROM and snapshots private. Never stage, publish or send them to guests.** The host [loads the engine over loopback](docs/DEVELOPMENT.md#browser-startup). Guests receive the game stream.
+The build writes the JavaScript loader to `web/build/rnr.js` and the private game engine to `.local/build/rnr.wasm`, outside the web directory. **Keep the local engine, library, ROM and snapshots private. Never stage, publish or send them to guests.** The host [loads the engine over loopback](docs/DEVELOPMENT.md#browser-startup). Guests receive the game stream.
 
-`open` starts or reuses a background server and runs the existing build. Use `python scripts/web.py serve` to run that build in the foreground with Ctrl+C to stop it. `python scripts/web.py run` rebuilds first, so it needs the imported cartridge. Online play needs port 8080 and [cloudflared](docs/NETPLAY.md#what-goes-online). For local-only play, use `--port 8081` if 8080 is occupied.
+`open` starts or reuses a background server and runs the existing build. Use `python scripts/web.py serve` to run that build in the foreground with Ctrl+C to stop it. `python scripts/web.py run` rebuilds first, so it needs either the private library or the verified import. Online play needs port 8080 and [cloudflared](docs/NETPLAY.md#what-goes-online). For local-only play, use `--port 8081` if 8080 is occupied.
 
 ## Build the Windows version
 

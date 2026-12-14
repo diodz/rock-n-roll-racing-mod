@@ -5,7 +5,7 @@ export const shell = [
   'family/editor.js', 'family/editor.css', 'family/editor-model.js', 'family/editor-art.js', 'family/editor-presets.js',
   'family/rules.js', 'family/worker.js', 'family/session.js', 'family/timeline.js',
   'family/benchmark.js', 'family/game.js', 'family/net.js', 'family/routes.js', 'family/diagnostics.js', 'family/checkpoint.js',
-  'audio.js', 'engine.js', 'input.js', 'display.js', 'career.js', 'count-menu.js',
+  'audio.js', 'engine.js', 'library.js', 'input.js', 'display.js', 'career.js', 'count-menu.js',
   'new-game.js', 'pit.js', 'race-views.js', 'showroom.js',
   'graphics-pack.js', 'hd-hud.js', 'hd-labels.js', 'remaster.js', 'decal-art.js',
   'race-light.js', 'crash-art.js', 'surface-art.js', 'vehicle-detail.js',
@@ -16,13 +16,16 @@ export const shell = [
 export const builds = ['rnr.js', 'rnr.wasm'];
 export const gameKey = 'game/usa-v1.sfc';
 export const gameSize = 1048576;
+export const libraryKey = 'game/usa-v1.rnrlib';
+export const librarySize = 980722;
 export const teamKey = 'presets/family-team-v1.json';
 export const maxTeamBytes = 160 * 1024;
 export function sourceFile(file) {
   return file.startsWith('build/') ? 'game/' + file.slice(6) : 'web/' + file;
 }
 const types = {js: 'text/javascript', wasm: 'application/wasm', html: 'text/html', css: 'text/css',
-  png: 'image/png', woff2: 'font/woff2', txt: 'text/plain', sfc: 'application/octet-stream'};
+  png: 'image/png', woff2: 'font/woff2', txt: 'text/plain', sfc: 'application/octet-stream',
+  rnrlib: 'application/octet-stream'};
 export const headers = {
   'Cache-Control': 'private, no-store',
   'X-Content-Type-Options': 'nosniff',
@@ -36,9 +39,10 @@ export const headers = {
     "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; " +
     "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 };
-export function asset(path) {
+export function asset(path,env={}) {
   if (path === '/') path = '/family/index.html';
-  if (path === '/family/game') return {private:true, game:true, file:gameKey};
+  if (path === '/family/game') return {private:true, game:true,
+    file:env.FAMILY_AUTO_GAME==='library'?libraryKey:gameKey};
   if (path.startsWith('/family/build/')) {
     const file = path.slice('/family/build/'.length);
     if (builds.includes(file)) return {private: true, file};
@@ -47,8 +51,10 @@ export function asset(path) {
 }
 // Only the fixed private object is reachable, and only after the same
 // live session check used for the engine. Never serve arbitrary R2 keys.
+export const autoGame=env=>env.FAMILY_AUTO_GAME==='1' || env.FAMILY_AUTO_GAME==='library';
+export const validGameSize=(file,size)=>size===(file===libraryKey?librarySize:gameSize);
 export function gameRequestError(request,env) {
-  if (env.FAMILY_AUTO_GAME !== '1') return 404;
+  if (!autoGame(env)) return 404;
   if (request.method !== 'GET') return 405;
   const url = new URL(request.url);
   if (url.search) return 400;
