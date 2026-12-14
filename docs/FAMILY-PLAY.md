@@ -5,12 +5,14 @@ Each screen runs its own copy of the game. Steering takes effect locally after a
 ## Play a first race
 
 1. **On this laptop** double-click [Play family.cmd](../Play%20family.cmd). Keep the terminal open. First launch opens a private setup link. Later you can use [the local address](http://127.0.0.1:8096/) in that browser. Local invitations work in different browser profiles on this laptop. Keep both windows visible. For separate computers and phones, everyone needs the same [hosted family site](FAMILY-HOSTING.md).
-2. **On each device** open your invitation in your usual browser. Use **Select game file** once to choose your own compatible USA SNES copy. The browser checks the file and remembers it in local storage. On this laptop the existing local file is under `.local\rom`. No game file is uploaded. Let the first race-speed test finish with the tab visible. A failing device can retry or switch to a faster one.
+2. **On each device** open the invitation in your usual browser. On a family site with automatic loading, approved hosts get the game immediately. Guests review the race settings and press **Join race** to load it. The browser checks and remembers the file. Keep the tab visible during the first speed test. If automatic loading fails, press **Try again**. For manual setup or the default laptop server, use **Select game file** to choose a compatible USA SNES copy. On this laptop the file is under `.local\rom`.
 3. **As creator** press **G** or **Start**, choose **New Game** and select two, three or four players. Confirm with **D** or Xbox **A**. Give the career a name. A one-player game stays local.
 4. Choose **Local** for each driver on this screen. For a remote player choose **Online** and send the single-use link privately. For two or more drivers sharing a remote screen, open those seats and use **Share one screen**. This replaces the individual links for those seats. Invitations expire after 15 minutes.
 5. Guests check their seats and rules, then press **Join race**. When every browser is ready, the creator chooses **Continue**. Take turns choosing drivers and cars. Each browser's first local controller operates its first assigned seat, even if it is P3 or P4.
 
 To allow a sibling to start future careers, the administrator opens **Devices → Create approval link**. Send it privately and have the sibling open it once in the browser they intend to use. They can then start their own game and invite others without the administrator present. The creator of an active room must stay connected. An invitation for one race grants no ongoing hosting privileges.
+
+**Settings → Remove local game copy** clears this browser’s game data and keeps careers. Automatic loading stays off on that browser until you choose **Load game** or select a file. A stored copy alone cannot open the private site.
 
 ## Controls and display
 
@@ -37,9 +39,13 @@ Use **Export latest** with a private passphrase and keep the resulting `.rnrcare
 
 ## Compare connections
 
+Use the normal family address. When someone joins, each pair of screens checks the direct connection and the Cloudflare relay if available. You may see **Comparing routes…** briefly. The game considers typical round-trip time, slow replies and lost packets in both directions. Close results favor a direct connection. One screen can connect directly to one sibling and through the relay to another. Drivers sharing a screen share its connections.
+
+Open **Network** in the lobby or during play to see the selected route for each screen. **Setup median** shows the original test times. **RTT** tracks the current connection. If only one route worked, the game uses it. A working connection stays in place during the race. Reconnecting tests that pair again.
+
 During a race choose **Network → Download report** before pausing. The report resets on resume. Drive and steer on every screen for at least a minute. Check that all driving devices have measurements. Compare the slowest driving p95, correction depth, waits and audio gaps. A driving p95 of 80 ms means 95% of sampled presses reached a drawn frame in at most 80 ms. The estimate excludes physical controller polling, Bluetooth and display scanout.
 
-Use both California and Chile connections for the first comparison. Try direct play and [a forced TURN relay](FAMILY-HOSTING.md#real-network-verification-and-recovery) in separate sessions. The browser negotiates paths using ICE. The game samples all peer links before starting and adapts the input queue during play. Dedicated regional servers and automatic comparisons between multiple relay cities require separate work and measured evidence.
+Use both California and Chile connections to check long-distance performance. The game adapts the input queue during play. Keep [relay-only mode](FAMILY-HOSTING.md#real-network-verification-and-recovery) for troubleshooting. It disables automatic comparison.
 
 ## Verification and limits
 

@@ -130,6 +130,15 @@ try {
   await input(p,'Track laps').fill('1=3, 36=5');
   await click(p,'Presets');
   await click(p,'Family night');
+  assert.equal(await button(p,'Family night').getAttribute('aria-pressed'),'true');
+  await click(p,'Difficulty');
+  assert.equal(await input(p,'Computer drivers').inputValue(),'0');
+  await input(p,'Computer drivers').selectOption('3');
+  await click(p,'Presets');
+  await click(p,'Family night');
+  await click(p,'Difficulty');
+  assert.equal(await input(p,'Computer drivers').inputValue(),'3');
+  await input(p,'Computer drivers').selectOption('0');
 
   // Visit every tunable including every car, driver and equipment group.
   const seen=new Set();
@@ -221,7 +230,11 @@ try {
   await open(p);
   await click(p,'Presets');
   await click(p,name);
-  await apply(p,edited);
+  assert.equal(await button(p,name).getAttribute('aria-pressed'),'true');
+  await click(p,'Difficulty');
+  assert.equal(await input(p,'Computer drivers').inputValue(),'0');
+  const follow={...fromPreset({version:1,values:{...preset.values,difficulty:0}}),...preset.race};
+  await apply(p,follow);
 
   await open(p);
   await click(p,'Presets');
@@ -229,7 +242,7 @@ try {
   await click(p,'Delete preset');
   assert.equal(await button(p,name).count(),0);
   await p.reload();
-  await ready(p,edited);
+  await ready(p,follow);
   await open(p);
   await click(p,'Presets');
   assert.equal(await button(p,name).count(),0);
@@ -237,6 +250,8 @@ try {
   await p.getByText(/preset exported by/).waitFor();
   await click(p,'Original');
   await importPreset(p,data);
+  await click(p,'Difficulty');
+  assert.equal(await input(p,'Computer drivers').inputValue(),'0');
   await click(p,'Race');
   assert.equal(await input(p,'Speed').inputValue(),'110');
   assert.equal(await input(p,'Circuit').inputValue(),'3');
@@ -266,7 +281,7 @@ try {
   await shot(phone,'phone-economy');
   await click(phone,'Upgrades');
   await shot(phone,'phone-upgrades');
-  await apply(phone,{...fromPreset(preset),speed:75});
+  await apply(phone,{...original(),settings:follow.settings,speed:75});
   await open(phone);
   await click(phone,'Economy');
   await fill(phone,'startingCash',40000);

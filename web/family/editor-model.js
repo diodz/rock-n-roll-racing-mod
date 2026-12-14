@@ -59,7 +59,7 @@ export function createEditorModel(gameBytes) {
 
   const base = exportPreset(values).values;
   const family = {...base, startingCash:50000, 'prize.1':15000, 'prize.2':10000,
-    'prize.3':7000, 'prize.4':4000, difficulty:1};
+    'prize.3':7000, 'prize.4':4000};
   const bounds = Object.fromEntries(fields.map(([key,lo,hi,unit]) => [key,[lo*unit,hi*unit,unit]]));
   return {original:base, presets:{Original:base,'Family night':family}, bounds, planets, availability};
 }
@@ -77,6 +77,12 @@ export function toRules(model, values, baseRules=original()) {
   const {settings} = fromPreset({version:1, values});
   const unchanged = fields.every(([key]) => values[key] === model.original[key]);
   return validateRules({...baseRules, settings:unchanged ? null : settings});
+}
+
+// Named presets never override the host's current computer driver choice.
+// Treat older saved presets the same way without rewriting their contents.
+export function presetRules(model, rules, difficulty) {
+  return toRules(model,{...valuesFor(model,rules),difficulty},rules);
 }
 
 // Desktop v1 files only carry tuning values. Keep track-specific overrides,

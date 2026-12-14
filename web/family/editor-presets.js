@@ -1,9 +1,9 @@
 // Browser-only preferences for future races. Career snapshots, invitations
 // and the imported game are managed separately and never enter this library.
 import {fromPreset, original, validateRules} from './rules.js';
-import {exportPreset, presetName, valuesFor} from './editor-model.js';
+import {createEditorModel, exportPreset, presetName, valuesFor, toRules} from './editor-model.js';
 
-const appliedKey = 'family-applied-rules-v1';
+const appliedKey = 'family-applied-rules-v2';
 const presetsKey = 'family-gameplay-presets-v1';
 const maxPresets = 100;
 const folded = name => name.normalize('NFC').toUpperCase().toLowerCase();
@@ -13,10 +13,22 @@ function write(key,value) {
   catch { throw Error('Could not save to this browser. Check storage access and available space.'); }
 }
 
-export function readApplied() {
+export function readApplied(gameBytes) {
   try {
     const raw = localStorage.getItem(appliedKey);
-    return raw === null ? original() : validateRules(JSON.parse(raw));
+    if(raw!==null)return validateRules(JSON.parse(raw));
+    const previous=localStorage.getItem('family-applied-rules-v1');
+    if(previous===null)return original();
+    const rules=validateRules(JSON.parse(previous));
+    // Old Family night silently forced Rookie. Correct only that exact
+    // combination for future games. A new explicit choice always wins.
+    if(gameBytes && rules.settings){
+      const model=createEditorModel(gameBytes),family=model.presets['Family night'];
+      const old=valuesFor(model,rules);
+      if(old.difficulty===1 && Object.keys(family).every(k=>k==='difficulty'||old[k]===family[k]))
+        return toRules(model,family,rules);
+    }
+    return rules;
   } catch { return original(); }
 }
 

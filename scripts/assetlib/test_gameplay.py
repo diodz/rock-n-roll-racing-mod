@@ -132,7 +132,9 @@ class GameplayExplorer(unittest.TestCase):
         self.assertEqual(self.view['bounds']['prize.4'],[0,99000,1000])
         self.assertEqual(self.view['availability'][2],self.view['planets'][:2])
         self.assertEqual(self.view['presets']['Original'],self.original)
-        self.assertEqual(self.view['presets']['Family night']['prize.4'],4000)
+        self.assertEqual(self.view['presets']['Family night'],{
+            **self.original,'startingCash':50000,'prize.1':15000,'prize.2':10000,
+            'prize.3':7000,'prize.4':4000})
         body = dict(values=self.original,revision=self.revision)
         self.request('/gameplay/apply',body,403,**{'X-Asset-Token':'wrong'})
         self.request('/gameplay/apply',body,403,Origin='https://example.org')

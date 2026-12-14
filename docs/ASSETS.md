@@ -14,7 +14,7 @@ The explorer runs only on the host. If you started it from a shortcut, keep its 
 ## Tune a career
 
 1. Open **Gameplay editor** in the library or go to [the editor on the host](http://127.0.0.1:8095/editor). On a narrow screen, open the menu at the top left.
-2. Select **Family night** to preview a $50,000 start, Rookie computer opponents and race prizes of $15,000, $10,000, $7,000 and $4,000. Try changing a driver's bonuses or a dealer price. **Reset** restores the original values for the selected group. **Discard** returns the whole preview to the last applied settings.
+2. Select **Family night** to preview a $50,000 start and race prizes of $15,000, $10,000, $7,000 and $4,000. Family night, saved presets and imported files keep your current **Computer drivers** selection. Leave it at **Match game difficulty** to choose the bot level in the game. Try changing a driver's bonuses or a dealer price. **Reset** restores the original values for the selected group. **Discard** returns the whole preview to the last applied settings.
 3. **New preset** saves a named copy on this computer. **Export** downloads the preview as JSON with settings only. **Import** previews an exported file. Saving, deleting, importing or selecting a preset leaves the running game and applied settings alone.
 4. Choose **Apply changes → Play with mods** and start a new career. Starting cash applies only at the beginning of a career. The host runs the same settings for all local and online players. An already open game keeps its old settings. In a separate editor tab, reload before making further edits.
 5. To switch back, choose **Original → Apply changes** and reopen the game. Other asset edits stay in place. Keep a copy of each preset and its other asset edits to return to the same save.
@@ -24,7 +24,7 @@ The explorer runs only on the host. If you started it from a shortcut, keep its 
 | Economy | Starting cash and four place prizes in $1,000 steps. Each driver must be able to afford at least one of the Dirt Devil, Marauder and Air Blade on Chem VI. Fourth place pays the wallet without a fourth podium card. The browser also shows a payout notice. |
 | Vehicles | Dealer price, top speed, acceleration, tire grip, cornering and jump for each of the five cars. Performance values use game units. Speed including driver and engine bonuses caps at 48, the game's nitro limit. |
 | Upgrades | Prices for parts and extra equipment charges. Each upgrade level gives the displayed total bonus over the base car. Armor sets total health, including after repairs. A higher level must keep or increase each effect. |
-| Drivers | Independent speed, acceleration, cornering and jump bonuses for each of the 15 playable drivers. Changing a boss leaves the original hero's bonuses alone. |
+| Drivers | Independent [speed, acceleration, cornering and jump bonuses](GAMEPLAY.md#choose-a-hero) for each of the 15 playable drivers. Changing a boss leaves the original hero's bonuses alone. |
 | Difficulty | Match the menu choice or fix computer performance at Rookie, Veteran or Warrior. The game's menu still controls career progression. Four human drivers fill every seat. Each planet has separate solo and multiplayer qualifying targets in 100-point steps. |
 
 Named presets live in `.local/mods/presets.json`. Applied gameplay changes live in `.local/mods/overrides/gameplay/settings.json`. The editor creates both files as needed. Rebuild older game binaries once to add support. Editing settings after that requires no rebuild or new extraction.

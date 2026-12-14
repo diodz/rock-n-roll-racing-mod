@@ -21,7 +21,10 @@ const controls=new Map();
 const differences=(a,b)=>keys.filter(k=>a[k]!==b[k]);
 const dirty=()=>draft && differences(draft,applied).length>0;
 const presets=()=>Object.entries({...schema.presets,...schema.saved});
-const matched=values=>presets().find(([,v])=>!differences(values,v).length)?.[0];
+// Original is the full reset. Named presets, including older saved ones,
+// leave the current computer driver setting alone.
+const presetValues=(name,values,current)=>name==='Original'?values:{...values,difficulty:current.difficulty};
+const matched=values=>presets().find(([name,v])=>!differences(values,presetValues(name,v,values)).length)?.[0];
 const hint=s=>el('p',s,'hint');
 const title=s=>el('h2',s);
 const dollars=n=>n==null?'—':'$'+fmt(n);
@@ -169,7 +172,7 @@ function drivers(){
   right.append(reset('Driver bonuses',k=>k.startsWith(prefix)));
   for(const stat of ['topSpeed','acceleration','cornering','jump'])
     right.append(number(prefix+stat,labels[stat],{slider:true}));
-  right.append(hint('Added to the car when a player selects this driver. Top speed caps at 48.'));
+  right.append(hint('Bonuses add to the car and its upgrades. Top speed caps at 48. Cornering helps you hold a turn. Jump reduces bounce and speed loss on hard landings.'));
   split.append(left,right);section.append(split);
 }
 
@@ -233,7 +236,7 @@ function difficulty(){
   select.value=draft.difficulty;
   select.onchange=()=>{draft.difficulty=+select.value;refresh();};
   rivals.append(title('Computer drivers'),select);
-  section.append(rivals,hint('This changes rival performance. The difficulty selected in the game still controls career progression. Four human drivers leave no computer cars.'),
+  section.append(rivals,hint('By default, computer drivers follow the difficulty you choose in the game. Presets keep this selection. Original resets it. A manual override only affects rivals. Four human drivers leave no computer cars.'),
     reset('Qualifying points',k=>k.startsWith('points.')));
   const table=el('div',undefined,'targets');
   schema.planets.forEach((name,i)=>{
@@ -285,7 +288,7 @@ function listPresets(){
   $('presets').replaceChildren();
   for(const [name,values] of presets()){
     const row=el('div',undefined,'preset');
-    const b=button('',()=>loadPreset(values,name),'bookmark');
+    const b=button('',()=>loadPreset(presetValues(name,values,draft),name),'bookmark');
     b.dataset.preset=name;b.append(el('strong',name));b.title=name;row.append(b);
     if(Object.hasOwn(schema.saved,name)){
       const del=button('',()=>dialog('Delete preset?','Remove “'+name+'” from this laptop? Applied settings and game saves will stay in place.','Delete',async()=>{
@@ -329,7 +332,7 @@ async function init(){
       if(!preset||preset.version!==1||typeof preset.values!=='object'||!preset.values||
          Object.keys(preset.values).length!==keys.length)throw Error('Choose a gameplay preset exported by this editor.');
       const error=validation(preset.values);if(error)throw Error(error);
-      loadPreset(preset.values,file.name);
+      loadPreset({...preset.values,difficulty:draft.difficulty},file.name);
     }catch(e){notify(e.message,true);}
   };
   $('export').onclick=()=>{

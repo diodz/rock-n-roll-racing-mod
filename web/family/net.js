@@ -1,3 +1,5 @@
+import {RouteTrial,configurations,routeMode} from './routes.js';
+
 // The coordinator owns seats and signaling. Race packets travel exclusively
 // over authenticated WebRTC peer links, including when using TURN.
 const encode = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -77,7 +79,9 @@ export class FamilyNet {
     const publicKey = encode(await crypto.subtle.exportKey('raw', this.key.publicKey));
     const signature = encode(await crypto.subtle.sign({name:'ECDSA', hash:'SHA-256'},
       this.key.privateKey, new TextEncoder().encode(challenge)));
-    const identity = await json('login', {challenge, publicKey, signature, name:this.name, ...this.link});
+    const identity = await json('login', {challenge, publicKey, signature, name:this.name,
+      routes:this.relayOnly?'forced':'auto', ...this.link});
+    this.autoGame = identity.autoGame === true;
     if (this.link?.kind !== 'race') this.link = null;
     if (this.closed) return;
     if (identity.offline) {
@@ -215,7 +219,7 @@ export class FamilyNet {
     for (const id of this.failures.keys()) if (!ids.includes(id)) this.failures.delete(id);
     for (const [id, peer] of this.peers)
       if (!ids.includes(id) || old?.id !== room?.id || this.generation(id) !== peer.generation ||
-          (!peer.connected && old?.epoch !== room?.epoch))
+          (peer.mode==='legacy' && !peer.connected && old?.epoch !== room?.epoch))
         this.drop(id);
     if (room) this.preview = this.link = null;
     for (const id of ids) if (!this.peers.has(id)) this.add(id);
@@ -228,10 +232,7 @@ export class FamilyNet {
     const peer = this.peers.get(id);
     if (!peer) return;
     this.peers.delete(id);
-    clearTimeout(peer.timer);
-    clearTimeout(peer.stale);
-    clearTimeout(peer.stable);
-    peer.pc?.close();
+    peer.dispose();
     if (peer.connected) this.onEvent({type:'peer', id, connected:false});
   }
 
@@ -252,109 +253,179 @@ export class FamilyNet {
   }
 
   add(id) {
-    const peer = {id, connected:false, pending:[], generation:this.generation(id)};
-    this.peers.set(id, peer);
-    const active = () => this.peers.get(id) === peer;
-    const failed = error => {
-      if (!active()) return;
-      if (peer.retrying) return;
-      peer.retrying = true;
+    const mode=routeMode(this.room,this.device.id,id),offerer=this.device.id<id;
+    const paths=new Map();
+    const peer={id,mode,connected:false,generation:this.generation(id),paths,
+      comparison:{mode,reason:mode==='auto'?'testing':mode,direct:null,relay:null}};
+    this.peers.set(id,peer);
+    const active=()=>this.peers.get(id)===peer&&!peer.retrying;
+    const closePath=link=>{
+      if(!link)return;
+      paths.delete(link.path);
+      clearTimeout(link.stale);
+      link.pc?.close();
+    };
+    peer.dispose=()=>{
       clearTimeout(peer.timer);
       clearTimeout(peer.stable);
-      peer.pc?.close();
-      if (peer.connected) {
-        peer.connected = false;
-        this.onEvent({type:'peer', id, connected:false});
+      peer.trial?.close();
+      for(const link of paths.values())closePath(link);
+    };
+    const failed=peer.failed=error=>{
+      if(!active())return;
+      peer.retrying=true;
+      peer.dispose();
+      if(peer.connected){
+        peer.connected=false;
+        this.onEvent({type:'peer',id,connected:false});
       }
-      const count = (this.failures.get(id) || 0) + 1;
-      this.failures.set(id, count);
-      if (count > 4) return this.error(error);
-      peer.timer = setTimeout(() => {
-        if (!active() || !this.room) return;
-        this.request('relink', {room:this.room.id, epoch:this.room.epoch,
-          to:id, generation:peer.generation}).catch(e => { if (active()) this.error(e); });
-      }, 750 * 2 ** (count-1));
+      const count=(this.failures.get(id)||0)+1;
+      this.failures.set(id,count);
+      if(count>4)return this.error(error);
+      peer.timer=setTimeout(()=>{
+        if(this.peers.get(id)!==peer||!this.room)return;
+        this.request('relink',{room:this.room.id,epoch:this.room.epoch,to:id,generation:peer.generation})
+          .catch(e=>{if(this.peers.get(id)===peer)this.error(e);});
+      },750*2**(count-1));
     };
-    const tell = signal => {
-      if (!active() || peer.retrying) return;
-      this.request('signal', {room:this.room.id, epoch:this.room.epoch, to:id, generation:peer.generation, signal}).catch(failed);
+    const lose=(link,error)=>{
+      if(!active()||!paths.has(link.path))return;
+      if(peer.connected||!peer.trial)return failed(error);
+      closePath(link);
+      peer.trial.remove(link.path);
     };
-    const init = async () => {
-      const iceServers = await this.configuration();
-      if (!active()) return;
-      if (this.relayOnly && !iceServers.some(server => [server.urls].flat().some(url => /^turns?:/.test(url)))) {
-        peer.retrying = true;
+    const select=({path,comparison})=>{
+      if(!active()||peer.connected)return;
+      const winner=paths.get(path);
+      if(winner?.inputs?.readyState!=='open'||winner.control.readyState!=='open')
+        return failed(Error('Selected route closed during setup.'));
+      clearTimeout(peer.timer);
+      peer.trial?.close();
+      // Detach the losing path before closing it. Its late ICE replies and
+      // channel close notifications must never interrupt the chosen link.
+      for(const link of paths.values())if(link!==winner)closePath(link);
+      Object.assign(peer,{connected:true,path,comparison,pc:winner.pc,control:winner.control,inputs:winner.inputs});
+      peer.stable=setTimeout(()=>this.failures.delete(id),15_000);
+      this.onEvent({type:'peer',id,connected:true});
+    };
+    const prepare=async()=>{
+      const servers=await this.configuration();
+      if(!active())return;
+      const configs=configurations(servers,mode,this.relayOnly);
+      if(!configs.length){
+        peer.retrying=true;
         return this.error('Relay-only mode requires TURN credentials. Open the normal room link to try a direct connection.');
       }
-      const pc = peer.pc = new RTCPeerConnection({iceServers, iceTransportPolicy:this.relayOnly ? 'relay' : 'all'});
-      const wire = (channel, reliable) => {
-        channel.binaryType = 'arraybuffer';
-        channel.onmessage = event => {
-          if (!active() || !(event.data instanceof ArrayBuffer) ||
-              event.data.byteLength > (reliable ? 65536 : 16384)) return;
-          this.onData(id, new Uint8Array(event.data), reliable);
-        };
-        channel.onopen = () => {
-          if (active() && peer.control.readyState === 'open' && peer.inputs.readyState === 'open' && !peer.connected) {
-            peer.connected = true;
-            clearTimeout(peer.timer);
-            peer.stable = setTimeout(() => this.failures.delete(id), 15_000);
-            this.onEvent({type:'peer', id, connected:true});
+      for(const {path} of configs)paths.set(path,{path,pending:[]});
+      if(mode==='auto'){
+        peer.trial=new RouteTrial({paths:[...paths.keys()],offerer,selected:select,failed,
+          send:(path,reliable,data)=>{
+            const link=paths.get(path);
+            if(!active()||!link||peer.connected)return;
+            try{(reliable?link.control:link.inputs).send(data);}
+            catch(e){lose(link,e);}
+          }});
+        this.onEvent({type:'routes',id});
+      }
+      peer.timer=setTimeout(()=>failed(Error('Peer link timed out. Check relay availability.')),25_000);
+      for(const {path,...config} of configs){
+        const link=paths.get(path);
+        if(!link||!active())continue;
+        const live=()=>active()&&paths.get(path)===link;
+        // A seat change can advance the room epoch mid-offer. Retry a
+        // rejected message only for this same room, pair and generation.
+        const tell=async signal=>{
+          const body={room:this.room?.id,to:id,generation:peer.generation,
+            signal:mode==='legacy'?signal:{...signal,path}};
+          for(let attempt=0;live();attempt++){
+            const epoch=this.room.epoch;
+            try{return await this.request('signal',{...body,epoch});}
+            catch(e){
+              if(!live())return;
+              if(attempt>=3||this.room.id!==body.room||this.room.epoch===epoch)throw e;
+            }
           }
         };
-        channel.onclose = () => failed(Error('A peer link closed. Reconnect to continue.'));
-        return channel;
-      };
-      // Both ends use fixed IDs. Only the lower device fingerprint initiates.
-      peer.inputs = wire(pc.createDataChannel('inputs', {
-        negotiated:true, id:0, ordered:false, maxRetransmits:0
-      }), false);
-      peer.control = wire(pc.createDataChannel('control', {negotiated:true, id:1, ordered:true}), true);
-      pc.onicecandidate = e => { if (e.candidate) tell({type:'ice', candidate:e.candidate.toJSON()}); };
-      pc.onconnectionstatechange = () => {
-        clearTimeout(peer.stale);
-        if (pc.connectionState === 'disconnected')
-          peer.stale = setTimeout(() => failed(Error('Peer connection interrupted.')), 3500);
-        if (pc.connectionState === 'failed') failed(Error('Peer connection failed. Check relay availability.'));
-      };
-      peer.timer = setTimeout(() => failed(Error('Peer link timed out. Check relay availability.')), 25_000);
-      if (this.device.id < id) {
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        tell({type:'offer', sdp:offer.sdp});
+        const wire=(channel,reliable)=>{
+          channel.binaryType='arraybuffer';
+          channel.onmessage=event=>{
+            if(!live())return;
+            if(typeof event.data==='string'){
+              if(!peer.connected)peer.trial?.message(path,reliable,event.data);
+              return;
+            }
+            if(!peer.connected||peer.path!==path||!(event.data instanceof ArrayBuffer)||
+              event.data.byteLength>(reliable?65536:16384))return;
+            this.onData(id,new Uint8Array(event.data),reliable);
+          };
+          channel.onopen=()=>{
+            if(!live()||link.inputs.readyState!=='open'||link.control.readyState!=='open')return;
+            if(peer.trial)peer.trial.open(path);
+            else select({path,comparison:peer.comparison});
+          };
+          channel.onclose=()=>lose(link,Error('A peer link closed. Reconnect to continue.'));
+          return channel;
+        };
+        const init=async()=>{
+          const pc=link.pc=new RTCPeerConnection(config);
+          link.inputs=wire(pc.createDataChannel('inputs',{negotiated:true,id:0,ordered:false,maxRetransmits:0}),false);
+          link.control=wire(pc.createDataChannel('control',{negotiated:true,id:1,ordered:true}),true);
+          pc.onicecandidate=e=>{
+            if(e.candidate)tell({type:'ice',candidate:e.candidate.toJSON()}).catch(e=>lose(link,e));
+          };
+          pc.onconnectionstatechange=()=>{
+            if(!live())return;
+            clearTimeout(link.stale);
+            if(pc.connectionState==='disconnected')
+              link.stale=setTimeout(()=>lose(link,Error('Peer connection interrupted.')),3500);
+            if(pc.connectionState==='failed')lose(link,Error('Peer connection failed. Check relay availability.'));
+          };
+          if(offerer){
+            const offer=await pc.createOffer();
+            if(!live())return;
+            await pc.setLocalDescription(offer);
+            await tell({type:'offer',sdp:offer.sdp});
+          }
+        };
+        link.chain=init().catch(e=>lose(link,e));
+        link.signal=signal=>{
+          link.chain=link.chain.then(async()=>{
+            if(!live())return;
+            const {pc}=link;
+            if(signal.type==='ice'){
+              if(pc.remoteDescription)await pc.addIceCandidate(signal.candidate);
+              else link.pending.push(signal.candidate);
+              return;
+            }
+            await pc.setRemoteDescription({type:signal.type,sdp:signal.sdp});
+            for(const candidate of link.pending.splice(0))await pc.addIceCandidate(candidate);
+            if(signal.type==='offer'){
+              const answer=await pc.createAnswer();
+              if(!live())return;
+              await pc.setLocalDescription(answer);
+              await tell({type:'answer',sdp:answer.sdp});
+            }
+          }).catch(e=>lose(link,e));
+        };
       }
     };
-    peer.failed = failed;
-    peer.tell = tell;
-    peer.chain = init().catch(failed);
+    peer.prepared=prepare().catch(failed);
   }
 
-  signal({from, room, epoch, generation, signal}) {
-    const peer = this.peers.get(from);
-    if (!peer || peer.retrying || generation !== peer.generation ||
-        room !== this.room?.id || epoch !== this.room.epoch) return;
-    peer.chain = peer.chain.then(async () => {
-      if (this.peers.get(from) !== peer) return;
-      const {pc} = peer;
-      if (signal.type === 'ice') {
-        if (pc.remoteDescription) await pc.addIceCandidate(signal.candidate);
-        else peer.pending.push(signal.candidate);
-        return;
-      }
-      await pc.setRemoteDescription({type:signal.type, sdp:signal.sdp});
-      for (const candidate of peer.pending.splice(0)) await pc.addIceCandidate(candidate);
-      if (signal.type === 'offer') {
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        peer.tell({type:'answer', sdp:answer.sdp});
-      }
-    }).catch(peer.failed);
+  signal({from,room,epoch,generation,signal}) {
+    const peer=this.peers.get(from);
+    if(!peer||peer.retrying||generation!==peer.generation||
+       room!==this.room?.id||epoch!==this.room.epoch)return;
+    peer.prepared.then(()=>{
+      if(this.peers.get(from)!==peer||peer.retrying)return;
+      peer.paths.get(signal.path??'legacy')?.signal(signal);
+    });
   }
 
   async drain(peerId) {
     const peer = this.peers.get(peerId), channel = peer?.control;
     const start = performance.now();
-    while (channel?.readyState === 'open' && this.peers.get(peerId) === peer) {
+    while (peer?.connected && channel?.readyState === 'open' && this.peers.get(peerId) === peer) {
       if (channel.bufferedAmount < 256 * 1024) return;
       if (performance.now() - start > 15_000) throw Error('History transfer stalled.');
       await new Promise(resolve => setTimeout(resolve, 15));
@@ -367,7 +438,7 @@ export class FamilyNet {
       throw Error('Invalid family packet.');
     let sent = false;
     for (const [id, peer] of this.peers) {
-      if (peerId && id !== peerId) continue;
+      if (!peer.connected || (peerId && id !== peerId)) continue;
       const channel = reliable ? peer.control : peer.inputs;
       if (channel?.readyState !== 'open') continue;
       if (channel.bufferedAmount > (reliable ? 2**20 : 32768)) {
@@ -382,10 +453,13 @@ export class FamilyNet {
   }
 
   stats() {
-    return Promise.all([...this.peers.values()].map(async ({id, pc}) => {
-      const result = {id, route:'connecting', rttMs:null, protocol:null};
-      if (!pc) return result;
-      const report = await pc.getStats();
+    return Promise.all([...this.peers.values()].map(async peer => {
+      const {id,pc,path,comparison}=peer;
+      const result = {id, route:'connecting', rttMs:null, protocol:null, comparison};
+      if (!peer.connected || !pc) return result;
+      if(path!=='legacy')result.route=path;
+      let report;
+      try { report=await pc.getStats(); } catch { return result; }
       let selected;
       for (const stat of report.values()) {
         if (stat.type === 'transport' && stat.selectedCandidatePairId)
@@ -395,7 +469,8 @@ export class FamilyNet {
       }
       if (!selected) return result;
       const local = report.get(selected.localCandidateId), remote = report.get(selected.remoteCandidateId);
-      result.route = [local,remote].some(c => c?.candidateType === 'relay') ? 'relay' : 'direct';
+      if([local,remote].some(c => c?.candidateType === 'relay'))result.route='relay';
+      else if(path==='legacy' && local && remote)result.route='direct';
       result.protocol = local?.relayProtocol || local?.protocol || null;
       for (const key of ['bytesSent', 'bytesReceived', 'packetsSent', 'packetsReceived'])
         if (Number.isFinite(selected[key])) result[key] = selected[key];

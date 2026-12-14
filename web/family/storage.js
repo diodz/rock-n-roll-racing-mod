@@ -165,6 +165,18 @@ export async function importGame(file) {
   await persistentStorage();
   return bytes;
 }
+export async function downloadGame(){
+  const response=await fetch('/family/game',{cache:'no-store',credentials:'same-origin',
+    redirect:'error',signal:AbortSignal.timeout(20000)});
+  const length=response.headers.get('Content-Length');
+  if(response.status!==200 || response.headers.get('Content-Type')!=='application/octet-stream' ||
+     (length!==null && Number(length)!==ROM_SIZE)){
+    await response.body?.cancel();
+    throw Error('The family game is unavailable.');
+  }
+  // Use exactly the same checksum and storage path as a manual import.
+  return importGame(await response.blob());
+}
 export async function removeGame() {
   await clearCheckpoints().catch(()=>{});
   await transact('game','readwrite',tx=>tx.objectStore('game').delete('usa'));

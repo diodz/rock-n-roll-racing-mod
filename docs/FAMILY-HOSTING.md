@@ -20,10 +20,11 @@ The local approval list lives in `.local/family-state/devices.json`. The pending
 
 ## Edit a new online career
 
-On an approved device, import your game copy once and open **Rules** in the game menu before creating a room. On phones, leave fullscreen to see the toolbar. Choose **Presets → Family night** for $50,000 per driver, Rookie opponents and a payout for every place. Choose **Use these rules** to restart at the title screen, then start a new game. Guests review the host's rules before joining. Existing careers resume with their saved rules.
+On an approved device, wait for the game to load and open **Rules** in the game menu before creating a room. On phones, leave fullscreen to see the toolbar. Choose **Presets → Family night** for $50,000 per driver and a payout for every place. Choose **Use these rules** to restart at the title screen, then start a new game. Guests review the host's rules before joining. Existing careers resume with their saved rules.
 
 - **Race** controls game speed, circuit and laps. Enter `1=3, 8=4` for three laps on track 1 and four on track 8. Tracks range from 1 to 36 and laps from 1 to 9.
-- **Economy**, **Vehicles** and **Upgrades** control budgets, rewards, dealer prices, performance, parts and equipment. **Drivers** covers all 15 drivers. **Difficulty** sets computer rivals and qualifying points for each planet.
+- **Economy**, **Vehicles** and **Upgrades** control budgets, rewards, dealer prices, performance, parts and equipment. **Drivers** covers [all 15 drivers and their bonuses](GAMEPLAY.md#choose-a-hero).
+- **Difficulty → Computer drivers** defaults to **Match game difficulty**. Family night, saved presets and imports keep this choice. A manual override affects only opponents. The in-game difficulty still controls career progression. If the last applied settings exactly match the old Family night preset with Rookie opponents, new games now follow the in-game selection. Other custom settings are preserved.
 - **Presets** can save up to 100 named combinations on this browser. Export a JSON file to move one to another device. The laptop editor reads the gameplay fields. Only the online editor also restores speed, circuit and lap overrides. Importing a laptop preset keeps the current race options.
 - **Discard** restores the last applied values. **Presets → Original → Use these rules** resets all settings for new games. Saving or deleting a named preset leaves the running game untouched.
 
@@ -31,8 +32,8 @@ On an approved device, import your game copy once and open **Rules** in the game
 
 - Invite only people you trust. A single-use game link grants its bearer the specified seats for one room. An administrator's device link grants ongoing permission to host. Both expire unused after 15 minutes. A guest can preview the invitation before claiming it. Reissuing an overlapping invitation invalidates the previous link. Keep links out of issue reports, logs and screenshots.
 - Device identity uses a non-exportable P-256 key in IndexedDB and a one-use server challenge. The service stores approved fingerprints, browser names and roles. The hosted Worker requires an approval or invitation to open a lobby connection. The loopback test also allows pending local browsers to request approval. Verify a new fingerprint privately before approving it. A name is self-reported. Revoking a device removes its approval and closes its current access. A fresh invitation can allow it back.
-- The shell and shared scripts are public. Only signed-in approved browsers and active room members can fetch the family engine. The browser imports its own cartridge locally. Careers remain in browser storage and can be backed up manually. Peers exchange controller packets, race settings, checksums and bounded input history for synchronization. Treat participants as able to reconstruct a race from its inputs.
-- Signaling sees device IDs, names, rooms, seat assignments, settings and network candidates. The browser chooses a direct WebRTC route or an encrypted path through a TURN relay. A direct link may reveal network addresses to other participants. The relay and service operators can observe connection metadata. No camera, microphone, gameplay video or audio stream is used.
+- The shell and shared scripts are public. Only signed-in approved browsers and active room members can fetch the family engine and the optional private game file. A guest preview alone grants no access. The browser checks the game and saves it in IndexedDB. Revoking a device stops future access through the site. It cannot erase files a participant already received. Careers remain in browser storage and can be backed up manually. Peers exchange controller packets, race settings, checksums and bounded input history for synchronization. Treat participants as able to reconstruct a race from its inputs.
+- Signaling sees device IDs, names, rooms, seat assignments, settings and network candidates. By default the browsers test both direct WebRTC and encrypted TURN where available. Testing a direct link may reveal network addresses to other participants even if the relay wins. Relay probes use a small amount of TURN traffic even if direct wins. The relay and service operators can observe connection metadata. No camera, microphone, gameplay video or audio stream is used.
 - Keep the room visible and the device awake. A lost connection reserves the seats for 90 seconds. A reconnecting device signs again. The creator can replace a disconnected player. A departure or reassignment can require a new synchronized start. The creator leaving or exceeding the grace period ends the room. WebSocket sessions renew after eight hours. The Durable Object stays active while ordinary sockets are open. Room state and invitations are in memory, so a restart or deployment can end play. Only approved devices survive a service restart.
 
 ## Check the implementation locally
@@ -60,8 +61,16 @@ The isolated relay fixture requires `node-turn@0.0.6`. Keep this dependency in t
 npm install --prefix .cache/family-lab --no-save --no-package-lock --ignore-scripts node-turn@0.0.6
 $env:NODE_PATH += ";$(Get-Location)/.cache/family-lab/node_modules"
 node server/family/check-mesh.mjs --worker --relay
+node server/family/check-mesh.mjs --worker --legacy
+node server/family/check-mesh.mjs --worker --compare
+node server/family/check-mesh.mjs --worker --compare --relay
+node server/family/check-mesh.mjs --worker --compare --relay --blocked-direct
+node server/check-family.mjs --race --worker --compare --relay --edited
+node server/check-family.mjs --race --worker --compare --relay --auto-game --cold --backup
 node server/check-family.mjs --race --worker --relay --edited --backup
 ```
+
+The four-browser comparison uses controlled delays on the probe traffic to check that each pair agrees, closes the unused connection and retests a broken link independently. With `--compare` alone, one browser lacks TURN credentials. With `--blocked-direct`, one browser loses all direct probes. With `--legacy`, one browser omits the comparison capability at login.
 
 After staging, test the online editor with the local family engine and game copy. These commands use disposable profiles and a local Worker.
 
@@ -74,7 +83,7 @@ node server/check-family.mjs --worker --race --edited --backup
 
 These steps provision external services and can incur charges. Use an authorized account and a new, dedicated HTTPS subdomain in an active Cloudflare zone. The checked-in configuration has no public route, disables the workers.dev address and preview URLs, and uses the private bucket `rnr-family-private-build`. Choose another name in both the configuration and commands if that name already belongs to another project.
 
-1. Complete the local checks above. The release check compares staged files byte for byte with the source, verifies the family loader and the rollback interface, rejects an invalid game image, and checks for the embedded cartridge when the local image is present. Verify the intended Cloudflare account. Create a private bucket and upload only the two cartridge-free artifacts from the family build. Leave public bucket access, development URLs and bucket custom domains disabled. See [Wrangler R2 commands](https://developers.cloudflare.com/workers/wrangler/commands/r2/).
+1. Complete the local checks above. The release check compares staged files byte for byte with the source, verifies the family loader and the rollback interface, rejects an invalid game image, and checks for the embedded cartridge when the local image is present. Verify the intended Cloudflare account. Create a private bucket and upload the two cartridge-free artifacts from the family build. Leave public bucket access, development URLs and bucket custom domains disabled. See [Wrangler R2 commands](https://developers.cloudflare.com/workers/wrangler/commands/r2/).
 
    ```powershell
    npx wrangler@4 login
@@ -113,13 +122,23 @@ These steps provision external services and can incur charges. Use an authorized
 
 5. Check the public root and verify that anonymous requests for `/family/build/rnr.js` and `/family/build/rnr.wasm` return 403. Check that `/local/engine`, `/build/rnr.js` and `/.local/rom/` return 404. Open the private administrator link once on your own device. Confirm a second profile cannot reuse it. Approve a trusted sibling through a single-use device link and confirm that they can host with the first browser closed.
 
+### Optional automatic first load
+
+By default, each browser imports its own copy. For a private family installation, place a verified, headerless 1 MiB USA game file at `game/usa-v1.sfc` in the same private R2 bucket as the engine. Set `FAMILY_AUTO_GAME = "1"` under `[vars]` in the ignored `family-site.toml` and deploy that configuration. Keep the object separate from both engine files and the public shell. The browser needs no external file-sharing service. For a loopback test, use `.local/family/game/usa-v1.sfc` and the same environment variable.
+
+Verify the uploaded object against the original SHA-256. Anonymous requests for `/family/game` must return 403 and the raw storage path must return 404. The authenticated endpoint only accepts a same-site GET for the configured object. The browser verifies the checksum before saving. The `--auto-game` test above uses disposable R2 storage and checks that a guest must join first, each fresh browser downloads once, and reloads reuse the verified copy. Removing the setting and redeploying disables future downloads.
+
 ## Real network verification and recovery
+
+The normal address enables automatic selection. For each pair, the browsers open independent direct and TURN-only WebRTC connections in parallel when both are available. Each end times 12 round trips per path on the unordered controller channel, spaced 55 ms apart. A reply taking over 800 ms counts as lost. Once a path has usable results from both ends, the offerer waits up to 1.8 seconds for the other path. A peer with no TURN credentials can proceed directly. Older tabs use the original single WebRTC connection until refreshed.
+
+For each metric the worse of the two ends counts. The score averages the median and 90th percentile in milliseconds and adds 3 ms per percentage point of loss, plus 800 ms if fewer than half the probes returned. Direct wins close results within 6 ms or 4% of the better score, whichever is larger. If only one route succeeds, the pair uses it. The peers confirm the choice on the reliable channel and close the unused connection. A reconnect runs a new comparison for that pair. Healthy links keep their route throughout the race.
 
 To check the real relay with an isolated Worker, pipe a JSON object containing only `FAMILY_TURN_KEY_ID` and `FAMILY_TURN_API_TOKEN` from a trusted secret store to `node server/family/check-mesh.mjs --worker --cloudflare-turn`. Never paste keys into a command line. This test sends synthetic data through the paid service and checks six relay links, both data channels and reconnection. It uses disposable local profiles and no production invitations or game files.
 
 For a driving test, use the same private input with `node server/check-family.mjs --worker --race --cloudflare-turn`. This requires the local game copy and staged release. The test opens the creator page in relay-only mode, follows a new invitation in a second profile, checks the route in **Network**, and tests reconnect and career recovery.
 
-For normal play, use the main address and let WebRTC choose a route. For a relay-only comparison, open the creator page with `?relay=1` and send fresh race invitations. They inherit that setting. Check **Network** on each device during the race. Test on both home networks and a cellular connection, then change Wi-Fi networks mid-race. Compare the slowest player's input response, stalls, correction depth and audio across repeated races. Use the players’ actual networks to measure long-distance performance.
+Add `--compare` to either Cloudflare test to check automatic selection with real measurements. For a manual relay-only test, open the creator page with `?relay=1` and send fresh race invitations. They inherit that setting. A relay-only browser requires TURN on each of its links. Check **Network** on each device during the race. Test on both home networks and a cellular connection, then change Wi-Fi networks mid-race. Compare the slowest player's input response, stalls, correction depth and audio across repeated races. Use the players’ actual networks to measure long-distance performance.
 
 For an upgrade, save the current Worker version ID and matching private artifacts before replacing either R2 object. Schedule an interruption, stage and verify the new shell, then update the matched artifacts and deploy. For a bad release, use [Wrangler deployment and rollback commands](https://developers.cloudflare.com/workers/wrangler/commands/workers/) to restore the previous compatible Worker and shell, then re-upload both matching private files. Worker rollback leaves R2 objects and stored device approvals unchanged.
 

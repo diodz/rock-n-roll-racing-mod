@@ -47,7 +47,8 @@ test('rules reproduce both editor presets byte for byte and expose the exact pri
   const summary=describe(fromPreset(preset(fixture.presets['Family night'])));
   assert.ok(summary.includes('$50,000 starting cash'));
   assert.ok(summary.includes('Prizes $15,000 / $10,000 / $7,000 / $4,000'));
-  assert.ok(summary.includes('Opponents · Rookie'));
+  assert.ok(summary.includes('Opponents · Match game difficulty'));
+  assert.equal(fixture.encoded['Family night'][127],0);
 });
 
 test('all 152 field limits, unit restrictions, missing keys and cross-field rules match the editor',canUseEditor,()=>{

@@ -1,6 +1,6 @@
 # Rock n' Roll Racing Mod
 
-**Family play with rollback** is available in [Play family.cmd](Play%20family.cmd). Each browser runs the game with its own local import. Choose two to four drivers, mix local and remote seats, and keep personal careers on the creator's device. [Setup, controls and online testing](docs/FAMILY-PLAY.md) · [Private hosting](docs/FAMILY-HOSTING.md)
+**Family play with rollback** is available in [Play family.cmd](Play%20family.cmd). Each browser runs the game locally. The private family site can automatically load a verified copy on first use. Choose two to four drivers, mix local and remote seats, and keep personal careers on the creator's device. [Setup, controls and online testing](docs/FAMILY-PLAY.md) · [Private hosting](docs/FAMILY-HOSTING.md)
 
 Play and modify the **USA SNES** game in Chrome or on Windows. Chrome supports up to **four drivers** on one laptop, online or a mix of both. The Windows launcher supports up to two. Both use the same C/C++ core and run without a separate emulator.
 

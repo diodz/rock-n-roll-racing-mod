@@ -3,7 +3,7 @@ export const shell = [
   'family/index.html', 'family/style.css', 'family/app.js', 'family/storage.js',
   'family/editor.js', 'family/editor.css', 'family/editor-model.js', 'family/editor-art.js', 'family/editor-presets.js',
   'family/rules.js', 'family/worker.js', 'family/session.js', 'family/timeline.js',
-  'family/benchmark.js', 'family/game.js', 'family/net.js', 'family/diagnostics.js', 'family/checkpoint.js',
+  'family/benchmark.js', 'family/game.js', 'family/net.js', 'family/routes.js', 'family/diagnostics.js', 'family/checkpoint.js',
   'audio.js', 'engine.js', 'input.js', 'display.js', 'career.js', 'count-menu.js',
   'new-game.js', 'pit.js', 'race-views.js', 'race-hud.js', 'showroom.js',
   'graphics-pack.js', 'hd-hud.js', 'hd-labels.js', 'remaster.js', 'decal-art.js',
@@ -13,11 +13,13 @@ export const shell = [
   'build/THIRD-PARTY-NOTICES.txt', 'build/SDL-LICENSE.txt', 'build/SNES9X-LICENSE.txt'
 ];
 export const builds = ['rnr.js', 'rnr.wasm'];
+export const gameKey = 'game/usa-v1.sfc';
+export const gameSize = 1048576;
 export function sourceFile(file) {
   return file.startsWith('build/') ? 'game/' + file.slice(6) : 'web/' + file;
 }
 const types = {js: 'text/javascript', wasm: 'application/wasm', html: 'text/html', css: 'text/css',
-  png: 'image/png', woff2: 'font/woff2', txt: 'text/plain'};
+  png: 'image/png', woff2: 'font/woff2', txt: 'text/plain', sfc: 'application/octet-stream'};
 export const headers = {
   'Cache-Control': 'private, no-store',
   'X-Content-Type-Options': 'nosniff',
@@ -33,11 +35,22 @@ export const headers = {
 };
 export function asset(path) {
   if (path === '/') path = '/family/index.html';
+  if (path === '/family/game') return {private:true, game:true, file:gameKey};
   if (path.startsWith('/family/build/')) {
     const file = path.slice('/family/build/'.length);
     if (builds.includes(file)) return {private: true, file};
   }
   if (shell.includes(path.slice(1))) return {private: false, file: path.slice(1)};
+}
+// Only the fixed private object is reachable, and only after the same
+// live session check used for the engine. Never serve arbitrary R2 keys.
+export function gameRequestError(request,env) {
+  if (env.FAMILY_AUTO_GAME !== '1') return 404;
+  if (request.method !== 'GET') return 405;
+  const url = new URL(request.url);
+  if (url.search) return 400;
+  const site = request.headers.get('Sec-Fetch-Site'), origin = request.headers.get('Origin');
+  if ((site && site !== 'same-origin') || (origin && origin !== url.origin)) return 403;
 }
 export function fileHeaders(file, origin) {
   // Older WebKit versions need the websocket origin named explicitly.

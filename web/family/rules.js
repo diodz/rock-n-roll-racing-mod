@@ -55,7 +55,7 @@ export function describe(rules){
   const lines=[edited?'Edited rules':'Original rules',speed+'% speed',circuit?'Circuit '+circuit:'Original order'];
   if(s) lines.push('$'+(s[0]*1000).toLocaleString('en-US')+' starting cash',
     'Prizes '+s.slice(1,5).map(n=>'$'+(n*1000).toLocaleString('en-US')).join(' / '),
-    'Opponents · '+['Standard','Rookie','Veteran','Warrior'][s[127]]);
+    'Opponents · '+['Match game difficulty','Rookie','Veteran','Warrior'][s[127]]);
   for(const [track,n] of laps) lines.push('Track '+track+' · '+n+' laps');
   return lines;
 }

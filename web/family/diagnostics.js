@@ -18,12 +18,33 @@ const path=route=>['relay','direct','connecting'].includes(route)?route:'unknown
 const transport=protocol=>['udp','tcp','tls'].includes(protocol)?protocol:null;
 const describe={
   input:'Last 120 sampled presses per category to first drawn frame. Menus wait for all seats. Excludes Bluetooth and display scanout. A dash means no samples.',
+  comparison:'Setup compares median round-trip times, slower replies and packet loss for each pair, using the worse result from either end.',
   link:'RTT is the browser’s recent round-trip estimate. Jitter is the 95th percentile of absolute changes between readings.',
   gaps:'Input gaps count datagrams missing nine sends later. Repeated history and reliable repair can recover these inputs.',
 };
 
 // Explicit allowlist both for broadcasting small per-device aggregates and
 // for exports. Never serialize WebRTC objects, room secrets or device IDs.
+function probe(v) {
+  if(!v || typeof v!=='object')return null;
+  return {medianMs:finite(v.medianMs,60000),p90Ms:finite(v.p90Ms,60000),
+    lossPercent:finite(v.lossPercent,100),samples:Number.isInteger(v.samples)?finite(v.samples,1000):null};
+}
+function comparison(v) {
+  if(!v || !['auto','forced','legacy'].includes(v.mode) ||
+    !['testing','faster','close','only','forced','legacy'].includes(v.reason))return null;
+  return {mode:v.mode,reason:v.reason,direct:probe(v.direct),relay:probe(v.relay)};
+}
+function setupLine({comparison:c,route}) {
+  if(c.mode==='forced')return 'Relay-only mode';
+  if(c.mode==='legacy')return 'Browser chose the route. A player is using an older version.';
+  if(c.reason==='testing')return 'Checking available connections…';
+  if(c.reason==='only')return route==='relay'?'Only the relay was usable during setup.':'Only the direct route was usable during setup.';
+  const reading=v=>show(v?.medianMs,' ms')+(v?.lossPercent>0?' ('+v.lossPercent+'% loss)':'');
+  return 'Setup median · Direct '+reading(c.direct)+' · Relay '+reading(c.relay)+
+    (c.reason==='close'?' · Similar results, direct preferred':'');
+}
+
 function numeric(v) {
   return {
     simFps:finite(v?.simFps,1000), displayFps:finite(v?.displayFps,1000),
@@ -69,8 +90,9 @@ class Link {
       this.next++;
     }
   }
-  update({route,protocol,rttMs,bytesSent,bytesReceived}) {
+  update({route,protocol,rttMs,bytesSent,bytesReceived,comparison:setup}) {
     this.route=path(route);
+    this.comparison=comparison(setup);
     this.protocol=transport(protocol);
     this.sent=finite(bytesSent,Number.MAX_SAFE_INTEGER);
     this.receivedBytes=finite(bytesReceived,Number.MAX_SAFE_INTEGER);
@@ -82,7 +104,7 @@ class Link {
   }
   report() {
     const total=this.missing+this.delivered;
-    return {route:path(this.route),protocol:transport(this.protocol),
+    return {route:path(this.route),protocol:transport(this.protocol),comparison:this.comparison??null,
       rttMs:this.current??null,medianMs:percentile(this.rtts,.5),p95Ms:percentile(this.rtts),
       jitterMs:percentile(this.changes),missing:this.missing,
       gapPercent:total?finite(100*this.missing/total):null,duplicatesOrLate:this.duplicates,
@@ -144,12 +166,22 @@ export class Diagnostics {
       menuP95Ms:percentile(this.menu),menuPresses:this.menu.length,
       p95Ms:percentile(this.latency),presses:this.latency.length,pressCount:this.changes});
     if(this.net.room && stats)this.send(this.data);
-    const channels=this.channels;
+    return this.refreshLinks();
+  }
+  async refreshLinks(){
+    // The lobby has no simulation frames. Refresh routes there independently
+    // and discard results from a previous room, reset or overlapping read.
+    const request=this.linkRequest=Symbol(),channels=this.channels,room=this.net.room,epoch=room?.epoch;
+    let links;
     try {
-      const links=await this.net.stats();
-      if(channels!==this.channels)return;
-      for(const link of links)this.link(link.id).update(link);
+      links=await this.net.stats();
     } catch { /* A peer may close while the browser is reading its stats. */ }
+    if(request!==this.linkRequest || channels!==this.channels || room!==this.net.room || epoch!==room?.epoch)return;
+    if(links){
+      const active=new Set(links.map(link=>link.id));
+      for(const id of channels.keys())if(!active.has(id))channels.delete(id);
+      for(const link of links)this.link(link.id).update(link);
+    }
     this.render();
   }
   report() {
@@ -183,6 +215,7 @@ export class Diagnostics {
         ' · Prediction '+show(this.data.depth,' ticks'));
     for(const {local,players,metrics:m,link:l} of devices){
       line('strong',players+(local?' · This device':' · '+(l?.route||'connecting')));
+      if(l?.comparison)line('small',setupLine(l));
       if(m){
         line('span','Driving '+show(m.raceP95Ms,' ms')+' ('+show(m.racePresses)+') · Menus '+show(m.menuP95Ms,' ms')+' ('+show(m.menuPresses)+')');
         line('span','Input p95 '+show(m.p95Ms,' ms')+' · Draw '+show(m.displayFps,' fps')+' · Simulation '+show(m.simFps,' Hz'));
@@ -190,6 +223,8 @@ export class Diagnostics {
       }
       if(l)line('small','RTT '+show(l.rttMs,' ms')+' · Jitter '+show(l.jitterMs,' ms')+' · Input gaps '+show(l.gapPercent,'%'));
     }
+    if(devices.some(d=>d.link?.comparison?.mode==='auto' && d.link.comparison.direct && d.link.comparison.relay))
+      line('small',describe.comparison);
     line('small',describe.input);
     line('small',describe.link+' '+describe.gaps);
     element.replaceChildren(...nodes);

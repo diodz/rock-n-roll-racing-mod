@@ -1,7 +1,7 @@
 import {FamilyNet} from './net.js';
 import {Session,manifest,verify} from './session.js';
 import {Diagnostics} from './diagnostics.js';
-import {readGame,importGame,removeGame,persistentStorage,careers,saveCareer,readCareer,
+import {readGame,importGame,downloadGame,removeGame,persistentStorage,careers,saveCareer,readCareer,
         deleteCareer,exportCareer,importCareer} from './storage.js';
 import {fromPreset,validateRules,describe,details} from './rules.js';
 import {readApplied,setApplied} from './editor-presets.js';
@@ -66,7 +66,7 @@ function seats(mask){return [0,1,2,3].filter(i=>mask&(1<<i));}
 const seatList=mask=>seats(mask).map(i=>'P'+(i+1)).join(' + ')||'Spectator';
 const query=new URLSearchParams(location.search);
 let worker,loaded=false,local=false,gameBytes,pending,initial=true,creator,loading=false,leaving=false;
-let hostRules=readApplied(),rules=hostRules,prefs=preferences(JSON.parse(localStorage.getItem('family-graphics')||'null')||
+let hostRules,rules,prefs=preferences(JSON.parse(localStorage.getItem('family-graphics')||'null')||
   {mode:'remastered',wide:true,performance:'auto'});
 const hd=()=>prefs.mode==='remastered';
 const post=(type,fields={})=>worker?.postMessage({type,...fields});
@@ -242,25 +242,57 @@ function controls(){
 function welcome(title,message,action){
   show('welcome',true);show('lobby',false);
   $('title').textContent=title;$('message').textContent=message||'';
-  for(const key of ['join','select','retry','progress'])show(key,key===action);
+  for(const key of ['join','select','downloadGame','retry','progress'])show(key,key===action);
   show('leaveSetup',action==='retry' && !!net.room);
   show('preview',!!net.preview);
   if(net.preview)summary($('preview'),net.preview.rules.rules);
   status(title);controls();
 }
+let fetchingGame=false;
+function showSource(failed){
+  welcome(failed?'Couldn’t load the game':'Game removed from this browser',
+    failed?'Try again or choose a USA SNES game file on this device.':'Load the family game again or choose a file on this device.',
+    'downloadGame');
+  $('downloadGame').textContent=failed?'Try again':'Load game';
+  show('select',true);show('leaveSetup',!!net.room);
+}
 async function enter(){
-  if(initial||loading)return;
+  if(initial||loading||fetchingGame)return;
   controls();
   if(!net.device?.approved && !net.room && !net.preview){
     welcome('Invitation required','Open a private race invitation, or ask a family host to approve this device.');return;
   }
   if(net.preview)rules=await verify(net.preview.rules);
   if(net.room)rules=await verify(net.room.rules);
-  gameBytes??=await readGame();
+  // A race invitation unlocks a preview only. Claim the seats before
+  // requesting any private data, even if this browser has hosted before.
+  if(net.preview && net.autoGame){
+    welcome('Join '+net.preview.leader+'’s race',seatList(net.preview.mask)+' · '+net.preview.seats+' drivers. The game loads on this device after you join.','join');
+    return;
+  }
+  const room=net.room?.id;
+  try{gameBytes??=await readGame();}
+  catch(e){if(!net.autoGame)throw e;}
+  if(room!==net.room?.id || fetchingGame || loading)return;
+  if(!gameBytes && net.autoGame){
+    if(localStorage.getItem('family-game-removed'))return showSource(false);
+    welcome('Loading the family game','Downloading and checking the game file. This browser will remember it.','progress');
+    $('progress').removeAttribute('value');
+    try{
+      fetchingGame=true;
+      gameBytes=await downloadGame();
+    }catch{
+      if(room===net.room?.id)showSource(true);
+      return;
+    }finally{fetchingGame=false;}
+    if(room!==net.room?.id || loading)return;
+  }
   if(!gameBytes){
     welcome('Set up this device','Choose your USA SNES game file. It stays in this browser and loads automatically next time.','select');
     return;
   }
+  hostRules??=readApplied(gameBytes);
+  rules??=hostRules;
   if(net.preview){
     welcome('Join '+net.preview.leader+'’s race',seatList(net.preview.mask)+' · '+net.preview.seats+' drivers. Check the rules before joining.','join');
     return;
@@ -340,9 +372,14 @@ async function onWorker(d){
   }
 }
 $('select').onclick=()=>$('gameFile').click();
+$('downloadGame').onclick=safe(async()=>{
+  localStorage.removeItem('family-game-removed');
+  await enter();
+});
 $('gameFile').onchange=safe(async()=>{
   const file=$('gameFile').files[0];if(!file)return;
   $('gameFile').value='';gameBytes=await importGame(file);
+  localStorage.removeItem('family-game-removed');
   if(panel.open)panel.close();await enter();
 });
 $('join').onclick=safe(async()=>{
@@ -393,7 +430,10 @@ async function onEvent(e){
     if(!net.room && !loaded && !loading && e.device.approved)await enter();
     return;
   }
-  if(e.type==='peer'){session.peer(e.id,e.connected);roomView();return;}
+  if(e.type==='routes'){roomView();void diagnostics.refreshLinks();return;}
+  if(e.type==='peer'){
+    session.peer(e.id,e.connected);roomView();void diagnostics.refreshLinks();return;
+  }
   if(e.type!=='room')return;
   if(!e.room){
     if(activeRoom){
@@ -417,7 +457,7 @@ async function onEvent(e){
   if(!session.leader && activeRoom!==e.room.id)creator=null;
   activeRoom=e.room.id;
   if(loaded && !session.compatible()){failure('Different build or rules. Reopen your invitation.');return;}
-  session.update();roomView();
+  session.update();roomView();void diagnostics.refreshLinks();
 }
 function roomView(message){
   const r=net.room,me=session.me;
@@ -449,8 +489,10 @@ function roomView(message){
     const p=r.peers.find(x=>x.mask&bit);
     const row=make('div',null,'seat');
     row.append(make('b','P'+(i+1)));
+    const link=p && net.peers.get(p.id);
+    const comparing=link?.mode==='auto' && !link.connected && link.paths.size===2;
     const state=!p?'Waiting for an invite':mine?'This screen':!p.online?'Reconnecting':
-      session.ready.has(p.id)?'Ready':net.connected(p.id)?'Testing':'Connecting';
+      comparing?'Comparing routes…':session.ready.has(p.id)?'Ready':net.connected(p.id)?'Testing':'Connecting';
     row.append(make('span',p && !mine?p.name+' · '+state:state));
     if(!p || !p.online) open|=bit;
     if(session.leader && !busy && (!r.started||!p?.online)){
@@ -510,7 +552,7 @@ $('exit').onclick=safe(async()=>{
 });
 $('network').onclick=()=>{
   dialog('Race network');body.append(stats,button('Download report',()=>diagnostics.export()));
-  diagnostics.render();
+  diagnostics.render();void diagnostics.refreshLinks();
 };
 $('devices').onclick=()=>{
   dialog('Host devices');
@@ -545,7 +587,8 @@ $('options').onclick=()=>{
     body.append(label('Device name',name));
     if(gameBytes)body.append(button('Remove local game copy',async()=>{
       if(!confirm('Remove this browser’s game copy? Career files will be kept.'))return;
-      await removeGame();localStorage.removeItem('family-tested');location.reload();
+      await removeGame();localStorage.removeItem('family-tested');
+      localStorage.setItem('family-game-removed','1');location.reload();
     },'danger'));
     body.append(button('Check local storage',async()=>info(await persistentStorage()?'Persistent storage is enabled.':'This browser may clear local data. Back up your careers.')));
   }

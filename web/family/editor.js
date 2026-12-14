@@ -2,7 +2,7 @@
 // invitation. All preview pixels are decoded from this browser's own copy.
 import {models,heroes,money} from '../career.js';
 import {original,validateRules} from './rules.js';
-import {createEditorModel,toRules,valuesFor} from './editor-model.js';
+import {createEditorModel,presetRules,toRules,valuesFor} from './editor-model.js';
 import {listPresets,savePreset,deletePreset,parsePreset,serializePreset} from './editor-presets.js';
 import {editorArt} from './editor-art.js';
 
@@ -138,9 +138,10 @@ export function openEditor({panel,body,gameBytes,rules,apply}){
   const use=button('Use these rules',()=>apply(current()),'primary');
   function refresh(){
     const problem=validate(),count=changes();
-    const builtin=Object.entries(model.presets).find(([,preset])=>keys.every(k=>values[k]===preset[k]))?.[0];
+    const builtin=Object.entries(model.presets).find(([name,preset])=>
+      keys.every(k=>values[k]===preset[k] || (name!=='Original' && k==='difficulty')))?.[0];
     const next=problem?null:current();
-    const matched=saved.find(p=>same(p.rules,next));
+    const matched=next && saved.find(p=>same(presetRules(model,p.rules,values.difficulty),next));
     badge.textContent=matched?.name||(builtin && speed===100 && !circuit && !lapText.trim()?builtin:'Custom');
     badge.title=badge.textContent;
     status.textContent=problem||(count?count+' pending change'+(count===1?'':'s'):'No pending changes');
@@ -261,7 +262,7 @@ export function openEditor({panel,body,gameBytes,rules,apply}){
       block('ed-profile-name',title(heroes[driver]),hint(role)));
     const right=block('ed-stack',heading('Driver bonuses',k=>k.startsWith(key)),
       ...['topSpeed','acceleration','cornering','jump'].map(s=>field(key+s,labels[s],{slider:true})),
-      hint('These bonuses are added to the chosen car. Top speed caps at 48.'));
+      hint('Bonuses add to the car and its upgrades. Top speed caps at 48. Cornering helps you hold a turn. Jump reduces bounce and speed loss on hard landings.'));
     content.append(block('ed-split',left,right));
   }
   function upgrades(){
@@ -303,7 +304,7 @@ export function openEditor({panel,body,gameBytes,rules,apply}){
       field('points.solo.'+i,name+' solo points',{short:'Solo'}),
       field('points.multi.'+i,name+' multiplayer points',{short:'2–4 players'}))));
     content.append(labeled('Computer drivers',opponents),
-      hint('This sets rival performance. Career progression still follows the difficulty selected in game.'),
+      hint('By default, opponents follow the difficulty you choose in the game. A manual override changes only the opponents.'),
       heading('Qualifying points',k=>k.startsWith('points.')),table,
       hint('Use steps of 100 points. A win earns 400. With three or four players, one qualifying driver advances the group.'));
   }
@@ -317,7 +318,7 @@ export function openEditor({panel,body,gameBytes,rules,apply}){
         const raw=await selected.text();
         if(!live||!file.isConnected)return;
         const parsed=parsePreset(raw,draftRace());
-        replace(toRules(model,valuesFor(model,parsed),parsed));
+        replace(presetRules(model,parsed,values.difficulty));
       }catch(e){warn(e);}
       finally{file.value='';}
     };
@@ -340,11 +341,12 @@ export function openEditor({panel,body,gameBytes,rules,apply}){
     tools.append(add,button('Import',()=>file.click()),download,file);
     try{saved=listPresets();}catch(e){warn(e);}
     const originalRules=original();
-    const family=toRules(model,model.presets['Family night']);
+    const family=toRules(model,{...model.presets['Family night'],difficulty:values.difficulty});
     function entry(name,settings,description,builtin){
+      const effective=builtin?settings:presetRules(model,settings,values.difficulty);
       const pick=button(name,()=>{
-        if(name==='Family night')replace({...draftRace(),settings:settings.settings});
-        else replace(settings);
+        if(name==='Family night')replace({...draftRace(),settings:effective.settings});
+        else replace(effective);
       },'ed-load');
       const row=block('ed-entry',pick,hint(description));
       if(!builtin){
@@ -355,17 +357,18 @@ export function openEditor({panel,body,gameBytes,rules,apply}){
         },'ed-trash');
         del.setAttribute('aria-label','Delete '+name);del.append(icon('trash'));row.append(del);
       }
-      updates.push(next=>pick.setAttribute('aria-pressed',String(same(next,settings))));
+      updates.push(next=>pick.setAttribute('aria-pressed',String(name==='Family night'
+        ? same(next?.settings,effective.settings) : same(next,effective))));
       list.append(row);
     }
     entry('Original',originalRules,'Reset all gameplay and race settings.',true);
-    entry('Family night',family,'$50,000 to start, Rookie rivals and a prize for every finisher.',true);
+    entry('Family night',family,'$50,000 to start and a prize for every finisher.',true);
     for(const {name,rules:r} of saved){
       const s=valuesFor(model,r);
-      entry(name,r,cash(s.startingCash)+' to start · '+r.speed+'% speed · '+(s.difficulty?rivals[s.difficulty]:'Game difficulty'));
+      entry(name,r,cash(s.startingCash)+' to start · '+r.speed+'% speed');
     }
     content.append(block('ed-row',title('Presets'),tools),form,list,
-      hint('Presets stay in this browser. Export a JSON file to share them. Choose “Use these rules” to apply a preview.'));
+      hint('Family night and saved presets keep your Computer drivers setting. Original resets everything. Choose “Use these rules” to apply a preview.'));
   }
   const sections={Race:race,Economy:economy,Vehicles:vehicles,Drivers:drivers,Upgrades:upgrades,Difficulty:difficulty,Presets:presets};
   function render(scroll=false){

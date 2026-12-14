@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {createEditorModel, exportPreset, presetName, toRules, valuesFor} from '../web/family/editor-model.js';
+import {createEditorModel, exportPreset, presetName, presetRules, toRules, valuesFor} from '../web/family/editor-model.js';
 import {readApplied, setApplied, listPresets, savePreset, deletePreset,
   parsePreset, serializePreset} from '../web/family/editor-presets.js';
 import {fromPreset, original, rulePack} from '../web/family/rules.js';
@@ -114,6 +114,44 @@ function storage(t) {
   });
   return {data,store};
 }
+
+test('named presets keep the selected opponent setting without modifying the saved rules',synthetic,()=>{
+  const model=createEditorModel(fixture.bytes);
+  const family=model.presets['Family night'];
+  assert.equal(family.difficulty,0);
+  for(const difficulty of [0,1,2,3]){
+    for(const stored of [0,1,2,3]){
+      const target={...original(),speed:75,circuit:3,laps:[[1,2]]};
+      const saved=toRules(model,{...family,difficulty:stored},target);
+      const selected=presetRules(model,saved,difficulty);
+      assert.deepEqual(selected,toRules(model,{...family,difficulty},target));
+      assert.equal(valuesFor(model,saved).difficulty,stored);
+      assert.equal(rulePack(selected).slice(-152)[127],difficulty);
+    }
+  }
+  const onlyBots=toRules(model,{...model.original,difficulty:2});
+  assert.deepEqual(presetRules(model,onlyBots,0),original());
+  assert.deepEqual(presetRules(model,original(),2),onlyBots);
+});
+
+test('previous Family night host defaults follow the game, custom rules and subsequent manual choices survive',synthetic,t=>{
+  const {data}=storage(t);
+  const model=createEditorModel(fixture.bytes);
+  const options={...original(),speed:110,circuit:3,laps:[[4,2]]};
+  const family=model.presets['Family night'];
+  const legacy=toRules(model,{...family,difficulty:1},options);
+  const key='family-applied-rules-v1';
+  for(const change of [{startingCash:60000},{difficulty:2},{'driver.0.topSpeed':2}]){
+    const custom=toRules(model,{...family,difficulty:1,...change},options);
+    data.set(key,JSON.stringify(custom));
+    assert.deepEqual(readApplied(fixture.bytes),custom);
+  }
+  data.set(key,JSON.stringify(legacy));
+  assert.deepEqual(readApplied(fixture.bytes),toRules(model,family,options));
+  assert.equal(data.get(key),JSON.stringify(legacy));
+  setApplied(legacy);
+  assert.deepEqual(readApplied(fixture.bytes),legacy);
+});
 
 test('applied rules stay separate from named presets and stale deletes preserve newer edits',t=>{
   const {data} = storage(t);

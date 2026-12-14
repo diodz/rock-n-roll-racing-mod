@@ -3,6 +3,7 @@
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 import {familyEmulator} from './family-emulator.mjs';
+import {gameKey,gameSize} from '../family/assets.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const {site,token,emulator}=await familyEmulator();
 let browser;
@@ -40,8 +41,33 @@ try {
   assert.equal(result,'function');
   await sibling.reload();
   await sibling.locator('#select').waitFor();
+  const disabled=await sibling.evaluate(async()=> (await fetch('/family/game')).status);
+  assert.equal(disabled,404);
+  assert.deepEqual(errors.splice(0),['404 /family/game']);
+
+  // Even a full-sized corrupt file must not enter IndexedDB. Retry in the
+  // same live session, without having to re-use a one-time invitation.
+  const auto=await familyEmulator(undefined,{FAMILY_AUTO_GAME:'1'},{game:new Uint8Array(gameSize)});
+  try{
+    const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
+    page.setDefaultTimeout(10000);
+    page.on('pageerror',e=>errors.push(e.message));
+    const results=[];
+    page.on('response',r=>{if(r.url()===auto.site+'/family/game')results.push(r.status());});
+    await page.goto(auto.site+'/#admin='+auto.token);
+    const retry=page.getByRole('button',{name:'Try again'});
+    await retry.waitFor();
+    assert.equal(await page.locator('#select').isVisible(),true);
+    assert.ok(await page.evaluate(async()=> (await (await import('/family/storage.js')).readGame())===null));
+    const bucket=await auto.emulator.getR2Bucket('FAMILY_BUILD');
+    await bucket.delete(gameKey);
+    await Promise.all([page.waitForResponse(auto.site+'/family/game'),retry.click()]);
+    await retry.waitFor();
+    assert.deepEqual(results,[200,404]);
+    await page.close();
+  }finally{await auto.emulator.dispose();}
   assert.deepEqual(errors,[]);
-  console.log('PASS staged public allowlist, visitor, admin, device approval, reload and private engine startup');
+  console.log('PASS staged public allowlist, device approval, reload, private engine, corrupt or missing game recovery');
 } finally {
   await browser?.close();
   await emulator.dispose();

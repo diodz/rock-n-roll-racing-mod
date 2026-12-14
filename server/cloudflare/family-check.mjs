@@ -14,7 +14,8 @@ const worker = new Miniflare(convertV4MiniflareOptions({
     .map(path => ({type:'ESModule',path:fileURLToPath(new URL(path,import.meta.url))})),
   compatibilityDate:'2026-10-01',
   durableObjects:{FAMILY:{className:'Family',useSQLite:true}},
-  bindings:{FAMILY_ADMIN_HASH:await digest(bootstrap), FAMILY_TURN_KEY_ID:'test-key', FAMILY_TURN_API_TOKEN:'test-token'},
+  bindings:{FAMILY_ADMIN_HASH:await digest(bootstrap), FAMILY_TURN_KEY_ID:'test-key', FAMILY_TURN_API_TOKEN:'test-token',
+    FAMILY_AUTO_GAME:'1'},
   // Exercise the Worker runtime's fetch options without contacting Cloudflare.
   outboundService:async request => {
     assert.equal(request.url,'https://rtc.live.cloudflare.com/v1/turn/keys/test-key/credentials/generate-ice-servers');
@@ -41,9 +42,10 @@ try {
     return response.webSocket;
   };
   assert.equal(await (await request('/')).text(),'/family/index.html');
-  await securitySuite({url, request, connect, bootstrap, sockets, inviteOnly:true, expectTurn:true});
+  await securitySuite({url, request, connect, bootstrap, sockets, inviteOnly:true, expectTurn:true,
+    putGame:bytes => bucket.put('game/usa-v1.sfc',bytes)});
   assert.equal(issued,1);
-  console.log('PASS isolated Worker, Durable Object, private R2 and family security checks');
+  console.log('PASS isolated Worker, Durable Object, private R2 engine and game access, family security checks');
 } finally {
   for (const ws of sockets) if (ws.readyState === 1) ws.close(1000);
   await worker.dispose();

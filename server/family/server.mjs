@@ -4,7 +4,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {spawn} from 'node:child_process';
 import {WebSocketServer} from 'ws';
-import {asset, headers, fileHeaders, sourceFile} from './assets.mjs';
+import {asset, headers, fileHeaders, gameRequestError, gameSize, sourceFile} from './assets.mjs';
 import {FamilyCoordinator} from './coordinator.mjs';
 import {digest, secret} from './credentials.mjs';
 
@@ -49,9 +49,14 @@ export async function makeFamilyServer({
       if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(405);
       const entry = asset(url.pathname);
       if (!entry) return refuse(404);
+      if (entry.game) {
+        const failure=gameRequestError(new Request(url,{method:req.method,headers:req.headers}),env);
+        if(failure)return refuse(failure);
+      }
       if (entry.private && !lobby.authorized(lobby.session(new Request(url, {headers:req.headers})))) return refuse(403);
       const root = entry.private ? buildDir : webDir;
       const bytes = await readFile(root ? resolve(root, entry.file) : fromRoot(sourceFile(entry.file)));
+      if (entry.game && bytes.length!==gameSize) return refuse(502);
       res.writeHead(200, {...fileHeaders(entry.file, origin()), 'Content-Length':bytes.length});
       res.end(req.method === 'HEAD' ? undefined : bytes);
     } catch (e) { refuse(e.code === 'ENOENT' ? 404 : 400); }

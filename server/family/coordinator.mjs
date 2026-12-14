@@ -165,10 +165,13 @@ export class FamilyCoordinator {
       if (this.inviteOnly && !device.approved && !preview && !this.roomFor(id))
         return json({device, preview:null, offline:true});
       const key = secret();
-      this.sessions.set(key, {key, device, preview, expires:now + 60_000});
+      // Route selection belongs to this browser connection, never to the
+      // permanent device record. Older tabs still use single-link signaling.
+      const routes = ['auto','forced'].includes(body.routes) ? body.routes : undefined;
+      this.sessions.set(key, {key, device, preview, routes, expires:now + 60_000});
       const cookie = 'rnrFamily=' + key + '; HttpOnly; Path=/family; SameSite=Strict; Max-Age=' +
         sessionTTL / 1000 + (protocol === 'https:' ? '; Secure' : '');
-      return json({device, preview}, 200, {'Set-Cookie':cookie});
+      return json({device, preview, autoGame:this.env.FAMILY_AUTO_GAME==='1'}, 200, {'Set-Cookie':cookie});
     } catch { return deny(); }
   }
 
@@ -214,7 +217,7 @@ export class FamilyCoordinator {
     this.identity(session);
     if (!session.device.admin) this.refreshAdmin();
     if (room) {
-      Object.assign(room.peers.find(p => p.id === id), {name:session.device.name, online:true, until:null});
+      Object.assign(room.peers.find(p => p.id === id), {name:session.device.name, online:true, until:null, routes:session.routes});
       this.broadcast(room);
     } else send(socket, {type:'room', room:null});
   }
@@ -335,7 +338,7 @@ export class FamilyCoordinator {
       valid(Number.isInteger(seats) && seats >= 2 && seats <= 4 && maskOK({seats}, mask));
       validateRules(rules);
       const created = {id:secret().slice(0,16), epoch:1, seats, leader:id, rules, started:false, links:{},
-        peers:[{id, name, mask, online:true, until:null}]};
+        peers:[{id, name, mask, online:true, until:null, routes:session.routes}]};
       this.rooms.set(created.id, created);
       this.broadcast(created);
       return created;
@@ -354,7 +357,7 @@ export class FamilyCoordinator {
       valid(!target.started);
       this.links.delete(hash);
       session.preview = null;
-      target.peers.push({id, name, mask:link.mask, online:true, until:null});
+      target.peers.push({id, name, mask:link.mask, online:true, until:null, routes:session.routes});
       target.epoch++;
       this.broadcast(target);
       return target;
@@ -380,6 +383,7 @@ export class FamilyCoordinator {
       }
       valid((msg.generation ?? 0) === generation);
       const {signal} = msg;
+      valid(signal && (signal.path === undefined || ['direct','relay'].includes(signal.path)));
       valid(signal && (
         (signal.type === 'offer' && id < peer.id && typeof signal.sdp === 'string') ||
         (signal.type === 'answer' && id > peer.id && typeof signal.sdp === 'string') ||

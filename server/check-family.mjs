@@ -1,5 +1,6 @@
 // Private integration run. All state and activation secrets belong to
 // disposable contexts. Only --cloudflare-turn uses an external relay.
+// --worker --auto-game puts the local game in a disposable private R2 bucket.
 import {createRequire} from 'node:module';
 import {mkdtemp,rm,readFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -10,19 +11,31 @@ import {createHash} from 'node:crypto';
 import {makeFamilyServer} from './family/server.mjs';
 import {liveTurnBindings} from './family/test-turn-bindings.mjs';
 const env=liveTurnBindings(), cloud=!!env.FAMILY_TURN_KEY_ID;
+const autoGame=process.argv.includes('--auto-game');
+if(autoGame && !process.argv.includes('--worker'))throw Error('Use --auto-game with --worker.');
+const compare=process.argv.includes('--compare');
+const forced=!compare && (cloud||process.argv.includes('--relay'));
+if(compare && !cloud && !process.argv.includes('--relay'))throw Error('Choose --relay or --cloudflare-turn for the comparison.');
 const {chromium}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'family-game-'));
 const evidence=join(tmpdir(),'rnr-family-evidence');
 await mkdir(evidence,{recursive:true});
+const game=await readFile(new URL("../.local/rom/Rock n' Roll Racing (USA).sfc",import.meta.url));
 const server=await makeFamilyServer({stateDir:temp,env});
 server.listen(0,'127.0.0.1');await once(server,'listening');
+const bindings=autoGame?{...env,FAMILY_AUTO_GAME:'1'}:env;
 const hosted=process.argv.includes('--worker') ?
-  await (await import('./cloudflare/family-emulator.mjs')).familyEmulator(server.adminToken,env):null;
+  await (await import('./cloudflare/family-emulator.mjs')).familyEmulator(server.adminToken,bindings,autoGame?{game}:undefined):null;
 const url=hosted ? hosted.site+'/' : 'http://127.0.0.1:'+server.address().port+'/';
-const game=await readFile(new URL("../.local/rom/Rock n' Roll Racing (USA).sfc",import.meta.url));
 const build=createHash('sha256').update(await readFile(new URL('../.local/family/rnr.wasm',import.meta.url))).digest('hex');
 const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome',args:['--autoplay-policy=no-user-gesture-required','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
 const pages=[],errors=[];
+const gameRequests=new Map();
+async function checkGame(p,expected=1){
+  if(!autoGame)return;
+  assert.equal(gameRequests.get(p),expected,'Unexpected number of game downloads');
+  assert.ok(await p.locator('#select').isHidden(),'File picker shown in automatic setup');
+}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const lag=process.argv.includes('--lag');
 const relay=process.argv.includes('--relay')?await (await import('./family/test-relay.mjs')).localRelay():null;
@@ -36,19 +49,13 @@ async function wait(p,selector,timeout=40000){
 async function player(href,mobile=false){
   const ctx=await browser.newContext({viewport:mobile?{width:393,height:852}:{width:1152,height:820},hasTouch:mobile,isMobile:mobile});
   const p=await ctx.newPage();pages.push(p);
-  if(relay)await ctx.addInitScript(iceServers=>{
-    const Peer=window.RTCPeerConnection;
-    window.RTCPeerConnection=class extends Peer{
-      constructor(init){
-        super({...init,iceServers,iceTransportPolicy:'relay'});
-        this.addEventListener('connectionstatechange',()=>console.warn('Peer state',Math.round(performance.now()),this.connectionState));
-      }
-    };
-    const WS=window.WebSocket;
-    window.WebSocket=class extends WS{
-      constructor(...args){super(...args);this.addEventListener('close',e=>console.warn('Service closed',e.code));}
-    };
-  },relay.iceServers);
+  const guest=new URL(href).hash.startsWith('#race=');
+  gameRequests.set(p,0);
+  if(relay)await ctx.route('**/family/ice',async route=>{
+    const res=await route.fetch();
+    assert.equal(res.status(),200);
+    await route.fulfill({response:res,json:{iceServers:relay.iceServers,ttl:3600}});
+  });
   // Emulate a 175 ms path with jitter and occasional dropped datagrams
   // at the browser send boundary. Real WebRTC connections stay on loopback.
   if(lag)await ctx.addInitScript(()=>{
@@ -65,32 +72,43 @@ async function player(href,mobile=false){
   p.on('console',m=>{if(['error','warning'].includes(m.type()))console.log(m.type(),m.text().slice(0,175));});
   p.on('pageerror',e=>errors.push(e.message));
   p.on('request',req=>{
+    const location=new URL(req.url());
+    if(location.pathname==='/family/game'){
+      gameRequests.set(p,gameRequests.get(p)+1);
+      if(!autoGame || req.url()!==url+'family/game' || req.method()!=='GET')errors.push('Unexpected game request');
+    }
+    if(location.origin!==new URL(url).origin && ['http:','https:'].includes(location.protocol))
+      errors.push('Browser requested an external resource');
     if(req.url().includes('/local/')||req.postDataBuffer()?.length>16384)errors.push('Unexpected private request');
   });
   p.on('response',r=>{if(r.status()>=400)console.log(r.status(),new URL(r.url()).pathname);});
   if(!process.argv.includes('--cold'))await ctx.addInitScript(build=>localStorage.setItem('family-tested',build),build);
-  await p.goto(href);
-  await wait(p,'#select',8000);
-  assert.equal(p.url(),url+(cloud && !href.includes('#device=')?'?relay=1':''));
+  const [login]=await Promise.all([p.waitForResponse(url+'family/login'),p.goto(href)]);
+  if(autoGame){
+    assert.equal((await login.json()).autoGame,true);
+    await wait(p,guest?'#join':'#sound',guest?8000:100000);
+    await checkGame(p,guest?0:1);
+  }else await wait(p,'#select',8000);
+  assert.ok(p.url()===url+(forced && !href.includes('#device=')?'?relay=1':''),'Invitation URL was not cleared');
   assert.match(await p.title(),/Family play/);
   await p.evaluate(()=>document.fonts.ready);
   await shot(p,mobile?'guest':'setup');
-  await p.locator('#gameFile').setInputFiles({name:'game.sfc',mimeType:'application/octet-stream',buffer:game});
+  if(!autoGame)await p.locator('#gameFile').setInputFiles({name:'game.sfc',mimeType:'application/octet-stream',buffer:game});
   return p;
 }
 async function tap(p,key){await p.keyboard.down(key);await sleep(85);await p.keyboard.up(key);}
 try{
-  const a=await player(url+(cloud?'?relay=1':'')+'#admin='+server.adminToken);
+  const a=await player(url+(forced?'?relay=1':'')+'#admin='+server.adminToken);
   await wait(a,'#sound',100000);
   console.log('title',await state(a));
   if(process.argv.includes('--edited')){
     await a.locator('#rules').click();
+    await a.getByRole('button',{name:'Presets',exact:true}).click();
+    await a.getByRole('button',{name:'Family night',exact:true}).click();
+    await a.getByRole('button',{name:'Race',exact:true}).click();
     await a.getByLabel('Track laps').fill('1=3');
-    await a.getByRole('button',{name:'Economy',exact:true}).click();
-    await a.getByLabel('Starting cash',{exact:true}).fill('50000');
-    await a.getByLabel('4th place',{exact:true}).fill('4000');
     await a.getByRole('button',{name:'Difficulty',exact:true}).click();
-    await a.getByLabel('Computer drivers',{exact:true}).selectOption('1');
+    assert.equal(await a.getByLabel('Computer drivers',{exact:true}).inputValue(),'0');
     await a.getByText('Use these rules').click();
     await wait(a,'#sound',35000);
   }
@@ -111,11 +129,19 @@ try{
     assert.match(summary,/Track 1 · 3 laps/);
     assert.match(summary,/\$50,000 starting cash/);
     assert.match(summary,/\$4,000/);
-    assert.match(summary,/Opponents · Rookie/);
+    assert.match(summary,/Opponents · Match game difficulty/);
   }
-  await shot(b,'preview');await b.locator('#join').click();
+  await shot(b,'preview');
+  await checkGame(b,0);
+  await b.locator('#join').click();
   await wait(b,'#lobby',100000);
+  await checkGame(b);
   await wait(a,'#start:enabled',18000);
+  if(compare){
+    await a.locator('#network').click();
+    await a.locator('#stats').getByText(/Setup median · Direct .* · Relay /).waitFor({timeout:5000});
+    await a.locator('#close').click();
+  }
   console.log('paired',await state(b));
   await a.locator('#start').click();
   await wait(b,'#pause',14000);
@@ -150,7 +176,9 @@ try{
   }
   await a.locator('#network').click();
   await sleep(1200);console.log('stats',await a.locator('#stats').innerText());
-  assert.match(await a.locator('#stats').innerText(),relay||cloud?/ · relay/:/ · direct/);
+  const report=await a.locator('#stats').innerText();
+  assert.match(report,compare?/ · (direct|relay)/:forced?/ · relay/:/ · direct/);
+  if(compare)assert.match(report,/Setup median · Direct .* · Relay /);
   await shot(a,'stats');await a.locator('#close').click();
   if(await a.locator('#pause').isVisible())await a.locator('#pause').click();
   else throw Error('Unexpected pause before the recovery test.');
@@ -159,10 +187,12 @@ try{
   console.log('resumed',await state(a),await state(b));
   await b.reload();
   await wait(a,'#lobby',8000);await wait(b,'#lobby',15000);await wait(a,'#start:enabled',12000);
+  await checkGame(b);
   await a.locator('#start').click();await wait(b,'#pause',100000);
   await sleep(2200);console.log('rejoined',await state(a),await state(b));
   await a.locator('#pause').click();await wait(a,'#exit:enabled');
   await a.reload();await wait(a,'#start:enabled',30000);
+  await checkGame(a);
   assert.equal(await a.locator('#start').innerText(),'Resume');
   await a.locator('#start').click();await wait(b,'#pause',100000);
   await sleep(2300);console.log('creator reloaded',await state(a),await state(b));
@@ -207,7 +237,11 @@ try{
     console.log('PASS approved browser hosted and restored the encrypted backup with the first two browsers closed');
   }
   assert.deepEqual(errors,[]);
-  console.log('PASS real game, '+(cloud?'Cloudflare TURN':relay?'TURN':'direct')+' WebRTC, pause, refresh, career',evidence);
+  if(autoGame){
+    assert.ok(pages.every(p=>gameRequests.get(p)===1));
+    console.log('PASS one game request per browser, guest waits for Join, reload uses the cached copy');
+  }
+  console.log('PASS real game, '+(compare?'automatic':cloud?'Cloudflare TURN':relay?'TURN':'direct')+' WebRTC, pause, refresh, career',evidence);
 }catch(e){
   console.log('Browser errors',errors);
   for(const [i,p] of pages.entries()){

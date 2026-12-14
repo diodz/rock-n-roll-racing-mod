@@ -12,14 +12,19 @@ P1 chooses the difficulty using their own controls, including when P1 is online.
 
 All four seats share the same **Select Hero** screen, locally and online. Use **Left / Right** to cycle through 15 drivers. Left from Snake Sanders wraps to Shred. Olaf needs no code. The menu skips taken drivers. With the announcer enabled, every driver uses their original SNES name recording.
 
-| Added drivers | Same bonuses as | Driving bonuses |
+Driver bonuses are extra points on any car you drive. They stack with installed parts. For example, Snake Sanders takes a stock Dirt Devil from 36 to 37 top speed and from 160 to 176 acceleration. Changing a bonus in the editor replaces the amount shown for that driver.
+
+**Top speed** raises the car's speed limit, capped at 48. **Acceleration** helps you get back up to speed after a hit or a turn. **Cornering** improves control through turns. **Jump** helps the suspension absorb hard landings, reducing bounce and speed loss.
+
+| Added drivers | Original driver | Default bonuses |
 | --- | --- | --- |
-| Viper Mackay | Snake Sanders | Acceleration and speed |
-| Grinder X19, Rip | Cyberhawk | Acceleration and jump |
-| Ragewortt | Ivanzypher | Jump and speed |
-| Roadkill Kelly | Katarina Lyons | Jump and cornering |
-| Butcher Icebone, Shred | Jake Badlands | Acceleration and cornering |
-| J.B. Slash | Tarquinn | Speed and cornering |
+| Viper Mackay | Snake Sanders | +16 acceleration, +1 top speed |
+| Grinder X19, Rip | Cyberhawk | +16 acceleration, +8 jump |
+| Ragewortt | Ivanzypher | +8 jump, +1 top speed |
+| Roadkill Kelly | Katarina Lyons | +8 jump, +1 cornering |
+| Butcher Icebone, Shred | Jake Badlands | +16 acceleration, +1 cornering |
+| J.B. Slash | Tarquinn | +1 top speed, +1 cornering |
+| — | Olaf | +1 top speed, +16 acceleration, +1 cornering, +8 jump |
 
 If you pick a boss, Rip or Shred, the computer fills that role with the first unused original hero, starting with Snake. It assigns replacements in planet order, then Rip and Shred, so the same lineup always gets the same opponents. With three players the fourth car is the planet boss or their replacement. With four players every car is human, though the garage still shows the boss portrait.
 

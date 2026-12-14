@@ -296,3 +296,76 @@ test('diagnostics summarize real tick acknowledgments, delayed packets and RTT v
   assert.equal(d.report().worstP95Ms,null);
   assert.equal(d.report().worstRaceP95Ms,null);
 });
+
+test('lobby route comparison shows both paths and exports only measurements',async t=>{
+  const original=globalThis.document;
+  globalThis.document={createElement:()=>({})};
+  t.after(()=>{if(original)globalThis.document=original;else delete globalThis.document;});
+  const display={replaceChildren(...nodes){this.text=nodes.map(n=>n.textContent).join('\n');}};
+  const direct={medianMs:122.34,p90Ms:168,lossPercent:12.5,samples:8,address:'10.0.0.1'};
+  const relay={medianMs:96,p90Ms:103,lossPercent:0,samples:8,token:'secret'};
+  const link={id:'guest',route:'relay',comparison:{mode:'auto',reason:'faster',direct,relay,credentials:'secret'}};
+  const net={room:{peers:[{id:'owner',mask:1},{id:'guest',mask:2}]},device:{id:'owner'},stats:async()=>[link]};
+  const sent=[];
+  const d=new Diagnostics(display,net,s=>sent.push(s));
+  d.frame(1);
+  const before=d.last;
+  await d.refreshLinks();
+  assert.equal(d.frames,1);
+  assert.equal(d.last,before);
+  assert.equal(sent.length,0);
+  assert.match(display.text,/P2 · relay/);
+  assert.match(display.text,/Direct 122\.3 ms \(12\.5% loss\) · Relay 96 ms/);
+  const report=()=>d.report().devices[1].link.comparison;
+  assert.deepEqual(report(),{mode:'auto',reason:'faster',
+    direct:{medianMs:122.3,p90Ms:168,lossPercent:12.5,samples:8},
+    relay:{medianMs:96,p90Ms:103,lossPercent:0,samples:8}});
+  await d.metrics({stats:{},fps:60});
+  assert.equal(sent.length,1);
+  assert.ok(!('comparison' in sent[0]));
+  assert.doesNotMatch(JSON.stringify(d.report()),/secret|owner|guest|10\.0\.0\.1/);
+  for(const [mode,reason,route,expected] of [
+    ['auto','testing','connecting',/Checking available connections/],
+    ['auto','close','direct',/direct preferred/],
+    ['auto','only','direct',/Only the direct route/],
+    ['auto','only','relay',/Only the relay/],
+    ['forced','forced','relay',/Relay-only/],
+    ['legacy','legacy','direct',/older version/]
+  ]){
+    link.route=route;link.comparison={mode,reason};
+    await d.refreshLinks();
+    assert.match(display.text,expected);
+  }
+  link.comparison={mode:'auto',reason:'only',relay:{medianMs:'secret',p90Ms:Infinity,lossPercent:-1,samples:0.5}};
+  await d.refreshLinks();
+  assert.deepEqual(report().relay,{medianMs:null,p90Ms:null,lossPercent:null,samples:null});
+  link.comparison.reason='untrusted text';
+  await d.refreshLinks();
+  assert.equal(report(),null);
+});
+
+test('late peer statistics cannot overwrite a fresh route, reset or changed room',async()=>{
+  const room={epoch:1,peers:[{id:'other',mask:2}]};
+  const net={room,device:{id:'self'}};
+  const d=new Diagnostics(null,net);
+  const read=()=>d.report().devices[0].link?.route;
+  async function late(action) {
+    let finish;
+    net.stats=()=>new Promise(resolve=>{finish=resolve;});
+    const old=d.refreshLinks();
+    await action();
+    finish([{id:'other',route:'relay'}]);
+    await old;
+  }
+  await late(async()=>{
+    net.stats=async()=>[{id:'other',route:'direct'}];
+    await d.refreshLinks();
+  });
+  assert.equal(read(),'direct');
+  await late(()=>d.reset());
+  assert.equal(read(),undefined);
+  await late(()=>room.epoch++);
+  assert.equal(read(),undefined);
+  await late(()=>{net.room={...room};});
+  assert.equal(read(),undefined);
+});

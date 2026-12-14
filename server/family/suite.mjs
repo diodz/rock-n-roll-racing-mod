@@ -9,13 +9,28 @@ const signed = async (key, challenge) => ({
 });
 const generate = () => crypto.subtle.generateKey({name:'ECDSA', namedCurve:'P-256'}, false, ['sign','verify']);
 
-export async function securitySuite({url, request, connect, bootstrap, sockets, inviteOnly=false, expectTurn=false}) {
+export async function securitySuite({url, request, connect, bootstrap, sockets, inviteOnly=false, expectTurn=false, putGame}) {
   const origin = url;
   const post = (path, payload, cookie = '', from = origin) => request('/family/' + path, {
     method:'POST', body:JSON.stringify(payload),
     headers:{Origin:from, Cookie:cookie, 'Content-Type':'application/json'}
   });
   const get = (path, cookie = '') => request(path, {headers:{Cookie:cookie}});
+  // Synthetic bytes test access and transport only. The browser validates the actual game digest.
+  const fixture = putGame && Buffer.alloc(1048576,0x5a);
+  async function checkGame(cookie = '', status = 403, {method='GET',query='',site='same-origin'} = {}) {
+    if (!putGame) return;
+    const response = await request('/family/game' + query, {method,headers:{
+      Cookie:cookie, 'Sec-Fetch-Site':site
+    }});
+    assert.equal(response.status,status);
+    assert.match(response.headers.get('Cache-Control'),/private, no-store/);
+    const body = Buffer.from(await response.arrayBuffer());
+    if (status === 200) {
+      assert.equal(response.headers.get('Content-Type'),'application/octet-stream');
+      assert.ok(body.equals(fixture));
+    } else assert.ok(body.length < 1024);
+  }
   const challenge = async () => (await (await post('challenge', {})).json()).challenge;
   const signIn = async (name, kind, token) => {
     const data = {...await signed(await generate(), await challenge()), name, kind, token};
@@ -26,7 +41,9 @@ export async function securitySuite({url, request, connect, bootstrap, sockets, 
       assert.equal(result.headers.get('Set-Cookie'), null);
       return info;
     }
+    assert.equal(info.autoGame === true,Boolean(putGame));
     const cookie = result.headers.get('Set-Cookie').split(';')[0];
+    if (kind === 'admin') await checkGame(cookie); // login alone does not open a live connection
     const ws = await connect(cookie);
     sockets.push(ws);
     const messages = [], listeners = new Map();
@@ -56,12 +73,26 @@ export async function securitySuite({url, request, connect, bootstrap, sockets, 
     '/family/server.mjs', '/family/state.json']) assert.equal((await get(path)).status,404, path);
   assert.equal((await get('/family/build/rnr.wasm')).status,403);
   assert.equal((await get('/family/build/rnr.js')).status,403);
+  await checkGame();
   assert.equal((await post('challenge',{},'','https://other.invalid')).status,403);
   const wrong = await signed(await generate(), await challenge());
   assert.equal((await post('login',{...wrong, signature:'E'.repeat(86)})).status,403);
   assert.equal((await post('login',wrong)).status,403, 'Challenges must expire even on an invalid signature');
   const admin = await signIn('Owner','admin',bootstrap);
   assert.equal(admin.device.admin,true);
+  await checkGame(admin.cookie,400,{query:'?id=override'});
+  await checkGame(admin.cookie,405,{method:'POST'});
+  await checkGame(admin.cookie,405,{method:'HEAD'});
+  await checkGame(admin.cookie,403,{site:'cross-site'});
+  if (putGame) {
+    await checkGame(admin.cookie,404);
+    await putGame(fixture.subarray(0,32));
+    await checkGame(admin.cookie,502);
+    await putGame(fixture);
+    await checkGame(admin.cookie,200);
+    for (const path of ['/game/usa-v1.sfc','/family/build/game/usa-v1.sfc'])
+      assert.equal((await get(path,admin.cookie)).status,404);
+  }
   assert.equal(await signIn('Impostor','admin',bootstrap),403);
   const build = await get('/family/build/rnr.wasm',admin.cookie);
   assert.equal(build.status,200);
@@ -83,6 +114,7 @@ export async function securitySuite({url, request, connect, bootstrap, sockets, 
   assert.equal(other.leader,visitor.device.id);
   await admin.rpc('revoke',{id:visitor.device.id});
   assert.equal((await get('/family/build/rnr.wasm',visitor.cookie)).status,403);
+  await checkGame(visitor.cookie);
   const approval = await admin.rpc('approvalLink');
   const sibling = await signIn('Sibling','device',approval.token);
   assert.equal(sibling.device.approved,true);
@@ -99,9 +131,12 @@ export async function securitySuite({url, request, connect, bootstrap, sockets, 
   const second = await signIn('Second','race',link.token);
   assert.equal(first.preview.mask,12);
   assert.equal((await get('/family/build/rnr.wasm',first.cookie)).status,403);
+  await checkGame(first.cookie);
   const claims = await Promise.allSettled([first, second].map(person => person.rpc('claim',{token:link.token})));
   assert.equal(claims.filter(c => c.status === 'fulfilled').length,1);
   const winner = claims[0].status === 'fulfilled' ? first : second;
+  await checkGame(winner === first ? second.cookie : first.cookie);
+  await checkGame(winner.cookie,200);
   assert.equal((await get('/family/build/rnr.wasm',winner.cookie)).status,200);
   const ice = await post('ice',{},winner.cookie);
   assert.equal(ice.status,200);
@@ -119,8 +154,13 @@ export async function securitySuite({url, request, connect, bootstrap, sockets, 
   await assert.rejects(winner.rpc('signal',{room,epoch,to:admin.device.id,signal}));
   await assert.rejects(winner.rpc('signal',{room,epoch:epoch-1,to:sibling.device.id,signal}));
   assert.equal(await winner.rpc('signal',{room,epoch,to:sibling.device.id,signal}),true);
+  for (const path of ['direct','relay'])
+    assert.equal(await winner.rpc('signal',{room,epoch,to:sibling.device.id,signal:{...signal,path}}),true);
+  await assert.rejects(winner.rpc('signal',{room,epoch,to:sibling.device.id,signal:{...signal,path:'unknown'}}));
+  await assert.rejects(winner.rpc('signal',{room,epoch,to:sibling.device.id,generation:1,signal:{...signal,path:'direct'}}));
   await winner.rpc('leave');
   assert.equal((await get('/family/build/rnr.wasm',winner.cookie)).status,403);
+  await checkGame(winner.cookie);
   assert.equal(await signIn('Duplicate','race',link.token),403);
   await sibling.rpc('leave');
 }
