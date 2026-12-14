@@ -33,17 +33,20 @@ export class InputLog {
     this.rows=rows.map(r=>r.slice());
   }
   append(held,tapped) {
-    if(this.ticks===MAX_TICKS) throw Error('This career has reached the input history limit.');
     if(held?.length!==4 || tapped?.length!==4) throw badLog();
-    const last=this.rows[this.rows.length-1];
-    let same=!!last;
-    for(let i=0;i<4;i++) {
-      if(!pad(held[i]) || !pad(tapped[i])) throw badLog();
-      if(same && (last[1+i]!==held[i] || last[5+i]!==tapped[i])) same=false;
+    this.appendRuns([[1,...held,...tapped]]);
+  }
+  // A native confirmation can release several runs at once. Reject the
+  // whole block before extending even the final run of the saved prefix.
+  appendRuns(rows,seats=4) {
+    const ticks=validateRows(rows,seats);
+    if(this.ticks+ticks>MAX_TICKS) throw Error('This career has reached the input history limit.');
+    for(const run of rows.map(row=>row.slice())) {
+      const last=this.rows[this.rows.length-1];
+      if(last && run.every((value,i)=>i===0 || value===last[i])) last[0]+=run[0];
+      else this.rows.push(run);
     }
-    if(same) last[0]++;
-    else this.rows.push([1,...held,...tapped]);
-    this.ticks++;
+    this.ticks+=ticks;
   }
   truncate(ticks) {
     if(!runCount(ticks) || ticks>this.ticks) throw badLog();
@@ -233,7 +236,27 @@ export async function deleteCareer(id) {
 // 16-byte GCM tag. The authenticated plaintext has a u32LE metadata length,
 // UTF-8 JSON metadata and fixed-width controller records. No hosting keys.
 const encoder=new TextEncoder();
-const magic=encoder.encode('RNRCARE1'), HEADER=36, MAX_META=8192;
+// Pin both ends of every tested migration. A future build must demonstrate
+// replay parity before it can use an older journal, even with the same ABI.
+const originalBuild='9d9c49032af332e4754fdf92e831f111023703337701677a2c92634aa07edb52';
+const rosterBuild='7ca5c05724a5c0792d7d497964f29eb0fab9db931596d5aa51c018a60be2cff5';
+export const unifiedBuild='c187bd4cbd0f3b0faab934869fb838911529f3f9b4fa3fe1fa0810004acc5c8e';
+export const rollbackBuild='001afc41bfab458de9c0a8f219c943f2ed04ceb4e2297b7a030e60a0a70aa79a';
+// Only the two original engines included the JS career in their hash.
+// The new timeline leaves the native session checksum unchanged.
+export function usesLegacyHash(source){
+  return source===originalBuild || source===rosterBuild;
+}
+export function canResume(save,build){
+  if(!save?.rules || typeof build!=='string' || !/^[a-f0-9]{64}$/.test(build))return false;
+  if(save.build===originalBuild && save.rules.drivers)return false;
+  return save.build===build ||
+    (build===rosterBuild && save.build===originalBuild) ||
+    (build===unifiedBuild && usesLegacyHash(save.build)) ||
+    (build===rollbackBuild && (usesLegacyHash(save.build) || save.build===unifiedBuild));
+}
+
+const magic=encoder.encode('RNRCARE1'), HEADER=36, MAX_META=131072;
 async function fileKey(passphrase,header) {
   if(typeof passphrase!=='string' || passphrase.length<8 || passphrase.length>1024)
     throw Error('Use a passphrase of 8–1024 characters.');

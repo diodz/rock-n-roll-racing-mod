@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {createEditorModel, exportPreset, presetName, presetRules, toRules, valuesFor} from '../web/family/editor-model.js';
 import {readApplied, setApplied, listPresets, savePreset, deletePreset,
-  parsePreset, serializePreset} from '../web/family/editor-presets.js';
+  parseTeam, withFamilyDrivers, parsePreset, serializePreset} from '../web/family/editor-presets.js';
 import {fromPreset, original, rulePack} from '../web/family/rules.js';
 
 // Compare against the independent desktop reader. By default no private game
@@ -151,6 +151,33 @@ test('previous Family night host defaults follow the game, custom rules and subs
   assert.equal(data.get(key),JSON.stringify(legacy));
   setApplied(legacy);
   assert.deepEqual(readApplied(fixture.bytes),legacy);
+});
+
+test('private team adds only drivers, preserving tuning, explicit opt-out and custom rosters',synthetic,t=>{
+  const {data}=storage(t);
+  const model=createEditorModel(fixture.bytes);
+  const driver={name:'NOVA',planet:'EARTH',role:0,bonus:[1,16,0,0],
+    portrait:Buffer.alloc(2080,2).toString('base64'),voice:''};
+  const file={version:1,values:model.presets['Family night'],drivers:[driver]};
+  const team=parseTeam(JSON.stringify(file));
+  const read=()=>readApplied(fixture.bytes,team);
+  assert.deepEqual(read(),{...original(),drivers:[driver]});
+  assert.equal(data.size,0);
+  const custom=toRules(model,{...model.original,difficulty:3,startingCash:71000},
+    {...original(),speed:75,circuit:3,laps:[[4,2]]});
+  setApplied(custom);
+  assert.deepEqual(read(),{...custom,drivers:[driver]});
+  const personal={...custom,drivers:[{...driver,name:'STORM'}]};
+  setApplied(personal,team);
+  assert.deepEqual(read(),personal);
+  assert.deepEqual(withFamilyDrivers(personal,team),personal);
+  setApplied(original(),team);
+  assert.deepEqual(read(),original());
+  setApplied(withFamilyDrivers(custom,team),team);
+  assert.deepEqual(read(),{...custom,drivers:[driver]});
+  assert.equal(parseTeam(null),null);
+  assert.throws(()=>parseTeam(JSON.stringify({...file,drivers:[{...driver,portrait:''}]})),/portrait/);
+  assert.throws(()=>parseTeam(JSON.stringify({...file,drivers:[]})),/Missing family drivers/);
 });
 
 test('applied rules stay separate from named presets and stale deletes preserve newer edits',t=>{

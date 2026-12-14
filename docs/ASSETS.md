@@ -15,7 +15,7 @@ The explorer runs only on the host. If you started it from a shortcut, keep its 
 
 1. Open **Gameplay editor** in the library or go to [the editor on the host](http://127.0.0.1:8095/editor). On a narrow screen, open the menu at the top left.
 2. Select **Family night** to preview a $50,000 start and race prizes of $15,000, $10,000, $7,000 and $4,000. Family night, saved presets and imported files keep your current **Computer drivers** selection. Leave it at **Match game difficulty** to choose the bot level in the game. Try changing a driver's bonuses or a dealer price. **Reset** restores the original values for the selected group. **Discard** returns the whole preview to the last applied settings.
-3. **New preset** saves a named copy on this computer. **Export** downloads the preview as JSON with settings only. **Import** previews an exported file. Saving, deleting, importing or selecting a preset leaves the running game and applied settings alone.
+3. **New preset** saves a named copy on this computer. **Export** downloads the preview as JSON, including any custom drivers, converted portraits and voice clips. **Import** previews an exported file up to 160 KiB. Saving, deleting, importing or selecting a preset leaves the running game and applied settings alone.
 4. Choose **Apply changes → Play with mods** and start a new career. Starting cash applies only at the beginning of a career. The host runs the same settings for all local and online players. An already open game keeps its old settings. In a separate editor tab, reload before making further edits.
 5. To switch back, choose **Original → Apply changes** and reopen the game. Other asset edits stay in place. Keep a copy of each preset and its other asset edits to return to the same save.
 
@@ -24,10 +24,24 @@ The explorer runs only on the host. If you started it from a shortcut, keep its 
 | Economy | Starting cash and four place prizes in $1,000 steps. Each driver must be able to afford at least one of the Dirt Devil, Marauder and Air Blade on Chem VI. Fourth place pays the wallet without a fourth podium card. The browser also shows a payout notice. |
 | Vehicles | Dealer price, top speed, acceleration, tire grip, cornering and jump for each of the five cars. Performance values use game units. Speed including driver and engine bonuses caps at 48, the game's nitro limit. |
 | Upgrades | Prices for parts and extra equipment charges. Each upgrade level gives the displayed total bonus over the base car. Armor sets total health, including after repairs. A higher level must keep or increase each effect. |
-| Drivers | Independent [speed, acceleration, cornering and jump bonuses](GAMEPLAY.md#choose-a-hero) for each of the 15 playable drivers. Changing a boss leaves the original hero's bonuses alone. |
+| Drivers | Independent [speed, acceleration, cornering and jump bonuses](GAMEPLAY.md#choose-a-hero) for the 15 built-in drivers and up to six [custom drivers](#create-a-driver). |
 | Difficulty | Match the menu choice or fix computer performance at Rookie, Veteran or Warrior. The game's menu still controls career progression. Four human drivers fill every seat. Each planet has separate solo and multiplayer qualifying targets in 100-point steps. |
 
 Named presets live in `.local/mods/presets.json`. Applied gameplay changes live in `.local/mods/overrides/gameplay/settings.json`. The editor creates both files as needed. Rebuild older game binaries once to add support. Editing settings after that requires no rebuild or new extraction.
+
+## Create a driver
+
+1. On the laptop choose **Gameplay editor → Drivers → Add driver**. On an approved family device choose **Rules → Drivers → Add driver** before starting a career.
+2. Enter a unique **Driver name** up to 15 characters and a **Home planet** up to 10. The game uses uppercase letters, digits, spaces, periods, apostrophes and hyphens. Each field needs a letter or digit. The home planet appears on the card. **Computer role** separately controls [when the computer races as this driver](GAMEPLAY.md#choose-a-hero).
+3. Keep the helmet or choose **Upload portrait** for a JPEG, PNG or WebP image up to 12 MiB. Adjust the crop before leaving the card. The editor converts the crop to a 64 × 64 portrait and a 128 × 128 HD version with the same 15 colors plus transparency. **Use helmet** clears the uploaded portrait.
+4. Optionally **Upload voice** with a recording of the name, up to 4 MiB and 30 seconds. Try WAV or MP3. The game uses up to 0.81 seconds. Adjust **Start (ms)** for longer clips and check **Play voice**. Without a recording, the announcer skips the name and keeps the shared commentary.
+5. Adjust **Top speed** (0–4), **Acceleration** (0–24), **Cornering** (0–3) and **Jump** (0–16). Choose **Done** to close the card. Click the driver's portrait to edit or **Remove driver**. Save a preset to keep a copy before replacing your roster.
+
+**On the laptop**, choose **Apply changes → Play with mods → New Game**. A changed pack has its own save slot. To resume an earlier save, restore the identical roster, tuning and asset edits, reopen **Play with mods** in the same browser profile and choose **Garage → Load save**. **Play in browser.cmd** opens the unmodified game.
+
+**On the family site**, choose **Use these rules** and start a new game. You can also transfer a laptop draft through **Family site address → Play online**. Confirm the destination before sharing. Invitation previews show the names. Joining downloads the converted portraits and clips automatically. Keep exported files and links private. [Family careers](FAMILY-PLAY.md#rules-and-careers) retain their saved roster.
+
+**Family night** keeps custom drivers and your computer difficulty. Saved and imported presets restore their own roster and keep the current difficulty. **Original** resets the roster and tuning, including **Match game difficulty**. Confirm the reset and choose **Apply changes** locally or **Use these rules** online.
 
 ## Find and edit files
 
@@ -81,7 +95,7 @@ The extractor needs Python 3.12 or newer and Pillow. It uses the [Windows C++ bu
 
 ## Private files and manual edits
 
-Keep `.local/`, `.cache/`, the private WebAssembly build, extracted files, screenshots, saves and packs out of source control and public web directories. The explorer listens on `127.0.0.1` and accepts changes only from its own page. The game host reads a fixed local pack. Guests receive the resulting picture and sound, without direct access to the underlying files.
+Keep `.local/`, `.cache/`, the private WebAssembly build, extracted files, screenshots, saves and packs out of source control and public web directories. The explorer listens on `127.0.0.1` and accepts changes only from its own page. The laptop game reads a fixed local pack. [Streaming guests](NETPLAY.md) receive the resulting picture and sound. Family site participants run the game locally with the creator's shared rules and custom drivers.
 
 - Treat `.local/assets/` as generated originals. Extraction builds and checks a new library before switching directories. If it finds a changed or extra file, move that file to a private working folder before retrying.
 - For manual edits, mirror the original relative path inside `.local/mods/overrides/`. For example, place an edited portrait at `.local/mods/overrides/characters/snake-sanders/portrait.png`. Only editable files belong there. Browser downloads can have a prefixed filename. **Replace** handles naming for you.
@@ -102,6 +116,17 @@ Keep `.local/`, `.cache/`, the private WebAssembly build, extracted files, scree
 
 Kind 5, ID 1 holds one 152-byte gameplay profile. The field order and limits live in `scripts/assetlib/gameplay.py` and `game/runtime/rnr_gameplay.c`. Each byte holds one value, with money in thousands and qualifying points in hundreds. The compiler omits a profile equal to the original. The runtime validates the entire pack before changing its in-memory tables. The browser also reads the validated profile for the third and fourth wallets, garage and payouts.
 
+Kind 6 adds up to six custom drivers with consecutive IDs starting at 15. A roster can load without a kind 5 entry.
+
+| Payload bytes | Contents |
+| --- | --- |
+| 0–24 | Name (15 bytes) and home planet (10 bytes) in space-padded ASCII |
+| 25 | Role 0 for player only, 1–6 for planet bosses, 7 for Rip, 8 for Shred. Bit `0x80` indicates an HD portrait. |
+| 26–29 | Speed, acceleration, jump and cornering |
+| 30–2109 | 2,048 bytes of tiled 4-bit pixels and a 32-byte palette |
+| From 2110 | Optional 8,988 Hz BRR clip in 9-byte blocks up to 4,095 bytes, with END only on the last block |
+| Last 8,192 bytes if flagged | 128 × 128 portrait after the clip, in row order with the left pixel in each high nibble |
+
 The Python unit tests use synthetic inputs. The remaining checks use the local builds. The optional browser checks need Playwright and Chromium as described in [netplay testing](NETPLAY.md).
 
 ```powershell
@@ -117,4 +142,5 @@ node server/check-editor.mjs
 node scripts/web-test.mjs
 node scripts/web-test.mjs --menus --voices
 node scripts/roster-test.mjs
+node scripts/roster-test.mjs --creator
 ```

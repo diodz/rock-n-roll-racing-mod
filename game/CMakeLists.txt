@@ -80,6 +80,14 @@ else()
 endif()
 add_test(NAME rnr_mods COMMAND test_rnr_mods)
 
+add_executable(test_rnr_career tests/native/test_rnr_career.c runtime/rnr_career.c)
+target_include_directories(test_rnr_career PRIVATE runtime)
+add_test(NAME rnr_career COMMAND test_rnr_career)
+
+add_executable(test_rnr_timeline tests/native/test_rnr_timeline.c runtime/rnr_timeline.c)
+target_include_directories(test_rnr_timeline PRIVATE runtime)
+add_test(NAME rnr_timeline COMMAND test_rnr_timeline)
+
 add_executable(test_v10_2_native tests/native/test_v10_2_native.c)
 target_link_libraries(test_v10_2_native PRIVATE rnr_v10_2_scpu)
 if(MSVC)

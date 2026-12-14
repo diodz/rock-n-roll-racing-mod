@@ -35,7 +35,8 @@ const url='http://127.0.0.1:'+service.address().port;
 const errors=[];
 let browser, starts=0;
 try {
-  browser=await chromium.launch({args:['--autoplay-policy=user-gesture-required']});
+  browser=await chromium.launch({channel:process.env.CHROME_CHANNEL || undefined,
+    args:['--autoplay-policy=user-gesture-required']});
   const host=await browser.newPage({serviceWorkers:'block'});
   host.setDefaultTimeout(8000);
   host.on('pageerror',e=>errors.push(e.message));
@@ -63,7 +64,10 @@ try {
   await host.addInitScript(()=>{
     window.pad={index:3,id:'Test pad',mapping:'standard',connected:true,axes:[0,0],
       buttons:Array.from({length:17},()=>({pressed:false}))};
-    Object.defineProperty(navigator,'getGamepads',{value:()=>[window.pad]});
+    Object.defineProperty(navigator,'getGamepads',{value:()=>{
+      window.sampled=window.pad.buttons.map(b=>b.pressed);
+      return [window.pad];
+    }});
     const Audio=window.AudioContext;
     window.AudioContext=class extends Audio {
       constructor(...args) {super(...args);window.sound=this;}
@@ -142,9 +146,12 @@ try {
   };
   const pad=async (n,hold=80)=>{
     await host.evaluate(n=>window.pad.buttons[n].pressed=true,n);
+    await host.waitForFunction(n=>window.sampled?.[n]===true,n);
     await host.waitForTimeout(hold);
     await host.evaluate(n=>window.pad.buttons[n].pressed=false,n);
-    await host.waitForTimeout(90);
+    // The next key is distinct from a simultaneous pad + keyboard chord.
+    // Chrome can skip gamepad polls during a fullscreen or dialog transition.
+    await host.waitForFunction(n=>window.sampled?.[n]===false,n);
   };
   const setup=async n=>{
     await host.waitForSelector('#drivers[open]');

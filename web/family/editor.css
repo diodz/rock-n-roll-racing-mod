@@ -1,3 +1,4 @@
+@import '../creator.css';
 /* Match the family toolbar and the laptop editor's selector, tuning surface
    and persistent actions. The game remains behind the modal. */
 body:has(#panel.editing[open]){overflow:hidden}

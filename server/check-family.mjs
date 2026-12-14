@@ -12,6 +12,7 @@ import {makeFamilyServer} from './family/server.mjs';
 import {liveTurnBindings} from './family/test-turn-bindings.mjs';
 const env=liveTurnBindings(), cloud=!!env.FAMILY_TURN_KEY_ID;
 const autoGame=process.argv.includes('--auto-game');
+const custom=process.argv.includes('--creator');
 if(autoGame && !process.argv.includes('--worker'))throw Error('Use --auto-game with --worker.');
 const compare=process.argv.includes('--compare');
 const forced=!compare && (cloud||process.argv.includes('--relay'));
@@ -44,7 +45,10 @@ const state=p=>p.evaluate(()=>[document.querySelector('#line').textContent,docum
   {...document.querySelector('#stage').dataset}]);
 async function shot(p,name){await p.screenshot({path:join(evidence,name+'.png')});}
 async function wait(p,selector,timeout=40000){
-  await p.waitForFunction(s=>document.querySelector(s)?.getClientRects().length>0,selector,{timeout});
+  await p.waitForFunction(s=>document.querySelector(s)?.getClientRects().length>0 ||
+    document.querySelector('#title')?.textContent==='Unable to start',selector,{timeout});
+  if(await p.locator('#title').textContent()==='Unable to start')
+    throw Error('Startup failed. '+await p.locator('#message').innerText());
 }
 async function player(href,mobile=false){
   const ctx=await browser.newContext({viewport:mobile?{width:393,height:852}:{width:1152,height:820},hasTouch:mobile,isMobile:mobile});
@@ -83,7 +87,26 @@ async function player(href,mobile=false){
   });
   p.on('response',r=>{if(r.status()>=400)console.log(r.status(),new URL(r.url()).pathname);});
   if(!process.argv.includes('--cold'))await ctx.addInitScript(build=>localStorage.setItem('family-tested',build),build);
+  else {
+    // Log timings only, with no input or career data.
+    await ctx.addInitScript(()=>{
+      window.Worker=class extends Worker{
+        constructor(...args){
+          super(...args);
+          this.addEventListener('message',({data})=>{
+            if(data.type==='tested')console.info('Race qualification '+JSON.stringify(data.test));
+          });
+        }
+      };
+    });
+    p.on('console',m=>{if(m.text().startsWith('Race qualification '))console.log(m.text());});
+  }
   const [login]=await Promise.all([p.waitForResponse(url+'family/login'),p.goto(href)]);
+  if(custom && guest){
+    const preview=(await login.json()).preview;
+    assert.ok(preview.names.includes('RIVER'));
+    assert.ok(!JSON.stringify(preview).includes('portrait') && !preview.rules.rules.drivers);
+  }
   if(autoGame){
     assert.equal((await login.json()).autoGame,true);
     await wait(p,guest?'#join':'#sound',guest?8000:100000);
@@ -101,7 +124,7 @@ try{
   const a=await player(url+(forced?'?relay=1':'')+'#admin='+server.adminToken);
   await wait(a,'#sound',100000);
   console.log('title',await state(a));
-  if(process.argv.includes('--edited')){
+  if(process.argv.includes('--edited')||custom){
     await a.locator('#rules').click();
     await a.getByRole('button',{name:'Presets',exact:true}).click();
     await a.getByRole('button',{name:'Family night',exact:true}).click();
@@ -109,8 +132,25 @@ try{
     await a.getByLabel('Track laps').fill('1=3');
     await a.getByRole('button',{name:'Difficulty',exact:true}).click();
     assert.equal(await a.getByLabel('Computer drivers',{exact:true}).inputValue(),'0');
+    if(custom){
+      await a.getByRole('button',{name:'Drivers',exact:true}).click();
+      for(let i=0;i<6;i++){
+        await a.getByRole('button',{name:'Add driver',exact:true}).click();
+        await a.getByLabel('Driver name',{exact:true}).fill(i===5?'River':'Test '+(i+1));
+        await a.getByLabel('Computer role',{exact:true}).selectOption(String(i+1));
+        // Feed the hand-drawn helmet back through the photo workflow for a
+        // full-size roster. This exercises >64 KiB room and backup transfers.
+        const face=a.locator('.cc-portrait canvas');
+        const png=await face.evaluate(c=>c.toDataURL().split(',')[1]);
+        await a.getByLabel('Upload portrait').setInputFiles({
+          name:'helmet.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+        await a.locator('.cc-portrait canvas[width="128"]').waitFor();
+      }
+      await shot(a,'creator');
+    }
     await a.getByText('Use these rules').click();
     await wait(a,'#sound',35000);
+    if(custom)assert.ok(await a.evaluate(()=>localStorage.getItem('family-applied-rules-v2').length>65536));
   }
   await sleep(550);await tap(a,'g');await sleep(1700);await tap(a,'d');
   await sleep(1800);await tap(a,'ArrowDown');await sleep(550);await tap(a,'d');
@@ -124,8 +164,9 @@ try{
   const b=await player(link,true);
   await wait(b,'#join');
   assert.ok(await b.locator('#rules').isHidden());
-  if(process.argv.includes('--edited')){
+  if(process.argv.includes('--edited')||custom){
     const summary=await b.locator('#preview').innerText();
+    if(custom)assert.match(summary,/RIVER/);
     assert.match(summary,/Track 1 · 3 laps/);
     assert.match(summary,/\$50,000 starting cash/);
     assert.match(summary,/\$4,000/);
@@ -156,6 +197,16 @@ try{
   await b.evaluate(()=>delete navigator.getGamepads);
   await wait(b,'#touch',2500);
   if(process.argv.includes('--race')){
+    if(custom){
+      for(let i=0;i<16 && (await state(a))[5].mode!=='24';i++){
+        await tap(a,'d');await sleep(1100);
+      }
+      assert.equal((await state(a))[5].mode,'24');
+      await sleep(700);await tap(a,'ArrowLeft');await sleep(1500);
+      await shot(a,'custom-selection');await shot(b,'custom-guest');
+      assert.equal((await state(b))[5].hero,'20');
+      await tap(a,'d');
+    }
     for(let i=0;i<85;i++){
       const [aa,bb]=await Promise.all(pages.map(state));
       if(aa[0]==='Race paused'||bb[0]==='Race paused')throw Error('Connection interrupted before the start.');

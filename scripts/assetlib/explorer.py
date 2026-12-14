@@ -24,6 +24,8 @@ STATIC['/decal-art.js'] = ROOT/'web/decal-art.js'
 STATIC['/vehicle-detail.js'] = ROOT/'web/vehicle-detail.js'
 STATIC['/crash-art.js'] = ROOT/'web/crash-art.js'
 STATIC['/surface-art.js'] = ROOT/'web/surface-art.js'
+for name in ('creator.js','creator.css','characters.js'):
+    STATIC['/'+name] = ROOT/'web'/name
 for name in ('common.js','editor.css','editor.js','graphics.js','graphics.css','track-art.js',
              'paint-art.js','paint-art.css'):
     STATIC['/'+name] = UI/name
@@ -53,31 +55,33 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS, graphics_root=None):
             graphics = graphics_pack.GraphicsPack(library,manifest,resources,graphics_root)
         return graphics
 
-    def read_settings(path, fallback):
+    def read_settings(path, fallback, limit=LIMIT):
         if not path.is_file():
             return fallback
-        if path.stat().st_size>LIMIT:
-            raise ValueError(f'{path.name} exceeds 2 MiB.')
+        if path.stat().st_size>limit:
+            raise ValueError(f'{path.name} exceeds {limit//1048576} MiB.')
         return gameplay.parse(path.read_bytes())
 
     def current(original):
         values = read_settings(settings,original)
-        return values,digest(gameplay.encode(values))
+        return values,digest(gameplay.revision_bytes(values))
 
     def saved_presets():
-        saved = read_settings(preset_file,{})
+        # Up to 100 local presets, including six portraits and recordings apiece.
+        saved = read_settings(preset_file,{},100*gameplay.PRESET_LIMIT)
         if not isinstance(saved,dict) or len(saved)>100:
             raise ValueError('Invalid preset library.')
         for name,values in saved.items():
             gameplay.preset_name(name)
-            gameplay.encode(values)
+            gameplay.settings(*gameplay.unpack_settings(values))
         return saved
 
     def gameplay_view():
         original = gameplay.defaults(rom)
-        values,revision = current(original)
+        active,revision = current(original)
+        values,drivers = gameplay.unpack_settings(active)
         _,stock = dealer(rom)
-        return dict(token=token,values=values,revision=revision,bounds=gameplay.BOUNDS,
+        return dict(token=token,values=values,drivers=drivers,revision=revision,bounds=gameplay.BOUNDS,
                     presets=gameplay.presets(original),saved=saved_presets(),
                     planets=PLANETS,availability=[[p for p in PLANETS if car in stock[p]] for car in MODELS])
 
@@ -85,11 +89,10 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS, graphics_root=None):
         if not isinstance(body,dict):
             raise ValueError('Missing gameplay data.')
         original = gameplay.defaults(rom)
-        values = body.get('values')
+        values = gameplay.settings(body.get('values'),body.get('drivers',[]))
         if route=='/gameplay/apply':
             if current(original)[1]!=body.get('revision'):
                 raise ValueError('Gameplay changed in another window. Reload before applying your settings.')
-            gameplay.encode(values)
             update(gameplay.ITEM,gameplay.serialize(values) if values!=original else None)
             return dict(revision=current(original)[1])
         saved = saved_presets()
@@ -99,7 +102,6 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS, graphics_root=None):
                 raise ValueError('This preset name is already in use.')
             if len(saved)>=100:
                 raise ValueError('Remove an old preset before creating another.')
-            gameplay.encode(values)
             saved[name] = values
         else:
             if name not in saved or saved[name]!=values:
@@ -274,7 +276,7 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS, graphics_root=None):
                 # the connection before the client sees the rejection.
                 try:
                     length = int(self.headers.get('Content-Length',0))
-                    if 0<length<=65536 and not self.headers.get('Transfer-Encoding'):
+                    if 0<length<=gameplay.PRESET_LIMIT and not self.headers.get('Transfer-Encoding'):
                         self.connection.settimeout(.5)
                         self.rfile.read(length)
                 except (OSError,ValueError):
@@ -287,6 +289,8 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS, graphics_root=None):
                 graphic = re.fullmatch(r'/graphics/(replace|paint|mask|unmask|restore|undo|review|unreview)/('+
                                        graphics_pack.ID+r')',self.path)
                 limit = graphics_pack.LIMIT if graphic and graphic[1] in ('replace','paint','mask') else LIMIT
+                if self.path.startswith('/gameplay/') and size>gameplay.PRESET_LIMIT:
+                    raise ValueError('Gameplay presets must be at most 160 KiB.')
                 if not 0<=size<=limit:
                     raise ValueError(f'File must be at most {limit//1048576} MiB.')
                 data = self.rfile.read(size)

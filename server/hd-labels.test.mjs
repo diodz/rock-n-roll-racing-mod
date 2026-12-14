@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {drawLabels} from '../web/hd-labels.js';
 import {drawPit,drawHDPit} from '../web/pit.js';
-import {newCareer,beginRound} from '../web/career.js';
+import {newCareer,beginRound} from '../scripts/career-reference.mjs';
 
 function surface() {
   return {

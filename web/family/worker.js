@@ -2,17 +2,17 @@ import createRacer from './build/rnr.js';
 import {boot,prepare,atCount,catchUp} from './game.js';
 import {qualify} from './benchmark.js';
 import {RollbackTimeline} from './timeline.js';
-import {InputLog,validateRows} from './storage.js';
+import {InputLog,validateRows,canResume,usesLegacyHash} from './storage.js';
 import {digest,fingerprint,validateRules} from './rules.js';
 import {cacheCheckpoint,restoreCheckpoint} from './checkpoint.js';
 
 const send=(type,fields={})=>postMessage({type,...fields});
 const period=1000*655171/39375000;
-let game, build, rulesId, timeline, journal, seats, owner, session, generation=0;
+let game, build, rulesId, activeRules, timeline, journal, seats, owner, session, generation=0;
 let controls=[0,0,0,0], edges=[0,0,0,0], muted=0, mode='idle';
 let sampledAt;
 let target=0,lastReport=0,frames=0,latest=0,dirty=0,lastSave=0,lastMark;
-let boundary=0, agreedHash, anchors=[], hashes=new Map(), mismatched=false;
+let boundary=0, agreedHash, anchors=[], mismatched=false;
 const channel=new MessageChannel();
 function clear(){
   sampledAt=undefined;
@@ -23,7 +23,9 @@ function stop(){
   if(timeline && !timeline.frozen)timeline.rewindToConfirmed();
 }
 function fail(e){
-  stop();send('error',{message:e.message||String(e)});
+  // A failed restore or archive must not prevent the first error reaching the UI.
+  try {stop();} catch {timeline=null;}
+  send('error',{message:e.message||String(e)});
 }
 function schedule(){
   const id=generation, ms=target-performance.now();
@@ -38,16 +40,8 @@ function start(next){
   generation++;mode=next;lastReport=target=performance.now();frames=0;
   schedule();
 }
-function remember(t){
-  const slot=18+((t/60)&1);
-  game.save(slot);
-  const hash=game.hash();
-  anchors[slot-18]={tick:t,slot,hash};
-  hashes.set(t,hash);
-}
-function advance(held,tapped,replay,tick){
-  game.advance(held,tapped,replay,tick);
-  if(!((tick+1)%60))remember(tick+1);
+function remember(tick,slot,hash){
+  anchors[slot-18]={tick,slot,hash};
 }
 function publish(type='checkpoint'){
   if(!owner || !journal || boundary>journal.ticks){
@@ -62,9 +56,7 @@ function publish(type='checkpoint'){
 }
 function committed(){
   if(timeline.agreed>boundary){
-    boundary=timeline.agreed; agreedHash=hashes.get(boundary);
-    if(agreedHash==null)throw Error('Missing verified frame.');
-    for(const t of hashes.keys())if(t<boundary)hashes.delete(t);
+    boundary=timeline.agreed; agreedHash=timeline.agreedHash;
     if(owner && (boundary-lastSave>=1800 || (dirty && boundary>=dirty))){
       publish();dirty=0;
     }
@@ -115,21 +107,28 @@ async function load({rom,rules,qualified,hd}){
     if(!test.pass)throw Error(test.reason+' Close busy apps and retry, or switch devices.');
   }
   send('progress',{message:'Starting your game',percent:100});
-  timeline=journal=null;anchors=[];hashes.clear();loadedSeats=0;owner=false;
-  game=prepare(m,rom,validateRules(rules));
+  timeline=journal=null;anchors=[];loadedSeats=0;owner=false;
+  activeRules=validateRules(rules);
+  game=prepare(m,rom,activeRules);
   game.display(15,hd);
   game.show();send('loaded',{build,rulesId});
 }
 async function align(d){
   stop();
-  owner=false;
+  owner=false;timeline=null;
   const token=generation;
-  const {mask,hd,log,hash}=d;
+  const {mask,hd,log,hash,saveBuild}=d;
   if(d.build!==build || d.rulesId!==rulesId)throw Error('Different builds or gameplay settings. Refresh every device.');
   const end=validateRows(log,d.seats);
+  const migrating=saveBuild!==build;
+  if(!canResume({build:saveBuild,rules:activeRules},build) || (hash==null && (end || migrating)))
+    throw Error('This career needs a verified save from a compatible engine.');
   const incoming=new InputLog(log);
+  // Never accelerate migrations from a checkpoint. Recreate the full
+  // journal and check the source engine's hash on every peer first.
+  const fromStart=d.fromStart || migrating;
   let anchor;
-  if(seats===d.seats && journal && !d.fromStart){
+  if(seats===d.seats && journal && !fromStart){
     for(const a of anchors.filter(Boolean).sort((a,b)=>b.tick-a.tick)){
       if(a.tick>end || a.tick>journal.ticks || a.tick>boundary)continue;
       if(JSON.stringify(journal.slice(0,a.tick))===JSON.stringify(incoming.slice(0,a.tick))){
@@ -140,7 +139,7 @@ async function align(d){
   // An input log is the only portable save. A matching, authenticated
   // checkpoint can accelerate only the creator's own browser on reload.
   // Never cache or accept machine data from another participant.
-  const cached=!anchor && !d.fromStart && d.owner===true && end>0 &&
+  const cached=!anchor && !fromStart && d.owner===true && end>0 &&
     await restoreCheckpoint(game,{owner:true,build,rulesId,seats:d.seats,ticks:end,hash,log},
       ()=>generation===token);
   if(token!==generation)return;
@@ -151,7 +150,7 @@ async function align(d){
     if(d.seats===loadedSeats)game.restore(17);
     else {atCount(game,seats);loadedSeats=seats;}
   }
-  anchors=anchor?[anchor]:[];hashes.clear();
+  anchors=anchor?[anchor]:[];
   const at=cached ? end : (anchor?.tick||0);
   if(end>at)await catchUp(game,incoming.slice(at),at,t=>{
     if(token!==generation)throw Error('Recovery was interrupted.');
@@ -159,18 +158,24 @@ async function align(d){
   },()=>generation===token);
   if(token!==generation)return;
   boundary=lastSave=end; agreedHash=game.hash();dirty=0;lastMark=null;
-  if(hash!=null && hash!==agreedHash) {send('mismatch',{session,boundary});return;}
+  if(hash!=null && hash!==(usesLegacyHash(saveBuild)?game.legacyHash():agreedHash)) {send('mismatch',{session,boundary});return;}
+  // Only the current build and current hash leave the worker for votes,
+  // recovery, autosaves and subsequent exports.
   owner=d.owner;
-  if(end && end%60===0)remember(end);
+  if(end && end%60===0){
+    const slot=18+((end/60)&1);
+    game.save(slot);
+    remember(end,slot,agreedHash);
+  }
   mismatched=false;
   timeline=new RollbackTimeline({seats,localSeatMask:mask,startTick:end,observer:d.observer,
     epoch:session,retainLog:false,window:d.window||10,delay:d.delay||2,
-    save:game.save,restore:game.restore,racing:game.racing,advance,hash:game.hash,
+    module:game.module,pool:game.pool,frame:game.frame,resetViews:game.resetViews,
+    onAnchor:remember,onRuns:rows=>journal.appendRuns(rows,seats),
     onSample(tick){
       if(sampledAt!==undefined)send('sample',{tick,time:sampledAt});
       sampledAt=undefined;
     },
-    onConfirm(t,h,p){journal.append(h,p);},
     onRewind(tick){send('rewind',{tick});},
     onMismatch(){mismatched=true;},
     send:(packet,reliable)=>send('packet',{packet,reliable})
@@ -206,7 +211,8 @@ self.onmessage=({data:d})=>{
         }
         break;
       case 'packet':
-        if(timeline && d.packet.epoch===session) timeline.receive(d.packet,d.mask);
+        // A final vote can arrive just before hold, with no intervening tick.
+        if(timeline?.receive(d.packet,d.mask) && d.packet.type==='hash')committed();
         break;
     }
   }catch(e){fail(e);}

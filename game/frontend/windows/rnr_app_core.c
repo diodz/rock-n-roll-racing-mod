@@ -5,9 +5,7 @@
 #ifdef __EMSCRIPTEN__
 #include "sha256.h"
 #include "rnr_roster.h"
-#ifdef RNR_FAMILY
 #include "sc_static_apu.h"
-#endif
 #else
 #include <windows.h>
 #include <bcrypt.h>
@@ -383,7 +381,16 @@ uint32_t rnr_recomp_event(const RockNRollRacingRecomp *instance, unsigned event)
     }
 }
 
-const uint8_t *rnr_recomp_ram(const RockNRollRacingRecomp *instance) {
+unsigned rnr_recomp_roster(const RockNRollRacingRecomp *instance) {
+    return rnr_roster_size(&instance->mods);
+}
+
+unsigned rnr_recomp_settings(const RockNRollRacingRecomp *instance) {
+    unsigned speed = instance->mods.speed_percent;
+    return (speed ? speed : 100u) << 8 | instance->mods.circuit;
+}
+
+uint8_t *rnr_recomp_ram(RockNRollRacingRecomp *instance) {
     return instance ? instance->machine.wram : NULL;
 }
 
@@ -517,7 +524,7 @@ int rnr_recomp_advance_headless(RockNRollRacingRecomp *instance,
                           NULL, NULL, result);
 }
 
-#ifdef RNR_FAMILY
+#ifdef __EMSCRIPTEN__
 const uint8_t *rnr_recomp_rom(const RockNRollRacingRecomp *instance) {
     return instance ? instance->rom : NULL;
 }
@@ -530,11 +537,10 @@ int rnr_recomp_replay(RockNRollRacingRecomp *instance, uint16_t p1, uint16_t p2)
     return ok;
 }
 
-/* Worker-private slots at the end of a frame, after draining PCM. Only the
-   live ring and authenticated device cache can supply these bytes. Never
-   parse them from a peer or a portable save. The framebuffers and host's
-   audio queue are outputs. The
-   last tick of a replay should use normal advance to refresh the display. */
+/* Worker-private slots at the end of a frame, after draining PCM. Sources
+   are the live ring, authenticated family cache and local quicksave. Never
+   read these bytes from a peer or portable save. The final tick of a replay
+   must use normal advance to refresh the display. */
 typedef struct RnrRollback {
     uint32_t check;
     uint32_t version;

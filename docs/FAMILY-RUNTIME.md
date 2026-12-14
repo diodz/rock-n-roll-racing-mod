@@ -18,20 +18,40 @@ When a browser first sees a new build it runs a stock four-driver race from powe
 
 A slow result retries the timed part once. A mismatch in audio or game state fails immediately. These thresholds leave time for the user interface and cameras on a normal 16.64 ms tick. They measure local simulation only. Browser compositing, handheld thermal throttling, physical controllers, sound playback and network conditions need separate tests.
 
+## Shared game logic
+
+Both browser targets compile [the session](../game/frontend/web/rnr_session.c) and [the career rules](../game/runtime/rnr_career.c). The session owns the player count, controller routing, native menu turns, late-join shops, payouts, upgrades, division points and winner. It reads the validated rules and roster once per pack. Live play and replay run the same logic.
+
+The browser handles physical input, clock scheduling, WebRTC, storage, sound output and rendering. The read-only view in `web/new-game.js` converts the native words to display data on demand. Update this adapter and the snapshot version together if the layout changes. The earlier JS implementation lives in `scripts/career-reference.mjs` for tests only.
+
 ## Rollback
 
-The worker stores controller masks and press edges for each seat. A late input can trigger a local rewind. The native state includes the CPU, scheduler, RAM, PPU registers and video memory, sound processors, extra drivers, input latches, menu banks, bonuses, counters and active pickup feedback. The worker separately preserves JavaScript career and menu state. The local ring uses 16 history slots and four extra slots for the title, player selection and two recent synchronization points. In the initial build each slot is 384,584 bytes, about 7.34 MiB for all 20. Always use the value returned by `_rnr_state_size()`.
+The family build runs one [C timeline](../game/runtime/rnr_timeline.c) per worker. It tracks held buttons and press edges in a 256-tick ring, requests repairs for missing packets, adjusts input delay between one and three ticks and paces peers on asymmetric connections. It predicts continuous racing controls for up to 12 ticks. Menus and purchases wait for actual inputs. Late changes trigger one rewind to the earliest correction and replace pending audio for the replayed ticks.
+
+The [browser adapter](../web/family/timeline.js) validates JSON types and the room generation, then expands each compact packet using the sending channel's seat mask. WebAssembly checks ownership, bounds and consistency before applying any input. The [native host](../game/frontend/web/rnr_rollback.c) advances the game directly. Its zero-pool mode drives a synthetic machine for tests only.
+
+`tick`, `confirmed` and `agreed` are exclusive boundaries. At tick N the machine has processed inputs through N−1. Confirmed inputs are final on this device. The native host compresses them into runs, flushing every 60 ticks and on pause. Each 60-tick state hash needs matching votes from all participating devices, including an observing host. Only the contiguous agreed prefix can become a portable save. The timeline retains up to 64 outstanding votes and stops on overflow. Recovery starts a fresh timeline. The input ring, votes and device-specific delays stay outside the shared state hash.
+
+The native state includes the CPU, scheduler, RAM, PPU registers and video memory, sound processors, extra drivers, input latches, menu banks, bonuses, counters and active pickup feedback. Version 2 adds 352 bytes for career progress, menus, event counters and input gates. The checksum binds these fields to the same machine state. The ring uses 16 history slots and four extra slots for the title, player selection and two recent synchronization points. Each slot in this build is 384,936 bytes, about 7.34 MiB for all 20. Always use the value returned by `_rnr_state_size()`.
 
 | Worker call | Contract |
 | --- | --- |
+| `_rnr_timeline_open(...)` | Reset the family timeline with the local slot pool, seats, start tick and pacing settings. Returns the address of the status words. |
+| `_rnr_timeline_packet()`, `_rnr_timeline_accept(mask)` | Fill one fixed packet and pass the authenticated seat mask separately. |
+| `_rnr_timeline_controls()`, `_rnr_timeline_step_frame(tapped)` | Write four held and four tap words. One clock call can correct multiple ticks. Bit zero signals advancement, higher bits count replayed ticks. A negative result indicates failure. |
+| `_rnr_timeline_stop()`, `_rnr_timeline_replay(count)` | Discard speculation and flush confirmed runs on pause. Replay a validated run in muted chunks of 1–32 ticks during alignment. |
 | `_rnr_state_write(ptr, size)` | Save at a completed tick after audio has been drained. Use an 8-byte aligned WASM allocation and the exact slot size. |
 | `_rnr_state_read(ptr, size)` | Restore a local slot. Returns zero for incompatible or damaged data. Pointers are cleared on capture and rebound to the local instance. |
-| `_rnr_state_hash() >>> 0` | Calculate the native divergence check. The worker adds the JavaScript game state. This check has no authentication role. |
-| `_rnr_step_replay(p1, p2)` | Simulate a frame without producing pixels. Set P3 and P4 with `_rnr_drivers` first, exactly as for a normal step. Drain the audio on every frame. |
+| `_rnr_state_hash() >>> 0` | Check for divergence across the entire session. This check has no authentication role. |
+| `_rnr_play_step(a,b,c,d,pa,pb,pc,pd,replay)` | Send four held masks and four press edges for a family tick. Replay skips pixels. Drain audio when the advanced bit is set. |
+| `_rnr_play_input(a,b,c,d)`, `_rnr_play_local()` | Accumulate local controller samples, then process one tick with the same native rules. |
+| `_rnr_step_replay(p1,p2)` | Low-level machine step for the introduction, qualification and diagnostic tests. |
 
 Replay still evaluates sprite overflow flags, CPU timing, port accesses and audio. The family build combines short bus intervals only between observable events. The audio processor catches up on every CPU or DMA audio port access, at the completed frame and at regular intervals in between. The last displayed frame and audio output queue are excluded from the rollback slots. Use a normal step before presenting native menu pixels after a rewind.
 
 ## Resuming a career
+
+For the three earlier family builds listed in `canResume` in [storage.js](../web/family/storage.js), each browser replays the original history from the beginning and verifies its old hash before adopting the current build. The two earliest versions use the legacy career hash. Phase 1 and Phase 2 use the same native session hash. A mismatch blocks the resume. The earlier stock build cannot supply custom drivers. Old encrypted checkpoints are cache misses. To support another build, compare the complete journal and the original hashes, register the verified build pair and rerun the migration tests.
 
 The portable save contains settings, a validated controller history and an agreed hash. A joining device reconstructs the game by replaying the history. A long career can take time to restore on another device. A live worker can resume from a recent matching point. A repair requested after a disagreement bypasses these shortcuts.
 
@@ -45,12 +65,21 @@ The checks below use a locally verified USA image at `.local/rom/Rock n' Roll Ra
 
 ```powershell
 python scripts/web.py family
+node --test server/family-timeline.test.mjs
+node scripts/phase2-parity.mjs
 node --test scripts/rollback-qualification.test.mjs
 node scripts/rollback-bench.mjs
 node scripts/rollback-bench.mjs --compare-private
+node scripts/phase1-parity.mjs
+node scripts/phase1-offline.mjs
+node scripts/family-simulation-test.mjs
 node --test scripts/rollback-checkpoint.test.mjs
 python scripts/dev.py test
 ```
+
+The Phase 2 comparison runs the compiled controller and the test-only JS reference in `scripts/timeline-reference.mjs` with identical clocks and packet deliveries. It checks correction depth, confirmed inputs, outbound packets and agreement under jitter, loss and reordering. This test needs no game image. The family simulation test then exercises the live native host, including a pause, a cold replay and new seat assignments.
+
+The Phase 1 comparison checks stock three-seat and edited four-seat careers against recordings of the earlier JS implementation. It controls the first finishing order to exercise payouts, then buys an upgrade and starts the next race. Separate branches set the last race and qualification target to test a division advance, a custom champion and rewinding both outcomes. The offline check needs the embedded build and its cached title. It exercises a legacy save with an open shop, restores a new quicksave in a fresh module and checks held buttons and corrupt inputs.
 
 The benchmark creates two modules at different heap offsets, compares state bytes, invalidates predictions and corrects them at depths of 2–12 ticks for two, three and four seats. The optional comparison additionally checks every tested four-player picture, audio chunk and WRAM byte against the private build. Keep snapshots, cache records, private game data and generated binaries out of version control.
 

@@ -1,5 +1,5 @@
 import {digest, iceConfig, secret, verifyDevice} from './credentials.mjs';
-import {headers} from './assets.mjs';
+import {headers, validTeam} from './assets.mjs';
 
 const linkTTL = 15 * 60_000, grace = 90_000, sessionTTL = 8 * 3600_000;
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data),
@@ -13,7 +13,18 @@ const valid = (condition, reason = 'This action is unavailable.') => {
 };
 const maskOK = (room, mask) => Number.isInteger(mask) && mask >= 0 && mask < 1 << room.seats;
 const validateRules = rules => valid(rules && typeof rules === 'object' && !Array.isArray(rules) &&
-  JSON.stringify(rules).length <= 16_384, 'Invalid room settings.');
+  JSON.stringify(rules).length <= (rules.rules?.drivers ? 124_000 : 16_384), 'Invalid room settings.');
+
+// Login and identity responses preview the lineup. Portraits and voice clips
+// travel only in the room after claim. Keep the full rulesId to bind the
+// preview to the exact roster and settings that the guest agreed to join.
+function publicPreview(preview) {
+  const manifest = preview?.rules, rules = manifest?.rules;
+  if (!Array.isArray(rules?.drivers)) return preview;
+  const {drivers,...basic} = rules;
+  return {...preview, rules:{...manifest,rules:basic},
+    names:drivers.slice(0,6).map(d=>String(d?.name??'').slice(0,15))};
+}
 const tokenPattern = /^[\w-]{43}$/;
 const pair = (a,b) => [a,b].sort().join(':');
 
@@ -42,8 +53,10 @@ async function loginPayload(request) {
 // One coordinator for this private family. Only approved device fingerprints
 // persist. Room state, challenges, links, credentials and leases are ephemeral.
 export class FamilyCoordinator {
-  constructor({env = {}, registry = [], save = async () => {}, now = Date.now, inviteOnly = false}) {
+  constructor({env = {}, registry = [], save = async () => {}, readTeam = async () => null,
+    now = Date.now, inviteOnly = false}) {
     this.env = env;
+    this.readTeam = readTeam;
     this.inviteOnly = inviteOnly;
     this.registry = new Map(registry.map(device => [device.id, device]));
     this.save = save;
@@ -171,7 +184,7 @@ export class FamilyCoordinator {
       this.sessions.set(key, {key, device, preview, routes, expires:now + 60_000});
       const cookie = 'rnrFamily=' + key + '; HttpOnly; Path=/family; SameSite=Strict; Max-Age=' +
         sessionTTL / 1000 + (protocol === 'https:' ? '; Secure' : '');
-      return json({device, preview, autoGame:this.env.FAMILY_AUTO_GAME==='1'}, 200, {'Set-Cookie':cookie});
+      return json({device, preview:publicPreview(preview), autoGame:this.env.FAMILY_AUTO_GAME==='1'}, 200, {'Set-Cookie':cookie});
     } catch { return deny(); }
   }
 
@@ -190,7 +203,7 @@ export class FamilyCoordinator {
     const {device, preview} = session;
     const devices = device.admin ? [...this.registry.values(),
       ...[...this.live.values()].filter(s => !s.device.approved).map(s => s.device)] : [];
-    send(session.socket, {type:'identity', device, devices, preview});
+    send(session.socket, {type:'identity', device, devices, preview:publicPreview(preview)});
   }
 
   refreshAdmin() {
@@ -290,7 +303,7 @@ export class FamilyCoordinator {
     if (this.live.get(session.device.id) !== session) return;
     const now = this.now();
     if (session.rate.expires <= now) session.rate = {n:0, actions:0, expires:now + 10_000};
-    if (typeof text !== 'string' || text.length > 65536 || ++session.rate.n > 384 ||
+    if (typeof text !== 'string' || text.length > 131072 || ++session.rate.n > 384 ||
         now >= session.expires) return session.socket.close(1008,'Invalid message');
     let msg;
     try {
@@ -311,6 +324,18 @@ export class FamilyCoordinator {
     const {type, mask, seats, rules = {}} = msg;
     const room = this.roomFor(id);
     if (type === 'ping') return true;
+    if (type === 'team') {
+      // Room membership alone never grants permission to load the host preset.
+      const approved = () => this.authorized(session) && this.registry.get(id)?.approved;
+      valid(approved());
+      let bytes;
+      try { bytes = await this.readTeam(); }
+      catch { throw Error('Family Team unavailable.'); }
+      valid(approved());
+      if (bytes == null) return null;
+      valid(validTeam(bytes), 'Invalid family preset.');
+      return new TextDecoder().decode(bytes);
+    }
     if (type === 'approve' || type === 'revoke' || type === 'approvalLink') {
       valid(device.admin && this.registry.has(id));
       if (type === 'approvalLink') return this.link({kind:'device'});

@@ -138,8 +138,42 @@ function sameArt(last,scene,scale,pack){
   return true;
 }
 
-export function remaster(pack){
-  return {code,init(gl,uniform){
+// Decode a photo once per game. Normal menu masks protect text, animated
+// objects and fades just as they do for the built-in portraits.
+export function remaster(base){
+  const faces=new Map(),scaled=new Map();
+  function setPortraits(drivers){
+    faces.clear();scaled.clear();
+    drivers.forEach(({hd,colors},slot)=>{
+      if(!hd)return;
+      const ctx=surface(128,128),image=ctx.createImageData(128,128);
+      for(let i=0;i<16384;i++){
+        const n=(hd[i>>1]>>(i%2?0:4))&15;
+        if(!n)continue;
+        image.data.set(colors[n],i*4);
+        image.data[i*4+3]=255;
+      }
+      ctx.putImageData(image,0,0);
+      faces.set('hero-'+(15+slot),ctx.canvas);
+    });
+  }
+  const pack={
+    get count(){return base.count;},
+    entry:id=>base.entry(id),
+    get(id,scale,kind){
+      if(!faces.size || kind || !faces.has(id))return base.get(id,scale,kind);
+      const source=faces.get(id);
+      if(scale===2)return source;
+      const key=id+'-'+scale;
+      if(!scaled.has(key)){
+        const size=64*scale,ctx=surface(size,size);
+        ctx.drawImage(source,0,0,size,size);
+        scaled.set(key,ctx.canvas);
+      }
+      return scaled.get(key);
+    }
+  };
+  return {code,setPortraits,init(gl,uniform){
     const target=gl.TEXTURE_2D;
     gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
     const scroll=uniform('scroll'),layers=uniform('layers'),positions=uniform('positions[0]');

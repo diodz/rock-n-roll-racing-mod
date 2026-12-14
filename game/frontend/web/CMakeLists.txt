@@ -1,7 +1,8 @@
 # The second target must also build on machines without a cartridge. Keep the
 # dependency on the private source instead of sharing an object with #embed.
 function(rnr_browser target main)
-  add_executable(${target} ${main} ../windows/rnr_app_core.c ../../third_party/sha256/sha256.c)
+  add_executable(${target} ${main} rnr_session.c ../../runtime/rnr_career.c
+    ../windows/rnr_app_core.c ../../third_party/sha256/sha256.c)
   set_property(TARGET ${target} PROPERTY C_STANDARD 23)
   target_include_directories(${target} PRIVATE ../windows ../../third_party/sha256)
   target_link_libraries(${target} PRIVATE rnr_v10_2_scpu)
@@ -19,6 +20,7 @@ set_property(SOURCE rnr_web.c APPEND PROPERTY OBJECT_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/../../../.local/rom/Rock n' Roll Racing (USA).sfc")
 
 rnr_browser(rnr_family rnr_family.c)
+target_sources(rnr_family PRIVATE rnr_rollback.c ../../runtime/rnr_timeline.c)
 target_compile_definitions(rnr_family PRIVATE RNR_FAMILY=1)
 target_link_options(rnr_family PRIVATE -sABORTING_MALLOC=0)
 set_target_properties(rnr_family PROPERTIES

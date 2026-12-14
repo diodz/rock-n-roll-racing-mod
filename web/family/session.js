@@ -1,8 +1,12 @@
-import {validateRows} from './storage.js';
+import {validateRows,canResume} from './storage.js';
 import {validateRules,fingerprint} from './rules.js';
 
 const protocol='rnr-sync-v1', encoder=new TextEncoder(), decoder=new TextDecoder();
 const uint=n=>Number.isInteger(n)&&n>=0&&n<=0xffffffff;
+function validSource({saveBuild,hash,ticks},{build,rules}){
+  return canResume({build:saveBuild,rules},build) &&
+    (uint(hash) || (hash===null && !ticks && saveBuild===build));
+}
 export function manifest(build,rules,rulesId) {
   return {protocol,build,rules:validateRules(rules),rulesId,state:1,game:'usa-v1',wide:true};
 }
@@ -123,8 +127,10 @@ export class Session {
     const log=this.save.log;
     const ticks=validateRows(log,this.room.seats);
     const worst=Math.max(0,...this.rtts.values(),...this.remoteWorst.values());
-    const info={type:'begin',id,hash:this.save.hash,ticks,rows:log.length,
+    const saveBuild=this.save.build ?? (ticks?null:this.loaded.build);
+    const info={type:'begin',id,saveBuild,hash:this.save.hash,ticks,rows:log.length,
       delay:worst>190?3:2,window:worst>190?12:10,repair};
+    if(!validSource(info,this.room.rules))throw Error('Incompatible career history.');
     this.render('Synchronizing drivers…');
     await Promise.all(this.others.map(async peer=>{
       this.send(info,peer.id);
@@ -141,7 +147,7 @@ export class Session {
   align(info,log){
     if(validateRows(log,this.room.seats)!==info.ticks)throw Error('Incomplete race history.');
     this.post('align',{...this.loaded,session:info.id,mask:this.me.mask,owner:this.leader,
-      seats:this.room.seats,observer:this.room.peers.some(p=>!p.mask),log,hash:info.hash,
+      seats:this.room.seats,observer:this.room.peers.some(p=>!p.mask),log,hash:info.hash,saveBuild:info.saveBuild,
       delay:info.delay,window:info.window,fromStart:!!info.repair,hd:this.hd()});
   }
   vote(id,hash){
@@ -227,7 +233,7 @@ export class Session {
     if(id!==r.leader || !this.compatible())return;
     if(d.type==='begin' && typeof d.id==='string' && d.id.length===36 && d.id!==this.id){
       if(!uint(d.rows)||!uint(d.ticks)||d.rows>d.ticks||d.ticks>2000000 ||
-         (d.hash!==null&&!uint(d.hash)) || ![2,3].includes(d.delay) || ![10,12].includes(d.window))return;
+         !validSource(d,r.rules) || ![2,3].includes(d.delay) || ![10,12].includes(d.window))return;
       this.transfer={info:d,rows:[]};this.phase='restoring';this.id=d.id;
       this.progressAt=performance.now();
       if(document.hidden){this.pause('A driver is away. Return to the race to continue.');return;}

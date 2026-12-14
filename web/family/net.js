@@ -180,7 +180,7 @@ export class FamilyNet {
       if (this.socket?.readyState !== WebSocket.OPEN) throw Error('The family service is offline.');
       const seq = ++this.seq;
       const text = JSON.stringify({...body, type, seq});
-      if (text.length > 65536) throw Error('This request is too large.');
+      if (text.length > 131072) throw Error('This request is too large.');
       this.socket.send(text);
       const timer = setTimeout(() => {
         this.pending.delete(seq);

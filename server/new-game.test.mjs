@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {chooseCount,countScreen,creditMenus,finishTurn,menuSize} from '../web/new-game.js';
-import {newCareer,beginRound,navigate} from '../web/career.js';
+import {chooseCount,countScreen,creditMenus,finishTurn,menuSize} from '../scripts/career-reference.mjs';
+import {newCareer,beginRound,navigate} from '../scripts/career-reference.mjs';
 
 test('only the New Game count screen expands to four options',()=>{
   const r=new Uint8Array(0x20000);

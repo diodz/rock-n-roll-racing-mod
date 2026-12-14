@@ -1,6 +1,6 @@
 # Career options and multiplayer
 
-This guide describes the original career settings. The host can [tune a career](ASSETS.md#tune-a-career) before starting a game. Prices, starting balances, prizes and qualifying scores below can all change with the active preset. The editor gives all 15 playable drivers independent bonuses. The hero card shows the new numbers for an edited driver.
+This guide describes the original career settings. The host can [tune a career](ASSETS.md#tune-a-career) before starting a game. Prices, starting balances, prizes and qualifying scores below can all change with the active preset. The editor gives each built-in and custom driver independent bonuses. The hero card shows the new numbers for an edited driver.
 
 ## Try a two-player race
 
@@ -10,7 +10,9 @@ P1 chooses the difficulty using their own controls, including when P1 is online.
 
 ## Choose a hero
 
-All four seats share the same **Select Hero** screen, locally and online. Use **Left / Right** to cycle through 15 drivers. Left from Snake Sanders wraps to Shred. Olaf needs no code. The menu skips taken drivers. With the announcer enabled, every driver uses their original SNES name recording.
+All four seats share **Select Hero**, locally and online. Use **Left / Right** to cycle through 15 built-in drivers and up to six [custom drivers](ASSETS.md#create-a-driver). Custom drivers appear after Shred. Press Left from Snake Sanders to reach the last available entry. Olaf needs no code. The menu skips taken drivers.
+
+Custom drivers buy cars, upgrade parts, earn money and points, and appear on the podium and in the Hall of Heroes. The announcer uses the uploaded name clip with the usual race commentary. Without a clip the spoken name is silent.
 
 Driver bonuses are extra points on any car you drive. They stack with installed parts. For example, Snake Sanders takes a stock Dirt Devil from 36 to 37 top speed and from 160 to 176 acceleration. Changing a bonus in the editor replaces the amount shown for that driver.
 
@@ -26,13 +28,15 @@ Driver bonuses are extra points on any car you drive. They stack with installed 
 | J.B. Slash | Tarquinn | +1 top speed, +1 cornering |
 | — | Olaf | +1 top speed, +16 acceleration, +1 cornering, +8 jump |
 
-If you pick a boss, Rip or Shred, the computer fills that role with the first unused original hero, starting with Snake. It assigns replacements in planet order, then Rip and Shred, so the same lineup always gets the same opponents. With three players the fourth car is the planet boss or their replacement. With four players every car is human, though the garage still shows the boss portrait.
+**Computer role** defaults to **Player only**. Assign a custom driver to one planet boss or to Rip's or Shred's spot to face them when nobody chooses them. Each role can have one custom driver. If a human chooses that driver, the original opponent returns. If that opponent is also taken, the game uses an unused original hero, starting with Snake. It resolves conflicts in planet order, then Rip and Shred.
 
-Use **Garage → Save game** in the browser to keep every hero. Original passwords cover only P1 and P2 and store three bits per hero. An added driver loads as the original hero in the table above, even if you changed their bonuses independently.
+Solo careers have a boss and both rivals. Two players face the boss and Rip's spot. Three players face just the boss. With four players every car is human, though the garage still shows the boss portrait. The role determines who appears. **Difficulty → Computer drivers → Match game difficulty** lets the in-game Rookie, Veteran or Warrior choice set computer performance.
+
+Use **Garage → Save game** on the laptop to keep every hero. Load that save with the identical mod pack. The [family site](FAMILY-PLAY.md#rules-and-careers) saves careers on the creator's device. Original passwords cover only P1 and P2 and store three bits per hero. Bosses and rivals map to the original heroes in the table above. Custom drivers map to Snake Sanders.
 
 ## Add a third or fourth driver in the browser
 
-1. Open **Play in browser.cmd**. The [private browser build](../README.md#build-the-browser-version) includes the cartridge and opens at the title screen. Press **G** and choose **New Game**. From the first row, press Down twice for **3 Player** or three times for **4 Player**, then confirm.
+1. Open **Play with mods.cmd** for your applied roster or **Play in browser.cmd** for the built-in drivers alone. The [private browser build](../README.md#build-the-browser-version) includes the cartridge and opens at the title screen. Press **G** and choose **New Game**. From the first row, press Down twice for **3 Player** or three times for **4 Player**, then confirm.
 2. In **Player setup**, leave everyone sharing the laptop on **Local**. Any player, including P1, can use **Online**. The host uses **Copy link** to send each guest a separate invitation. Each guest joins automatically when they open the link in a visible tab. Once everyone has joined, the host selects **Continue** and P1 chooses the difficulty. To change the count before continuing, use **Back** and confirm cancellation of any invitations.
 3. Each driver picks a hero in order. Previous choices are skipped. Next, each driver buys a car. Use the D-pad, then Xbox **A** to confirm. Remote keyboard players use **D**. Local P3 and P4 use **1** on the number row and number pad respectively.
 4. Each player uses the same garage and selects **Start Race** in turn. At each subsequent race you can buy upgrades or another car. Each guest sees their own car. The laptop splits the race view among local drivers only. If all drivers are online, spectators on the laptop see P1's full view. A computer-controlled fourth car has no screen.
@@ -86,13 +90,13 @@ The [runtime API](../game/runtime/rnr_mods.h) accepts a player count of 2, 3 or 
 
 ### Extra career profiles
 
-[The host](../web/engine.js) keeps the two [extra drivers](../web/career.js) alongside the machine snapshot. The SNES has only two career wallets. The C runtime reports cumulative dollar bonuses separately and accepts the current division scores through `rnr_mods_set_points`. It counts new two-player careers at `$81:AC96` after difficulty selection and race requests at `$80:80A2`. On the automated Rookie route these occur at calls 1,670 and 4,694, before the cars initialize at call 4,950.
+The [shared WebAssembly session](../game/frontend/web/rnr_session.c) stores [both extra drivers](../game/runtime/rnr_career.c) within the same snapshot as the machine. The SNES has only two career wallets. The C runtime reports cumulative dollar bonuses separately and accepts the current division scores through `rnr_mods_set_points`. It counts new two-player careers at `$81:AC96` after difficulty selection and race requests at `$80:80A2`. On the automated Rookie route these occur at calls 1,670 and 4,694, before the cars initialize at call 4,950.
 
-`rnr_mods_set_profile` accepts car index 2 or 3, hero 0–14, model 0–4 and packed upgrades. Model −1 removes a profile. The four two-bit fields starting at bits 0, 2, 4 and 6 are engine, tires, armor and suspension. Equipment Y, A and X use three bits starting at 8, 11 and 14. Levels 0–6 give one to seven charges. Type 2 uses two internal units per charge.
+`rnr_mods_set_profile` accepts car index 2 or 3, an active hero ID (0–14 built-in, 15–20 custom), model 0–4 and packed upgrades. Model −1 removes a profile. The four two-bit fields starting at bits 0, 2, 4 and 6 are engine, tires, armor and suspension. Equipment Y, A and X use three bits starting at 8, 11 and 14. Levels 0–6 give one to seven charges. Type 2 uses two internal units per charge.
 
 At `$80:8A51` an enabled seat takes the game's human setup path with the chosen paint and original opponent counters. The game reads the hero at `$029C + car`, voice at `$020C + car`, model at `$0DF2 + car` and equipment types from the model tables beginning at `$80:A1B1`. Native routines calculate health at `$80:8ACE`, vehicle stats at `$92:E593` and hero bonuses at `$81:ABBC`. Changing a profile during a race affects the next grid.
 
-The runtime awards $1,000 at the cash and knockout checks (`$80:DFC7` and `$81:80CA`). At `$80:B695` a lead of 16 checkpoints earns $5,000 once per race, tracked by `$0EF5 + car`. The browser settles placement awards once from `$0C39 + car` on the results screen.
+The runtime awards $1,000 at the cash and knockout checks (`$80:DFC7` and `$81:80CA`). At `$80:B695` a lead of 16 checkpoints earns $5,000 once per race, tracked by `$0EF5 + car`. The shared career code settles placement awards once from `$0C39 + car` on the results screen.
 
 ### Division review and ending
 
@@ -102,7 +106,7 @@ At the last planet, `$81:D883` selects the highest scoring active driver's hero 
 
 ## Reproducing the checks
 
-Run `python scripts/dev.py test` for the ROM-free `rnr_mods` test and the two-player route when the verified cartridge is available. For a direct comparison, build both versions and set `$build` to the Windows build directory printed by `python scripts/dev.py doctor`. The Windows test reads the separate cartridge file. The browser replays use the private WebAssembly build. Keep all generated snapshots private.
+Run `python scripts/dev.py test` for the ROM-free `rnr_mods` and `rnr_career` tests and the two-player route when the verified cartridge is available. For a direct comparison, build both versions and set `$build` to the Windows build directory printed by `python scripts/dev.py doctor`. The Windows test reads the separate cartridge file. The browser replays use the private WebAssembly build. Keep all generated snapshots private.
 
 ```powershell
 $rom = ".local/rom/Rock n' Roll Racing (USA).sfc"

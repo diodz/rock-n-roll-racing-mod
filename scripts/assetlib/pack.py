@@ -95,9 +95,12 @@ def convert(rom, resources, item, path):
         raise ValueError('Expected a replacement up to 2 MiB')
     id = item['id']
     if id == gameplay.ITEM['id']:
-        data = gameplay.encode(gameplay.parse(path.read_bytes()))
+        values,drivers = gameplay.unpack_settings(gameplay.parse(path.read_bytes()))
+        data = gameplay.encode(values)
         if data != gameplay.encode(gameplay.defaults(rom)):
             yield 5,1,data
+        for index,driver in enumerate(gameplay.encode_drivers(drivers),15):
+            yield 6,index,driver
     elif id.startswith('hero-'):
         i = int(id[5:])
         if not 0<=i<15:

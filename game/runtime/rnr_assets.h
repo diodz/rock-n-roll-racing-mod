@@ -6,6 +6,8 @@
 #define RNR_PACK_LIMIT (2u * 1024u * 1024u)
 #define RNR_PORTRAIT_FIRST 0x3fu
 #define RNR_PORTRAIT_LAST 0x5bu
+#define RNR_CUSTOM_LIMIT 6u
+#define RNR_CUSTOM_HEADER 2110u
 
 /* Owned by the frontend, separate from the serialized machine. */
 typedef struct RnrAssets {
@@ -13,6 +15,11 @@ typedef struct RnrAssets {
     char id[65];
     uint8_t laps[37]; /* Course IDs are one-based. Zero retains the original laps. */
     const uint8_t *gameplay; /* Optional validated settings in the owned pack. */
+    /* Kind 6. Name[15], home[10], role, four bonuses, 2 KiB tiles,
+       32 palette bytes and an optional mono BRR name call. */
+    const uint8_t *custom[RNR_CUSTOM_LIMIT];
+    uint16_t voice_size[RNR_CUSTOM_LIMIT];
+    unsigned custom_count;
     const uint8_t *resource[RNR_PORTRAIT_LAST+1u];
     uint32_t source[RNR_PORTRAIT_LAST+1u];
 } RnrAssets;

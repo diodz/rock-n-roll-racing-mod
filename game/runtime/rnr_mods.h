@@ -4,6 +4,7 @@
 #include "v10_2_machine.h"
 #include "rnr_course.h"
 #include "rnr_assets.h"
+#include "rnr_voice.h"
 
 typedef struct RnrDriverProfile {
     uint8_t enabled;
@@ -38,7 +39,7 @@ typedef struct RnrMods {
     uint8_t points[2];
     /* Cumulative in-race rewards in dollars, indexed by car_index - 2. */
     uint32_t bonus[2];
-    /* Transient camera feedback. Never written into SNES memory or saves. */
+    /* Camera feedback lives in browser checkpoints, outside SNES memory. */
     struct { uint16_t tile; uint8_t ticks; } pickup[4];
     RnrAssets *assets;
 } RnrMods;
@@ -47,7 +48,7 @@ int rnr_mods_set(RnrMods *mods, int circuit, int speed_percent);
 /* 2 returns both opponents to the CPU. 3 or 4 gives the extra drivers
    control at the next race update. Use the same SNES masks as P1 and P2. */
 int rnr_mods_set_drivers(RnrMods *mods, int seats, uint16_t p3, uint16_t p4);
-/* Car indices 2/3, heroes 0..14, models 0..4 (-1 clears the profile).
+/* Car indices 2/3, roster IDs including loaded custom drivers, models 0..4 (-1 clears the profile).
    Engine, tires, armor, shocks: levels 0..3 at bits 0, 2, 4, 6.
    Equipment Y, A, X: levels 0..6 at bits 8, 11, 14 (one to seven charges).
    Changes apply when the next career race initializes the car. */
@@ -72,7 +73,7 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
         if (m->cpu.pbr == 0x9fu) {
             switch (m->cpu.pc) {
             case 0xf593: case 0xf619: case 0xfd35: case 0xfd38:
-            case 0xf756: case 0xf760: case 0xf77e:
+            case 0xf756: case 0xf760: case 0xf764: case 0xf77e:
                 rnr_mods_apply(mods, m);
                 break;
             }
@@ -90,6 +91,10 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
             }
         }
         switch (m->cpu.pc) {
+        /* Completed tile and palette transfers, before DMA to the screen. */
+        case 0xa85e: case 0xa86a: case 0xb365: case 0xb37b: case 0xb40e: case 0xb420:
+        case 0xfb7e: case 0xfba5: case 0xfbe8: case 0xfc0f: case 0xfc33: case 0xfc5a:
+        case 0xfc73: case 0xfc98: case 0xfcb1: case 0xfcd6:
         case 0xa801: case 0xa847: case 0xdeaf: case 0xa85a: case 0xa866:
         case 0xa8f6: case 0xa909: case 0xa943: case 0xaa7b: case 0xabc2:
         case 0xaca5: case 0xacbc: case 0xb337: case 0xb361: case 0xb377:
@@ -110,7 +115,9 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
         }
         return;
     }
-    if (mods->assets && (m->cpu.pc == 0x85b5u || m->cpu.pc == 0x8458u)) {
+    if (mods->assets && (m->cpu.pc == 0xfbceu || m->cpu.pc == 0xfc5bu)) {
+        rnr_custom_voice(mods->assets, m);
+    } else if (mods->assets && (m->cpu.pc == 0x85b5u || m->cpu.pc == 0x8458u)) {
         rnr_assets_after_decode(mods->assets, m);
     } else if (m->cpu.pc == 0x80a2u || m->cpu.pc == 0x8a51u || m->cpu.pc == 0xe285u ||
         (mods->circuit && m->cpu.pc == 0x80b3u) ||

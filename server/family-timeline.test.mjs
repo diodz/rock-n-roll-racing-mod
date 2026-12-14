@@ -1,7 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {RollbackTimeline} from '../web/family/timeline.js';
+import {existsSync,readFileSync} from 'node:fs';
 import {Diagnostics} from '../web/family/diagnostics.js';
+
+// Keep the packet contract testable on source-only checkouts. After a family
+// build, exercise the real controller with one isolated heap per simulated peer.
+const binary=new URL('../.local/family/rnr.wasm',import.meta.url);
+const built=existsSync(binary);
+const {RollbackTimeline}=await import(built?'../web/family/timeline.js':'../scripts/timeline-reference.mjs');
+const modules=[];
+let next=0;
+if(built){
+  const {default:createRacer}=await import('../.local/family/rnr.js');
+  const wasmBinary=readFileSync(binary);
+  for(let i=0;i<5;i++)modules.push(await createRacer({wasmBinary}));
+}else console.info('Source-only timeline contract. Build the family engine to test Wasm.');
 
 const gas=0x8000, right=0x100, left=0x200, button=0x4000;
 const empty=()=>[0,0,0,0];
@@ -11,7 +24,7 @@ function simulate(options={}) {
   let state=2166136261;
   const sent=[],shown=[],confirmed=[],rewound=[],mismatches=[];
   const tl=new RollbackTimeline({
-    seats:2,localSeatMask:1,
+    module:modules[next++%5],seats:2,localSeatMask:1,
     save(i) {
       assert.ok(i>=0 && i<16);
       slots[i]=state;

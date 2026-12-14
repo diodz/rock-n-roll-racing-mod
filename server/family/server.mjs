@@ -1,10 +1,10 @@
 import {createServer} from 'node:http';
-import {mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, rename, rm, stat, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {spawn} from 'node:child_process';
 import {WebSocketServer} from 'ws';
-import {asset, headers, fileHeaders, gameRequestError, gameSize, sourceFile} from './assets.mjs';
+import {asset, headers, fileHeaders, gameRequestError, gameSize, sourceFile, teamKey, maxTeamBytes} from './assets.mjs';
 import {FamilyCoordinator} from './coordinator.mjs';
 import {digest, secret} from './credentials.mjs';
 
@@ -20,6 +20,16 @@ export async function makeFamilyServer({
   catch (e) { if (e.code !== 'ENOENT') throw e; }
   const lobby = new FamilyCoordinator({
     env:{...env, FAMILY_ADMIN_HASH:await digest(bootstrap)}, registry,
+    readTeam:async () => {
+      const path = resolve(buildDir,teamKey);
+      try {
+        if ((await stat(path)).size > maxTeamBytes) throw Error('Invalid preset size.');
+        return await readFile(path);
+      } catch (e) {
+        if (e.code === 'ENOENT') return null;
+        throw e;
+      }
+    },
     save:async entries => {
       await writeFile(file + '.tmp', JSON.stringify(entries), {mode:0o600});
       await rename(file + '.tmp', file);
@@ -27,7 +37,7 @@ export async function makeFamilyServer({
       await rm(resolve(stateDir,'bootstrap.url.txt'), {force:true}).catch(() => {});
     }
   });
-  const sockets = new WebSocketServer({noServer:true, maxPayload:65536, perMessageDeflate:false});
+  const sockets = new WebSocketServer({noServer:true, maxPayload:131072, perMessageDeflate:false});
   const origin = () => 'http://127.0.0.1:' + server.address().port;
   const allowed = req => 'http://' + req.headers.host === origin() && /^\/(?!\/)/.test(req.url) &&
     !req.url.includes('\\') && req.headers['sec-fetch-site'] !== 'cross-site';

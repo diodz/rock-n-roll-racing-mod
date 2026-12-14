@@ -1,5 +1,6 @@
-// Same ordered scalar ABI as scripts/assetlib/gameplay.py. No custom bytes,
-// URLs or assets from the host ever enter this protocol.
+// Scalar fields keep their original layout. Custom drivers are a separate,
+// bounded extension with their own validation and native pack entry.
+import {validateDrivers,driverBytes} from '../characters.js';
 export const original=()=>({v:1,speed:100,circuit:0,settings:null,laps:[]});
 export const fields=[];
 const add=(name,min,max,step=1)=>fields.push([name,min,max,step]);
@@ -22,7 +23,7 @@ add('difficulty',0,3);
 const integer=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
 export function validateRules(r) {
   if(!r || r.v!==1 || !integer(r.circuit,0,4) || ![75,100,110].includes(r.speed) ||
-    !Array.isArray(r.laps) || r.laps.length>36 || Object.keys(r).length!==5)
+    !Array.isArray(r.laps) || r.laps.length>36 || Object.keys(r).length!==5+Number(Object.hasOwn(r,'drivers')))
     throw Error('Unsupported race settings.');
   const s=r.settings;
   if(s!==null){
@@ -38,24 +39,27 @@ export function validateRules(r) {
        (i && row[0]<=r.laps[i-1][0])) throw Error('Invalid track lap counts.');
     return [...row];
   });
-  return {v:1,speed:r.speed,circuit:r.circuit,settings:s?.slice()??null,laps};
+  const drivers=Object.hasOwn(r,'drivers')?validateDrivers(r.drivers):[];
+  return {v:1,speed:r.speed,circuit:r.circuit,settings:s?.slice()??null,laps,...(drivers.length?{drivers}:{})};
 }
 export function fromPreset(preset){
   if(preset?.version!==1 || !preset.values || Object.keys(preset.values).length!==fields.length)
     throw Error('Select a gameplay preset exported by this editor.');
-  return validateRules({...original(),settings:fields.map(([name,,,unit])=>{
+  return validateRules({...original(),...(Object.hasOwn(preset,'drivers')?{drivers:preset.drivers}:{}),settings:fields.map(([name,,,unit])=>{
     const value=preset.values[name];
     if(!Number.isInteger(value)) throw Error('Check '+name+'.');
     return value/unit;
   })});
 }
-export function describe(rules){
-  const {settings:s,circuit,speed,laps}=validateRules(rules);
-  const edited=s || speed!==100 || circuit || laps.length;
+export function describe(rules,previewNames){
+  const {settings:s,circuit,speed,laps,drivers}=validateRules(rules);
+  const names=drivers?.map(d=>d.name)??previewNames;
+  const edited=s || speed!==100 || circuit || laps.length || names?.length;
   const lines=[edited?'Edited rules':'Original rules',speed+'% speed',circuit?'Circuit '+circuit:'Original order'];
   if(s) lines.push('$'+(s[0]*1000).toLocaleString('en-US')+' starting cash',
     'Prizes '+s.slice(1,5).map(n=>'$'+(n*1000).toLocaleString('en-US')).join(' / '),
     'Opponents · '+['Match game difficulty','Rookie','Veteran','Warrior'][s[127]]);
+  if(names?.length)lines.push('Custom drivers · '+names.join(', '));
   for(const [track,n] of laps) lines.push('Track '+track+' · '+n+' laps');
   return lines;
 }
@@ -63,9 +67,10 @@ export function details(rules) {
   return rules.settings?fields.map(([key,,,unit],i)=>key+'  '+(rules.settings[i]*unit)).join('\n'):'';
 }
 export function rulePack(rules) {
-  const {laps,settings}=validateRules(rules);
+  const {laps,settings,drivers}=validateRules(rules);
   const entries=laps.map(([id,n])=>[4,id,[n]]);
   if(settings) entries.push([5,1,settings]);
+  drivers?.forEach((d,i)=>entries.push([6,15+i,driverBytes(d)]));
   if(!entries.length)return null;
   const bytes=new Uint8Array(entries.reduce((n,[,,data])=>n+12+data.length,12)), view=new DataView(bytes.buffer);
   bytes.set(new TextEncoder().encode('RNRPACK1'));

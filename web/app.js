@@ -2,7 +2,7 @@ import * as input from './input.js';
 import {createPlayers} from './players.js';
 import {createShowroom} from './showroom.js';
 import {drawPit} from './pit.js';
-import {heroes,models,money} from './career.js';
+import {heroes,models,money,setCharacters} from './career.js';
 import {displaySettings,presenter,pipeline} from './display.js';
 import {createGraphicsPack} from './graphics-pack.js';
 import {remaster} from './remaster.js';
@@ -102,7 +102,7 @@ function render() {
   el('mode').textContent=players.online?(players.count-players.online)+' local · '+players.online+' online':'Local play';
   if(saveKey!=='v1') el('mode').textContent+=' · Modded';
   el('extraKeys').hidden=loaded && players.count<=2;
-  el('helptext').textContent='Choose New Game and the player count. Set each driver to Local or Online. Press G or Start when ready. P1 chooses difficulty. At Select Hero, use Left or Right to browse all 15 racers, including bosses. Press D or Xbox A to confirm. Then buy a car and select Start Race.';
+  el('helptext').textContent='Choose New Game and the player count. Set each driver to Local or Online. Press G or Start when ready. P1 chooses difficulty. At Select Hero, use Left or Right to browse all '+heroes.length+' racers, including bosses. Press D or Xbox A to confirm. Then buy a car and select Start Race.';
   if(paused || !loaded) el('fps').textContent='';
   const quiet=muted || (ctx && ctx.state!=='running');
   el('volume').setAttribute('aria-label',quiet?'Enable audio':'Mute audio');
@@ -271,6 +271,7 @@ function dispatch({data:d}) {
       players.setCount(d.seats);
       break;
     case 'ready':
+      plugin.setPortraits(d.showroom.drivers.slice(15));
       showroom=createShowroom(d.showroom);
       saveKey=d.packId?'v1:'+d.packId:'v1';
       loaded=true;fatal=false;canvas.hidden=false;
@@ -288,6 +289,12 @@ function dispatch({data:d}) {
       if(!paused && ctx?.state==='running' && d.audio.byteLength) audio?.port.postMessage(d.audio,[d.audio]);
       break;
     case 'error': fail(d.message);break;
+    case 'restoreFailed':
+      el('saveInfo').textContent=d.message;
+      break;
+    case 'restoredSeats':
+      players.setCount(d.seats);
+      break;
     case 'saved':
       slot(d).then(()=>{el('saveInfo').textContent='Game saved in this browser.';el('restore').disabled=false;})
         .catch(()=>{el('saveInfo').textContent='Could not save. Check browser storage permissions.';});
@@ -325,6 +332,7 @@ async function load() {
       const mods=await localFile('/local/mods');
       if(!mods.ok) return fail('Cannot load the active asset pack. Rebuild the pack or open the original game.');
       pack=await mods.arrayBuffer();
+      setCharacters(new Uint8Array(pack));
     } else {
       title=await localFile('/local/title').then(r=>r.status===200?r.arrayBuffer():null).catch(()=>null);
     }
@@ -402,12 +410,13 @@ el('restore').onclick=async()=>{
     const data=await slot();
     if(!data) throw Error();
     const seats=data.seats ?? 2;
-    if(!players.setCount(seats)) {
+    if(![2,3,4].includes(seats)) throw Error();
+    if(players.open && seats!==players.count) {
       el('saveInfo').textContent='This save uses '+seats+' players. Switch online players to Local before loading it.';
       return;
     }
-    send('drivers',{seats});
-    send('restore',{bytes:data.bytes,circuit:data.circuit,speed:data.speed,career:data.career,choice:data.choice,bank:data.bank});
+    send('restore',{version:data.version,seats,bytes:data.bytes,pixels:data.pixels,circuit:data.circuit,
+      speed:data.speed,career:data.career,choice:data.choice,bank:data.bank});
   } catch {el('saveInfo').textContent='No usable save in this browser.';}
 };
 el('reset').onclick=()=>{

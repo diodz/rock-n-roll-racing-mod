@@ -1,5 +1,6 @@
 #include "rnr_assets.h"
 #include "rnr_gameplay.h"
+#include "rnr_roster.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -22,6 +23,40 @@ static unsigned voice_start(const uint8_t *image, unsigned id) {
     return VOICE_DIRECTORY + address(image + VOICE_DIRECTORY + 3u * id);
 }
 
+static int label_ok(const uint8_t *s, unsigned length) {
+    unsigned i, letters = 0;
+    for (i = 0; i < length; ++i) {
+        unsigned c = s[i];
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) ++letters;
+        else if (c != ' ' && c != '-' && c != '.' && c != 39) return 0;
+    }
+    return letters && s[0] != ' ';
+}
+
+static int add_driver(RnrAssets *a, unsigned id, const uint8_t *data, unsigned n) {
+    unsigned i, role, slot = id - RNR_ROSTER;
+    if (slot != a->custom_count || slot >= RNR_CUSTOM_LIMIT || n < RNR_CUSTOM_HEADER) return 0;
+    /* The browser-only 128px indexed portrait follows the optional BRR sample. */
+    if (data[25] & 128u) {
+        if (n < RNR_CUSTOM_HEADER + 8192u) return 0;
+        n -= 8192u;
+    }
+    role = data[25] & 127u;
+    if (n > RNR_CUSTOM_HEADER + 4095u ||
+        (n - RNR_CUSTOM_HEADER) % 9u ||
+        !label_ok(data, 15) || !label_ok(data + 15, 10) || role > 8 ||
+        data[26] > 4 || data[27] > 24 || data[28] > 16 || data[29] > 3) return 0;
+    for (i = 0; i < slot; ++i)
+        if (!memcmp(a->custom[i], data, 15) ||
+            (role && role == (a->custom[i][25] & 127u))) return 0;
+    for (i = RNR_CUSTOM_HEADER; i < n; i += 9)
+        if ((data[i] & 3u) != (unsigned)(i + 9u == n)) return 0;
+    a->custom[slot] = data;
+    a->voice_size[slot] = (uint16_t)(n - RNR_CUSTOM_HEADER);
+    ++a->custom_count;
+    return 1;
+}
+
 int rnr_assets_load(RnrAssets **out, uint8_t *image, const uint8_t *pack,
                     size_t size, const uint8_t digest[32]) {
     const uint8_t *frames[FRAME_COUNT] = {0}, *voices[VOICE_COUNT] = {0};
@@ -34,7 +69,7 @@ int rnr_assets_load(RnrAssets **out, uint8_t *image, const uint8_t *pack,
         memcmp(pack, "RNRPACK1", 8u)) return 0;
     count = dword(pack + 8);
     if (!count) return size == pos;
-    if (count > FRAME_COUNT + VOICE_COUNT + RNR_PORTRAIT_LAST - RNR_PORTRAIT_FIRST + 1u + 36u + 1u) return 0;
+    if (count > FRAME_COUNT + VOICE_COUNT + RNR_PORTRAIT_LAST - RNR_PORTRAIT_FIRST + 1u + 36u + 1u + RNR_CUSTOM_LIMIT) return 0;
     assets = (RnrAssets *)calloc(1, sizeof(*assets) + size);
     if (!assets) return 0;
     storage = (uint8_t *)(assets + 1);
@@ -82,6 +117,8 @@ int rnr_assets_load(RnrAssets **out, uint8_t *image, const uint8_t *pack,
             if (id != 1u || assets->gameplay || n != RNR_GAMEPLAY_SIZE ||
                 !rnr_gameplay_valid(data)) goto invalid;
             assets->gameplay = data;
+        } else if (kind == 6u) {
+            if (!add_driver(assets, id, data, n)) goto invalid;
         } else goto invalid;
     }
     if (pos != size) goto invalid;

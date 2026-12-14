@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import createRacer from '../web/build/rnr.js';
-import {heroes,newCareer,pack} from '../web/career.js';
-import {chooseCount,countScreen,finishTurn,menuMemory} from '../web/new-game.js';
+import {heroes,newCareer,pack,setCharacters} from './career-reference.mjs';
+import {original,rulePack} from '../web/family/rules.js';
+import {chooseCount,countScreen,finishTurn,menuMemory} from './career-reference.mjs';
 
 const wasmBinary=readFileSync(new URL('../.local/build/rnr.wasm',import.meta.url));
 const m=await createRacer({wasmBinary});
@@ -13,15 +14,30 @@ function check(result) {
   if(!result) throw Error(m.UTF8ToString(m._rnr_error()) || 'Game operation failed');
 }
 check(m._rnr_boot());
+const custom=process.argv.includes('--creator');
+const drivers=['RIVER','LUNA','MICA','ASH','ORBIT','NOVA'].map((name,i)=>{
+  const portrait=Buffer.alloc(2080);
+  for(let j=0;j<2048;j+=2)portrait[j]=(j%32<16)?0x80+i:0;
+  portrait.writeUInt16LE(0x421f-i*4,2050);
+  return {name,planet:'HOME '+i,role:[1,7,8,0,0,0][i],bonus:[i%4,i*3,i*2,i%3],portrait:portrait.toString('base64'),voice:''};
+});
+if(custom){
+  drivers[0].hd=Buffer.alloc(8192,0x11).toString('base64');
+  const data=rulePack({...original(),drivers}),ptr=m._malloc(data.length);
+  m.HEAPU8.set(data,ptr);check(m._rnr_assets(ptr,data.length));m._free(ptr);
+  setCharacters(data);
+}
 const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
 const menus=menuMemory(m), career=newCareer();
 const read=(address,n)=>Array.from(ram.subarray(address,address+n));
 const voices=[17,15,14,16,22,27,13,24,23,21,18,19,20,25,26];
-const picks=[7,13,14,8];
-assert.deepEqual(picks.map(i=>heroes[i]),['Viper Mackay','Rip','Shred','Grinder X19']);
+if(custom)voices.push(40,41,42,43,44,45);
+const picks=custom?[20,19,18,17]:[7,13,14,8];
+assert.deepEqual(picks.map(i=>heroes[i]),custom?['NOVA','ORBIT','ASH','MICA']:['Viper Mackay','Rip','Shred','Grinder X19']);
 const left=0x200,right=0x100,confirm=0x8000;
 
 function startFrame() {
+  if(custom)return 1;
   // Use the same optional title cache as the host, only for this build.
   try {
     const title=readFileSync(new URL('../.cache/title.scsnap',import.meta.url));
@@ -56,7 +72,7 @@ function step(pads,extra,seats) {
 // Each row gives the cursor at rest and after each press. P1 wraps left
 // from 0. P3 skips Rip in both directions. P4 skips Shred and Rip at the
 // wrap, then skips Viper in both directions on the way to Grinder.
-const paths=[
+const paths=custom?[[0,20],[0,19],[0,18,17,18],[0,17,16,17]]:[
   [0,14,13,12,11,10,9,8,7],
   [0,14,13],
   [0,14,12,14],
@@ -90,7 +106,7 @@ function selectDrivers() {
             ram[0x13b8]=0;
             restore(slot);
             assert.equal(menus[1],2);
-            assert.equal(ram[0x13b8],12);
+            assert.equal(ram[0x13b8],path[i]);
             restored=true;
           }
           if(i===path.length-1) {
@@ -141,16 +157,41 @@ function race(humans,opponents) {
 }
 
 const setup=selectDrivers();
-assert.equal(m._rnr_profile(2,15,0,0),0,'A sixteenth driver must be rejected');
+assert.equal(m._rnr_profile(2,heroes.length,0,0),0,'Unknown driver must be rejected');
 race(picks,[]);
 const grid=save();
 step([0,0,0,0],0,4);
 restore(grid);
 assertGrid(picks,[]);
 
+if(custom){
+  for(let car=0;car<4;car++){
+    const values=[0xee5,0xee9,0xeed,0xedb].map(p=>ram[p+car]);
+    assert.deepEqual(values,[[37,175,42,4],[36,172,40,3],[39,169,38,2],[38,166,36,4]][car]);
+  }
+  for(let i=0;i<205;i++)step([0,0,0,0],0,4);
+  ram.set([2,3,0,1],0xefd);ram.fill(0,0xef1,0xef5);
+  for(let i=0;i<360;i++)step([0,0,0,0],0,4);
+  assert.deepEqual(read(0xc39,4),[2,3,0,1]);
+  const queue=Buffer.from(ram.subarray(0xdb00,0xdf00)).map(c=>c+32).toString('latin1');
+  for(const car of [2,3,0])assert.ok((queue+queue).includes(heroes[picks[car]]),'Missing podium name '+heroes[picks[car]]);
+  ram.set([2,0,11],0x299);ram[0x336]=0;ram[0x2ab]=25;
+  check(m._rnr_points(28,27));
+  for(let i=0;i<1950 && !m._rnr_event(5);i++){
+    const pad=i%40<2?confirm:0;
+    step([pad,pad,0,0],0,4);
+  }
+  assert.equal(m._rnr_event(5),1);
+  assert.equal(ram[0x26f],picks[2]);
+  assert.deepEqual(read(0x2100,32),[...Buffer.from(drivers[3].portrait,'base64').subarray(2048)]);
+  console.log('PASS custom podium and P3 Hall of Heroes');
+}
+
 // Replay the instant before setup with fewer humans. Keep the stock two
 // controller ports for 3P and clear the absent profiles and extra menus.
-for(const [humans,opponents] of [
+for(const [humans,opponents] of custom?[
+  [[20,19,18],[15]], [[20,19],[15,16]], [[15,16],[7,13]], [[15,7],[0,16]], [[0],[15,16,17]]
+]:[
   [[7,13,14],[0]],  // P3 keeps Shred, Snake takes Viper's slot.
   [[7,13],[0,1]],   // Both the boss and Rip have been selected.
   [[7,0],[1,13]],   // Snake is already taken. Cyberhawk fills in.

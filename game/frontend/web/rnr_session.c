@@ -1,0 +1,400 @@
+#include <emscripten/emscripten.h>
+#include <emscripten/heap.h>
+#include <string.h>
+#include "rnr_session.h"
+#include "rnr_career.h"
+#include "rnr_mods.h"
+
+/* The immutable presentation view in new-game.js mirrors this word layout.
+   Input samples are consumed each tick. Only input gates survive a restore. */
+typedef struct {
+    RnrCareer career;
+    uint32_t events[6];
+    uint32_t choice, seats, setup, locked, confirm_frames, awaiting_neutral;
+    uint32_t disarmed[4], has_pre_grid;
+} Session;
+typedef struct {
+    uint32_t check, version;
+    Session value;
+} SessionSlot;
+_Static_assert(sizeof(RnrCareer) == 69 * 4 && sizeof(SessionSlot) == 88 * 4,
+               "Update browser session ABI and snapshot version");
+static RockNRollRacingRecomp *game;
+static RnrCareerRules rules;
+static Session s;
+static uint16_t held[4], tapped[4];
+
+static void clear_samples(void) {
+    memset(held, 0, sizeof(held));
+    memset(tapped, 0, sizeof(tapped));
+}
+
+static int sync_profiles(void) {
+    for (unsigned i = 0; i < 2; ++i) {
+        const RnrCareerDriver *d = &s.career.drivers[i];
+        if (!rnr_recomp_profile(game, i + 2, d->hero, d->model, rnr_career_pack(d))) return 0;
+    }
+    return rnr_recomp_points(game, s.career.drivers[0].points, s.career.drivers[1].points);
+}
+
+static void counters(uint32_t *out) {
+    for (unsigned i = 0; i < 6; ++i) out[i] = rnr_recomp_event(game, i);
+}
+
+int rnr_session_init(RockNRollRacingRecomp *instance, int restart) {
+    unsigned seats = restart ? s.seats : 2, locked = restart && s.locked;
+    game = instance;
+    clear_samples();
+    memset(&s, 0, sizeof(s));
+    s.seats = seats;
+    s.locked = locked;
+    rnr_career_rules(&rules, rnr_recomp_gameplay(game), rnr_recomp_roster(game));
+    rnr_career_init(&s.career, &rules);
+    memset(rnr_recomp_menu(game), 0, sizeof(RnrMenus));
+    counters(s.events);
+    return sync_profiles();
+}
+
+EMSCRIPTEN_KEEPALIVE const Session *rnr_play_view(void) { return &s; }
+
+EMSCRIPTEN_KEEPALIVE int rnr_play_count_screen(void) {
+    const uint8_t *r = rnr_recomp_ram(game);
+    return r && r[0x355] == 12 && r[0x31b] == 1 && !r[0x31c] && !r[0xbff] &&
+        !r[0x14fe] && r[0x1501] == 0x55 && r[0x1502] == 0x55;
+}
+
+static int difficulty(const uint8_t *r) {
+    return r[0x355] == 12 && r[0x31b] == 1 && !r[0x31c] && r[0xbff] == 2;
+}
+
+EMSCRIPTEN_KEEPALIVE int rnr_play_multiplayer(void) {
+    const uint8_t *r = rnr_recomp_ram(game);
+    return r && r[0xbff] == 2 && (!r[0xf0e] || difficulty(r));
+}
+
+EMSCRIPTEN_KEEPALIVE void rnr_play_release(void) {
+    if (s.career.menu_count)
+        for (unsigned i = 2; i < s.seats; ++i) if (held[i]) s.disarmed[i] = 1;
+    clear_samples();
+    if (s.seats > 2) rnr_recomp_release_drivers(game);
+}
+
+EMSCRIPTEN_KEEPALIVE void rnr_play_input(uint16_t a, uint16_t b, uint16_t c, uint16_t d) {
+    if (s.setup) return;
+    const uint16_t masks[] = {a, b, c, d};
+    for (unsigned i = 0; i < s.seats; ++i) {
+        if (s.awaiting_neutral & (1u << i)) {
+            if (!masks[i]) s.awaiting_neutral &= ~(1u << i);
+        } else if (s.disarmed[i] && s.career.menu_count) {
+            if (!masks[i]) s.disarmed[i] = 0;
+        } else {
+            tapped[i] |= masks[i] & ~held[i];
+            held[i] = masks[i];
+        }
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE void rnr_play_setup_done(int proceed) {
+    if (!s.setup) return;
+    s.setup = 0;
+    rnr_play_release();
+    s.awaiting_neutral = (1u << s.seats) - 1;
+    s.confirm_frames = proceed ? 3 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE void rnr_play_lock(int locked) {
+    s.locked = !!locked;
+    if (s.locked && s.choice) s.choice = s.seats;
+}
+
+EMSCRIPTEN_KEEPALIVE int rnr_play_select(unsigned n) {
+    if (n < 2 || n > 4 || !rnr_play_count_screen() || !rnr_recomp_drivers(game,n,0,0)) return 0;
+    s.seats = s.choice = n;
+    s.setup = 0;
+    s.locked = 1;
+    rnr_play_release();
+    s.confirm_frames = 3;
+    return 1;
+}
+
+static int resize(void) {
+    const uint8_t *r = rnr_recomp_ram(game);
+    rnr_career_resize(&s.career, &rules, s.seats, r);
+    if (rnr_recomp_race(game) && !r[0xbfe]) s.career.entrants = s.seats;
+    return sync_profiles();
+}
+
+EMSCRIPTEN_KEEPALIVE int rnr_play_drivers(unsigned n) {
+    if (n < 2 || n > 4 || !rnr_recomp_drivers(game,n,0,0)) return 0;
+    s.seats = n;
+    if (s.choice) s.choice = n;
+    unsigned count = s.career.native_count;
+    if (count && !s.career.phase) rnr_recomp_menu(game)[0] = count < n ? count : n;
+    if (!resize()) return 0;
+    /* Disarm held buttons against the new garage, including late joins. */
+    rnr_play_release();
+    return 1;
+}
+
+/* Translate the machine's edge counters exactly once, including during
+   replay. Rewinding restores both sides of each counter comparison. */
+enum { ADVANCED = 1, CHANGED = 2, SETUP = 4, COUNT = 8, SOLO = 16 };
+static int track(unsigned turn) {
+    uint32_t now[6];
+    counters(now);
+    uint8_t *u = rnr_recomp_menu(game);
+    const uint8_t *r = rnr_recomp_ram(game);
+    RnrCareer *c = &s.career;
+    int changed = 0;
+    if (now[0] != s.events[0]) {
+        rnr_career_init(c, &rules);
+        s.has_pre_grid = 0;
+        memset(u, 0, sizeof(RnrMenus));
+        if (s.seats > 2) {
+            u[0] = c->native_count = s.seats;
+            u[2] = 1;
+        }
+        changed = 1;
+    }
+    if (c->native_count) {
+        if (turn && turn != u[1]) {
+            rnr_career_finish_turn(c, u, turn);
+            changed = 1;
+        }
+        if (c->turn != u[1] || c->phase != u[2]) {
+            c->turn = u[1];
+            c->phase = u[2];
+            changed = 1;
+        }
+    }
+    if (now[4] != s.events[4]) {
+        c->drivers[0].points = c->drivers[1].points = 0;
+        if (c->native_count) rnr_career_credit(c, u);
+        changed = 1;
+    }
+    if (now[1] != s.events[1]) {
+        rnr_career_begin(c, &rules, s.seats, r);
+        s.has_pre_grid = 1;
+        memset(s.disarmed, 0, sizeof(s.disarmed));
+        changed = 1;
+    }
+    if (now[5] != s.events[5]) {
+        c->champion = r[0x26f];
+        changed = 1;
+    }
+    for (unsigned i = 2; i < 4; ++i) {
+        uint32_t bonus = now[i] - s.events[i];
+        if (bonus) {
+            c->drivers[i-2].bonus += bonus;
+            c->drivers[i-2].cash += bonus;
+            changed = 1;
+        }
+    }
+    memcpy(s.events, now, sizeof(now));
+    if (rnr_career_complete(c, &rules, r)) {
+        if (c->native_count) rnr_career_credit(c, u);
+        c->results = 1;
+        changed = 1;
+    } else if (c->results == 1 && r[0x355] != 0x12) {
+        c->results = 0;
+        changed = 1;
+    }
+    if (!changed) return 0;
+    return sync_profiles() ? CHANGED : -1;
+}
+
+static unsigned default_count(void) { return s.seats > 2 || s.locked ? s.seats : 1; }
+
+static void choose_count(uint8_t *r) {
+    if (!s.choice || s.locked) s.choice = default_count();
+    if (!s.locked && !s.confirm_frames && (tapped[0] & 0xf00)) {
+        s.choice = 1 + (s.choice - 1 + ((tapped[0] & 0xa00) ? 3 : 1)) % 4;
+        r[0x296] = 1;
+        r[0x13b6] = 0;
+    }
+    r[0x13b8] = s.choice > 1;
+    r[0x2c0] = 0x84;
+    r[0x2c1] = 3;
+}
+
+static int simulate(int replay) {
+    RnrCareer *c = &s.career;
+    if (c->champion >= 0 || s.setup) return 0;
+    if (c->menu_count) {
+        int changed = 0;
+        for (unsigned i = 2; i < s.seats; ++i)
+            changed |= rnr_career_navigate(c, &rules, i-2, tapped[i]);
+        if (!changed) return 0;
+        return sync_profiles() ? CHANGED : -1;
+    }
+    s.has_pre_grid = 1;
+    c->pre_grid = 0;
+    uint8_t *r = rnr_recomp_ram(game);
+    unsigned turn = rnr_recomp_menu(game)[1];
+    uint16_t a = held[0] | tapped[0], b = held[1] | tapped[1];
+    if (rnr_play_count_screen()) {
+        choose_count(r);
+        b = 0;
+        if (s.confirm_frames) {
+            a = s.confirm_frames == 2 ? 0x8000 : 0;
+            --s.confirm_frames;
+        } else if (s.choice > 1) {
+            a = 0;
+            if (tapped[0] & 0xd0c0) {
+                if (!rnr_recomp_drivers(game,s.choice,0,0)) return -1;
+                s.seats = s.choice;
+                s.setup = 1;
+                rnr_play_release();
+                return SETUP;
+            }
+        } else a &= ~0xf00;
+    } else if (difficulty(r)) {
+        r[0x2c0] = 0x84;
+        r[0x2c1] = 3;
+    } else if (turn) {
+        if (turn > 3) return -1;
+        a = 0;
+        b = held[turn] | tapped[turn];
+    }
+    if (s.seats > 2 && !rnr_recomp_drivers(game,s.seats,held[2]|tapped[2],held[3]|tapped[3]))
+        return -1;
+    if (!(replay ? rnr_recomp_replay(game,a,b) :
+                   rnr_recomp_advance_two_player(game,a,b,1,NULL))) return -1;
+
+    int flags = ADVANCED;
+    if (rnr_play_count_screen()) {
+        if (!s.choice) s.choice = default_count();
+    } else if (s.choice) {
+        unsigned n = s.choice < 2 ? 2 : s.choice;
+        if (r[0xbff] && !s.locked && s.seats != n) {
+            s.seats = n;
+            if (!rnr_recomp_drivers(game,n,0,0)) return -1;
+            flags |= COUNT;
+        }
+        if (r[0xbff] == 1) flags |= SOLO;
+        s.choice = s.confirm_frames = 0;
+    }
+    int status = track(turn);
+    return status < 0 ? -1 : flags | status;
+}
+
+EMSCRIPTEN_KEEPALIVE int rnr_play_local(void) {
+    int result = simulate(0);
+    memset(tapped, 0, sizeof(tapped));
+    return result;
+}
+
+EMSCRIPTEN_KEEPALIVE int rnr_play_step(uint16_t a, uint16_t b, uint16_t c, uint16_t d,
+                                      uint16_t pa, uint16_t pb, uint16_t pc, uint16_t pd,
+                                      int replay) {
+    held[0] = a; held[1] = b; held[2] = c; held[3] = d;
+    tapped[0] = pa; tapped[1] = pb; tapped[2] = pc; tapped[3] = pd;
+    int result = simulate(replay);
+    clear_samples();
+    return result;
+}
+
+/* Append a fixed, pointer-free record to the existing machine slot. The
+   outer checksum binds the session to this exact machine and rules pack.
+   Keep the inner format intact to verify input journals from older builds. */
+size_t rnr_session_size(void) {
+    return rnr_recomp_state_size() + sizeof(SessionSlot);
+}
+
+static uint32_t session_check(uint32_t hash, const Session *value) {
+    const uint8_t *bytes = (const uint8_t *)value;
+    for (size_t i = 0; i < sizeof(*value); i += 4) {
+        uint32_t part;
+        memcpy(&part, bytes+i, sizeof(part));
+        hash = (hash ^ part) * UINT32_C(16777619);
+    }
+    return hash;
+}
+
+uint32_t rnr_session_hash(void) {
+    return session_check(rnr_recomp_state_hash(game), &s);
+}
+
+int rnr_session_write(void *data, size_t size) {
+    size_t base = rnr_recomp_state_size();
+    if (size != base + sizeof(SessionSlot) || !rnr_recomp_state_write(game,data,base)) return 0;
+    SessionSlot *slot = (SessionSlot *)((uint8_t *)data + base);
+    slot->value = s;
+    slot->version = 2;
+    slot->check = session_check(*(const uint32_t *)data, &s);
+    return 1;
+}
+
+int rnr_session_read(const void *data, size_t size) {
+    size_t base = rnr_recomp_state_size();
+    if (!data || ((uintptr_t)data & 7u) || size != base + sizeof(SessionSlot)) return 0;
+    const SessionSlot *slot = (const SessionSlot *)((const uint8_t *)data + base);
+    const Session *v = &slot->value;
+    if (slot->version != 2 || slot->check != session_check(*(const uint32_t *)data, v) ||
+        v->choice > 4 || v->seats < 2 || v->seats > 4 || v->setup > 1 ||
+        v->locked > 1 || v->confirm_frames > 3 || v->awaiting_neutral > 15 ||
+        v->has_pre_grid > 1 || !rnr_career_valid(&v->career, &rules)) return 0;
+    for (unsigned i = 0; i < 4; ++i) if (v->disarmed[i] > 1) return 0;
+    if (!rnr_recomp_state_read(game,data,base)) return 0;
+    s = *v;
+    clear_samples();
+    return 1;
+}
+
+#ifndef RNR_FAMILY
+/* Local saves retain their in-game options. The live controller assignments
+   and pressed buttons belong to the present browser, even across loads. */
+EMSCRIPTEN_KEEPALIVE unsigned rnr_play_settings(void) {
+    return rnr_recomp_settings(game);
+}
+
+EMSCRIPTEN_KEEPALIVE int rnr_play_resume(const void *data, size_t size, unsigned seats) {
+    if (size != rnr_session_size() || !data || ((uintptr_t)data & 7u) ||
+        size > emscripten_get_heap_size() || (uintptr_t)data > emscripten_get_heap_size()-size) return 0;
+    const SessionSlot *slot = (const SessionSlot *)((const uint8_t *)data + rnr_recomp_state_size());
+    unsigned locked = s.locked;
+    if (slot->value.seats != seats || slot->value.setup || !rnr_session_read(data,size)) return 0;
+    rnr_play_lock(locked);
+    rnr_play_release();
+    if (s.career.menu_count) s.disarmed[2] = s.disarmed[3] = 1;
+    return 1;
+}
+
+/* Old local saves have a separate JS career and a copy of the menu banks.
+   Decode into staging memory, validate before accepting the machine file. */
+static struct {
+    RnrCareer career;
+    RnrMenus menus;
+} legacy;
+
+EMSCRIPTEN_KEEPALIVE void *rnr_play_legacy(void) {
+    memset(&legacy, 0, sizeof(legacy));
+    rnr_career_init(&legacy.career, &rules);
+    return &legacy;
+}
+
+EMSCRIPTEN_KEEPALIVE int rnr_play_import(unsigned choice, unsigned seats, int circuit, int speed) {
+    RnrMods settings = {0};
+    unsigned count = legacy.menus.count, turn = legacy.menus.turn;
+    if (seats < 2 || seats > 4 || !rnr_mods_set(&settings,circuit,speed) ||
+        choice > 4 || count == 1 || count > 4 || (turn && (turn < 2 || turn >= count)) ||
+        legacy.menus.phase > 3 || !rnr_career_valid(&legacy.career, &rules)) return 0;
+    char error[256];
+    if (!rnr_recomp_snapshot_load(game,"/race.scsnap",error,sizeof(error))) return 0;
+    s.seats = seats;
+    rnr_recomp_set_mods(game,circuit,speed);
+    rnr_recomp_release_drivers(game);
+    rnr_recomp_drivers(game,s.seats,0,0);
+    s.career = legacy.career;
+    memcpy(rnr_recomp_menu(game), &legacy.menus, sizeof(legacy.menus));
+    s.setup = s.confirm_frames = s.awaiting_neutral = 0;
+    s.choice = rnr_play_count_screen() ? choice : 0;
+    s.has_pre_grid = 1;
+    counters(s.events);
+    clear_samples();
+    memset(s.disarmed, 0, sizeof(s.disarmed));
+    if (!resize()) return 0;
+    if (s.career.menu_count) s.disarmed[2] = s.disarmed[3] = 1;
+    return 1;
+}
+#endif

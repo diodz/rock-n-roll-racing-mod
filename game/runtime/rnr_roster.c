@@ -11,22 +11,28 @@ unsigned rnr_ability(unsigned id) {
 }
 
 uint8_t rnr_voice(const JSV10_2Machine *m, unsigned id) {
+    /* Each custom slot owns a command even if no name is recorded. */
+    if (id >= RNR_ROSTER && id < RNR_ROSTER + RNR_CUSTOM_LIMIT)
+        return (uint8_t)(40 + id - RNR_ROSTER);
     if (id < RNR_HEROES) return m->rom[0xaf28u + id];
     if (id < RNR_RIP) return m->rom[0x4356u + id - RNR_HEROES];
     return id == RNR_RIP ? 0x19 : 0x1a;
 }
 
 static unsigned name_id(unsigned id) {
+    if (id >= RNR_ROSTER) return 0x77u; /* reserve the full 15-cell name */
     if (id < RNR_HEROES) return 0x7cu + id;
     return id < RNR_RIP ? 0x73u + id - RNR_HEROES : 0x7au + id - RNR_RIP;
 }
 
 static unsigned portrait(unsigned id) {
+    if (id >= RNR_ROSTER) return 0x3fu;
     /* Rip and Shred use the same tiles with different palettes. */
     return id < RNR_HEROES ? 0x3fu + id : 0x4du + (id == RNR_SHRED ? RNR_RIP : id) - RNR_HEROES;
 }
 
 static unsigned palette(unsigned id) {
+    if (id >= RNR_ROSTER) return 0x46u;
     return id < RNR_HEROES ? 0x46u + id : 0x54u + id - RNR_HEROES;
 }
 
@@ -37,7 +43,21 @@ int rnr_roster_career(const uint8_t *r) {
 }
 
 static int extended(unsigned id) {
-    return id >= RNR_HEROES && id < RNR_ROSTER;
+    return id >= RNR_HEROES && id < RNR_ROSTER + RNR_CUSTOM_LIMIT;
+}
+
+static const uint8_t *custom(const RnrMods *mods, unsigned id) {
+    return id >= RNR_ROSTER && id < rnr_roster_size(mods) ? mods->assets->custom[id - RNR_ROSTER] : NULL;
+}
+
+/* The stock loader still decompresses into its fixed scratch buffer. Change
+   the completed tile/palette data before the game's own upload. No transient
+   resource index is carried between instructions or across a rollback. */
+static void install(const RnrMods *mods, JSV10_2Machine *m, unsigned id, unsigned dest) {
+    const uint8_t *d = custom(mods,id);
+    if (!d) return;
+    if (dest == 0x2200) memcpy(m->wram + dest, d + 30, 2048);
+    else memcpy(m->wram + dest, d + 2078, 32);
 }
 
 /* Match displaced opponents, in roster order, to unused heroes in roster
@@ -56,6 +76,10 @@ static unsigned opponent(const RnrMods *mods, const uint8_t *r, unsigned id) {
             else if (mods->profile[i-2].enabled) used[mods->profile[i-2].hero] = 1;
         }
     }
+    /* Custom roles are optional. If picked by a human, the ordinary
+       opponent returns, with the existing exclusions still in force. */
+    for (i = RNR_ROSTER; i < rnr_roster_size(mods); ++i)
+        if ((custom(mods,i)[25] & 127u) == id - RNR_HEROES + 1u && !used[i]) return i;
     if (!used[id]) return id;
     for (i = RNR_HEROES; i <= id; ++i) {
         if (!used[i]) continue;
@@ -97,11 +121,14 @@ static void hero_bonuses(const RnrMods *mods, JSV10_2Machine *m, unsigned id, un
     const uint8_t *b;
     unsigned i, j, n = 0, base = rnr_ability(id);
     char lines[3][16] = {{0}};
-    if (!g || !rnr_roster_career(m->wram)) return;
-    b = g + RNR_GAMEPLAY_HEROES + id * 4;
-    for (i = 0; i < 4; ++i)
-        if (b[i] != m->rom[0xabed + 7*i + base]) break;
-    if (i == 4) return;
+    if (custom(mods,id)) b = custom(mods,id) + 26;
+    else {
+        if (!g || !rnr_roster_career(m->wram) || id >= RNR_ROSTER) return;
+        b = g + RNR_GAMEPLAY_HEROES + id * 4;
+        for (i = 0; i < 4; ++i)
+            if (b[i] != m->rom[0xabed + 7*i + base]) break;
+        if (i == 4) return;
+    }
     if (b[0] && b[1] && b[2] && b[3]) {
         snprintf(lines[n++], 16, "+%u SPD  +%u TURN", (unsigned)b[0], (unsigned)b[3]);
     } else {
@@ -129,7 +156,7 @@ static void hero_card(const RnrMods *mods, JSV10_2Machine *m, unsigned id) {
     unsigned first = (end - 75u) & 1023u, i;
     if (s >= 0x1ffe || r[s+1] != 0x49 || r[s+2] != 0xa8 ||
         end >= 1024 || ((r[0xc2] + 256u*r[0xc3] + 77u) & 1023u) != end) return;
-    if (id >= RNR_ROSTER || q[(first+14)&1023] != 13 || q[(end-1)&1023] != 0xdf) return;
+    if (id >= rnr_roster_size(mods) || q[(first+14)&1023] != 13 || q[(end-1)&1023] != 0xdf) return;
     hero_bonuses(mods, m, id, first);
     if (!extended(id)) {
         /* Preserve the exact stock queue length on an unmodified route.
@@ -139,7 +166,11 @@ static void hero_card(const RnrMods *mods, JSV10_2Machine *m, unsigned id) {
     }
     for (i = 75; i > 14; --i) q[(first+i)&1023] = q[(first+i-1)&1023];
     q[(first+14)&1023] = 0;
-    if (extended(id)) {
+    if (custom(mods,id)) {
+        const uint8_t *d = custom(mods,id);
+        for (i = 0; i < 15; ++i) q[(first+i)&1023] = (uint8_t)(d[i]-32);
+        for (i = 0; i < 10; ++i) q[(first+17+i)&1023] = (uint8_t)(d[15+i]-32);
+    } else if (extended(id)) {
         unsigned name = text_start(m->rom, name_id(id));
         unsigned planet = id < RNR_RIP ? text_start(m->rom, 0x93u + id - RNR_HEROES) : 0;
         for (i = 0; i < 15; ++i) {
@@ -167,15 +198,15 @@ void rnr_roster_menu(const RnrMods *mods, JSV10_2Machine *m) {
     unsigned id = r[0x2b0], planet = r[0x299];
     if (!m->rom || m->rom_size != JSV10_2_ROM_SIZE) return;
     switch (cpu->pc) {
-    case 0xa8f6: /* wrap right at 15 instead of 7 */
-        if ((cpu->a & 255) >= RNR_ROSTER) cpu->p |= JS_P_Z;
+    case 0xa8f6:
+        if ((cpu->a & 255u) >= rnr_roster_size(mods)) cpu->p |= JS_P_Z;
         else cpu->p &= (uint8_t)~JS_P_Z;
         break;
     case 0xa909: /* Olaf no longer requires a button chord */
         cpu->p &= (uint8_t)~JS_P_Z;
         break;
-    case 0xa943: /* wrap left to Shred, then run the usual exclusions */
-        cpu->a = RNR_SHRED;
+    case 0xa943: /* wrap left, then run the usual exclusions */
+        cpu->a = (uint16_t)(rnr_roster_size(mods)-1u);
         cpu->pc = 0xa945;
         break;
     case 0xa801: /* shared scrolling globe palette, also used in VS */
@@ -183,7 +214,13 @@ void rnr_roster_menu(const RnrMods *mods, JSV10_2Machine *m) {
             cpu->a = (uint16_t)(cpu->a < RNR_RIP ? cpu->a - RNR_HEROES : 6);
         break;
     case 0xa847: if (extended(id)) cpu->a = (uint16_t)(0x11 + rnr_ability(id)); break;
-    case 0xdeaf: hero_card(mods, m, id); break;
+    case 0xdeaf:
+        hero_card(mods, m, id);
+        if (mods->assets && mods->assets->custom_count) rnr_roster_podium(mods,m);
+        break;
+    case 0xa85e: case 0xb365: install(mods,m,id,0x2200); break;
+    case 0xa86a: install(mods,m,id,0x2120); break;
+    case 0xb37b: install(mods,m,id,0x21c0); break;
     case 0xa85a: case 0xb361:
         if (extended(id)) cpu->a = (uint16_t)portrait(id);
         break;
@@ -193,21 +230,24 @@ void rnr_roster_menu(const RnrMods *mods, JSV10_2Machine *m) {
     case 0xaa7b: case 0xb337: case 0xb3c0:
         if (extended(cpu->x)) {
             static const uint8_t offsets[] = {3, 0, 3, 0, 0, 1, 0, 0};
-            cpu->x = offsets[cpu->x - RNR_HEROES];
+            cpu->x = cpu->x >= RNR_ROSTER ? 4 : offsets[cpu->x - RNR_HEROES];
         }
         break;
     case 0xb3cb:
         if (rnr_roster_career(r) && planet < RNR_PLANETS) {
             unsigned rival = opponent(mods,r,RNR_HEROES + planet);
-            if (rival < RNR_HEROES)
+            if (rival >= RNR_ROSTER)
+                cpu->a = (uint16_t)(0xbc + m->rom[0xb62a+planet]);
+            else if (rival < RNR_HEROES)
                 cpu->a = (uint16_t)(0xbc + m->rom[0xb62a+planet] - m->rom[0xac09+rival]);
         }
         break;
-    case 0xb409:
+    case 0xb409: case 0xb40e: case 0xb420:
         if (r[0x31c] && r[0xbff] == 2) id = r[0x29d];
         else if (rnr_roster_career(r) && planet < RNR_PLANETS) id = opponent(mods,r,RNR_HEROES + planet);
         else break;
-        if (id < RNR_ROSTER) {
+        if (cpu->pc != 0xb409) install(mods,m,id,cpu->pc == 0xb40e ? 0x2200 : 0x2120);
+        else if (id < rnr_roster_size(mods)) {
             cpu->a = (uint16_t)portrait(id);
             cpu->x = (uint16_t)palette(id);
         }
@@ -221,6 +261,21 @@ void rnr_roster_menu(const RnrMods *mods, JSV10_2Machine *m) {
     case 0xabc2: /* TAY before the four vehicle bonus lookups */
         if (extended(cpu->a & 255)) cpu->a = (uint16_t)rnr_ability(cpu->a & 255);
         break;
+    case 0xabeb: /* Replace the base additions after the stock lookup. */
+        if (cpu->x < 4 && (cpu->p & (JS_P_M | JS_P_X)) == (JS_P_M | JS_P_X)) {
+            unsigned car = cpu->x;
+            const uint8_t *d = custom(mods,r[0x29c + car]);
+            if (d) {
+                static const unsigned stat[] = {0xee5,0xee9,0xeed,0xedb};
+                unsigned i;
+                for (i = 0; i < 4; ++i) {
+                    unsigned p = stat[i] + car;
+                    m->wram[p] = (uint8_t)(r[p] - m->rom[0xabed+7*i] + d[26+i]);
+                }
+                if (r[0xee5+car] > 48) m->wram[0xee5+car] = 48;
+            }
+        }
+        break;
     case 0xbfea: /* passwords have only three hero bits */
         if (extended(cpu->a & 255)) cpu->a = (uint16_t)rnr_ability(cpu->a & 255);
         break;
@@ -229,22 +284,42 @@ void rnr_roster_menu(const RnrMods *mods, JSV10_2Machine *m) {
 
 /* The race announcer's four voice bytes identify the actual finishers,
    even after a seat handoff. A solo race has no second human podium. */
-void rnr_roster_podium(JSV10_2Machine *m) {
+void rnr_roster_podium(const RnrMods *mods, JSV10_2Machine *m) {
     const uint8_t *r = m->wram;
-    unsigned car, id;
+    unsigned car, id, pc = m->cpu.pc;
     if (!rnr_roster_career(r) || !m->rom || m->rom_size != JSV10_2_ROM_SIZE) return;
-    switch (m->cpu.pc) {
-    case 0xfb6c: case 0xfb7a: case 0xfba1: car = 0; break;
-    case 0xfbd6: case 0xfbe4: case 0xfc0b: car = 1; break;
-    case 0xfc27: case 0xfc2f: case 0xfc56: car = r[0xbff]; break;
-    case 0xfc69: case 0xfc6f: case 0xfc94: car = r[0xbff] + 1u; break;
-    case 0xfca7: case 0xfcad: case 0xfcd2: car = 3; break;
+    if (pc == 0xdeaf) {
+        /* The return address points two bytes past JSR. Only rewrite
+           the five name calls, never ordinary messages. */
+        unsigned s = m->cpu.s;
+        if (s > 0x1ffd || m->cpu.y >= 1024) return;
+        pc = r[s+1] + 256u*r[s+2] - 2u;
+        if (pc != 0xfb6c && pc != 0xfbd6 && pc != 0xfc27 && pc != 0xfc69 && pc != 0xfca7) return;
+    }
+    switch (pc) {
+    case 0xfb6c: case 0xfb7a: case 0xfba1: case 0xfb7e: case 0xfba5: car = 0; break;
+    case 0xfbd6: case 0xfbe4: case 0xfc0b: case 0xfbe8: case 0xfc0f: car = 1; break;
+    case 0xfc27: case 0xfc2f: case 0xfc56: case 0xfc33: case 0xfc5a: car = r[0xbff]; break;
+    case 0xfc69: case 0xfc6f: case 0xfc94: case 0xfc73: case 0xfc98: car = r[0xbff] + 1u; break;
+    case 0xfca7: case 0xfcad: case 0xfcd2: case 0xfcb1: case 0xfcd6: car = 3; break;
     default: return;
     }
-    for (id = 0; id < RNR_ROSTER; ++id)
+    for (id = 0; id < rnr_roster_size(mods); ++id)
         if (rnr_voice(m,id) == r[0x20c+car]) break;
-    if (id == RNR_ROSTER) return;
+    if (id == rnr_roster_size(mods)) return;
     switch (m->cpu.pc) {
+    case 0xdeaf: {
+        const uint8_t *d = custom(mods,id);
+        unsigned i, end = m->cpu.y;
+        if (d && ((r[0xc2] + 256u*r[0xc3] + 18u) & 1023u) == end)
+            for (i = 0; i < 15; ++i) m->wram[0xdb00 + ((end-16u+i)&1023u)] = (uint8_t)(d[i]-32);
+        break;
+    }
+    case 0xfb7e: case 0xfbe8: case 0xfc33: case 0xfc73: case 0xfcb1:
+        install(mods,m,id,0x2200); break;
+    case 0xfba5: case 0xfc0f: case 0xfc5a: case 0xfc98: case 0xfcd6:
+        if (r[0x13b8] < 3) install(mods,m,id,0x2100u + 32u*r[0x13b8]);
+        break;
     case 0xfb6c: case 0xfbd6: case 0xfc27: case 0xfc69: case 0xfca7:
         m->cpu.a = (uint16_t)name_id(id); break;
     case 0xfb7a: case 0xfbe4: case 0xfc2f: case 0xfc6f: case 0xfcad:
@@ -256,7 +331,7 @@ void rnr_roster_podium(JSV10_2Machine *m) {
 /* The original Hall of Heroes sheet has only seven sprites. Load the
    winner's 64x64 portrait and its palette with the stock decompressors.
    A single portrait has eight tiles per row. The OBJ sheet has sixteen. */
-void rnr_roster_trophy(JSV10_2Machine *m) {
+void rnr_roster_trophy(const RnrMods *mods, JSV10_2Machine *m) {
     unsigned id = m->wram[0x26f];
     if (!extended(id)) return;
     switch (m->cpu.pc) {
@@ -264,6 +339,8 @@ void rnr_roster_trophy(JSV10_2Machine *m) {
     case 0xf760: {
         uint8_t *tiles = m->ppu.vram + 0x4000;
         unsigned row;
+        const uint8_t *d = custom(mods,id);
+        if (d) memcpy(tiles,d+30,2048);
         for (row = 7; row > 0; --row) {
             memcpy(tiles + 512*row, tiles + 256*row, 256);
             memset(m->ppu.vram_known + 0x4000 + 512*row, 1, 256);
@@ -271,6 +348,7 @@ void rnr_roster_trophy(JSV10_2Machine *m) {
         m->cpu.a = (uint16_t)palette(id);
         break;
     }
+    case 0xf764: install(mods,m,id,0x2100); break;
     case 0xf77e: m->cpu.y = 0; break; /* use the first sprite and palette */
     }
 }

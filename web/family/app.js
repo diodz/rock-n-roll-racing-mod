@@ -2,13 +2,14 @@ import {FamilyNet} from './net.js';
 import {Session,manifest,verify} from './session.js';
 import {Diagnostics} from './diagnostics.js';
 import {readGame,importGame,downloadGame,removeGame,persistentStorage,careers,saveCareer,readCareer,
-        deleteCareer,exportCareer,importCareer} from './storage.js';
+        deleteCareer,exportCareer,importCareer,canResume} from './storage.js';
 import {fromPreset,validateRules,describe,details} from './rules.js';
-import {readApplied,setApplied} from './editor-presets.js';
+import {parseTeam,readApplied,setApplied} from './editor-presets.js';
 import {openEditor} from './editor.js';
 import * as input from '../input.js';
 import {presenter,preferences} from '../display.js';
 import {remaster} from '../remaster.js';
+import {palette} from '../showroom.js';
 
 const $=id=>document.getElementById(id);
 const make=(tag,text,cls)=>{
@@ -55,8 +56,8 @@ function select(name,values,value,change){
   el.value=value;el.onchange=()=>change(el.value);
   return label(name,el);
 }
-function summary(target,r){
-  target.replaceChildren(...describe(r).map(line=>make('div',line)));
+function summary(target,r,names){
+  target.replaceChildren(...describe(r,names).map(line=>make('div',line)));
   if(r.settings){
     const more=make('details');
     more.append(make('summary','All gameplay values'),make('pre',details(r)));target.append(more);
@@ -245,10 +246,24 @@ function welcome(title,message,action){
   for(const key of ['join','select','downloadGame','retry','progress'])show(key,key===action);
   show('leaveSetup',action==='retry' && !!net.room);
   show('preview',!!net.preview);
-  if(net.preview)summary($('preview'),net.preview.rules.rules);
+  if(net.preview)summary($('preview'),net.preview.rules.rules,net.preview.names);
   status(title);controls();
 }
-let fetchingGame=false;
+let fetchingGame=false,team,teamRequest;
+async function prepareHost(){
+  if(!net.device?.approved || net.room || net.preview)return false;
+  // Only the host's new-game defaults use the shared roster. Invitations
+  // and resumed careers always use the exact rules they started with.
+  teamRequest??=net.request('team').then(parseTeam).catch(e=>{
+    error('Couldn’t load Family Team. '+e.message+' Refresh to retry.');
+    return null;
+  });
+  team=await teamRequest;
+  if(!net.device?.approved || net.room || net.preview)return false;
+  hostRules??=readApplied(gameBytes,team);
+  rules=hostRules;
+  return true;
+}
 function showSource(failed){
   welcome(failed?'Couldn’t load the game':'Game removed from this browser',
     failed?'Try again or choose a USA SNES game file on this device.':'Load the family game again or choose a file on this device.',
@@ -262,7 +277,8 @@ async function enter(){
   if(!net.device?.approved && !net.room && !net.preview){
     welcome('Invitation required','Open a private race invitation, or ask a family host to approve this device.');return;
   }
-  if(net.preview)rules=await verify(net.preview.rules);
+  // A custom roster arrives only on claim. Its preview has no photo or audio.
+  if(net.preview)rules=net.preview.names?validateRules(net.preview.rules.rules):await verify(net.preview.rules);
   if(net.room)rules=await verify(net.room.rules);
   // A race invitation unlocks a preview only. Claim the seats before
   // requesting any private data, even if this browser has hosted before.
@@ -282,26 +298,30 @@ async function enter(){
       fetchingGame=true;
       gameBytes=await downloadGame();
     }catch{
-      if(room===net.room?.id)showSource(true);
-      return;
+      if(room===net.room?.id)return showSource(true);
     }finally{fetchingGame=false;}
+    // A host joining someone else's room can lose that room mid-download.
+    if(room && !net.room && !net.preview && net.device?.approved)return enter();
     if(room!==net.room?.id || loading)return;
   }
   if(!gameBytes){
     welcome('Set up this device','Choose your USA SNES game file. It stays in this browser and loads automatically next time.','select');
     return;
   }
-  hostRules??=readApplied(gameBytes);
-  rules??=hostRules;
   if(net.preview){
     welcome('Join '+net.preview.leader+'’s race',seatList(net.preview.mask)+' · '+net.preview.seats+' drivers. Check the rules before joining.','join');
     return;
   }
+  if(!net.room && !await prepareHost())return;
+  if(room!==net.room?.id || loading)return;
   if(!loaded)launch();
   else if(net.room)roomView();
 }
 function launch(){
   currentRules=structuredClone(rules);
+  const bytes=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
+  plugin.setPortraits((rules.drivers||[]).map(d=>d.hd?
+    {hd:bytes(d.hd),colors:palette(bytes(d.portrait).subarray(2048))}:{}));
   worker?.terminate();pending=null;session.loaded=null;loading=true;local=loaded=false;
   welcome('Preparing the game','Checking this browser and game version…','progress');
   $('progress').value=0;
@@ -318,9 +338,17 @@ function failure(message){
   welcome('Unable to start',message,'retry');
   $('progress').hidden=true;
 }
+function playStatus(){
+  const names=rules.drivers?.map(d=>d.name);
+  const seats=local?'Choose New Game':seatList(session.me.mask)+' · '+net.room.seats+' drivers';
+  if(names && stage.dataset.mode==='24' && stage.dataset.hero==='0'){
+    status((local?'':seatList(session.me.mask)+' · ')+'← for '+names.reverse().join(', '));
+  }else status(seats+(local && names?' · '+names.join(', '):''));
+}
 function localPlay(){
   show('lobby',false);show('welcome',false);local=true;
-  route(15);post('local',{hd:hd()});status('Choose New Game');
+  route(15);post('local',{hd:hd()});
+  playStatus();
   $('tip').textContent='G or Start to begin   ·   Arrows to move   ·   D or Xbox A to confirm   ·   F to go back';
   controls();
 }
@@ -340,10 +368,13 @@ async function onWorker(d){
     case 'metrics':
       diagnostics.metrics(d);
       $('fps').textContent=Math.round(d.fps)+' Hz · '+Math.round(diagnostics.data.displayFps)+' fps';
+      const changed=stage.dataset.mode!==String(d.status.mode) || stage.dataset.hero!==String(d.status.hero);
       $('stage').dataset.mode=d.status.mode;$('stage').dataset.turn=d.status.turn;
+      $('stage').dataset.hero=d.status.hero;
       $('stage').dataset.racing=String(d.status.driving);
       if(d.stats)$('stage').dataset.agreed=d.stats.agreed;
       if(d.status.champion!=null)status('Career complete');
+      else if(changed && rules.drivers && (local || (net.room && session.me && session.phase==='playing')))playStatus();
       return;
     case 'progress':
       if(loading){
@@ -384,7 +415,15 @@ $('gameFile').onchange=safe(async()=>{
 });
 $('join').onclick=safe(async()=>{
   $('join').disabled=true;
-  try{await net.claim();await enter();}finally{$('join').disabled=false;}
+  try{
+    const preview=net.preview,room=await net.claim();
+    const full=await verify(room.rules);
+    if(preview.rules.rulesId!==room.rules.rulesId ||
+        JSON.stringify(preview.names)!==JSON.stringify(full.drivers?.map(d=>d.name)) ||
+        JSON.stringify(rules)!==JSON.stringify(validateRules({...full,drivers:[]})))
+      throw Error('The invitation changed. Ask for a new link.');
+    await enter();
+  }finally{$('join').disabled=false;}
 });
 $('retry').onclick=safe(async()=>{
   if(net.socket?.readyState===1 && gameBytes && !net.preview)launch();
@@ -407,7 +446,7 @@ function persist(data){
 }
 async function create(n,save){
   post('hold');local=false;clearInput();
-  if(save && save.build!==session.loaded.build)throw Error('This career needs the original engine version.');
+  if(save && !canResume(save,session.loaded.build))throw Error('This career needs the original engine version.');
   creator={id:save?.id||crypto.randomUUID(),name:save?.name||'Family race',seats:n,rules};
   storedAt=save?.ticks??-1;saveError=null;
   $('careerName').value=creator.name;
@@ -446,7 +485,8 @@ async function onEvent(e){
       if(net.device.approved){
         // A guest invitation or an older career must never overwrite the
         // host's chosen settings for the next new career.
-        rules=hostRules;
+        if(!gameBytes)return enter();
+        if(!await prepareHost())return;
         if(loaded && JSON.stringify(currentRules)===JSON.stringify(rules))localPlay();
         else if(gameBytes)launch();
         return;
@@ -472,7 +512,7 @@ function roomView(message){
   if(playing){
     if(lastMask!==me.mask || !$('lobby').hidden)route(me.mask);
     show('lobby',false);show('welcome',false);
-    status(seatList(me.mask)+' · '+r.seats+' drivers');
+    playStatus();
     $('tip').textContent='D or Xbox A to confirm and accelerate   ·   Esc to pause   ·   Network for race diagnostics';
     controls();return;
   }
@@ -596,10 +636,10 @@ $('options').onclick=()=>{
 $('rules').onclick=safe(()=>{
   if(!canEdit())return;
   dialog('Gameplay editor');
-  editor=openEditor({panel,body,gameBytes,rules,apply(next){
+  editor=openEditor({panel,body,gameBytes,rules,team,apply(next){
     if(!canEdit())throw Error('Return to the game menu on an approved device to change rules.');
     const validated=validateRules(next);
-    setApplied(validated);
+    setApplied(validated,team);
     rules=hostRules=validated;
     panel.close();
     launch();
@@ -608,7 +648,7 @@ $('rules').onclick=safe(()=>{
 
 let queuedSave;
 async function loadSave(s){
-  if(!s || !loaded || s.build!==session.loaded.build)throw Error('Open this career with its original game version.');
+  if(!s || !loaded || !canResume(s,session.loaded.build))throw Error('Open this career with its original game version.');
   rules=validateRules(s.rules);
   panel.close();queuedSave=s;
   if(JSON.stringify(rules)!==JSON.stringify(currentRules))launch();
@@ -626,7 +666,7 @@ function fileDialog(s){
       f.onchange=safe(async()=>{
         if(!f.files[0])return;
         const backup=await importCareer(f.files[0],pass.value);
-        if(!loaded || backup.build!==session.loaded.build)throw Error('This backup needs its original engine version.');
+        if(!loaded || !canResume(backup,session.loaded.build))throw Error('This backup needs its original engine version.');
         await saveCareer(backup);await library();
       });f.click();return;
     }
@@ -660,7 +700,7 @@ let currentRules;
 async function main(){
   if(location.hash.startsWith('#preset=')){
     const raw=location.hash.slice(8);history.replaceState(null,'',location.pathname+location.search);
-    if(raw.length>32768)throw Error('Invalid editor preset.');
+    if(raw.length>384*1024)throw Error('Invalid editor preset.');
     rules=hostRules=fromPreset(JSON.parse(decodeURIComponent(raw)));
   }
   const current=await net.connect(localStorage.getItem('family-name')||'Driver');
@@ -677,7 +717,7 @@ async function main(){
       $('careerName').value=creator.name;
       const last=await readCareer(creator.id);
       if(last){
-        if(last.build!==current.room.rules.build||last.seats!==creator.seats||
+        if(!canResume(last,current.room.rules.build)||last.seats!==creator.seats||
            JSON.stringify(last.rules)!==JSON.stringify(creator.rules))throw Error('This save requires another build or ruleset.');
         session.save=last;storedAt=last.ticks;
       }

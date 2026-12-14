@@ -26,16 +26,12 @@ async function device({id,mask,seats,rules}) {
   let previous,started,raceTick,resumed=false;
   const tl=new RollbackTimeline({
     seats,localSeatMask:mask,epoch:1,retainLog:false,
-    save:game.save,restore:game.restore,hash:game.hash,racing:game.racing,
-    advance:(h,p,replay,t)=>game.advance(h,p,replay,t,true),
+    module:m,pool:game.pool,resetViews:game.resetViews,
     send:(packet,reliable)=>{
       if(packet.type==='hash')confirmedHashes.set(packet.tick,packet.hash);
       packets.push({packet,reliable});
     },
-    onConfirm:(tick,h,p)=>{
-      assert.equal(history.ticks,tick);
-      history.append(h,p);
-    },
+    onRuns:rows=>history.appendRuns(rows,seats),
     onMismatch:(tick,mine,remote,from)=>assert.fail(
       'Mismatched game state at '+tick+' for mask '+mask+' vs '+from+': '+mine+' vs '+remote)
   });
@@ -82,6 +78,7 @@ async function device({id,mask,seats,rules}) {
       assert.ok(game.racing());
       mask=msg.mask;
       tl.reset({epoch:2,startTick:tick,localSeatMask:mask});
+      confirmedHashes.clear();
       parentPort.postMessage({hash:game.hash(),tick});
       return;
     }
@@ -96,6 +93,8 @@ async function device({id,mask,seats,rules}) {
     packets.length=0;
     for(const {packet,from} of msg.batch) tl.receive(packet,from);
     tl.step(drive());
+    assert.ok(history.ticks>=tl.agreed && history.ticks<=tl.confirmed);
+    if(confirmedHashes.has(tl.agreed))assert.equal(tl.agreedHash,confirmedHashes.get(tl.agreed));
     parentPort.postMessage({tick:tl.tick,raceTick,agreed:tl.agreed,
       confirmed:tl.confirmed,stats:tl.stats,packets});
   });

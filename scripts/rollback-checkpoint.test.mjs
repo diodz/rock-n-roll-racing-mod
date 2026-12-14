@@ -16,7 +16,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
   const root = 'http://127.0.0.1:54881/';
   const path = file => fileURLToPath(new URL('../' + file, import.meta.url));
   const denied = [];
-  await page.route('**/*', route => {
+  await page.context().route('**/*', route => {
     const url = route.request().url(), file = url.slice(root.length);
     if (url.startsWith(root) && route.request().method() === 'GET') {
       if (!file) return route.fulfill({contentType:'text/html',body:'<input type=file>'});
@@ -53,6 +53,12 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
   const meta = await page.evaluate(async () => {
     await catchUp(game,log,0);
     game.save(18);
+    // Verified independently against 9d9c4903 and 7ca5c057.
+    if(game.legacyHash()!==3400967282)throw Error('Original four-seat save changed');
+    if(game.hash()!==1004246068)throw Error('Phase 1 native session hash changed');
+    const copy=game.localCopy(18);
+    if(JSON.stringify(copy.state)!=='{"version":2}' || copy.core.length!==game.localSize)
+      throw Error('Expected one complete native snapshot');
     const data = {build,rulesId,log,hash:game.hash(),ticks:180,owner:true,seats:4};
     if (await cache.cacheCheckpoint(game,18,{...data,owner:false})) throw Error('Guest cache');
     if (!await cache.cacheCheckpoint(game,18,data)) throw Error('Save failed');
@@ -102,18 +108,132 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     const old = await check();
     const latest = {ticks:300,hash:game.hash(),log:[[300,...log[0].slice(1)]]};
     const wasGood = await check(latest);
-    const count = await record(entries => { new Uint8Array(entries[0].data)[8] ^= 1; });
+    let encryptedSize;
+    const count = await record(entries => {
+      encryptedSize=entries[0].data.byteLength;
+      new Uint8Array(entries[0].data)[8] ^= 1;
+    });
     game.restore(17);
     const corrupt = await check(latest);
     const protectedState = game.hash() === original;
     const storage = await import('/family/storage.js');
     await storage.removeGame();
     return {misses,unchanged,restored,hash,coldHash,old,wasGood,count,corrupt,protectedState,
-      cleared:await record()};
+      nativeOnly:encryptedSize===game.localSize+16,cleared:await record()};
   }, meta);
   assert.deepEqual(results,{misses:Array(7).fill(false),unchanged:true,restored:true,hash:meta.hash,
-    coldHash:meta.hash,old:false,wasGood:true,count:2,corrupt:false,protectedState:true,cleared:0});
+    coldHash:meta.hash,old:false,wasGood:true,count:2,corrupt:false,protectedState:true,nativeOnly:true,cleared:0});
   console.log(useWebKit ? 'WebKit' : 'Chromium', 'verified local hash', results.hash);
+  await t.test('a failed native archive is not submitted again on stop',async()=>{
+    const errors=await page.evaluate(async()=>{
+      const {RollbackTimeline}=await import('/family/timeline.js');
+      const errors=[];
+      const tl=new RollbackTimeline({module:m,pool:game.pool,seats:4,localSeatMask:15,startTick:59,
+        onRuns(){errors.push('archive');throw Error('history full');}});
+      try {tl.step();}catch(e){errors.push(e.message);}
+      tl.rewindToConfirmed();
+      return errors;
+    });
+    assert.deepEqual(errors,['archive','history full']);
+  });
+  await t.test('historical backups replay on the worker and new progress resumes using only the native hash',async()=>{
+    const histories=await page.evaluate(async()=>{
+      const storage=await import('/family/storage.js');
+      const {original}=await import('/family/rules.js');
+      if(build!==storage.rollbackBuild)throw Error('Verify the built engine before pinning a migration target');
+      // Old engine recordings. P3 chooses the first custom driver, slot 15.
+      const idle=n=>[n,0,0,0,0,0,0,0,0];
+      function press(i,button=32768){
+        const row=idle(1);
+        row[i]=row[4+i]=button;
+        return row;
+      }
+      const driver={name:'NOVA',planet:'EARTH',role:0,bonus:[1,16,0,0],portrait:btoa('\x02'.repeat(2080)),voice:''};
+      const customLog=[idle(72),press(1),idle(356),press(1),idle(355),press(2),
+        idle(285),press(3,512),idle(69),press(3),idle(118)];
+      // Recorded independently against the last JS and first native builds.
+      const nativeHash=1525589678, jsHash=2251792515;
+      const saves=[
+        {build:'9d9c49032af332e4754fdf92e831f111023703337701677a2c92634aa07edb52',
+          hash:3400967282,log:[idle(180)]},
+        {build:'7ca5c05724a5c0792d7d497964f29eb0fab9db931596d5aa51c018a60be2cff5',
+          hash:jsHash,log:customLog,drivers:[driver]},
+        {build:storage.unifiedBuild,hash:nativeHash,log:customLog,drivers:[driver]}
+      ];
+      async function replay({drivers,...source}){
+        const rules={...original(),laps:[[1,2]],...(drivers?{drivers}:{})};
+        const worker=new Worker('/family/worker.js',{type:'module'});
+        function exchange(message,want){
+          return new Promise((resolve,reject)=>{
+            const timer=setTimeout(()=>reject(Error('Timed out waiting for '+want)),60000);
+            worker.onerror=e=>{clearTimeout(timer);reject(Error(e.message));};
+            worker.onmessage=({data})=>{
+              if(data.type==='frame')worker.postMessage({type:'ack'});
+              if(data.type==='packet' && data.packet.type!=='hash')return;
+              if(data.type!==want && data.type!=='error' && data.type!=='mismatch')return;
+              clearTimeout(timer);
+              if(data.type===want)resolve(data);
+              else reject(Error(message.type+' returned '+(data.message||data.type)+' instead of '+want));
+            };
+            worker.postMessage(message);
+          });
+        }
+        const pass='local test backup';
+        async function backup(save){
+          const saved=await storage.saveCareer({...save,rules,seats:4,name:'Migration'});
+          return storage.importCareer(await storage.exportCareer(saved.id,pass),pass);
+        }
+        try{
+          const {rulesId}=await exchange({type:'load',rom:bytes,rules,qualified:build,hd:false},'loaded');
+          const align=(s,want='aligned',owner=true,observer=false)=>exchange({type:'align',build,rulesId,seats:4,session:crypto.randomUUID(),observer,
+            owner,mask:owner?15:4,fromStart:s.build===build,log:s.log,hash:s.hash,saveBuild:s.build},want);
+          const old=await backup(source);
+          if(!drivers){
+            await align({...old,hash:old.hash+1},'mismatch');
+            await exchange({type:'checkpoint',kind:'pausedSave'},'saveUnavailable');
+          }else{
+            await align({...old,build:saves[0].build},'error');
+            // A correct log with a hash from the wrong generation must fail.
+            await align({...old,hash:old.hash===jsHash?nativeHash:jsHash},'mismatch');
+          }
+          const vote=await align(old);
+          const next=await exchange({type:'checkpoint'},'checkpoint');
+          if(vote.hash!==next.hash || vote.hash!==(drivers?nativeHash:1004246068) || next.build!==build ||
+             next.ticks!==old.ticks || JSON.stringify(next.log)!==JSON.stringify(old.log))
+            throw Error('Migrated checkpoint changed the input history or native hash');
+          if(!drivers){
+            await align({...next,hash:old.hash},'mismatch');
+            // An observing host has no input columns, but its vote is required.
+            // Deliver that vote and pause without waiting for another step.
+            const {session}=await align(next,'aligned',true,true);
+            const {packet}=await exchange({type:'run',session},'packet');
+            worker.postMessage({type:'packet',mask:0,packet:{...packet,mask:0}});
+            worker.postMessage({type:'hold'});
+            const saved=await exchange({type:'checkpoint',kind:'pausedSave'},'pausedSave');
+            if(saved.ticks!==packet.tick || saved.hash!==packet.hash || saved.ticks<=next.ticks)
+              throw Error('Pause missed the last agreed boundary');
+            return next.ticks;
+          }
+          // Play through at least one further agreed boundary, export, and
+          // force another cold replay without relying on the local cache.
+          await exchange({type:'run',session:next.session},'checkpoint');
+          worker.postMessage({type:'hold'});
+          const progress=await exchange({type:'checkpoint',kind:'pausedSave'},'pausedSave');
+          const restored=await align(await backup(progress));
+          if(restored.hash!==progress.hash || restored.ticks<=old.ticks)
+            throw Error('New progress did not survive a second cold resume');
+          const guest=await align(old,'aligned',false);
+          if(guest.hash!==vote.hash)throw Error('P3 reconstructed a different race');
+          await exchange({type:'checkpoint',kind:'pausedSave'},'saveUnavailable');
+          return old.ticks;
+        }finally{worker.terminate();}
+      }
+      const ticks=[];
+      for(const save of saves)ticks.push(await replay(save));
+      return ticks;
+    });
+    assert.deepEqual(histories,[180,1260,1260]);
+  });
   if (process.env.RNR_RACE_PROBE === '1') {
     const report = await page.evaluate(async () => {
       const {gridInput,raceInput} = await import('/family/benchmark.js');

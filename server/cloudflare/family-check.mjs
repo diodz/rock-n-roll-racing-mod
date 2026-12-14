@@ -2,6 +2,7 @@
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {securitySuite} from '../family/suite.mjs';
+import {teamKey} from '../family/assets.mjs';
 import {digest, secret} from '../family/credentials.mjs';
 import assert from 'node:assert/strict';
 
@@ -43,7 +44,7 @@ try {
   };
   assert.equal(await (await request('/')).text(),'/family/index.html');
   await securitySuite({url, request, connect, bootstrap, sockets, inviteOnly:true, expectTurn:true,
-    putGame:bytes => bucket.put('game/usa-v1.sfc',bytes)});
+    putGame:bytes => bucket.put('game/usa-v1.sfc',bytes),putTeam:bytes => bucket.put(teamKey,bytes)});
   assert.equal(issued,1);
   console.log('PASS isolated Worker, Durable Object, private R2 engine and game access, family security checks');
 } finally {

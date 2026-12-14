@@ -261,8 +261,72 @@ try {
   assert.equal(await field(p,'driver.14.topSpeed').inputValue(),'4');
   await p.locator('#close').click();
 
-  // A different approved device starts fresh. Desktop JSON includes only
-  // gameplay settings, so importing it must preserve the current race choices.
+  // A custom-only draft has no scalar settings. The engine should accept it
+  // on apply and reload, and the preset should keep its own copy of the data.
+  await open(p);
+  await click(p,'Presets');
+  await click(p,'Original');
+  await click(p,'Drivers');
+  await click(p,'Add driver');
+  await input(p,'Driver name').fill('Áster');
+  await input(p,'Home planet').fill('Luna');
+  await input(p,'Computer role').selectOption('1');
+  await p.locator('.cc-creator').getByLabel('Jump',{exact:true}).fill('13');
+  await shot(p,'desktop-creator');
+  // One-pixel accents in the upload must survive independently at 2×.
+  // Start with the generated helmet so no game assets enter the preset.
+  const face=p.locator('.cc-portrait canvas');
+  const upload=await face.evaluate(helmet=>{
+    const image=document.createElement('canvas');
+    image.width=image.height=128;
+    const ctx=image.getContext('2d');
+    ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(helmet,0,0,128,128);
+    ctx.fillStyle='#ff5020';
+    ctx.fillRect(0,0,1,1);ctx.fillRect(3,0,1,1);
+    return image.toDataURL().split(',')[1];
+  });
+  await input(p,'Upload portrait').setInputFiles({
+    name:'helmet.png',mimeType:'image/png',buffer:Buffer.from(upload,'base64')});
+  await input(p,'Zoom').waitFor();
+  assert.equal(await face.getAttribute('width'),'128');
+  await click(p,'Add driver');
+  assert.ok(await input(p,'Computer role').evaluate(select=>select.options[1].disabled));
+  await input(p,'Driver name').fill('ASTER');
+  assert.ok(await button(p,'Use these rules').isDisabled());
+  await click(p,'Remove driver');
+  await click(p,'Presets');
+  await click(p,'New preset');
+  await input(p,'Preset name').fill('Lunar League');
+  await click(p,'Save preset');
+  const [rosterFile]=await Promise.all([p.waitForEvent('download'),click(p,'Export')]);
+  const json=await readFile(await rosterFile.path());
+  const {drivers}=JSON.parse(json);
+  assert.equal(drivers.length,1);
+  const [first]=drivers;
+  assert.deepEqual([first.name,first.planet,first.role,first.bonus],['ASTER','LUNA',1,[1,16,13,0]]);
+  assert.equal(Buffer.from(first.portrait,'base64').length,2080);
+  const detail=Buffer.from(first.hd,'base64');
+  assert.equal(detail.length,8192);
+  assert.ok(detail[1]>0 && detail[1]<16);
+  assert.equal(detail[0],detail[1]<<4);
+  const custom={...original(),drivers};
+  await apply(p,custom);
+  await p.reload();
+  await ready(p,custom);
+  await open(p);
+  await click(p,'Drivers');
+  await click(p,'ASTER');
+  await input(p,'Driver name').fill('TEAL');
+  await click(p,'Presets');
+  await click(p,'Lunar League');
+  await click(p,'Drivers');
+  await click(p,'ASTER');
+  assert.equal(await input(p,'Driver name').inputValue(),'ASTER');
+  await p.locator('#close').click();
+
+  // A different approved device starts fresh. Desktop JSON does not override
+  // race choices. A family preset can also transfer its custom roster.
   await p.locator('#devices').click();
   await click(p,'Create approval link');
   const link=await input(p,'Private invitation').inputValue();
@@ -273,6 +337,23 @@ try {
   await setup(phone);
   await open(phone);
   await shot(phone,'phone-race');
+  await click(phone,'Presets');
+  await importPreset(phone,json);
+  await click(phone,'Drivers');
+  await click(phone,'ASTER');
+  const mobileFace=phone.locator('.cc-portrait canvas');
+  assert.equal(await mobileFace.getAttribute('width'),'128');
+  await shot(phone,'phone-creator');
+  await click(phone,'Use helmet');
+  assert.equal(await mobileFace.getAttribute('width'),'64');
+  await click(phone,'Presets');
+  const [resetFile]=await Promise.all([phone.waitForEvent('download'),click(phone,'Export')]);
+  const reset=JSON.parse(await readFile(await resetFile.path()));
+  assert.ok(!Object.hasOwn(reset.drivers[0],'hd'));
+  await click(phone,'Drivers');
+  await click(phone,'Discard');
+  assert.equal(await button(phone,'ASTER').count(),0);
+  await click(phone,'Race');
   await input(phone,'Speed').selectOption('75');
   await click(phone,'Presets');
   await importPreset(phone,Buffer.from(JSON.stringify({version:1,values:preset.values})));
@@ -301,7 +382,7 @@ try {
   await phone.locator('#close').click();
   await phone.close();
   assert.deepEqual(errors,[]);
-  console.log('PASS isolated Worker, invitation gate, all editable fields, limits, presets, export/import, game reload and phone layouts');
+  console.log('PASS isolated Worker, invitation gate, all editable fields, creator, limits, presets, export/import, game reload and phone layouts');
 } finally {
   await browser?.close();
   await emulator.dispose();

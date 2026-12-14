@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newCareer,beginRound,completeRound,resizeRound,navigate,pack,partList,inventory,
-  heroes,abilities,heroOwner} from '../web/career.js';
+  heroes,abilities,heroOwner} from '../scripts/career-reference.mjs';
 import {drawPit} from '../web/pit.js';
 
 const gas=0x8000, back=0x80, right=0x100, left=0x200;

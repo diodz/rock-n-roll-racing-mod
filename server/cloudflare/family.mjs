@@ -1,5 +1,5 @@
 import {DurableObject} from 'cloudflare:workers';
-import {asset, fileHeaders, headers, gameRequestError, gameSize} from '../family/assets.mjs';
+import {asset, fileHeaders, headers, gameRequestError, gameSize, teamKey, maxTeamBytes} from '../family/assets.mjs';
 import {FamilyCoordinator} from '../family/coordinator.mjs';
 
 const refuse = status => new Response(null, {status, headers});
@@ -41,6 +41,15 @@ export class Family extends DurableObject {
     ctx.blockConcurrencyWhile(async () => {
       const registry = await ctx.storage.get('devices') || [];
       this.lobby = new FamilyCoordinator({env, registry, inviteOnly:true,
+        readTeam:async () => {
+          const source = await env.FAMILY_BUILD.get(teamKey);
+          if (!source) return null;
+          if (source.size > maxTeamBytes) {
+            await source.body.cancel();
+            throw Error('Invalid preset size.');
+          }
+          return source.arrayBuffer();
+        },
         save:records => ctx.storage.put('devices', records)});
     });
   }

@@ -11,8 +11,12 @@
 | `game/frontend/web/rnr_web.c` | Emscripten entry points for the shared game core |
 | `web/app.js`, `web/players.js`, `web/input.js` | Browser UI, seat assignment, keyboard, gamepads and IndexedDB quick save |
 | `web/race-views.js`, `web/race-hud.js` | Extra cameras, vehicle sprites, minimap and driver information |
-| `web/new-game.js`, `web/count-menu.js`, `game/runtime/rnr_mods.c` | In-game seat selection, original menu turns, profile switching and race hooks |
-| `web/career.js`, `web/pit.js`, `web/showroom.js` | Extra profiles, prizes and the fallback garage for older saves or late arrivals |
+| `game/frontend/web/rnr_session.c`, `game/runtime/rnr_mods.c` | Shared local and family ticks, seat selection, original menu turns, profile switching, race hooks and checkpoints |
+| `game/runtime/rnr_career.c` | Extra drivers, purchases, late-join shops, prizes and progression |
+| `game/runtime/rnr_timeline.c`, `game/frontend/web/rnr_rollback.c` | Family input history, prediction, corrections, pacing, state agreement and replay |
+| `web/family/timeline.js`, `web/family/worker.js` | WebRTC packet conversion, browser clock, sound and picture delivery, career journal and local checkpoints |
+| `web/new-game.js`, `web/count-menu.js` | Session display data, old save conversion and player count overlay |
+| `web/career.js`, `web/pit.js`, `web/showroom.js` | Profile labels, car and part display, podium cards and garage art |
 | `web/engine.js`, `web/audio.js` | Simulation worker, graphics transfer and stereo audio worklet |
 | `web/display.js`, `web/remaster.js`, `web/race-light.js` | Display filters, visible artwork, race effects and GPU fallback |
 | `scripts/assetlib/graphics_pack.py`, `server/graphics.mjs`, `web/graphics-pack.js` | Private PNG authoring, host storage and demand-loaded textures |
@@ -57,7 +61,7 @@ The server checks the origin of local requests and accepts them only over loopba
 
 ## Multiplayer
 
-The first two drivers use independent masks in `rnr_recomp_advance_two_player`. The browser worker calls `rnr_drivers` before each advance for P3 and P4. Chrome assigns up to four gamepads to local seats and lets the host change the assignments. Windows uses two keyboard latches and SDL controller slots.
+The first two drivers use independent masks in `rnr_recomp_advance_two_player`. The shared WebAssembly session routes all four masks, including P3 and P4 during their native shopping turns. Chrome assigns up to four gamepads to local seats and lets the host change the assignments. Windows uses two keyboard latches and SDL controller slots.
 
 The host laptop runs one simulation and manages setup, invitations, browser pause and the save slot. Solo play stays local. For two to four players, the browser opens **Player setup** between the count and difficulty screens. Every seat defaults to local controls and can accept a guest. The host selects **Continue**, then the device assigned to P1 controls difficulty selection.
 
@@ -65,7 +69,7 @@ Choosing **Online** requests `POST /online/start` from the host on loopback port
 
 Up to four guests can each have a separate one-use invitation, encrypted connection, stream and controller mask through the temporary Cloudflare service. Race cameras follow individual drivers at 256 × 224 or 342 × 224 logical pixels. The host displays the local canvases during a race. With every seat online, it displays P1's full view for spectators. The WebRTC client remains a test fixture. See [online play](NETPLAY.md) for testing, privacy and network setup.
 
-[Gameplay research](GAMEPLAY.md) describes the game hooks. The browser extends the New Game count screen. The native menu loops at $81:ACC2, $81:ACE1 and $81:AD03 repeat the just-completed turn for each extra driver. They temporarily use the second profile and restore P2 before continuing. IndexedDB stores the 82-byte menu state, career data, current selection and player count beside the original machine snapshot. Invitation secrets and connections stay out of saves.
+[Gameplay research](GAMEPLAY.md) describes the game hooks. The browser extends the New Game count screen. The native menu loops at $81:ACC2, $81:ACE1 and $81:AD03 repeat the just-completed turn for each extra driver. They temporarily use the second profile and restore P2 before continuing. Local IndexedDB quicksaves store a [native session slot](FAMILY-RUNTIME.md#rollback), a paused picture and the seat count for assignment. Older local saves import the machine snapshot and validate their separate career data and 82-byte menu banks. The next manual save writes version 2. Invitation secrets and connections stay out of saves.
 
 The [15-driver roster](GAMEPLAY.md#choose-a-hero) preserves IDs 0–6, adds planet bosses 7–12 in order, then Rip and Shred at 13–14. Keep `rnr_ability` and `web/career.js` in sync. Only bonus lookups and original passwords need the matching seven-hero ID. Browser saves preserve the selected ID.
 

@@ -6,6 +6,7 @@ import {createEditorModel, exportPreset, presetName, valuesFor, toRules} from '.
 const appliedKey = 'family-applied-rules-v2';
 const presetsKey = 'family-gameplay-presets-v1';
 const maxPresets = 100;
+export const maxPresetBytes=160*1024;
 const folded = name => name.normalize('NFC').toUpperCase().toLowerCase();
 
 function write(key,value) {
@@ -13,10 +14,32 @@ function write(key,value) {
   catch { throw Error('Could not save to this browser. Check storage access and available space.'); }
 }
 
-export function readApplied(gameBytes) {
+export function parseTeam(text) {
+  if(text===null)return null;
+  const team=parsePreset(text);
+  if(!team.drivers?.length)throw Error('Missing family drivers.');
+  return team;
+}
+
+export function withFamilyDrivers(rules,team) {
+  return team?.drivers && !rules.drivers?.length ? validateRules({...rules,drivers:team.drivers}) : rules;
+}
+
+export function readApplied(gameBytes,team) {
   try {
-    const raw = localStorage.getItem(appliedKey);
-    if(raw!==null)return validateRules(JSON.parse(raw));
+    const raw=localStorage.getItem(appliedKey);
+    if(raw!==null){
+      const saved=JSON.parse(raw),rules=validateRules(saved);
+      // An explicit empty roster means the host chose to play without the team.
+      if(Object.hasOwn(saved,'drivers'))return rules;
+      return withFamilyDrivers(rules,team);
+    }
+  }catch{return withFamilyDrivers(original(),team);}
+  return withFamilyDrivers(readLegacy(gameBytes),team);
+}
+
+function readLegacy(gameBytes) {
+  try {
     const previous=localStorage.getItem('family-applied-rules-v1');
     if(previous===null)return original();
     const rules=validateRules(JSON.parse(previous));
@@ -32,8 +55,10 @@ export function readApplied(gameBytes) {
   } catch { return original(); }
 }
 
-export function setApplied(rules) {
-  write(appliedKey,validateRules(rules));
+export function setApplied(rules,team) {
+  const saved=validateRules(rules);
+  if(team && !saved.drivers)saved.drivers=[];
+  write(appliedKey,saved);
 }
 
 export function listPresets() {
@@ -76,25 +101,32 @@ export function deletePreset(name,rules) {
 }
 
 export function parsePreset(text,baseRules=original()) {
-  if (typeof text !== 'string' || text.length > 65536 || new TextEncoder().encode(text).length > 65536)
-    throw Error('Choose a gameplay JSON file under 64 KB.');
+  if(typeof text!=='string' || text.length>maxPresetBytes)
+    throw Error('Choose a gameplay JSON file under 160 KB.');
+  const size=new TextEncoder().encode(text).length;
+  if(size>maxPresetBytes)throw Error('Choose a gameplay JSON file under 160 KB.');
   let file;
   try { file = JSON.parse(text.replace(/^\uFEFF/,'')); }
-  catch { throw Error('Choose a valid gameplay JSON file.'); }
+  catch { throw Error('Choose a valid gameplay JSON file under 64 KB or 160 KB with custom drivers.'); }
+  if(size>65536 && !file?.drivers?.length)throw Error('Choose a gameplay JSON file under 64 KB.');
   const {settings} = fromPreset(file);
-  if (Object.keys(file).some(key => !['version','values','race'].includes(key)))
+  if (Object.keys(file).some(key => !['version','values','race','drivers'].includes(key)))
     throw Error('Choose a preset exported by the gameplay editor.');
-  if (!Object.hasOwn(file,'race')) return validateRules({...baseRules,settings});
+  const roster=Object.hasOwn(file,'drivers')?{drivers:file.drivers}:{};
+  if (!Object.hasOwn(file,'race')) {
+    const {speed,circuit,laps}=baseRules;
+    return validateRules({v:1,settings,speed,circuit,laps,...roster});
+  }
   const race = file.race;
   if (!race || typeof race !== 'object' || Object.keys(race).length !== 3)
     throw Error('Check the speed, circuit and track laps in this preset.');
-  return validateRules({v:1,settings,speed:race.speed,circuit:race.circuit,laps:race.laps});
+  return validateRules({v:1,settings,speed:race.speed,circuit:race.circuit,laps:race.laps,...roster});
 }
 
 export function serializePreset(model,rules) {
-  // The desktop v1 reader consumes only version and values. Always include
-  // race defaults so an online import can explicitly clear old overrides.
-  const {speed,circuit,laps} = validateRules(rules);
+  // Use the same optional roster as the local editor. Always include race
+  // defaults so an online import can explicitly clear old overrides.
+  const {speed,circuit,laps,drivers} = validateRules(rules);
   const preset = exportPreset(valuesFor(model,rules));
-  return JSON.stringify({...preset,race:{speed,circuit,laps}},null,2);
+  return JSON.stringify({...preset,race:{speed,circuit,laps},drivers},null,2);
 }

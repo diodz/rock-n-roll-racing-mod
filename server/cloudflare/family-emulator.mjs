@@ -4,11 +4,11 @@ import {readFile,readdir} from 'node:fs/promises';
 import {relative,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
-import {builds,shell,gameKey} from '../family/assets.mjs';
+import {builds,shell,gameKey,teamKey} from '../family/assets.mjs';
 import {digest,secret} from '../family/credentials.mjs';
 const require = createRequire(import.meta.url);
 const {Miniflare,convertV4MiniflareOptions} = require('miniflare');
-export async function familyEmulator(token=secret(),bindings={},{game}={}){
+export async function familyEmulator(token=secret(),bindings={},{game,team}={}){
   const directory = new URL('../../.local/family-public/',import.meta.url);
   const files = await readdir(directory,{recursive:true,withFileTypes:true});
   const root = fileURLToPath(directory);
@@ -31,6 +31,7 @@ export async function familyEmulator(token=secret(),bindings={},{game}={}){
   }));
   const bucket = await emulator.getR2Bucket('FAMILY_BUILD');
   if(game)await bucket.put(gameKey,game);
+  if(team)await bucket.put(teamKey,team);
   for (const file of builds) await bucket.put(file,await readFile(new URL('../../.local/family/'+file,import.meta.url)));
   const site = (await emulator.ready).origin;
   return {site,token,emulator};

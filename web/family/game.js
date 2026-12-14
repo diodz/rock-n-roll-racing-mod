@@ -15,7 +15,7 @@ export const boot=(m,rom)=>bytes(m,rom,m._rnr_boot_from_bytes);
 export function prepare(m,rom,rules) {
   const base=boot(m,rom), pack=rulePack(rules);
   if(pack) bytes(m,pack,m._rnr_assets);
-  const game=familyEngine(m,base,rules);
+  const game=familyEngine(m,base,rules,pack);
   game.bootTitle();
   return game;
 }
@@ -38,9 +38,11 @@ export function atCount(game,seats) {
 export async function catchUp(game,rows,start,onProgress=()=>{},current=()=>true) {
   let t=start, at=performance.now();
   for(const [count,...bits] of rows){
-    const held=bits.slice(0,4), tapped=bits.slice(4);
-    for(let i=0;i<count;i++) {
-      game.advance(held,tapped,true,t++,true);
+    // Bound each muted Wasm call so interrupted recoveries can yield.
+    for(let i=0;i<count;i+=32) {
+      const n=Math.min(32,count-i);
+      game.replayRun(bits,n);
+      t+=n;
       if(performance.now()-at>180){
         onProgress(t);
         await new Promise(resolve=>setTimeout(resolve,0));

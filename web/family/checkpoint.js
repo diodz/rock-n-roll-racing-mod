@@ -3,8 +3,8 @@
 // are authenticated with a per-browser, non-exportable Web Crypto key.
 import {digest} from './rules.js';
 
-const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8',{fatal:true});
-const store = 'local', keyName = 'key', entries = 'recent', maxJson = 32768;
+const encoder = new TextEncoder();
+const store = 'local', keyName = 'key', entries = 'recent';
 const maxBytes = 1024 * 1024;
 
 async function transaction(mode, run) {
@@ -52,7 +52,7 @@ async function localKey() {
 }
 async function identity({build,rulesId,seats,ticks,hash,log}) {
   const history = await digest(encoder.encode(JSON.stringify(log)));
-  return digest(encoder.encode(JSON.stringify(['local-v1',build,rulesId,seats,ticks,hash,history])));
+  return digest(encoder.encode(JSON.stringify(['local-v2',build,rulesId,seats,ticks,hash,history])));
 }
 function params(id,iv) {
   return {name:'AES-GCM',iv,additionalData:encoder.encode(id),tagLength:128};
@@ -62,14 +62,13 @@ export async function cacheCheckpoint(game,slot,meta) {
   try {
     // Copy before yielding. This ring slot may be reused by the next tick.
     const {core,state} = game.localCopy(slot);
-    const json = encoder.encode(JSON.stringify(state));
-    if (json.length > maxJson || core.length > maxBytes) return false;
-    const bytes = new Uint8Array(core.length + json.length);
-    bytes.set(core);
-    bytes.set(json,core.length);
+    // V2 is one complete native snapshot. V1's separate JavaScript state
+    // is deliberately ignored and recovered by replaying the input log.
+    if (state.version !== 2 || !(core instanceof Uint8Array) || core.length !== game.localSize ||
+        !core.length || core.length > maxBytes) return false;
     const [local,id] = await Promise.all([localKey(),identity(meta)]);
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const data = await crypto.subtle.encrypt(params(id,iv),local.key,bytes);
+    const data = await crypto.subtle.encrypt(params(id,iv),local.key,core);
     return await transaction('readwrite',(db,done) => {
       const req = db.get(keyName);
       req.onsuccess = () => {
@@ -99,14 +98,13 @@ export async function restoreCheckpoint(game,meta,current) {
     const size = game.localSize;
     if (!(saved?.data instanceof ArrayBuffer) || !(saved.iv instanceof Uint8Array) ||
         saved.iv.length !== 12 || size < 1 || size > maxBytes ||
-        saved.data.byteLength <= size + 16 || saved.data.byteLength > size + maxJson + 16)
+        saved.data.byteLength !== size + 16)
       return false;
     const local = await get(keyName);
     if (!local?.key || local.key.extractable) return false;
     const plain = await crypto.subtle.decrypt(params(id,saved.iv),local.key,saved.data);
-    const state = JSON.parse(decoder.decode(new Uint8Array(plain,size)));
-    if (state.seats !== meta.seats || !current()) return false;
-    game.localRestore(new Uint8Array(plain,0,size),state);
-    return game.hash() === meta.hash;
+    if (!current()) return false;
+    game.localRestore(new Uint8Array(plain),{version:2});
+    return game.status.seats === meta.seats && game.hash() === meta.hash;
   } catch { return false; }
 }

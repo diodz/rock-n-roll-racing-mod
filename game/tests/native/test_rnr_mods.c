@@ -69,6 +69,94 @@ static int test_asset_pack(void) {
     return 0;
 }
 
+/* Write a kind-6 row independently of either editor. Portrait tiles and
+   palette are zeroed. The optional high-resolution pixels follow the BRR. */
+static size_t driver_entry(uint8_t *entry, unsigned slot, uint8_t role, unsigned voice) {
+    unsigned n = RNR_CUSTOM_HEADER + voice + ((role & 0x80u) ? 8192u : 0u);
+    uint8_t *d = entry + 12;
+    memset(entry, 0, 12u + n);
+    entry[0] = 6;
+    entry[4] = (uint8_t)(15u + slot);
+    entry[8] = (uint8_t)n;
+    entry[9] = (uint8_t)(n >> 8);
+    memset(d, ' ', 25);
+    d[0] = (uint8_t)('A' + slot);
+    memcpy(d + 15, "EARTH", 5);
+    d[25] = role;
+    d[26] = 4;
+    d[27] = 24;
+    d[28] = 16;
+    d[29] = 3;
+    if (voice >= 9) d[RNR_CUSTOM_HEADER + voice - 9] = 1;
+    if (role & 0x80u) memset(d + RNR_CUSTOM_HEADER + voice, 0x73, 8192);
+    return 12u + n;
+}
+
+static int test_custom_drivers(void) {
+    static uint8_t bytes[12 + 7 * (12 + 2110) + 4104 + 8192] = {
+        'R','N','R','P','A','C','K','1', 1,0,0,0
+    };
+    const uint8_t digest[32] = {0};
+    const unsigned bad[] = {0,15,25,26,27,28,29,2110,2119};
+    const uint8_t invalid[] = {'?',0,9,5,25,17,4,1,3};
+    uint8_t *d = bytes + 24;
+    RnrMods mods = {0};
+    size_t size, end;
+    unsigned i;
+    memset(fake_rom, 0, sizeof(fake_rom));
+    size = 12 + driver_entry(bytes+12, 0, 1, 18);
+    for (i = 0; i < sizeof(bad)/sizeof(*bad); ++i) {
+        uint8_t previous = d[bad[i]];
+        d[bad[i]] = invalid[i];
+        CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, size, digest));
+        CHECK(!mods.assets);
+        d[bad[i]] = previous;
+    }
+    d[2119] = 0; /* Missing END on the final block. */
+    CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, size, digest));
+    d[2119] = 1;
+    d[25] |= 0x80; /* HD flag without pixel data. */
+    CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, size, digest));
+    d[25] = 1;
+    CHECK(rnr_assets_load(&mods.assets, fake_rom, bytes, size, digest));
+    CHECK(mods.assets->voice_size[0] == 18 && mods.assets->custom_count == 1);
+    free(mods.assets);
+    mods.assets = NULL;
+
+    size = 12 + driver_entry(bytes+12, 0, 0x81, 4104);
+    CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, size, digest));
+    size = 12 + driver_entry(bytes+12, 0, 0x81, 17);
+    CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, size, digest));
+    size = 12 + driver_entry(bytes+12, 0, 0x81, 4095);
+    CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, size-1, digest));
+    bytes[8] = 2;
+    end = size + driver_entry(bytes+size, 1, 1, 0);
+    /* A standard portrait and an HD one cannot share the same boss role. */
+    CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, end, digest));
+    bytes[size+12+25] = 0;
+    bytes[size+12] = 'A'; /* Duplicate name. */
+    CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, end, digest));
+    bytes[size+12] = 'B';
+    bytes[size+4] = 17; /* Skipped ID. */
+    CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, end, digest));
+    bytes[size+4] = 16;
+    for (i = 2; i < 6; ++i) end += driver_entry(bytes+end, i, 0, 0);
+    bytes[8] = 7;
+    size = end + driver_entry(bytes+end, 6, 0, 0);
+    CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, size, digest));
+    bytes[8] = 6;
+    CHECK(rnr_assets_load(&mods.assets, fake_rom, bytes, end, digest));
+    CHECK(rnr_roster_size(&mods) == 21 && mods.assets->voice_size[0] == 4095);
+    CHECK(mods.assets->voice_size[1] == 0 && mods.assets->custom[5][0] == 'F');
+    /* The owned copy keeps the HD tail separate from the audio bytes. */
+    d[2110+4095] = 0;
+    CHECK(mods.assets->custom[0][2110+4095] == 0x73);
+    CHECK(rnr_mods_set_profile(&mods, 3, 20, 1, 0));
+    CHECK(!rnr_mods_set_profile(&mods, 3, 21, 1, 0));
+    free(mods.assets);
+    return 0;
+}
+
 static int test_gameplay(void) {
     uint8_t bytes[24 + RNR_GAMEPLAY_SIZE] = {
         'R','N','R','P','A','C','K','1', 1,0,0,0,
@@ -840,6 +928,7 @@ int main(void) {
     CHECK(test_roster() == 0);
     CHECK(test_hero_card() == 0);
     CHECK(test_asset_pack() == 0);
+    CHECK(test_custom_drivers() == 0);
     CHECK(test_gameplay() == 0);
     CHECK(test_pickup_notices() == 0);
     return test_qualification();

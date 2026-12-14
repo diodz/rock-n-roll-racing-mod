@@ -40,7 +40,7 @@ function color(bytes, offset) {
   const c = word(bytes, offset);
   return [expand(c&31), expand((c>>5)&31), expand((c>>10)&31)];
 }
-function palette(bytes) {
+export function palette(bytes) {
   return Array.from({length:bytes.length/2}, (_,i) => color(bytes,2*i));
 }
 
@@ -125,7 +125,7 @@ function draw(ctx, source, x, y, w, h) {
 
 // The worker reads the embedded data in place. Only the decoded tiles,
 // maps and colors used by the garage cross back to the rendering thread.
-export function decodeShowroom(bytes,override) {
+export function decodeShowroom(bytes,override,custom=[]) {
   if (bytes.length!==0x100000) throw Error('Expected a 1 MiB US cartridge.');
   const portrait=id=>override?.(id,2048) ?? unpack(bytes,id);
   const colors=id=>palette(override?.(id,32) ?? unpack(bytes,id));
@@ -138,6 +138,7 @@ export function decodeShowroom(bytes,override) {
     tiles:i===7?drivers.at(-1).tiles:portrait(0x4d+i),
     colors:colors(0x54+i)
   });
+  for(const {face,hd} of custom)drivers.push({tiles:face.slice(0,2048),colors:palette(face.subarray(2048)),hd});
   const models = Array.from({length:5}, (_,i) => ({
     tiles:unpack(bytes,0x26+i), map:unpack(bytes,0x2b+i), images:[]
   }));
@@ -213,7 +214,7 @@ export function createMenuScenes({drivers,models,paints},rom) {
   const showroomFrames=new Map();
   let displayedHero;
   let sprites;
-  const voices=drivers.map((_,i)=>i<7?rom[0xaf28+i]:i<13?rom[0x4356+i-7]:25+i-13);
+  const voices=drivers.map((_,i)=>i<7?rom[0xaf28+i]:i<13?rom[0x4356+i-7]:i<15?25+i-13:40+i-15);
   function visible(art,rgba,id,paint,x,y) {
     if(x<0 || y<0 || x>=256 || y>=224) return false;
     const src=paint==null?drivers[id]:models[id];
@@ -319,7 +320,7 @@ export function createMenuScenes({drivers,models,paints},rom) {
         // A human can displace the planet boss. Check the native picture
         // for the replacement instead of recreating the roster selection.
         if(!portrait(7+r[0x299],0x13fe))
-          for(let i=0;i<7;i++) if(portrait(i,0x13fe)) break;
+          for(let i=0;i<drivers.length;i++) if((i<7||i>=15)&&portrait(i,0x13fe)) break;
         break;
       case 4:
         if(model<5) {

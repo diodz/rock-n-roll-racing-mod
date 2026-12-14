@@ -1,5 +1,6 @@
 // Same black-box suite against the loopback server and the local Worker.
 import assert from 'node:assert/strict';
+import {maxTeamBytes, teamKey} from './assets.mjs';
 
 const signed = async (key, challenge) => ({
   challenge,
@@ -9,13 +10,15 @@ const signed = async (key, challenge) => ({
 });
 const generate = () => crypto.subtle.generateKey({name:'ECDSA', namedCurve:'P-256'}, false, ['sign','verify']);
 
-export async function securitySuite({url, request, connect, bootstrap, sockets, inviteOnly=false, expectTurn=false, putGame}) {
+export async function securitySuite({url, request, connect, bootstrap, sockets, inviteOnly=false, expectTurn=false, putGame, putTeam}) {
   const origin = url;
   const post = (path, payload, cookie = '', from = origin) => request('/family/' + path, {
     method:'POST', body:JSON.stringify(payload),
     headers:{Origin:from, Cookie:cookie, 'Content-Type':'application/json'}
   });
   const get = (path, cookie = '') => request(path, {headers:{Cookie:cookie}});
+  const team = JSON.stringify({version:1,values:{},drivers:[{name:'TEST'}]}).padEnd(maxTeamBytes);
+  const rejectTeam = user => assert.rejects(user.rpc('team'),error => error.message !== 'Timeout on team');
   // Synthetic bytes test access and transport only. The browser validates the actual game digest.
   const fixture = putGame && Buffer.alloc(1048576,0x5a);
   async function checkGame(cookie = '', status = 403, {method='GET',query='',site='same-origin'} = {}) {
@@ -70,7 +73,7 @@ export async function securitySuite({url, request, connect, bootstrap, sockets, 
 
   for (const path of ['/local/engine', '/local/title', '/.local/build/rnr.wasm', '/.local/rom/foo.sfc',
     '/build/rnr.js', '/build/rnr.wasm', '/family/build/rom.sfc', '/family/build/rnr.js.map',
-    '/family/server.mjs', '/family/state.json']) assert.equal((await get(path)).status,404, path);
+    '/family/server.mjs', '/family/state.json', '/family/team']) assert.equal((await get(path)).status,404, path);
   assert.equal((await get('/family/build/rnr.wasm')).status,403);
   assert.equal((await get('/family/build/rnr.js')).status,403);
   await checkGame();
@@ -80,6 +83,17 @@ export async function securitySuite({url, request, connect, bootstrap, sockets, 
   assert.equal((await post('login',wrong)).status,403, 'Challenges must expire even on an invalid signature');
   const admin = await signIn('Owner','admin',bootstrap);
   assert.equal(admin.device.admin,true);
+  assert.equal(await admin.rpc('team'),null);
+  await putTeam('{');
+  await rejectTeam(admin);
+  await putTeam('{"version":1,"values":{},"drivers":[]}');
+  await rejectTeam(admin);
+  await putTeam(team+' ');
+  await rejectTeam(admin);
+  await putTeam(team);
+  assert.equal(await admin.rpc('team'),team);
+  for (const path of ['/family/team','/'+teamKey,'/family/build/'+teamKey])
+    assert.equal((await get(path,admin.cookie)).status,404);
   await checkGame(admin.cookie,400,{query:'?id=override'});
   await checkGame(admin.cookie,405,{method:'POST'});
   await checkGame(admin.cookie,405,{method:'HEAD'});
@@ -108,8 +122,10 @@ export async function securitySuite({url, request, connect, bootstrap, sockets, 
   }
   await assert.rejects(visitor.rpc('create',{seats:2, mask:1}));
   await assert.rejects(visitor.rpc('approve',{id:visitor.device.id}));
+  await rejectTeam(visitor);
   assert.equal((await post('ice',{},visitor.cookie)).status,403);
   await admin.rpc('approve',{id:visitor.device.id});
+  assert.equal(await visitor.rpc('team'),team);
   const other = await visitor.rpc('create',{seats:2, mask:3});
   assert.equal(other.leader,visitor.device.id);
   await admin.rpc('revoke',{id:visitor.device.id});
@@ -119,6 +135,7 @@ export async function securitySuite({url, request, connect, bootstrap, sockets, 
   const sibling = await signIn('Sibling','device',approval.token);
   assert.equal(sibling.device.approved,true);
   assert.equal(sibling.device.admin,false);
+  assert.equal(await sibling.rpc('team'),team);
   assert.equal(await signIn('Duplicate','device',approval.token),403);
   await sibling.rpc('create',{seats:4, mask:0});
   await assert.rejects(sibling.rpc('start'));
@@ -132,11 +149,13 @@ export async function securitySuite({url, request, connect, bootstrap, sockets, 
   assert.equal(first.preview.mask,12);
   assert.equal((await get('/family/build/rnr.wasm',first.cookie)).status,403);
   await checkGame(first.cookie);
+  await rejectTeam(first);
   const claims = await Promise.allSettled([first, second].map(person => person.rpc('claim',{token:link.token})));
   assert.equal(claims.filter(c => c.status === 'fulfilled').length,1);
   const winner = claims[0].status === 'fulfilled' ? first : second;
   await checkGame(winner === first ? second.cookie : first.cookie);
   await checkGame(winner.cookie,200);
+  await rejectTeam(winner);
   assert.equal((await get('/family/build/rnr.wasm',winner.cookie)).status,200);
   const ice = await post('ice',{},winner.cookie);
   assert.equal(ice.status,200);

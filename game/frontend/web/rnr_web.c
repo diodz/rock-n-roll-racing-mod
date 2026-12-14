@@ -2,6 +2,7 @@
 #include <emscripten/heap.h>
 #include <string.h>
 #include "rnr_app_core.h"
+#include "rnr_session.h"
 
 #ifndef RNR_FAMILY
 /* Private web build. The compiler places the verified local import in a
@@ -18,12 +19,12 @@ static int16_t samples[8192 * RNR_RECOMP_AUDIO_CHANNELS];
 EMSCRIPTEN_KEEPALIVE const char *rnr_error(void) {
     return error[0] ? error : rnr_recomp_last_error(game);
 }
-#ifdef RNR_FAMILY
 static int in_memory(const void *data, size_t size) {
     const size_t end = emscripten_get_heap_size();
     return data && size <= end && (uintptr_t)data <= end - size;
 }
 
+#ifdef RNR_FAMILY
 /* The caller can free the staging buffer immediately after boot. */
 EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_boot_from_bytes(const uint8_t *bytes, size_t size) {
     if (!in_memory(bytes, size) || size != RNR_RECOMP_ROM_SIZE) {
@@ -35,31 +36,36 @@ EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_boot_from_bytes(const uint8_t *bytes, si
     error[0] = 0;
     js_v10_2_batch_bus(1);
     if (!rnr_recomp_create(&game, bytes, size, error, sizeof(error))) return NULL;
+    if (!rnr_session_init(game, 0)) return NULL;
     return rnr_recomp_rom(game);
 }
 EMSCRIPTEN_KEEPALIVE int rnr_step_replay(uint16_t p1, uint16_t p2) {
     error[0] = 0;
     return rnr_recomp_replay(game, p1, p2);
 }
+EMSCRIPTEN_KEEPALIVE uint32_t rnr_legacy_hash(void) {
+    return rnr_recomp_state_hash(game);
+}
+#endif
 EMSCRIPTEN_KEEPALIVE size_t rnr_state_size(void) {
-    return rnr_recomp_state_size();
+    return rnr_session_size();
 }
 EMSCRIPTEN_KEEPALIVE int rnr_state_write(void *data, size_t size) {
     error[0] = 0;
-    if (in_memory(data, size) && rnr_recomp_state_write(game, data, size)) return 1;
+    if (game && in_memory(data, size) && rnr_session_write(data, size)) return 1;
     strcpy(error, "Cannot capture this rollback slot.");
     return 0;
 }
 EMSCRIPTEN_KEEPALIVE int rnr_state_read(const void *data, size_t size) {
     error[0] = 0;
-    if (in_memory(data, size) && rnr_recomp_state_read(game, data, size)) return 1;
+    if (game && in_memory(data, size) && rnr_session_read(data, size)) return 1;
     strcpy(error, "Invalid or incompatible rollback slot.");
     return 0;
 }
 EMSCRIPTEN_KEEPALIVE uint32_t rnr_state_hash(void) {
-    return rnr_recomp_state_hash(game);
+    return game ? rnr_session_hash() : 0;
 }
-#else
+#ifndef RNR_FAMILY
 /* On success the host worker also uses this view to decode showroom art. */
 EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_boot(void) {
     if (game) rnr_recomp_destroy(game);
@@ -67,11 +73,11 @@ EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_boot(void) {
     error[0] = 0;
     if (!rnr_recomp_create(&game, cartridge, sizeof(cartridge), error, sizeof(error)))
         return NULL;
-    return cartridge;
+    return rnr_session_init(game, 0) ? cartridge : NULL;
 }
 #endif
 EMSCRIPTEN_KEEPALIVE int rnr_assets(const uint8_t *pack, size_t size) {
-    return rnr_recomp_assets(game, pack, size, error, sizeof(error));
+    return rnr_recomp_assets(game, pack, size, error, sizeof(error)) && rnr_session_init(game, 0);
 }
 EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_resource(unsigned id) {
     return rnr_recomp_resource(game, id);
@@ -85,7 +91,7 @@ EMSCRIPTEN_KEEPALIVE const char *rnr_asset_id(void) {
 EMSCRIPTEN_KEEPALIVE int rnr_reset(void) {
     error[0] = 0;
     rnr_recomp_release_drivers(game);
-    return rnr_recomp_reset(game, error, sizeof(error));
+    return rnr_recomp_reset(game, error, sizeof(error)) && rnr_session_init(game, 1);
 }
 EMSCRIPTEN_KEEPALIVE int rnr_step(uint16_t p1, uint16_t p2) {
     error[0] = 0;

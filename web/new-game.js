@@ -1,66 +1,104 @@
-// The USA cartridge uses the same scene for the title, player count and
-// difficulty. Only the count scene has this combination of sprite masks.
-export function countScreen(r) {
-  return r[0x355]===12 && r[0x31b]===1 && !r[0x31c] && !r[0xbff] &&
-    !r[0x14fe] && r[0x1501]===0x55 && r[0x1502]===0x55;
-}
+import {money,partList} from './career.js';
 
-// Keep the original confirmation, sound and difficulty flow. Only two
-// controller ports exist in the cartridge, even in a four-player room.
-export function chooseCount(r, choice, pressed, locked) {
-  const delta=pressed&0xa00?-1:pressed&0x500?1:0;
-  if(delta && !locked) {
-    choice=1+(choice-1+delta+4)%4;
-    r[0x296]=1;
-    r[0x13b6]=0;
-  }
-  r[0x13b8]=Number(choice>1);
-  r[0x2c0]=0x84;
-  r[0x2c1]=3;
-  return choice;
-}
-
-// RnrMenus uses only byte fields. The header is count, current extra
-// (zero-based car index or zero), phase and revision. Profiles follow in
-// the order of menu_fields in rnr_mods.c. Bank zero protects the real P2.
-export const menuSize=4+3*26;
+// Read-only projection of Session in rnr_session.c. The heap has a fixed
+// size. Build JS objects only for rendering, diagnostics and old journals.
+const pages=['hero','cars','garage','parts','ready'];
+const messages=['','Already in your garage','Fully upgraded','','Replace car and lose parts?'];
+const menuSize=4+3*26;
 export function menuMemory(m) {
   const start=m._rnr_menu();
   return m.HEAPU8.subarray(start,start+menuSize);
 }
-function profile(u,car) {
-  const start=4+26*(car-1);
-  return u.subarray(start,start+26);
+function label(code,value,d,gameplay) {
+  if(code===3) return 'Need '+money(value)+' more';
+  if(code===5) return 'Confirm '+money(value)+'?';
+  if(code===6) return 'Installed '+partList(d,gameplay).find(item=>item.i===value)?.name;
+  return messages[code] || '';
 }
-function bcd(value) {
-  return (value%10) | (Math.floor(value/10)%10)<<4;
-}
-function decimal(byte) {
-  return 10*(byte>>4)+(byte&15);
+export function sessionView(m,gameplay) {
+  const w=new Uint32Array(m.HEAPU8.buffer,m._rnr_play_view(),86);
+  const events=w.subarray(69,75);
+  function driver(i) {
+    const p=i*21;
+    const d={hero:w[p]|0,model:w[p+1]|0,cash:w[p+3],levels:Array.from(w.subarray(p+4,p+11)),
+      wins:w[p+11],races:w[p+12],points:w[p+13],total:w[p+14],bonus:w[p+15],
+      last:w[p+16]?{rank:w[p+17],prize:w[p+18],points:w[p+19],bonus:w[p+20]}:null};
+    if((w[p+2]|0)>=0) d.paint=w[p+2];
+    return d;
+  }
+  function round() {
+    return w[55]?{planet:w[56],division:w[57]?'B':'A',race:w[58],target:w[59],
+      originalHeroes:[w[60],w[61]]}:null;
+  }
+  function career() {
+    // v1 journals hashed JSON in insertion order, including absent fields.
+    const drivers=[driver(0),driver(1)];
+    const menus=w[54]?Array.from({length:w[54]},(_,i)=>{
+      const p=42+i*6, page=pages[w[p]];
+      return w[p+3]?{page,native:true}:{page,choice:w[p+1],confirm:!!w[p+2],
+        message:label(w[p+4],w[p+5],drivers[i],gameplay)};
+    }):null;
+    const c={drivers,menus,round:round(),entrants:w[62]};
+    if(gameplay) c.gameplay=gameplay;
+    if(w[64]) Object.assign(c,{nativeCount:w[64],turn:w[65],phase:w[66]});
+    if(w[85]) c.preGrid=!!w[63];
+    if((w[67]|0)>=0) c.results=!!w[67];
+    if((w[68]|0)>=0) c.champion=w[68];
+    return c;
+  }
+  return {
+    events,career,round,
+    get results(){return w[67]===1;},
+    get champion(){return (w[68]|0)<0?undefined:w[68];},
+    get choice(){return w[75];},
+    get seats(){return w[76];},
+    get setup(){return !!w[77];},
+    get locked(){return !!w[78];},
+    legacyHash(){
+      let h=m._rnr_legacy_hash();
+      const text=JSON.stringify({career:career(),events:Array.from(events),choice:w[75],seats:w[76],
+        setup:!!w[77],locked:!!w[78],confirmFrames:w[79],awaitingNeutral:w[80],
+        disarmed:Uint8Array.from(w.subarray(81,85))});
+      for(let i=0;i<text.length;i++) h=Math.imul(h^text.charCodeAt(i),16777619);
+      return h>>>0;
+    }
+  };
 }
 
-export function creditMenus(c,u) {
-  // Podium and pickup earnings are settled outside the original two
-  // wallets. Restore them before the next native pit reads a balance.
-  for(let car=2;car<c.nativeCount;car++) {
-    const bank=profile(u,car), d=c.drivers[car-2];
-    for(let i=0;i<4;i++) bank[19+i]=bcd(Math.floor(d.cash/100**i));
-    bank[23]=d.points;
-    bank[24]=bcd(d.total);
-    bank[25]=bcd(Math.floor(d.total/100));
+// Only the old offline save path needs object-to-word conversion. The C
+// importer validates the staged fields before touching the active session.
+export function restoreLegacy(m,{bytes,career:c,choice=0,bank,seats=2,circuit=0,speed=100}) {
+  const start=m._rnr_play_legacy();
+  const w=new Uint32Array(m.HEAPU8.buffer,start,69);
+  if(c) {
+    if(c.drivers?.length!==2 || (c.menus && c.menus.length>2)) return false;
+    for(const [i,d] of c.drivers.entries()) {
+      if(d.levels?.length!==7) return false;
+      const last=d.last;
+      w.set([d.hero,d.model,d.paint??-1,d.cash,...d.levels,d.wins,d.races,d.points,d.total,d.bonus,
+        +!!last,last?.rank,last?.prize,last?.points,last?.bonus],i*21);
+    }
+    for(const [i,menu] of (c.menus||[]).entries()) {
+      const message=menu.message||'';
+      let code=messages.indexOf(message), value=0;
+      if(message.startsWith('Need ')||message.startsWith('Confirm ')) {
+        code=message.startsWith('Need ')?3:5;
+        value=Number(message.replace(/\D/g,''));
+      } else if(message.startsWith('Installed ')) {
+        code=6;
+        value=partList(c.drivers[i]).find(item=>'Installed '+item.name===message)?.i??0;
+      }
+      w.set([pages.indexOf(menu.page),menu.choice,+!!menu.confirm,+!!menu.native,Math.max(code,0),value],42+i*6);
+    }
+    const r=c.round;
+    w.set([c.menus?.length,+!!r,r?.planet,+(r?.division==='B'),r?.race,r?.target,
+      r?.originalHeroes?.[0],r?.originalHeroes?.[1],c.entrants,+!!c.preGrid,c.nativeCount,
+      c.turn,c.phase,c.results??-1,c.champion??-1],54);
   }
-}
-
-export function finishTurn(c,u,car) {
-  const p=profile(u,car), d=c.drivers[car-2];
-  d.hero=p[0];
-  d.model=p[2]===8?-1:p[2];
-  d.paint=p[3];
-  d.cash=0;
-  for(let i=3;i>=0;i--) d.cash=100*d.cash+decimal(p[19+i]);
-  d.levels=[...p.slice(4,8)];
-  for(let i=0;i<3;i++) {
-    const type=p[8+i]+(i===2?6:0);
-    d.levels.push(Math.max(0,p[11+type]-1));
+  if(bank) {
+    if(bank.length!==menuSize) return false;
+    m.HEAPU8.set(bank,start+w.byteLength);
   }
+  m.FS.writeFile('/race.scsnap',bytes);
+  return m._rnr_play_import(choice,seats,circuit,speed);
 }

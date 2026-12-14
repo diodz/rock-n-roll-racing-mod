@@ -3,13 +3,33 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {InputLog,validateRows,importGame,importCareer,saveCareer} from '../web/family/storage.js';
+import {InputLog,validateRows,importGame,importCareer,saveCareer,canResume,unifiedBuild,
+  rollbackBuild,usesLegacyHash} from '../web/family/storage.js';
 import {original} from '../web/family/rules.js';
 
 const h=[32768,512,0,0], taps=[16384,0,0,0], idle=[0,0,0,0];
 const a=[4,...h,...idle], b=[2,...h,...taps], c=[3,...idle,...idle];
 const build='f'.repeat(64), rules=original();
 const record={name:'Friday game',seats:2,build,rules,log:[a,b,c],hash:42};
+test('cross-build replay is restricted to verified releases and their original roster capabilities',()=>{
+  const previous='9d9c49032af332e4754fdf92e831f111023703337701677a2c92634aa07edb52';
+  const roster='7ca5c05724a5c0792d7d497964f29eb0fab9db931596d5aa51c018a60be2cff5';
+  const custom={...record,rules:{...rules,drivers:[{}]}};
+  assert.ok(canResume(record,build));
+  const releases=[previous,roster,unifiedBuild,rollbackBuild];
+  assert.equal(new Set(releases).size,releases.length);
+  for(const [index,source] of releases.entries()){
+    assert.equal(usesLegacyHash(source),index<2);
+    assert.equal(canResume({...record,build:source},build),false);
+    assert.equal(canResume(record,source),false);
+    for(const [i,target] of releases.entries()){
+      assert.equal(canResume({...record,build:source},target),i>=index);
+      assert.equal(canResume({...custom,build:source},target),i>=index && source!==previous);
+    }
+  }
+  assert.equal(usesLegacyHash(build),false);
+  assert.equal(canResume({},undefined),false);
+});
 test('input history is immutable across saves, cuts and rollback corrections',()=>{
   const q=new InputLog([a,b,c]);
   q.append(new Uint16Array(idle),new Uint16Array(idle));
@@ -31,6 +51,27 @@ test('input history is immutable across saves, cuts and rollback corrections',()
   q.truncate(0);
   assert.deepEqual(q.rows,[]);
   assert.equal(validateRows(keep),12);
+});
+test('native confirmed blocks merge held and tapped runs atomically at the journal boundary',()=>{
+  const q=new InputLog([a]);
+  const block=[a,b,b,c].map(row=>row.slice());
+  q.appendRuns(block,2);
+  block[1][1]=0;
+  assert.equal(q.ticks,15);
+  assert.deepEqual(q.rows,[[8,...h,...idle],[4,...h,...taps],c]);
+  const before=q.slice();
+  assert.throws(()=>q.appendRuns([c,[1,0,0,0,16,...idle]],3),/input history/);
+  assert.throws(()=>q.appendRuns([c,[1,...idle,...idle.slice(0,3),1]]),/input history/);
+  assert.throws(()=>q.appendRuns([c,[1999983,...h,...idle]]),/history limit/);
+  assert.equal(q.ticks,15);
+  assert.deepEqual(q.rows,before);
+  q.appendRuns([[1999985,...idle,...idle]]);
+  q.appendRuns([]);
+  assert.equal(q.ticks,2000000);
+  assert.equal(q.rows.at(-1)[0],1999988);
+  assert.throws(()=>q.appendRuns([c]),/history limit/);
+  assert.throws(()=>q.append(idle,idle),/history limit/);
+  assert.equal(validateRows(q.rows),2000000);
 });
 test('input records are strictly bounded eight-mask runs, with neutral unassigned seats',()=>{
   for(const value of [undefined,[[]],[null],[a.slice(1)],[[1,...h,...idle,0]],
@@ -76,6 +117,8 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       const url=route.request().url();
       requests.push(url);
       if(url===origin+'/') return route.fulfill({contentType:'text/html',body:'<input type="file">'});
+      if(url===origin+'/characters.js')return route.fulfill({contentType:'text/javascript',
+        path:fileURLToPath(new URL('../web/characters.js',import.meta.url))});
       for(const name of ['storage.js','rules.js','checkpoint.js']) if(url===origin+'/'+name)
         return route.fulfill({contentType:'text/javascript',path:fileURLToPath(new URL('../web/family/'+name,import.meta.url))});
       return route.abort();
@@ -139,5 +182,5 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       });
       assert.equal(verified,true);
     }
-    assert.ok(requests.every(url=>['/','/rules.js','/storage.js','/checkpoint.js','/favicon.ico'].includes(url.slice(origin.length))));
+    assert.ok(requests.every(url=>['/','/rules.js','/characters.js','/storage.js','/checkpoint.js','/favicon.ico'].includes(url.slice(origin.length))));
   });

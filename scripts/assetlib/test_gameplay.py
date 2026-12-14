@@ -1,4 +1,5 @@
 """Gameplay contracts using synthetic tables and a temporary loopback library."""
+import base64
 import http.client
 import json
 from pathlib import Path
@@ -10,6 +11,11 @@ import unittest
 from unittest.mock import Mock, patch
 
 from . import catalog, explorer, gameplay, pack, tracks
+
+
+def driver(name='RACER',role=0):
+    return dict(name=name,planet='EARTH',role=role,bonus=[2,12,8,1],
+                portrait=base64.b64encode(bytes(2080)).decode('ascii'),voice='')
 
 
 def synthetic_tables():
@@ -82,6 +88,27 @@ class Settings(unittest.TestCase):
             catalog.write(folder/gameplay.PATH,self.values)
             self.assertEqual(pack.compile_pack(data,manifest,folder,resources={}),
                              (struct.pack('<8sI',b'RNRPACK1',0),[]))
+
+    def test_invalid_driver_assets_names_and_roles(self):
+        def b64(raw):
+            return base64.b64encode(raw).decode('ascii')
+        d = driver('PILOT',1)
+        for patch in (dict(name='A'*16),dict(name='LOWERcase'),dict(name=' '),dict(name='///'),
+                      dict(planet='~'),dict(planet='P'*11),dict(planet=1),dict(name='LEAD '),
+                      dict(role=True),dict(role=9),dict(role=-1),dict(bonus=[1,1,1,4]),
+                      dict(bonus=[1,None,1,1]),dict(bonus=[2,1,1]),dict(bonus=[4,24,17,3]),
+                      dict(voice=b64(bytes(9))),dict(voice=b64(bytes([3])+bytes(8))),
+                      dict(voice=b64(bytes([1])+bytes(8))*2),dict(voice=b64(bytes(8))),
+                      dict(voice=b64(bytes(4095)+bytes([1])+bytes(8))),dict(raw=''),
+                      dict(hd=''),dict(hd=None),dict(hd=b64(bytes(8191))),dict(hd=b64(bytes(8193))),
+                      dict(hd=b64(bytes(8192))[:-2]+'B='),dict(hd=b64(bytes(8192)),other=1),
+                      dict(portrait='bad!'),dict(portrait=b64(bytes(2079))),dict(portrait=None)):
+            with self.subTest(patch=list(patch)), self.assertRaises(ValueError):
+                gameplay.encode_drivers([{**d,**patch}])
+        for invalid in (None,{},[{}],[d,driver('SECOND',1)],[d,driver('PILOT',2)],
+                        [driver('P'+str(i)) for i in range(7)]):
+            with self.assertRaises(ValueError):
+                gameplay.encode_drivers(invalid)
 
 
 class GameplayExplorer(unittest.TestCase):
@@ -186,6 +213,72 @@ class GameplayExplorer(unittest.TestCase):
         self.assertEqual(self.request('/gameplay')['revision'],self.revision)
         self.assertFalse(self.settings.exists())
         self.assertFalse(self.active.exists())
+
+    def test_character_only_pack_presets_and_conflicts(self):
+        voice = bytes(4086)+bytes([1])+bytes(8)
+        recording = base64.b64encode(voice).decode('ascii')
+        roster = [dict(driver(f'DRIVER {i}',i),voice=recording) for i in range(1,7)]
+        payload = dict(values=self.original,drivers=roster)
+        apply = '/gameplay/apply'
+        revision = self.request(apply,dict(payload,revision=self.revision))['revision']
+        self.assertNotEqual(revision,self.revision)
+        self.assertEqual(self.request('/gameplay')['drivers'],roster)
+        self.assertEqual(gameplay.parse(self.settings.read_bytes()),payload)
+        expected = struct.pack('<8sI',b'RNRPACK1',6)
+        for i in range(1,7):
+            body = f'DRIVER {i}       EARTH     '.encode('ascii')+bytes([i,2,12,8,1])+bytes(2080)+voice
+            expected += struct.pack('<III',6,i+14,len(body))+body
+        self.assertEqual(self.active.read_bytes(),expected)
+        self.request(apply,dict(values=self.original,revision=self.revision),400)
+        self.request(apply,dict(values=self.original,drivers=[driver(),driver()],revision=revision),400)
+        self.assertEqual(self.active.read_bytes(),expected)
+        preset = dict(name='Team',**payload)
+        self.assertEqual(self.request('/gameplay/save',preset)['saved'],{'Team':payload})
+        self.request('/gameplay/delete',dict(preset,drivers=roster[:-1]),400)
+        self.assertEqual(self.request('/gameplay')['saved'],{'Team':payload})
+        self.assertEqual(self.request('/gameplay/delete',preset)['saved'],{})
+        combined = dict(values=self.edited,drivers=[driver()],revision=revision)
+        revision = self.request(apply,combined)['revision']
+        expected = (struct.pack('<8sI',b'RNRPACK1',2)+struct.pack('<III',5,1,152)+gameplay.encode(self.edited)
+                    +struct.pack('<III',6,15,2110)+gameplay.encode_drivers([driver()])[0])
+        self.assertEqual(self.active.read_bytes(),expected)
+        self.assertEqual(self.request(apply,dict(values=self.original,revision=revision))['revision'],self.revision)
+        self.assertFalse(self.settings.exists())
+        self.assertEqual(self.active.read_bytes(),struct.pack('<8sI',b'RNRPACK1',0))
+
+    def test_optional_hd_layer_with_and_without_recording(self):
+        hd = bytes(range(256))*32
+        voice = bytes([0x81])+bytes(8)
+        roster = [driver('ONE'),dict(driver('TWO',8),hd=base64.b64encode(hd).decode()),
+                  dict(driver('THREE',1),hd=base64.b64encode(hd).decode(),voice=base64.b64encode(voice).decode())]
+        def apply(revision):
+            body = dict(values=self.original,drivers=roster,revision=revision)
+            return self.request('/gameplay/apply',body)['revision']
+        revision = apply(self.revision)
+        data = self.active.read_bytes()
+        self.assertEqual(data[:12],struct.pack('<8sI',b'RNRPACK1',3))
+        pos = 12
+        for id,flags,tail in ((15,0,b''),(16,0x88,hd),(17,0x81,voice+hd)):
+            end = pos+12+2110+len(tail)
+            self.assertEqual(data[pos:pos+12],struct.pack('<III',6,id,2110+len(tail)))
+            self.assertEqual(data[pos+12+25],flags)
+            self.assertEqual(data[pos+12+2110:end],tail)
+            pos = end
+        self.assertEqual(len(data),pos)
+        roster[1]['hd'] = base64.b64encode(hd[::-1]).decode()
+        self.assertNotEqual(apply(revision),revision)
+        self.assertEqual(self.request('/gameplay')['drivers'],roster)
+
+    def test_six_hd_drivers_fit_a_preset(self):
+        hd = base64.b64encode(bytes([255])*8192).decode()
+        voice = base64.b64encode(bytes(4086)+bytes([1])+bytes(8)).decode()
+        roster = [dict(driver(f'BOSS {i}',i),hd=hd,voice=voice) for i in range(1,7)]
+        preset = dict(values=self.original,drivers=roster)
+        body = dict(name='All six',**preset)
+        self.assertGreater(len(gameplay.serialize(body)),64*1024)
+        self.assertLess(len(gameplay.serialize(body)),gameplay.PRESET_LIMIT)
+        self.assertEqual(self.request('/gameplay/save',body)['saved'],{'All six':preset})
+        self.assertEqual(self.request('/gameplay')['saved'],{'All six':preset})
 
     def test_failed_pack_publish_keeps_previous_settings(self):
         apply = '/gameplay/apply'

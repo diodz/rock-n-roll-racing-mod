@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import createRacer from '../web/build/rnr.js';
-import {readGameplay,newCareer,beginRound,navigate,completeRound,partList,pack,fourthPrize} from '../web/career.js';
-import {countScreen,chooseCount,menuMemory,creditMenus,finishTurn} from '../web/new-game.js';
+import {readGameplay,newCareer,beginRound,navigate,completeRound,partList,pack,fourthPrize} from './career-reference.mjs';
+import {countScreen,chooseCount,menuMemory,creditMenus,finishTurn} from './career-reference.mjs';
 import {drawPit} from '../web/pit.js';
 
 const gas=0x8000, left=0x200, right=0x100, down=0x400, up=0x800;

@@ -33,6 +33,34 @@ const fixture=editorFixture();
 const canUseEditor={skip:fixture?false:'Python is required to test the editor preset ABI.'};
 const preset=values=>({version:1,values});
 
+test('six portraits and recordings fit the room and authenticate every byte',async()=>{
+  const sample=Buffer.alloc(4095);
+  sample[sample.length-9]=1;
+  const driver={name:'RIVER',planet:'LUNA',role:1,bonus:[4,24,16,3],
+    portrait:Buffer.alloc(2080,2).toString('base64'),voice:sample.toString('base64'),
+    hd:Buffer.alloc(8192,33).toString('base64')};
+  const drivers=Array.from({length:6},(_,i)=>({...driver,name:'RIVER '+i,role:i+1}));
+  const full={...original(),drivers},id=await fingerprint(full);
+  assert.deepEqual(describe(original(),drivers.map(d=>d.name)),describe(full));
+  assert.equal(describe(full)[0],'Edited rules');
+  const m=manifest('a'.repeat(64),full,id);
+  assert.ok(JSON.stringify(m).length<124000);
+  assert.deepEqual(await verify(m),full);
+  const data=Buffer.from(rulePack(full));
+  assert.equal(data.readUInt32LE(8),6);
+  assert.equal(data[24+25],129);
+  assert.deepEqual(data.subarray(24+2110,24+2110+4095),sample);
+  assert.equal(data.at(-1),33);
+  m.rules.drivers[0].hd=Buffer.alloc(8192).toString('base64');
+  await assert.rejects(verify(m));
+  for(const change of [{hd:''},{name:' '},{role:9},{bonus:[0,25,0,0]},{portrait:'AA=='},
+    {voice:Buffer.alloc(9).toString('base64')},{voice:'AAAA'},{url:'unexpected'}]){
+    assert.throws(()=>validateRules({...original(),drivers:[{...driver,...change}]}));
+  }
+  for(const bad of [[...drivers,driver],[driver,{...driver,name:'ASH'}],[driver,{...driver,role:0}]])
+    assert.throws(()=>validateRules({...original(),drivers:bad}));
+});
+
 test('rules reproduce both editor presets byte for byte and expose the exact prices to guests',canUseEditor,()=>{
   for(const [name,values] of Object.entries(fixture.presets)) {
     const rules=fromPreset(preset(Object.fromEntries(Object.entries(values).reverse())));
@@ -129,6 +157,9 @@ test('Play online carries only the current valid draft in a private fragment, wi
         return route.fulfill({contentType:'text/html',body:'<!DOCTYPE html><title>Family test</title>'});
       }
       const file=url.pathname.slice(1);
+      if(['creator.js','creator.css','characters.js'].includes(file))return route.fulfill({
+        path:fileURLToPath(new URL('../web/'+file,import.meta.url))
+      });
       if(files.includes(file))return route.fulfill({
         path:fileURLToPath(new URL('../scripts/assetlib/explorer/'+file,import.meta.url))
       });

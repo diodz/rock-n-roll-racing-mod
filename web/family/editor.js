@@ -1,9 +1,10 @@
 // Family hosts edit a private draft. Only validated rules reach the game or
-// invitation. All preview pixels are decoded from this browser's own copy.
+// invitation. Stock previews come from this browser's own copy.
 import {models,heroes,money} from '../career.js';
+import {createCreator} from '../creator.js';
 import {original,validateRules} from './rules.js';
 import {createEditorModel,presetRules,toRules,valuesFor} from './editor-model.js';
-import {listPresets,savePreset,deletePreset,parsePreset,serializePreset} from './editor-presets.js';
+import {listPresets,savePreset,deletePreset,parsePreset,serializePreset,maxPresetBytes,withFamilyDrivers} from './editor-presets.js';
 import {editorArt} from './editor-art.js';
 
 const pages={Race:'frames',Economy:'economy',Vehicles:'vehicles',Upgrades:'upgrades',
@@ -64,13 +65,14 @@ function readLaps(text){
   return rows;
 }
 
-export function openEditor({panel,body,gameBytes,rules,apply}){
+export function openEditor({panel,body,gameBytes,rules,team,apply}){
   const model=createEditorModel(gameBytes),art=editorArt(gameBytes);
   const {bounds,planets,availability}=model,keys=Object.keys(bounds);
   const applied=validateRules(rules),initial=valuesFor(model,applied);
   let saved=[];
   try{saved=listPresets();}catch{/* Show the storage error in Presets. */}
   let values={...initial},speed=applied.speed,circuit=applied.circuit,lapText=formatLaps(applied.laps);
+  let custom=structuredClone(applied.drivers??[]);
   let car=2,driver=0,group='Engine',page='Race',live=true;
   const fields=new Map(),validOnly=[],updates=[];
   const nav=el('nav','ed-nav'),content=el('div','ed-content'),status=el('span','ed-status');
@@ -89,20 +91,23 @@ export function openEditor({panel,body,gameBytes,rules,apply}){
     return b;
   }
   function draftRace(){
-    return {...original(),speed,circuit,laps:readLaps(lapText)};
+    return {...original(),speed,circuit,laps:readLaps(lapText),...(custom.length?{drivers:custom}:{})};
   }
   const current=()=>toRules(model,values,draftRace());
   function changes(){
     let total=keys.filter(k=>initial[k]!==values[k]).length+Number(speed!==applied.speed)+Number(circuit!==applied.circuit);
     try{total+=Number(!same(readLaps(lapText),applied.laps));}catch{total++;}
-    return total;
+    return total+Number(!same(custom,applied.drivers??[]));
   }
   function load(next){
     values=valuesFor(model,next);
+    custom=structuredClone(next.drivers??[]);
     speed=next.speed;circuit=next.circuit;lapText=formatLaps(next.laps);render();
   }
   function replace(next){
-    if(changes() && !confirm('Replace your pending changes with this preset?'))return;
+    if(custom.length && !same(custom,next.drivers??[])){
+      if(!confirm('Replace your custom drivers and settings? Save a preset first to keep this roster.'))return;
+    }else if(changes() && !confirm('Replace your pending changes with this preset?'))return;
     load(next);
   }
   function fieldName(key){
@@ -142,7 +147,9 @@ export function openEditor({panel,body,gameBytes,rules,apply}){
       keys.every(k=>values[k]===preset[k] || (name!=='Original' && k==='difficulty')))?.[0];
     const next=problem?null:current();
     const matched=next && saved.find(p=>same(presetRules(model,p.rules,values.difficulty),next));
-    badge.textContent=matched?.name||(builtin && speed===100 && !circuit && !lapText.trim()?builtin:'Custom');
+    const shared=team && next && same(next,presetRules(model,team,values.difficulty));
+    const base=builtin && !custom.length && speed===100 && !circuit && !lapText.trim();
+    badge.textContent=matched?.name||(shared?'Family Team':base?builtin:'Custom');
     badge.title=badge.textContent;
     status.textContent=problem||(count?count+' pending change'+(count===1?'':'s'):'No pending changes');
     status.classList.toggle('ed-invalid',!!problem);
@@ -246,7 +253,7 @@ export function openEditor({panel,body,gameBytes,rules,apply}){
       field(key+'price','Dealer price'));
     const tip=hint('');
     updates.push(()=>{
-      const best=Math.max(...heroes.map((_,i)=>values['driver.'+i+'.topSpeed']));
+      const best=Math.max(...heroes.map((_,i)=>values['driver.'+i+'.topSpeed']),...custom.map(d=>d.bonus[0]));
       tip.textContent=values[key+'topSpeed']+values['upgrade.topSpeed.3']+best>48?
         'Top speed caps at 48, including engine and driver bonuses.':'Base values apply before upgrades and driver bonuses.';
     });
@@ -255,6 +262,17 @@ export function openEditor({panel,body,gameBytes,rules,apply}){
     content.append(block('ed-split',left,right));
   }
   function drivers(){
+    if(team){
+      const addTeam=block('ed-row',button('Add family drivers',()=>{
+        if(!custom.length){custom=structuredClone(team.drivers);render();}
+      }),hint(team.drivers.map(d=>d.name).join(', ')));
+      content.append(addTeam);
+      updates.push(()=>{addTeam.hidden=!!custom.length;});
+    }
+    content.append(createCreator({drivers:custom,planets,changed:refresh}));
+    const help=hint('New Game → Select Hero · Move left from the first driver to reach your custom drivers.');
+    content.append(help);
+    updates.push(()=>{help.hidden=!custom.length;});
     picker(heroes,driver,art.driver,i=>driver=i,'ed-drivers');
     const key='driver.'+driver+'.';
     const role=driver<7?'Driver':driver<13?planets[driver-7]+' boss':'Rival';
@@ -314,7 +332,7 @@ export function openEditor({panel,body,gameBytes,rules,apply}){
     file.onchange=async()=>{
       const selected=file.files[0];if(!selected)return;
       try{
-        if(selected.size>65536)throw Error('Choose a gameplay JSON file under 64 KB.');
+        if(selected.size>maxPresetBytes)throw Error('Choose a gameplay JSON file under 160 KB.');
         const raw=await selected.text();
         if(!live||!file.isConnected)return;
         const parsed=parsePreset(raw,draftRace());
@@ -342,10 +360,11 @@ export function openEditor({panel,body,gameBytes,rules,apply}){
     try{saved=listPresets();}catch(e){warn(e);}
     const originalRules=original();
     const family=toRules(model,{...model.presets['Family night'],difficulty:values.difficulty});
+    const shared=team && presetRules(model,team,values.difficulty);
     function entry(name,settings,description,builtin){
       const effective=builtin?settings:presetRules(model,settings,values.difficulty);
       const pick=button(name,()=>{
-        if(name==='Family night')replace({...draftRace(),settings:effective.settings});
+        if(name==='Family night')replace(withFamilyDrivers({...draftRace(),settings:effective.settings},team));
         else replace(effective);
       },'ed-load');
       const row=block('ed-entry',pick,hint(description));
@@ -358,17 +377,23 @@ export function openEditor({panel,body,gameBytes,rules,apply}){
         del.setAttribute('aria-label','Delete '+name);del.append(icon('trash'));row.append(del);
       }
       updates.push(next=>pick.setAttribute('aria-pressed',String(name==='Family night'
-        ? same(next?.settings,effective.settings) : same(next,effective))));
+        ? same(next?.settings,effective.settings) && (!team || (!!next?.drivers && !same(next,shared))) : same(next,effective))));
       list.append(row);
     }
     entry('Original',originalRules,'Reset all gameplay and race settings.',true);
     entry('Family night',family,'$50,000 to start and a prize for every finisher.',true);
+    if(team){
+      const label=saved.some(s=>s.name.toLowerCase()==='family team')?'Family Team (shared)':'Family Team';
+      entry(label,shared,
+        team.drivers.map(d=>d.name).join(', ')+' · '+cash(valuesFor(model,team).startingCash)+' to start',true);
+    }
     for(const {name,rules:r} of saved){
       const s=valuesFor(model,r);
-      entry(name,r,cash(s.startingCash)+' to start · '+r.speed+'% speed');
+      entry(name,r,cash(s.startingCash)+' to start · '+r.speed+'% speed'+
+        (r.drivers?' · '+r.drivers.map(d=>d.name).join(', '):''));
     }
     content.append(block('ed-row',title('Presets'),tools),form,list,
-      hint('Family night and saved presets keep your Computer drivers setting. Original resets everything. Choose “Use these rules” to apply a preview.'));
+      hint('All presets except Original keep your Computer drivers setting. Original resets everything. Choose “Use these rules” to apply a preview.'));
   }
   const sections={Race:race,Economy:economy,Vehicles:vehicles,Drivers:drivers,Upgrades:upgrades,Difficulty:difficulty,Presets:presets};
   function render(scroll=false){

@@ -1,12 +1,13 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {WebSocket} from 'ws';
 import {makeFamilyServer} from './family/server.mjs';
 import {securitySuite} from './family/suite.mjs';
+import {teamKey} from './family/assets.mjs';
 import {FamilyCoordinator} from './family/coordinator.mjs';
 import {iceConfig} from './family/credentials.mjs';
 import {checkLoader,rejectPrivate} from './cloudflare/family-preflight.mjs';
@@ -14,6 +15,13 @@ import {checkLoader,rejectPrivate} from './cloudflare/family-preflight.mjs';
 test('family release refuses a private loader, a missing rollback ABI and embedded game data',()=>{
   assert.throws(()=>checkLoader('m._rnr_boot()'),/Wrong game engine/);
   assert.throws(()=>checkLoader('m._rnr_boot_from_bytes()'),/Wrong game engine/);
+  const previous=['boot_from_bytes','step_replay','state_write','state_read','state_hash',
+    'play_step','play_view','play_select','legacy_hash'].map(name=>'_rnr_'+name).join(' ');
+  assert.throws(()=>checkLoader(previous),/Wrong game engine/);
+  const current=previous+' '+['open','step_frame','packet','controls','accept','stop','replay']
+    .map(name=>'_rnr_timeline_'+name).join(' ');
+  assert.doesNotThrow(()=>checkLoader(current));
+  assert.throws(()=>checkLoader(current.replace('_rnr_timeline_accept','')),/Wrong game engine/);
   const bytes=Buffer.from('synthetic cartridge');
   assert.throws(()=>rejectPrivate(Buffer.concat([Buffer.from('wasm'),bytes]),bytes),/Embedded cartridge/);
   rejectPrivate(Buffer.from('test'),bytes);
@@ -23,6 +31,7 @@ test('family loopback service gates private artifacts and authenticates each dev
   const dir = await mkdtemp(join(tmpdir(), 'family-'));
   const sockets = [];
   const options = {stateDir:dir, buildDir:dir, env:{}};
+  await mkdir(join(dir,'presets'));
   await writeFile(join(dir,'rnr.wasm'),'toy');
   const server = await makeFamilyServer(options);
   server.listen(0,'127.0.0.1');
@@ -38,7 +47,7 @@ test('family loopback service gates private artifacts and authenticates each dev
     await assert.rejects(connect('','https://other.invalid'), /403/);
     await assert.rejects(connect(''), /403/);
     await securitySuite({url, request:(path,options) => fetch(url + path, options),
-      connect, bootstrap:server.adminToken, sockets});
+      connect, bootstrap:server.adminToken, sockets, putTeam:bytes => writeFile(join(dir,teamKey),bytes)});
     const restarted = await makeFamilyServer(options);
     assert.equal(restarted.adminToken,null);
     restarted.closeFamily();

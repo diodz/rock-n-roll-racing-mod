@@ -23,10 +23,17 @@ The local approval list lives in `.local/family-state/devices.json`. The pending
 On an approved device, wait for the game to load and open **Rules** in the game menu before creating a room. On phones, leave fullscreen to see the toolbar. Choose **Presets → Family night** for $50,000 per driver and a payout for every place. Choose **Use these rules** to restart at the title screen, then start a new game. Guests review the host's rules before joining. Existing careers resume with their saved rules.
 
 - **Race** controls game speed, circuit and laps. Enter `1=3, 8=4` for three laps on track 1 and four on track 8. Tracks range from 1 to 36 and laps from 1 to 9.
-- **Economy**, **Vehicles** and **Upgrades** control budgets, rewards, dealer prices, performance, parts and equipment. **Drivers** covers [all 15 drivers and their bonuses](GAMEPLAY.md#choose-a-hero).
+- **Economy**, **Vehicles** and **Upgrades** control budgets, rewards, dealer prices, performance, parts and equipment. **Drivers** covers [the 15 built-in drivers and their bonuses](GAMEPLAY.md#choose-a-hero). Use [**Add driver**](ASSETS.md#create-a-driver) to add up to six people. **Family night** keeps the current roster. Save a named preset before switching to **Original**.
+- A custom roster belongs to the career. Names appear in the preview. Converted portraits and optional short name clips travel through the room coordinator to participants after they join. The rules fingerprint covers these bytes. The coordinator keeps the roster in memory for the room. Saved presets, exported JSON and career backups include the converted media. Treat those files as private. Use **Careers** to resume a custom driver on the family site. The original game passwords cannot encode the new slots.
 - **Difficulty → Computer drivers** defaults to **Match game difficulty**. Family night, saved presets and imports keep this choice. A manual override affects only opponents. The in-game difficulty still controls career progression. If the last applied settings exactly match the old Family night preset with Rookie opponents, new games now follow the in-game selection. Other custom settings are preserved.
 - **Presets** can save up to 100 named combinations on this browser. Export a JSON file to move one to another device. The laptop editor reads the gameplay fields. Only the online editor also restores speed, circuit and lap overrides. Importing a laptop preset keeps the current race options.
 - **Discard** restores the last applied values. **Presets → Original → Use these rules** resets all settings for new games. Saving or deleting a named preset leaves the running game untouched.
+
+### Optional shared family drivers
+
+Put an exported gameplay preset with at least one custom driver at `presets/family-team-v1.json` inside the **private** family bucket. The loopback equivalent is `.local/family/presets/family-team-v1.json`. Keep the preset, photos and recordings out of the public staging directory and Git. The server accepts a preset up to 160 KiB. Only connected, approved hosts can request it over the signed-in lobby connection. If the preset is absent, the browser uses its saved rules.
+
+The ordinary address adds the shared drivers to a new game's existing settings if the host has no custom roster. Applying **Original** or removing all drivers remembers that choice. **Rules → Drivers → Add family drivers** restores just the roster. **Presets → Family Team** loads the complete shared preset, preserving the host's opponent difficulty. **Family night** keeps an existing custom roster or adds the shared drivers when none are selected. An explicit editor launch, saved career or claimed race uses its own rules. Guests receive only the participating roster after joining.
 
 ## Trust and privacy
 
@@ -67,6 +74,7 @@ node server/family/check-mesh.mjs --worker --compare --relay
 node server/family/check-mesh.mjs --worker --compare --relay --blocked-direct
 node server/check-family.mjs --race --worker --compare --relay --edited
 node server/check-family.mjs --race --worker --compare --relay --auto-game --cold --backup
+node server/check-family.mjs --race --worker --compare --relay --auto-game --creator --backup
 node server/check-family.mjs --race --worker --relay --edited --backup
 ```
 

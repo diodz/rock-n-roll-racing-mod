@@ -48,7 +48,7 @@ int rnr_mods_set_profile(RnrMods *mods, int car_index, int hero, int model,
         profile->enabled = 0;
         return 1;
     }
-    if (hero < 0 || hero >= RNR_ROSTER || upgrades > 0x1ffffu) return 0;
+    if (hero < 0 || (unsigned)hero >= rnr_roster_size(mods) || upgrades > 0x1ffffu) return 0;
     for (i = 8; i <= 14; i += 3)
         if (((upgrades >> i) & 7u) == 7u) return 0;
     profile->enabled = 1;
@@ -165,9 +165,9 @@ int rnr_mods_set_points(RnrMods *mods, int p3, int p4) {
 }
 
 /* Do not award a trophy to a driver left over from an earlier grid. */
-static int has_race_hero(const JSV10_2Machine *m, unsigned car) {
+static int has_race_hero(const RnrMods *mods, const JSV10_2Machine *m, unsigned car) {
     unsigned hero = m->wram[0x029cu + car];
-    return hero < RNR_ROSTER && m->rom && m->rom_size == JSV10_2_ROM_SIZE &&
+    return hero < rnr_roster_size(mods) && m->rom && m->rom_size == JSV10_2_ROM_SIZE &&
            m->wram[0x020cu + car] == rnr_voice(m, hero);
 }
 
@@ -181,7 +181,7 @@ static void career_step(RnrMods *mods, JSV10_2Machine *m) {
            Retain the same path after either driver advances alone. */
         if (!r[0x029a] && r[0x0299] < RNR_PLANETS) {
             if (m->cpu.pc == 0xcf6d) m->cpu.pc = 0xcf69;
-            if (m->cpu.pc == 0xd899 && r[0x026f] < RNR_ROSTER) {
+            if (m->cpu.pc == 0xd899 && r[0x026f] < rnr_roster_size(mods)) {
                 m->wram[0x0356] = 0;
                 m->cpu.pc = 0xd8a3;
             }
@@ -208,7 +208,7 @@ static void career_step(RnrMods *mods, JSV10_2Machine *m) {
         unsigned best = r[0x02a8] > second ? r[0x02a8] : second;
         if (mods->menus.turn) m->cpu.y = second > r[0x02a8] ? mods->menus.bank[0][0] : r[0x29c];
         for (car = 2; car < mods->seats; ++car) {
-            if (mods->points[car - 2] > best && has_race_hero(m, car)) {
+            if (mods->points[car - 2] > best && has_race_hero(mods, m, car)) {
                 best = mods->points[car - 2];
                 m->cpu.y = r[0x029cu + car];
             }
@@ -232,8 +232,8 @@ static void career_step(RnrMods *mods, JSV10_2Machine *m) {
 static void trophy_step(RnrMods *mods, JSV10_2Machine *m) {
     const uint8_t *r = m->wram;
     JSCPU *cpu = &m->cpu;
-    if (!rnr_roster_career(r) || r[0x0299] != RNR_PLANETS || r[0x026f] >= RNR_ROSTER) return;
-    rnr_roster_trophy(m);
+    if (!rnr_roster_career(r) || r[0x0299] != RNR_PLANETS || r[0x026f] >= rnr_roster_size(mods)) return;
+    rnr_roster_trophy(mods,m);
     if (cpu->p & (JS_P_M | JS_P_X)) return;
     /* Use the game's Hall of Heroes scene for all career difficulties.
        It reads the winning hero at $026F. Avoid the interplanetary montage
@@ -455,7 +455,7 @@ void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
         } else if (m->cpu.pc == 0x80cau && width == JS_P_M) {
             add_bonus(mods, m);
         } else if (width == 0) {
-            rnr_roster_podium(m);
+            rnr_roster_podium(mods,m);
         }
         return;
     }

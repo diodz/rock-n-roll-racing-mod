@@ -1,5 +1,6 @@
 // Keep both servers on exactly the same allowlist. Never walk the web tree.
 export const shell = [
+  'creator.js', 'creator.css', 'characters.js',
   'family/index.html', 'family/style.css', 'family/app.js', 'family/storage.js',
   'family/editor.js', 'family/editor.css', 'family/editor-model.js', 'family/editor-art.js', 'family/editor-presets.js',
   'family/rules.js', 'family/worker.js', 'family/session.js', 'family/timeline.js',
@@ -15,6 +16,8 @@ export const shell = [
 export const builds = ['rnr.js', 'rnr.wasm'];
 export const gameKey = 'game/usa-v1.sfc';
 export const gameSize = 1048576;
+export const teamKey = 'presets/family-team-v1.json';
+export const maxTeamBytes = 160 * 1024;
 export function sourceFile(file) {
   return file.startsWith('build/') ? 'game/' + file.slice(6) : 'web/' + file;
 }
@@ -51,6 +54,20 @@ export function gameRequestError(request,env) {
   if (url.search) return 400;
   const site = request.headers.get('Sec-Fetch-Site'), origin = request.headers.get('Origin');
   if ((site && site !== 'same-origin') || (origin && origin !== url.origin)) return 403;
+}
+export function validTeam(bytes) {
+  if (!bytes.byteLength || bytes.byteLength > maxTeamBytes) return false;
+  try {
+    // Check the export envelope here. The editor validates all gameplay and media fields.
+    const file = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    return file?.version === 1 && file.values !== null && typeof file.values === 'object' &&
+      !Array.isArray(file.values) && Array.isArray(file.drivers) &&
+      file.drivers.length >= 1 && file.drivers.length <= 6 &&
+      file.drivers.every(driver => typeof driver?.name === 'string' && driver.name.length > 0) &&
+      Object.keys(file).every(key => ['version','values','drivers','race'].includes(key));
+  } catch {
+    return false;
+  }
 }
 export function fileHeaders(file, origin) {
   // Older WebKit versions need the websocket origin named explicitly.

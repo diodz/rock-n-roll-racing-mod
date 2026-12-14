@@ -1,5 +1,7 @@
-"""Gameplay settings v1. Only the ordered, bounded scalar fields below reach the game."""
+"""Gameplay settings v1 and the optional, independently encoded character roster."""
+import base64
 import json
+import re
 from .graphics import BONUS_IDS, MODELS, PLANETS, dealer, vehicle_stats
 from .inventory import _price
 
@@ -13,6 +15,7 @@ EFFECTS = (*VEHICLE,'health')
 EFFECT_TABLES = (0x96711,0x96715,0x96719,0x9671d,0x96721,0x213a)
 LENGTHS = (8,10,12,14,14,14)
 SIZE = 152
+PRESET_LIMIT = 160*1024
 
 
 def fields():
@@ -95,6 +98,79 @@ def encode(values):
     if len(result)!=SIZE:
         raise ValueError('Unsupported gameplay settings version')
     return bytes(result)
+
+
+def _character_text(value, width):
+    if (not isinstance(value,str) or not 1<=len(value)<=width or value!=value.strip()
+            or not re.fullmatch(r"[A-Z0-9 .'-]+",value) or not re.search('[A-Z0-9]',value)):
+        raise ValueError(f'Use 1–{width} uppercase characters including a letter or number.')
+    return value.ljust(width).encode('ascii')
+
+
+def _character_bytes(value, limit):
+    if not isinstance(value,str) or len(value)>4*((limit+2)//3):
+        raise ValueError('Invalid character asset size.')
+    data = base64.b64decode(value,validate=True)
+    if len(data)>limit or base64.b64encode(data).decode('ascii')!=value:
+        raise ValueError('Invalid character asset encoding.')
+    return data
+
+
+def encode_drivers(drivers):
+    """Pack kind 6, IDs 15–20. Match the browser's fixed header and bounded BRR samples."""
+    if not isinstance(drivers,list) or len(drivers)>6:
+        raise ValueError('Choose up to six custom drivers.')
+    names, roles, result = set(), set(), []
+    for d in drivers:
+        if not isinstance(d,dict) or d.keys()-{'hd'}!={'name','planet','role','bonus','portrait','voice'}:
+            raise ValueError('Invalid driver fields.')
+        name = _character_text(d['name'],15)
+        planet = _character_text(d['planet'],10)
+        role, bonus = d['role'], d['bonus']
+        if name in names:
+            raise ValueError('Give each custom driver a different name.')
+        names.add(name)
+        if type(role) is not int or not 0<=role<=8 or role and role in roles:
+            raise ValueError('Assign each boss or rival role to only one driver.')
+        roles.add(role)
+        if (not isinstance(bonus,list) or len(bonus)!=4 or
+                any(type(v) is not int or not 0<=v<=hi for v,hi in zip(bonus,(4,24,16,3)))):
+            raise ValueError('Invalid driver bonuses.')
+        portrait = _character_bytes(d['portrait'],2080)
+        voice = _character_bytes(d['voice'],4095)
+        if len(portrait)!=2080:
+            raise ValueError('Expected a complete 64 × 64 driver portrait and palette.')
+        if len(voice)%9 or any(voice[i]&3 != (i+9==len(voice)) for i in range(0,len(voice),9)):
+            raise ValueError('Invalid driver voice recording.')
+        # Optional 128 × 128 linear 4bpp layer, left pixel in the high
+        # nibble. It shares the 64 × 64 palette and always follows the clip.
+        hd = b''
+        if 'hd' in d:
+            hd = _character_bytes(d['hd'],8192)
+            if len(hd)!=8192:
+                raise ValueError('Expected a complete 128 × 128 driver portrait.')
+            role |= 0x80
+        result.append(name+planet+bytes([role,*bonus])+portrait+voice+hd)
+    return result
+
+
+def settings(values, drivers):
+    """Retain the original flat file format for scalar-only edits."""
+    encode(values)
+    encode_drivers(drivers)
+    return dict(values=values,drivers=drivers) if drivers else values
+
+
+def unpack_settings(obj):
+    if isinstance(obj,dict) and obj.keys()=={'values','drivers'}:
+        return obj['values'], obj['drivers']
+    return obj, []
+
+
+def revision_bytes(obj):
+    values, drivers = unpack_settings(obj)
+    # Length delimiters distinguish a voice extension from the following driver.
+    return encode(values)+b''.join(len(d).to_bytes(2,'little')+d for d in encode_drivers(drivers))
 
 
 def parse(data):

@@ -1,4 +1,5 @@
-'use strict';
+import {createCreator} from '/creator.js';
+import {validateDrivers} from '/characters.js';
 
 const pages={economy:['Economy','economy'],vehicles:['Vehicles','vehicles'],upgrades:['Upgrades','upgrades'],
   drivers:['Drivers','characters'],difficulty:['Difficulty','tuning']};
@@ -17,14 +18,26 @@ const text=id=>data.get(id).name;
 const section=$('body');
 let page='vehicles',model=2,driver=0,group='Engine';
 let schema,original,applied,draft,revision,keys,saving=false;
+let roster=[],appliedRoster=[];
 const controls=new Map();
-const differences=(a,b)=>keys.filter(k=>a[k]!==b[k]);
-const dirty=()=>draft && differences(draft,applied).length>0;
-const presets=()=>Object.entries({...schema.presets,...schema.saved});
+const sameRoster=(a,b)=>a.length===b.length && a.every((d,i)=>
+  d.name===b[i].name && d.planet===b[i].planet && d.role===b[i].role &&
+  d.portrait===b[i].portrait && d.hd===b[i].hd && d.voice===b[i].voice && d.bonus.every((v,k)=>v===b[i].bonus[k]));
+const differences=(a,b,first,second)=>keys.filter(k=>a[k]!==b[k]).length+Number(!sameRoster(first,second));
+const pending=()=>differences(draft,applied,roster,appliedRoster);
+const dirty=()=>draft && pending()>0;
+const payload=(values,drivers)=>drivers.length?{values,drivers}:{values};
+const preset=()=>({version:1,...payload(draft,roster)});
+// Existing presets store just the scalar settings. New presets also carry the
+// complete roster, keeping a backup independent of future character edits.
+const presets=()=>Object.entries({...schema.presets,...schema.saved}).map(([name,item])=>
+  [name,item.values??item,item.drivers??[]]);
+const presetRoster=(name,drivers)=>name==='Family night'?roster:drivers;
 // Original is the full reset. Named presets, including older saved ones,
 // leave the current computer driver setting alone.
 const presetValues=(name,values,current)=>name==='Original'?values:{...values,difficulty:current.difficulty};
-const matched=values=>presets().find(([name,v])=>!differences(values,presetValues(name,v,values)).length)?.[0];
+const matched=values=>presets().find(([name,v,drivers])=>
+  !differences(values,presetValues(name,v,values),roster,presetRoster(name,drivers)))?.[0];
 const hint=s=>el('p',s,'hint');
 const title=s=>el('h2',s);
 const dollars=n=>n==null?'—':'$'+fmt(n);
@@ -34,7 +47,8 @@ const invalid=(key,v)=>{
   return !Number.isInteger(v)||v<lo||v>hi||v%step!==0;
 };
 
-function validation(v){
+function validation(v,drivers=roster){
+  try{validateDrivers(drivers);}catch(e){return e.message;}
   const key=keys.find(k=>invalid(k,v[k]));
   if(key){
     const [lo,hi,step]=schema.bounds[key],format=step===1000?dollars:fmt;
@@ -60,15 +74,15 @@ function fieldLabel(key){
 }
 
 function refresh(){
-  const diff=differences(draft,applied),error=validation(draft),selected=matched(draft);
-  $('active').textContent=diff.length?(selected?'Preview · '+selected:'Custom preview'):
+  const diff=pending(),error=validation(draft),selected=matched(draft);
+  $('active').textContent=diff?(selected?'Preview · '+selected:'Custom preview'):
     selected==='Original'?'Original settings':selected?'Active · '+selected:'Custom settings';
-  $('status').textContent=error||(diff.length?diff.length+' pending change'+(diff.length>1?'s':''):'No unsaved changes');
+  $('status').textContent=error||(diff?diff+' pending change'+(diff>1?'s':''):'No unsaved changes');
   $('status').classList.toggle('invalid',!!error);
-  $('apply').disabled=!!error||!diff.length||saving;
-  $('discard').disabled=!diff.length||saving;
+  $('apply').disabled=!!error||!diff||saving;
+  $('discard').disabled=!diff||saving;
   $('family').disabled=$('play').disabled=saving||!!error;
-  $('play').title=diff.length?'Apply changes and start the game':'Start the game with the applied settings';
+  $('play').title=diff?'Apply changes and start the game':'Start the game with the applied settings';
   $('new').disabled=$('export').disabled=saving||!!error;
   for(const b of $('presets').querySelectorAll('[data-preset]'))
     b.classList.toggle('loaded',b.dataset.preset===selected);
@@ -89,7 +103,7 @@ function refresh(){
       left>=0?dollars(left)+' left after purchase':dollars(-left)+' more needed';
   }
   if($('speedHint')){
-    const best=Math.max(...Array.from({length:15},(_,i)=>draft['driver.'+i+'.topSpeed']));
+    const best=Math.max(...Array.from({length:15},(_,i)=>draft['driver.'+i+'.topSpeed']),...roster.map(d=>d.bonus[0]));
     const cap=draft['car.'+model+'.topSpeed']+draft['upgrade.topSpeed.3']+best;
     $('speedHint').textContent=cap>48?'Top speed caps at 48, including engine and driver bonuses.':'Base values apply before upgrades and driver bonuses.';
   }
@@ -164,6 +178,7 @@ function vehicles(){
 }
 
 function drivers(){
+  section.append(createCreator({drivers:roster,planets:schema.planets,changed:refresh}));
   tiles(Array.from({length:15},(_,i)=>'hero-'+i),i=>driver=i,driver,face,'heroes');
   const prefix='driver.'+driver+'.',split=el('div',undefined,'split'),left=el('div'),right=el('div');
   const stage=el('div',undefined,'stage portrait');stage.append(face(driver));
@@ -276,23 +291,25 @@ function dialog(question,message,action,callback,input=false){
   };
   $('dialog').showModal();if(input)$('presetName').focus();
 }
-function loadPreset(values,name){
+function loadPreset(values,name,drivers){
   const replace=()=>{
-    draft=copy(values);showNav(false);render();
+    draft=copy(values);roster=structuredClone(drivers);showNav(false);render();
     notify(dirty()?name+' loaded. Apply changes to use it in the game.':name+' is already active.');
   };
-  if(dirty()&&differences(values,draft).length)dialog('Load '+name+'?','This will discard the pending changes.','Load preset',replace);
+  if(roster.length&&!sameRoster(roster,drivers))
+    dialog('Load '+name+'?','This replaces your current custom drivers and any pending changes. Save a preset first to keep them.','Load preset',replace);
+  else if(dirty()&&differences(values,draft,drivers,roster))dialog('Load '+name+'?','This will discard the pending changes.','Load preset',replace);
   else replace();
 }
 function listPresets(){
   $('presets').replaceChildren();
-  for(const [name,values] of presets()){
+  for(const [name,values,drivers] of presets()){
     const row=el('div',undefined,'preset');
-    const b=button('',()=>loadPreset(presetValues(name,values,draft),name),'bookmark');
+    const b=button('',()=>loadPreset(presetValues(name,values,draft),name,presetRoster(name,drivers)),'bookmark');
     b.dataset.preset=name;b.append(el('strong',name));b.title=name;row.append(b);
     if(Object.hasOwn(schema.saved,name)){
       const del=button('',()=>dialog('Delete preset?','Remove “'+name+'” from this laptop? Applied settings and game saves will stay in place.','Delete',async()=>{
-        const res=await request('/gameplay/delete',JSON.stringify({name,values}));
+        const res=await request('/gameplay/delete',JSON.stringify({name,...payload(values,drivers)}));
         schema.saved=res.saved;listPresets();refresh();
       }),'trash','icon');
       del.setAttribute('aria-label','Delete '+name);row.append(del);
@@ -304,9 +321,10 @@ async function apply(){
   if(!dirty()||saving||validation(draft))return;
   saving=true;refresh();$('editor').inert=true;
   try{
-    const res=await request('/gameplay/apply',JSON.stringify({values:draft,revision}));
-    applied=copy(draft);revision=res.revision;
-    notify(differences(applied,original).length?'Applied. Play with mods to start with these settings.':'Original gameplay restored. Other asset edits are unchanged.');
+    const next=structuredClone(payload(draft,roster));
+    const res=await request('/gameplay/apply',JSON.stringify({...next,revision}));
+    applied=next.values;appliedRoster=next.drivers??[];revision=res.revision;
+    notify(differences(applied,original,appliedRoster,[])?'Applied. Play with mods to start with these settings.':'Original gameplay restored. Other asset edits are unchanged.');
   }catch(e){notify(e.message,true);}
   finally{saving=false;$('editor').inert=false;refresh();}
 }
@@ -315,28 +333,30 @@ async function init(){
   const [settings,library]=await Promise.all([request('/gameplay'),request('/catalog')]);
   schema=settings;token=settings.token;keys=Object.keys(schema.bounds);
   revision=schema.revision;original=schema.presets.Original;draft=copy(schema.values);applied=copy(draft);
+  appliedRoster=validateDrivers(schema.drivers??[]);roster=structuredClone(appliedRoster);
   for(const a of library.items)data.set(a.id,{...a,edited:library.modified.includes(a.id)});
   for(const [id,[name,symbol]] of Object.entries(pages)){
     const b=button(name,()=>{page=id;showNav(false);render();},symbol);b.dataset.page=id;$('sections').append(b);
   }
   $('new').onclick=()=>dialog('New preset','Save a copy of these gameplay settings on this laptop. Apply changes separately to use them in the game.','Save preset',async name=>{
-    const res=await request('/gameplay/save',JSON.stringify({name,values:draft}));
+    const res=await request('/gameplay/save',JSON.stringify({name,...payload(draft,roster)}));
     schema.saved=res.saved;listPresets();refresh();notify('Preset saved.');
   },true);
   $('import').disabled=false;$('import').onclick=()=>$('source').click();
   $('source').onchange=async()=>{
     const file=$('source').files[0];$('source').value='';if(!file)return;
     try{
-      if(file.size>65536)throw Error('Choose a gameplay JSON file under 64 KB.');
+      if(file.size>160*1024)throw Error('Choose a gameplay JSON file up to 160 KiB.');
       const preset=JSON.parse(await file.text());
       if(!preset||preset.version!==1||typeof preset.values!=='object'||!preset.values||
          Object.keys(preset.values).length!==keys.length)throw Error('Choose a gameplay preset exported by this editor.');
-      const error=validation(preset.values);if(error)throw Error(error);
-      loadPreset({...preset.values,difficulty:draft.difficulty},file.name);
+      const drivers=validateDrivers(Object.hasOwn(preset,'drivers')?preset.drivers:[]);
+      const error=validation(preset.values,drivers);if(error)throw Error(error);
+      loadPreset({...preset.values,difficulty:draft.difficulty},file.name,drivers);
     }catch(e){notify(e.message,true);}
   };
   $('export').onclick=()=>{
-    const blob=new Blob([JSON.stringify({version:1,values:draft},null,2)],{type:'application/json'});
+    const blob=new Blob([JSON.stringify(preset(),null,2)],{type:'application/json'});
     const a=document.createElement('a');a.download='rnr-gameplay.json';a.href=URL.createObjectURL(blob);a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),10000);
   };
@@ -344,7 +364,7 @@ async function init(){
   $('canvas').addEventListener('click',()=>showNav(false));
   document.addEventListener('keydown',e=>{if(e.key==='Escape')showNav(false);});
   $('cancel').onclick=$('back').onclick=()=>$('dialog').close();
-  $('discard').onclick=()=>{draft=copy(applied);render(false);};
+  $('discard').onclick=()=>{draft=copy(applied);roster=structuredClone(appliedRoster);render(false);};
   $('apply').onclick=apply;
   const familySite=value=>{
     const page=new URL(value);
@@ -360,9 +380,15 @@ async function init(){
     let page;
     try{page=familySite(localStorage.getItem('rnr-family-site')||'http://127.0.0.1:8096/');}
     catch(e){notify(e.message);return;}
-    page.hash='preset='+encodeURIComponent(JSON.stringify({version:1,values:draft}));
-    window.open(page.href,'_blank','noopener,noreferrer');
-    notify(page.protocol==='https:'?'Opening your family site with this draft.':'If the site is unavailable, start Play family.cmd. The gameplay settings travel with this session.');
+    // Literal '+' and '/' are safe in our fragment (decoded with decodeURIComponent).
+    // Keeping them avoids tripling the size of high-contrast portraits and audio.
+    page.hash='preset='+encodeURIComponent(JSON.stringify(preset())).replaceAll('%2B','+').replaceAll('%2F','/');
+    const open=()=>{
+      window.open(page.href,'_blank','noopener,noreferrer');
+      notify(page.protocol==='https:'?'Opening your family site with this draft.':'If the site is unavailable, start Play family.cmd. The gameplay settings travel with this session.');
+    };
+    if(roster.length)dialog('Open family site?','Your draft includes custom driver names, portraits and recordings. Only continue if you trust '+page.origin+'.','Play online',open);
+    else open();
   };
   $('play').onclick=()=>{
     if(dirty())dialog('Apply and play?','Apply the pending changes to the local pack and open a new game. Each different pack has its own saves.','Apply and play',async()=>{
