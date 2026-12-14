@@ -1,11 +1,26 @@
+import {bonusUnits} from './characters.js';
+
 // Names, labels and prices for the current presentation.
 // Preserve the seven original IDs in saves. Rivals follow in podium order.
 export const heroes=['Snake Sanders','Cyberhawk','Ivanzypher','Katarina Lyons','Jake Badlands','Tarquinn','Olaf',
   'Viper Mackay','Grinder X19','Ragewortt','Roadkill Kelly','Butcher Icebone','J.B. Slash','Rip','Shred'];
-const originalAbilities=['Acceleration + speed','Acceleration + jump','Jump + speed','Jump + cornering',
-  'Acceleration + cornering','Speed + cornering','Accel + speed + jump + cornering'];
+const bonusNames=['Speed','Accel','Jump','Turn'];
+const units=Object.values(bonusUnits);
+const originalAbilities=[[1,0],[1,2],[2,0],[2,3],[1,3],[0,3],[1,0,2,3]];
 const bonusIds=[0,1,2,3,4,5,6,0,1,2,3,4,5,1,4];
-export const abilities=bonusIds.map(i=>originalAbilities[i]);
+export const abilities=bonusIds.map(i=>originalAbilities[i].map(j=>bonusNames[j]+' +1'));
+const bonusLabel=(i,n)=>bonusNames[i]+' +'+(n/units[i]);
+
+export function driverBonuses(gameplay,id){
+  const edited=gameplay?.bonuses?.[id];
+  if(!edited)return abilities[id];
+  // Older career hashes include these exact raw strings. Convert only for display.
+  return edited.map(row=>{
+    const [label,n]=row.split(' +');
+    const i=bonusNames.indexOf(label);
+    return i<0 ? row : bonusLabel(i,n);
+  });
+}
 // The editor always shows the base 15 separately. Only the active game's
 // worker (and the offline garage window) extends these arrays.
 export function setCharacters(pack){
@@ -21,11 +36,11 @@ export function setCharacters(pack){
     if(kind===6){
       if(id!==heroes.length || id>=21 || length<2110)throw Error('Invalid driver entry.');
       heroes.push(new TextDecoder().decode(pack.subarray(pos,pos+15)).trimEnd());
-      const rows=['Speed','Accel','Jump','Turn'].flatMap((label,j)=>{
+      const rows=bonusNames.flatMap((_,j)=>{
         const n=pack[pos+26+j];
-        return n?[label+' +'+n]:[];
+        return n?[bonusLabel(j,n)]:[];
       });
-      abilities.push(rows.join(' + ')||'No bonuses');
+      abilities.push(rows.length?rows:['No bonuses']);
       const hd=!!(pack[pos+25]&128);
       if(hd && length<2110+8192)throw Error('Incomplete HD portrait.');
       portraits.push({face:pack.slice(pos+30,pos+2110),
@@ -57,7 +72,7 @@ export function readGameplay(m,rom) {
   const bonuses=bonusIds.map((base,id)=>{
     const values=bytes.subarray(55+4*id,59+4*id);
     if(values.every((n,j)=>n===rom[0xabed+7*j+base])) return null;
-    const rows=['Speed','Accel','Jump','Turn'].flatMap((name,j)=>values[j]?[name+' +'+values[j]]:[]);
+    const rows=bonusNames.flatMap((name,j)=>values[j]?[name+' +'+values[j]]:[]);
     return rows.length?rows:['No bonuses'];
   });
   return {

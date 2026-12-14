@@ -393,6 +393,71 @@ static int test_hero_card(void) {
     return 0;
 }
 
+static void put_bonus_row(unsigned row, const char *text) {
+    uint8_t *v = machine.ppu.vram + 0xbcd6 + 64*row;
+    for (unsigned i = 0; i < 15; ++i) {
+        v[2*i] = *text ? (uint8_t)(*text++ - 32) : 0;
+        v[2*i+1] = 0x30;
+    }
+}
+
+/* Read the glyph IDs back from actual rendered dots. Use a test font that
+   draws each tile index as a binary number in its first scanline. */
+static int check_bonus_row(unsigned row, const char *expected) {
+    JSV10_2Ppu *p = &machine.ppu;
+    unsigned y = 152 + 8*row;
+    const uint8_t *pixels = p->framebuffer + 512*y + 2*88;
+    uint8_t raw[3*64];
+    memcpy(raw, p->vram + 0xbcd6, sizeof(raw));
+    for (unsigned brightness = 15; brightness >= 8; brightness -= 7) {
+        p->registers[0] = (uint8_t)brightness;
+        CHECK(js_v10_2_ppu_render_scanline(p,y+1,y));
+        for (unsigned i = 0; i < 15; ++i) {
+            unsigned tile = 0;
+            for (unsigned j = 0; j < 8; ++j)
+                tile = tile*2 + (pixels[16*i+2*j] != 0);
+            CHECK(tile == (i < strlen(expected) ? (unsigned)(expected[i]-32) : 0));
+        }
+        CHECK(!memcmp(raw,p->vram + 0xbcd6,sizeof(raw)));
+    }
+    return 0;
+}
+
+static int test_hero_display(void) {
+    JSV10_2Ppu *p = &machine.ppu;
+    memset(&machine,0,sizeof(machine));
+    p->registers[5] = 9;
+    p->registers[9] = 0x5d;
+    p->registers[12] = 5;
+    p->registers[0x2c] = 4;
+    p->bg_scroll[5] = 1023;
+    p->cgram[17] = 31;
+    for (unsigned i = 0; i < 64; ++i) p->vram[0xa000 + 16*i] = (uint8_t)i;
+    put_bonus_row(0,"+4 SPD  +3 TURN");
+    put_bonus_row(1,"+16 ACCEL");
+    put_bonus_row(2,"+8 JUMPING");
+    CHECK(!check_bonus_row(0,"+4 SPD  +3 TURN"));
+    CHECK(!check_bonus_row(1,"+1 ACCELERATION"));
+    CHECK(!check_bonus_row(2,"+1 JUMPING"));
+    put_bonus_row(1,"+24 ACCEL");
+    put_bonus_row(2,"+16 JUMPING");
+    CHECK(!check_bonus_row(1,"+1.5 ACCEL"));
+    CHECK(!check_bonus_row(2,"+2 JUMPING"));
+    put_bonus_row(0,"+1 ACCEL");
+    put_bonus_row(1,"+9 JUMPING");
+    CHECK(!check_bonus_row(0,"+0.0625 ACCEL"));
+    CHECK(!check_bonus_row(1,"+1.125 JUMPING"));
+    put_bonus_row(0,"+1 JUMPING");
+    CHECK(!check_bonus_row(0,"+0.125 JUMPING"));
+    /* Stock cards are already in points. */
+    put_bonus_row(0,"");
+    put_bonus_row(1,"+1 ACCELERATION");
+    put_bonus_row(2,"+1 JUMPING");
+    CHECK(!check_bonus_row(1,"+1 ACCELERATION"));
+    CHECK(!check_bonus_row(2,"+1 JUMPING"));
+    return 0;
+}
+
 static int test_menu_turns(void) {
     RnrMods mods = {0};
     JSCPU *cpu = &machine.cpu;
@@ -927,6 +992,7 @@ int main(void) {
     CHECK(test_profiles() == 0);
     CHECK(test_roster() == 0);
     CHECK(test_hero_card() == 0);
+    CHECK(test_hero_display() == 0);
     CHECK(test_asset_pack() == 0);
     CHECK(test_custom_drivers() == 0);
     CHECK(test_gameplay() == 0);

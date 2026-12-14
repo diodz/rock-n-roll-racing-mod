@@ -1,4 +1,4 @@
-import {heroes,abilities,heroOwner,models,prices,planets,lengths,inventory,partList,money} from './career.js';
+import {heroes,driverBonuses,heroOwner,models,prices,planets,lengths,inventory,partList,money} from './career.js';
 
 // Render directly to the driver's existing video surface. The guest only
 // receives their finished image and continues using the ordinary race pad.
@@ -108,7 +108,7 @@ export function drawPit(ctx,art,c,index,local,hd=false) {
     text((choice+1)+' / '+heroes.length,59,189,12,muted,'center');
     text(heroes[choice].toUpperCase(),179,105,17,badge,'center',132,true);
     text(owner?'TAKEN BY P'+owner:'BONUSES',179,132,12,yellow,'center');
-    const skills=c.gameplay?.bonuses[choice]??abilities[choice].split(' + ');
+    const skills=driverBonuses(c.gameplay,choice);
     const compact=skills.length===4;
     skills.forEach((skill,i)=>text(skill,179,149+i*(compact?13:16),compact?12:14,white,'center'));
     prompt(owner?'':'Choose',false);

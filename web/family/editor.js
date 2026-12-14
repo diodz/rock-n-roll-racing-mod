@@ -1,7 +1,8 @@
 // Family hosts edit a private draft. Only validated rules reach the game or
 // invitation. Stock previews come from this browser's own copy.
 import {models,heroes,money} from '../career.js';
-import {createCreator} from '../creator.js';
+import {createCreator,bonusHint} from '../creator.js';
+import {fieldUnit} from '../characters.js';
 import {original,validateRules} from './rules.js';
 import {createEditorModel,presetRules,toRules,valuesFor} from './editor-model.js';
 import {listPresets,savePreset,deletePreset,parsePreset,serializePreset,maxPresetBytes,withFamilyDrivers} from './editor-presets.js';
@@ -128,6 +129,8 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     const key=keys.find(invalid);
     if(key){
       const [lo,hi,step]=bounds[key],fmt=step===1000?money:n=>n.toLocaleString('en-US');
+      const unit=fieldUnit(key);
+      if(unit>1)return fieldName(key)+' must be '+lo/unit+'–'+hi/unit+' in steps of '+step/unit+'.';
       return fieldName(key)+' must be '+fmt(lo)+'–'+fmt(hi)+(step>1?' in steps of '+fmt(step):'')+'.';
     }
     if(values.startingCash<Math.min(...[2,3,4].map(i=>values['car.'+i+'.price'])))
@@ -159,20 +162,20 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     for(const [key,{wrap,input,range,amount}] of fields){
       wrap.classList.toggle('ed-changed',values[key]!==model.original[key]);
       input.setAttribute('aria-invalid',String(invalid(key)));
-      if(range)range.value=values[key]??range.min;
+      if(range)range.value=input.value||range.min;
       if(amount)amount.textContent=cash(values[key]);
     }
     for(const update of updates)update(next);
   }
   function field(key,name,{short=name,slider=false}={}){
-    const [lo,hi,step]=bounds[key],currency=step===1000;
+    const unit=fieldUnit(key),[lo,hi,step]=bounds[key].map(n=>n/unit),currency=step===1000;
     const wrap=el('div','ed-field'+(slider?' ed-slider':''));
     const input=el('input'),label=el('label','',short);
-    input.id='field-'+key;input.type='number';input.inputMode='numeric';
-    input.min=lo;input.max=hi;input.step=step;input.value=values[key]??'';
+    input.id='field-'+key;input.type='number';input.inputMode=unit>1?'decimal':'numeric';
+    input.min=lo;input.max=hi;input.step=step;input.value=values[key]==null?'':values[key]/unit;
     input.setAttribute('aria-label',name);label.htmlFor=input.id;
     const fmt=currency?money:String;
-    input.title=name+' · '+fmt(lo)+'–'+fmt(hi)+' · Original '+fmt(model.original[key]);
+    input.title=name+' · '+fmt(lo)+'–'+fmt(hi)+' · Original '+fmt(model.original[key]/unit);
     wrap.append(label);
     let range,amount;
     if(slider){
@@ -183,8 +186,11 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     if(currency){
       amount=el('span');amount.setAttribute('aria-hidden','true');
       wrap.append(block('ed-money',input,amount));
+    }else if(key.startsWith('driver.')){
+      const plus=el('span','','+');plus.setAttribute('aria-hidden','true');
+      wrap.append(block('ed-bonus',plus,input));
     }else wrap.append(input);
-    input.oninput=()=>{notice.textContent='';values[key]=input.value===''?null:input.valueAsNumber;refresh();};
+    input.oninput=()=>{notice.textContent='';values[key]=input.value===''?null:input.valueAsNumber*unit;refresh();};
     fields.set(key,{wrap,input,range,amount});return wrap;
   }
   function heading(text,test){
@@ -280,7 +286,7 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
       block('ed-profile-name',title(heroes[driver]),hint(role)));
     const right=block('ed-stack',heading('Driver bonuses',k=>k.startsWith(key)),
       ...['topSpeed','acceleration','cornering','jump'].map(s=>field(key+s,labels[s],{slider:true})),
-      hint('Bonuses add to the car and its upgrades. Top speed caps at 48. Cornering helps you hold a turn. Jump reduces bounce and speed loss on hard landings.'));
+      hint(bonusHint),hint('Top speed caps at 48. Cornering helps you hold a turn. Jump reduces bounce and speed loss on hard landings.'));
     content.append(block('ed-split',left,right));
   }
   function upgrades(){

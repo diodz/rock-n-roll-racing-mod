@@ -57,6 +57,8 @@ body:has(#panel.editing[open]){overflow:hidden}
 .ed-field input[type=range]{flex:1;min-width:0;width:60px;accent-color:var(--mint);cursor:pointer;padding:0;border:none;background:none}
 .ed-slider label{flex:0 0 100px}
 .ed-field.ed-slider input[type=number]{width:66px}
+.ed-bonus{display:flex;align-items:center;gap:4px}
+.ed-field.ed-slider .ed-bonus input[type=number]{width:4.6em;font-variant-numeric:tabular-nums}
 .ed-field.ed-changed input[type=number]{border-color:#9fc55e;color:var(--mint)}
 .editing input[aria-invalid=true]{border-color:#ff9e88!important;color:#ffb6a7!important}
 .ed-money{position:relative;flex:none}

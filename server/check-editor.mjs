@@ -122,7 +122,14 @@ try {
   await set('Dealer price',16000);
   await click('Drivers');
   await click('Viper Mackay');
-  await set('Acceleration',20);
+  const accel=page.getByLabel('Acceleration',{exact:true});
+  assert.equal(await accel.inputValue(),'1');
+  assert.equal(await accel.getAttribute('step'),'0.0625');
+  await set('Acceleration',1.1);
+  assert(await button('Apply changes').isDisabled());
+  assert.match(await page.locator('#status').textContent(),/0 to 1\.5 in steps of 0\.0625/);
+  await set('Acceleration',1.25);
+  assert.equal(await page.getByLabel('Acceleration slider').inputValue(),'1.25');
   await click('Upgrades');
   await set('Engine level 1 price',12000);
   await set('Engine level 1 Top speed',5);
@@ -204,6 +211,10 @@ try {
   // a gameplay override. Named presets survive later edits and removals.
   await click('Drivers');
   await click('Add driver');
+  const custom=page.locator('.cc-creator');
+  assert.equal(await custom.getByLabel('Acceleration',{exact:true}).getAttribute('aria-valuetext'),'+1');
+  await custom.getByLabel('Jump',{exact:true}).fill('8');
+  assert.equal(await custom.getByLabel('Jump',{exact:true}).getAttribute('aria-valuetext'),'+1');
   await set('Driver name','');
   assert(await button('Apply changes').isDisabled());
   await set('Driver name','RIVER');
@@ -233,6 +244,7 @@ try {
   assert.equal(payload.drivers.length,1);
   const [driver]=payload.drivers;
   assert.deepEqual([driver.name,driver.planet,driver.role],['RIVER','LUNA',1]);
+  assert.deepEqual(driver.bonus,[1,16,8,0]);
   assert.equal(Buffer.from(driver.portrait,'base64').length,2080);
   assert.equal(Buffer.from(driver.hd,'base64').length,8192);
   assert(Buffer.from(driver.voice,'base64').length>1000);

@@ -242,6 +242,7 @@ const originalBuild='9d9c49032af332e4754fdf92e831f111023703337701677a2c92634aa07
 const rosterBuild='7ca5c05724a5c0792d7d497964f29eb0fab9db931596d5aa51c018a60be2cff5';
 export const unifiedBuild='c187bd4cbd0f3b0faab934869fb838911529f3f9b4fa3fe1fa0810004acc5c8e';
 export const rollbackBuild='001afc41bfab458de9c0a8f219c943f2ed04ceb4e2297b7a030e60a0a70aa79a';
+export const heroDisplayBuild='c58aab6ed29423d5eecf1fe6d04ff3d5dc4db8ae3bfcae059a61cd56d9d86cb2';
 // Only the two original engines included the JS career in their hash.
 // The new timeline leaves the native session checksum unchanged.
 export function usesLegacyHash(source){
@@ -253,7 +254,8 @@ export function canResume(save,build){
   return save.build===build ||
     (build===rosterBuild && save.build===originalBuild) ||
     (build===unifiedBuild && usesLegacyHash(save.build)) ||
-    (build===rollbackBuild && (usesLegacyHash(save.build) || save.build===unifiedBuild));
+    (build===rollbackBuild && (usesLegacyHash(save.build) || save.build===unifiedBuild)) ||
+    (build===heroDisplayBuild && (usesLegacyHash(save.build) || save.build===unifiedBuild || save.build===rollbackBuild));
 }
 
 const magic=encoder.encode('RNRCARE1'), HEADER=36, MAX_META=131072;

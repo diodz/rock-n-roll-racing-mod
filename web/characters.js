@@ -1,6 +1,10 @@
 // Only fixed-size tile data and bounded name samples can cross the room
 // boundary. Never import file names, arbitrary images, or URLs from peers.
 const limits=[4,24,16,3];
+// One point on Select Hero in the same order as the four driver bytes.
+// Binary fractions preserve every existing preset value exactly.
+export const bonusUnits={topSpeed:1,acceleration:16,jump:8,cornering:1};
+export const fieldUnit=key=>key.startsWith('driver.')?bonusUnits[key.split('.')[2]]:1;
 function label(s,width){
   return typeof s==='string' && s===s.trim() && s.length<=width &&
     /^[A-Z0-9 .'-]+$/.test(s) && /[A-Z0-9]/.test(s);

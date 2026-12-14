@@ -1,4 +1,5 @@
 #include "v10_2_ppu.h"
+#include "rnr_roster.h"
 #include <string.h>
 
 /* Current-state SNES renderer adapted from the mature Top Gear static-core
@@ -15,6 +16,15 @@ typedef struct TgObjectTile { uint16_t x; uint8_t priority,palette,hflip; uint32
 static JSV10_2Ppu *g_i;
 static uint8_t regv(uint16_t a){return g_i->registers[a-0x2100u];}
 static uint16_t vr16(uint32_t a){return (uint16_t)(g_i->vram[a&0xffffu]|((uint16_t)g_i->vram[(a+1u)&0xffffu]<<8));}
+/* Per-scanline BG3 substitutions affect only map fetches. Pattern and
+ * object reads, DMA, snapshots and the underlying VRAM stay untouched. */
+static uint16_t display_tiles[RNR_HERO_COLUMNS];
+static unsigned display_start;
+static uint16_t map16(unsigned layer, uint32_t address) {
+    if (layer == 2 && display_start && address - display_start < sizeof(display_tiles))
+        return display_tiles[(address - display_start) / 2];
+    return vr16(address);
+}
 static uint16_t cg(unsigned n){return (uint16_t)(g_i->cgram[n&255u]&0x7fffu);}
 static uint16_t bright(uint16_t c,unsigned b){unsigned r=c&31u,g=(c>>5)&31u,bl=(c>>10)&31u;r=r*b/15u;g=g*b/15u;bl=bl*b/15u;return(uint16_t)(r|(g<<5)|(bl<<10));}
 static uint16_t cadd(uint16_t a,uint16_t b,int half){unsigned ar=a&31u,ag=(a>>5)&31u,ab=(a>>10)&31u,br=b&31u,bg=(b>>5)&31u,bb=(b>>10)&31u;unsigned r=ar+br,g=ag+bg,bl=ab+bb;if(half){r>>=1;g>>=1;bl>>=1;}else{if(r>31)r=31;if(g>31)g=31;if(bl>31)bl=31;}return(uint16_t)(r|(g<<5)|(bl<<10));}
@@ -31,7 +41,7 @@ static uint16_t bg_map_entry(unsigned l,unsigned wx,unsigned wy,unsigned ts){
     unsigned screen=(ty>>5)*(mw==64u?2u:1u)+(tx>>5);
     uint32_t mapbase=(uint32_t)(sc&0xfcu)<<9;
     uint32_t mapaddr=mapbase+screen*0x800u+(((ty&31u)*32u+(tx&31u))*2u);
-    return vr16(mapaddr);
+    return map16(l,mapaddr);
 }
 
 /*
@@ -88,7 +98,7 @@ static int tiled_pixel(unsigned l,unsigned x,unsigned y,TgPixel *p){
     apply_offset_per_tile(mode,l,sample_x,sample_y,&wx,&wy);
     wx%=ww;wy%=wh;
     tx=wx/ts;ty=wy/ts;px=wx%ts;py=wy%ts;screen=(ty>>5)*(mw==64?2u:1u)+(tx>>5);
-    mapaddr=mapbase+screen*0x800u+(((ty&31u)*32u+(tx&31u))*2u);e=vr16(mapaddr);tile=(uint16_t)(e&0x3ffu);pg=(uint8_t)((e>>10)&7u);
+    mapaddr=mapbase+screen*0x800u+(((ty&31u)*32u+(tx&31u))*2u);e=map16(l,mapaddr);tile=(uint16_t)(e&0x3ffu);pg=(uint8_t)((e>>10)&7u);
     if(e&0x4000u) px=ts-1u-px;
     if(e&0x8000u) py=ts-1u-py;
     if(ts==16){tile=(uint16_t)((tile+(px>>3)+((py>>3)<<4))&0x3ffu);px&=7;py&=7;}
@@ -192,7 +202,11 @@ int js_v10_2_ppu_render_scanline(JSV10_2Ppu *i,unsigned raster_y,unsigned output
 #ifdef __EMSCRIPTEN__
     if (skip_pixels) return 1;
 #endif
-    if (mode1_line(raster_y, i->framebuffer + output_y*512u, opal, opri)) return 1;
+    display_start = rnr_hero_row(i,raster_y,display_tiles);
+    if (mode1_line(raster_y, i->framebuffer + output_y*512u, opal, opri)) {
+        display_start = 0;
+        return 1;
+    }
     for(x=0;x<256u;x++){
         TgPixel mp,sp;uint16_t color,add=i->fixed_color;uint8_t inid=regv(0x2100u),main=regv(0x212cu)&0x1fu,sub=regv(0x212du)&0x1fu,mw=regv(0x212eu)&0x1fu,swm=regv(0x212fu)&0x1fu,cgw=regv(0x2130u),cga=regv(0x2131u);unsigned br=inid&15u;int blank=(inid&0x80u)!=0,cw,clip,prevent,math;
         if(blank)color=0;
@@ -207,6 +221,7 @@ int js_v10_2_ppu_render_scanline(JSV10_2Ppu *i,unsigned raster_y,unsigned output
         }
         i->framebuffer[(output_y*256u+x)*2u]=(uint8_t)color;i->framebuffer[(output_y*256u+x)*2u+1u]=(uint8_t)(color>>8);
     }
+    display_start = 0;
     return 1;
 }
 

@@ -1,5 +1,8 @@
 // The laptop and family editors share these controls and the exact converted
 // assets. Portraits share one palette for native tiles and a 2× browser image.
+import {bonusUnits} from './characters.js';
+
+export const bonusHint='Bonuses match Select Hero. +1 acceleration adds 16 to the car’s acceleration. +1 jump adds 8 to its jump rating.';
 const base64=bytes=>btoa(String.fromCharCode(...bytes));
 const bytes=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
 const clamp=(n,min,max)=>Math.max(min,Math.min(n,max));
@@ -169,22 +172,75 @@ function encodeVoice(samples){
   }
   return base64(out);
 }
+export function decodeVoice(encoded){
+  const src=bytes(encoded),pcm=new Float32Array(src.length/9*16);
+  let a=0,b=0,index=0;
+  for(let j=0;j<src.length;j+=9){
+    const shift=src[j]>>4,filter=(src[j]>>2)&3;
+    for(let i=0;i<16;i++){
+      const byte=src[j+1+(i>>1)],n=((i&1?byte:byte>>4)&15);
+      const diff=shift<13?(((n>=8?n-16:n)<<shift)>>1):(n>=8?-2048:0);
+      const v=clamp(diff+predict(filter,a,b),-32768,32767);
+      b=a;a=((v+16384)&32767)-16384;
+      pcm[index++]=a/16384;
+    }
+  }
+  return pcm;
+}
+
+// A single mic pop can be much louder than the whole name. Use pairs of
+// samples 1 ms apart to bound isolated spikes before trimming and levelling.
+function speechLimit(samples){
+  let sustained=0;
+  for(let i=9;i<samples.length;i++){
+    sustained=Math.max(sustained,Math.min(Math.abs(samples[i]),Math.abs(samples[i-9])));
+  }
+  return sustained*5;
+}
+
+// Master only the selected excerpt. Leave old recordings and saved rules
+// untouched. The announcer shares a channel with the following phrase.
+export function masterVoice(samples){
+  if(!samples.length || samples.length>maxFrames)throw Error('Choose up to 0.81 seconds of speech.');
+  const limit=speechLimit(samples);
+  const x=new Float64Array(samples.length),power=new Float64Array(x.length+1);
+  let bass=0,mid=0,peak=0;
+  for(let i=0;i<x.length;i++){
+    // Reduce mic rumble and give consonants some headroom over the music.
+    if(!Number.isFinite(samples[i]))throw Error('Choose a portion with audible speech.');
+    const sample=clamp(samples[i],-limit,limit);
+    bass+=.068*(sample-bass);
+    const high=sample-bass;
+    mid+=.47*(high-mid);
+    x[i]=high+.46*(high-mid);
+    peak=Math.max(peak,Math.abs(x[i]));
+    power[i+1]=power[i]+x[i]*x[i];
+  }
+  if(!Number.isFinite(peak)||peak<.0005)throw Error('Choose a portion with audible speech.');
+  // A centred 32 ms envelope anticipates peaks without boosting room noise
+  // in pauses. Count only active speech when matching the name level.
+  let energy=0,active=0;
+  for(let i=0;i<x.length;i++){
+    const lo=Math.max(0,i-144),hi=Math.min(x.length,i+144);
+    const rms=Math.sqrt((power[hi]-power[lo])/(hi-lo))/peak;
+    const fade=Math.min(1,i/23,(x.length-1-i)/55);
+    x[i]=fade*x[i]/peak*Math.min(2.8,(.24/(rms+.025))**.55);
+    if(rms>.045){energy+=x[i]*x[i];active++;}
+  }
+  if(!energy)throw Error('Choose a portion with audible speech.');
+  // The SNES sample interpolator attenuates bright recordings. Match the
+  // louder two-syllable names, with a soft ceiling before BRR quantization.
+  const gain=.435*Math.sqrt(active/energy);
+  const pcm=Int16Array.from(x,v=>Math.round(30500*Math.tanh(gain*v/.93)));
+  return encodeVoice(pcm);
+}
+
 async function listen(encoded){
-  const src=bytes(encoded),ctx=new AudioContext();
+  const ctx=new AudioContext();
   try{
     await ctx.resume();
-    const buffer=ctx.createBuffer(1,src.length/9*16,rate),pcm=buffer.getChannelData(0);
-    let a=0,b=0,index=0;
-    for(let j=0;j<src.length;j+=9){
-      const shift=src[j]>>4,filter=(src[j]>>2)&3;
-      for(let i=0;i<16;i++){
-        const byte=src[j+1+(i>>1)],n=((i&1?byte:byte>>4)&15);
-        const diff=shift<13?(((n>=8?n-16:n)<<shift)>>1):(n>=8?-2048:0);
-        const v=clamp(diff+predict(filter,a,b),-32768,32767);
-        b=a;a=((v+16384)&32767)-16384;
-        pcm[index++]=a/16384;
-      }
-    }
+    const pcm=decodeVoice(encoded),buffer=ctx.createBuffer(1,pcm.length,rate);
+    buffer.getChannelData(0).set(pcm);
     const sound=ctx.createBufferSource();
     sound.buffer=buffer;sound.connect(ctx.destination);
     await new Promise(done=>{sound.onended=done;sound.start();});
@@ -203,24 +259,26 @@ async function readVoice(file){
   const samples=(await mix.startRendering()).getChannelData(0);
   let peak=0;
   for(const v of samples)peak=Math.max(peak,Math.abs(v));
+  peak=Math.min(peak,speechLimit(samples));
   if(!Number.isFinite(peak)||peak<0.001)throw Error('This clip is silent. Try a louder recording.');
   const voiced=x=>Math.abs(x)>peak*0.03;
   const start=Math.max(0,samples.findIndex(voiced)-100);
   let end=samples.length-1;
   while(!voiced(samples[end]))end--;
-  return Int16Array.from(samples.subarray(start,end+200),x=>Math.round(28000*x/peak));
+  return samples.subarray(start,end+200);
 }
 
 function label(text,input){
   const field=node('label','cc-field',text);
   input.setAttribute('aria-label',text);field.append(input);return field;
 }
-function range(text,min,max,value,step,onchange){
+function range(text,min,max,value,step,onchange,unit){
   const input=node('input');
   input.type='range';Object.assign(input,{min,max,value,step});
   const output=node('span');
   const update=()=>{
-    output.textContent=input.value;
+    output.textContent=unit?'+'+input.value/unit:input.value;
+    if(unit)input.setAttribute('aria-valuetext',output.textContent);
     input.style.setProperty('--fill',100*(input.value-min)/(max-min||1)+'%');
   };
   input.oninput=()=>{update();onchange(+input.value);};
@@ -309,7 +367,10 @@ function voiceTools(d,changed){
     const audio=await readVoice(file);
     if(!voice.isConnected)return;
     adjust.replaceChildren();
-    const apply=start=>set(encodeVoice(audio.subarray(start,start+maxFrames)));
+    const apply=start=>{
+      try{set(masterVoice(audio.subarray(start,start+maxFrames)));}
+      catch(e){error.textContent=e.message+(d.voice?' The previous clip is still selected.':'');}
+    };
     if(audio.length>maxFrames){
       adjust.append(node('span','cc-hint','Move the start to choose the 0.8 s you want to hear.'),
         range('Start (ms)',0,Math.ceil((audio.length-maxFrames)*1000/rate),0,1,
@@ -379,15 +440,16 @@ export function createCreator({drivers,planets,changed}){
         label('Computer role',role));
       const photo=portraitTools(d,i,()=>{draw(icon,d.portrait);changed();});
       const bonuses=row('bonuses');
-      for(const [name,id,max] of [['Top speed',0,4],['Acceleration',1,24],['Cornering',3,3],['Jump',2,16]]){
-        bonuses.append(range(name,0,max,d.bonus[id],1,n=>{d.bonus[id]=n;changed();}));
+      for(const [name,id,max,unit] of [['Top speed',0,4,bonusUnits.topSpeed],['Acceleration',1,24,bonusUnits.acceleration],
+        ['Cornering',3,3,bonusUnits.cornering],['Jump',2,16,bonusUnits.jump]]){
+        bonuses.append(range(name,0,max,d.bonus[id],1,n=>{d.bonus[id]=n;changed();},unit));
       }
       const remove=button('Remove driver',()=>{
         if(!confirm('Remove '+(d.name||'this driver')+' from this roster?'))return;
         drivers.splice(i,1);render();changed();add.focus({preventScroll:true});
       },'cc-remove');
       const done=button('Done',()=>{render();picks.children[i].focus({preventScroll:true});});
-      body.append(row('profile',photo,row('details',form,hint,bonuses)),
+      body.append(row('profile',photo,row('details',form,hint,bonuses,node('span','cc-hint',bonusHint))),
         voiceTools(d,changed),
         row('actions',node('span','cc-hint','Shared with invited players and included in exported presets.'),remove,done));
     });

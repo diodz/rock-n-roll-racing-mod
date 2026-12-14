@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newCareer,beginRound,completeRound,resizeRound,navigate,pack,partList,inventory,
-  heroes,abilities,heroOwner} from '../scripts/career-reference.mjs';
+  heroes,abilities,heroOwner,setCharacters,readGameplay} from '../scripts/career-reference.mjs';
 import {drawPit} from '../web/pit.js';
+import {original,rulePack} from '../web/family/rules.js';
 
 const gas=0x8000, back=0x80, right=0x100, left=0x200;
 const tap=(c,i,...buttons)=>buttons.forEach(key=>navigate(c,i,key));
@@ -103,6 +104,32 @@ test('rival IDs follow the original heroes and share their driving bonuses',()=>
   assert.deepEqual(heroes.slice(7),['Viper Mackay','Grinder X19','Ragewortt','Roadkill Kelly',
     'Butcher Icebone','J.B. Slash','Rip','Shred']);
   assert.deepEqual(abilities.slice(7),[0,1,2,3,4,5,1,4].map(i=>abilities[i]));
+});
+
+test('the pit uses hero points for standard, edited and custom drivers without changing save data',t=>{
+  const driver={name:'NOVA',planet:'EARTH',role:0,bonus:[1,16,8,1],
+    portrait:Buffer.alloc(2080).toString('base64'),voice:''};
+  t.after(()=>setCharacters(null));
+  setCharacters(rulePack({...original(),drivers:[driver,{...driver,name:'ASH',bonus:[0,1,9,0]}]}));
+  const HEAPU8=new Uint8Array(153);
+  HEAPU8.set([4,23,1,3],1+55+4*2);
+  const gameplay=readGameplay({HEAPU8,_rnr_gameplay:()=>1},new Uint8Array(0xac10));
+  const before=JSON.stringify(gameplay);
+  const c=newCareer(gameplay);
+  beginRound(c,4,ram());
+  const labels=id=>{
+    const rows=[];
+    c.menus[0].choice=id;
+    drawPit({fillRect(){},fillText(text){if(text.includes(' +'))rows.push(text);}},
+      {hero(){}},c,0,true);
+    return rows;
+  };
+  assert.deepEqual(labels(6).sort(),['Accel +1','Jump +1','Speed +1','Turn +1']);
+  assert.deepEqual(labels(15),['Speed +1','Accel +1','Jump +1','Turn +1']);
+  assert.deepEqual(labels(16),['Accel +0.0625','Jump +1.125']);
+  assert.deepEqual(labels(2),['Speed +4','Accel +1.4375','Jump +0.125','Turn +3']);
+  assert.deepEqual(gameplay.bonuses[2],['Speed +4','Accel +23','Jump +1','Turn +3']);
+  assert.equal(JSON.stringify(gameplay),before);
 });
 
 test('the fallback carousel wraps, shows the chosen portrait and skips both original players',()=>{

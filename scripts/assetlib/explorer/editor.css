@@ -68,6 +68,9 @@ h1{font-size:clamp(32px,3.35vw,56px);line-height:1.16}
 .cash label{flex:none}
 .stage~.cash{margin-top:1em}
 .slider{display:grid;grid-template-columns:5.9em minmax(65px,1fr) 4.15em;gap:clamp(12px,1.75vw,35px);min-height:clamp(55px,6.65vh,80px)}
+.slider.bonus{grid-template-columns:5.9em minmax(50px,1fr) 5.6em}
+.bonus .number input{padding-left:2px;appearance:textfield}
+.bonus input::-webkit-inner-spin-button,.bonus input::-webkit-outer-spin-button{appearance:none;margin:0}
 input[type=range]{appearance:none;width:100%;margin:0;height:38px;outline-offset:0}
 input[type=range]::-webkit-slider-runnable-track{height:9px;border-radius:9px;background:linear-gradient(to right,var(--bright) var(--fill),#3a4249 var(--fill))}
 input[type=range]::-webkit-slider-thumb{appearance:none;width:18px;height:18px;border-radius:50%;background:#f2f0ee;margin-top:-4.5px;box-shadow:0 1px 5px #0007}

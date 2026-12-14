@@ -40,6 +40,7 @@
 .cc-creator .cc-adjust{width:100%;gap:0}
 .cc-bonuses{display:grid;grid-template-columns:1fr 1fr;gap:0 22px}
 #body .cc-creator .cc-range{grid-template-columns:5.5em minmax(0,1fr) 2em;align-items:center;gap:8px}
+#body .cc-creator .cc-bonuses .cc-range{grid-template-columns:5.5em minmax(0,1fr) 4.2em;font-variant-numeric:tabular-nums}
 #body .cc-creator input[type=range]{min-height:38px;cursor:pointer;accent-color:var(--cc-accent);border:0;background:none;padding:0}
 .cc-range span{text-align:right;color:var(--cc-accent);font-weight:700}
 @container (max-width:715px){

@@ -113,9 +113,8 @@ static unsigned text_start(const uint8_t *rom, unsigned id) {
     return rom[entry] | ((unsigned)rom[entry+1] << 8);
 }
 
-/* The stock hero card reserves three 15-cell lines. Use raw race increments
-   for edited profiles and share one line when all four bonuses are active.
-   Preserve the queue's line breaks, terminator and exact length. */
+/* Keep the original raw increments in the queue and VRAM. These bytes
+   participate in saved career hashes. Convert to points only on display. */
 static void hero_bonuses(const RnrMods *mods, JSV10_2Machine *m, unsigned id, unsigned first) {
     const uint8_t *g = mods->assets ? mods->assets->gameplay : NULL;
     const uint8_t *b;
@@ -144,6 +143,55 @@ static void hero_bonuses(const RnrMods *mods, JSV10_2Machine *m, unsigned id, un
             m->wram[0xdb00 + ((first + 27 + 16*i + j) & 1023)] = (uint8_t)(ch ? ch - 32 : 0);
         }
     }
+}
+
+/* Select Hero places its three bonus rows in BG3 at column 11. Match the
+   actual tiles so a fading or scrolling card never shows the next driver's
+   perks early. Unmodified two-bonus cards start with a blank row, including
+   the ones with a stock "+1 JUMPING". Olaf already has a full first row
+   but neither of the raw labels below. */
+unsigned rnr_hero_row(const JSV10_2Ppu *ppu, unsigned y, uint16_t tiles[RNR_HERO_COLUMNS]) {
+    enum { FIRST = 0x5e6b * 2, ROW_BYTES = 32 * 2 };
+    if (ppu->registers[5] != 9 || ppu->registers[9] != 0x5d) return 0;
+    unsigned row = ((y + ppu->bg_scroll[5]) & 255u) / 8u;
+    if (row < 19 || row > 21 || ppu->vram[FIRST] != '+' - 32) return 0;
+    unsigned addr = FIRST + ROW_BYTES * (row - 19);
+    const uint8_t *src = ppu->vram + addr;
+    if (src[0] != '+' - 32) return 0;
+    char text[RNR_HERO_COLUMNS + 1];
+    for (unsigned i = 0; i < RNR_HERO_COLUMNS; ++i) {
+        if (src[2*i+1] != 0x30 || src[2*i] > 'Z' - 32) return 0;
+        text[i] = (char)(src[2*i] + 32);
+    }
+    unsigned n = RNR_HERO_COLUMNS;
+    while (n && text[n-1] == ' ') --n;
+    text[n] = 0;
+    if (text[1] < '1' || text[1] > '9') return 0;
+    unsigned value = (unsigned)(text[1] - '0'), pos = 2;
+    if (text[pos] >= '0' && text[pos] <= '9')
+        value = 10 * value + (unsigned)(text[pos++] - '0');
+    unsigned unit;
+    if (!strcmp(text+pos, " ACCEL") && value <= 24) unit = 16;
+    else if (!strcmp(text+pos, " JUMPING") && value <= 16) unit = 8;
+    else return 0;
+
+    /* Sixteenths need at most four digits. Long division avoids rounding
+       or a locale-dependent decimal separator in the tile font. */
+    n = 1;
+    text[n++] = (char)('0' + value / unit);
+    unsigned remainder = value % unit;
+    if (remainder) text[n++] = '.';
+    while (remainder) {
+        remainder *= 10;
+        text[n++] = (char)('0' + remainder / unit);
+        remainder %= unit;
+    }
+    const char *label = unit == 8 ? " JUMPING" : n == 2 ? " ACCELERATION" : " ACCEL";
+    for (unsigned i = 0; i < RNR_HERO_COLUMNS; ++i) {
+        char ch = i < n ? text[i] : *label ? *label++ : ' ';
+        tiles[i] = (uint16_t)(0x3000 + ch - 32);
+    }
+    return addr;
 }
 
 /* Edit only the card from JSR $DE80 at $81:A847. At $DEAF the bytes

@@ -10,6 +10,9 @@ static inline unsigned rnr_roster_size(const RnrMods *mods) {
 }
 
 uint8_t rnr_voice(const JSV10_2Machine *m, unsigned id);
+/* A nonzero byte address selects one display-only BG3 tile row. */
+enum { RNR_HERO_COLUMNS = 15 };
+unsigned rnr_hero_row(const JSV10_2Ppu *ppu, unsigned y, uint16_t tiles[RNR_HERO_COLUMNS]);
 unsigned rnr_ability(unsigned id);
 int rnr_roster_career(const uint8_t *r);
 void rnr_roster_trophy(const RnrMods *mods, JSV10_2Machine *m);

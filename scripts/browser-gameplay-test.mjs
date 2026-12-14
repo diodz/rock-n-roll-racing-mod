@@ -35,7 +35,8 @@ function fallback(gameplay) {
   };
   draw();
   assert.equal(c.round.target,3);
-  for(const line of ['Speed +2','Accel +6','Jump +4','Turn +2']) assert(labels.includes(line),line);
+  for(const line of ['Speed +2','Accel +0.375','Jump +0.5','Turn +2']) assert(labels.includes(line),line);
+  assert.deepEqual(gameplay.bonuses[2],['Speed +2','Accel +6','Jump +4','Turn +2']);
   tap(0,gas);
   draw();
   assert(labels.includes('$22,000'));
@@ -171,26 +172,47 @@ console.log('Four-player gameplay passed both grids, native menu turns, rewards,
 // Exercise the real worker's pack propagation independently of the menu
 // harness. A stale settings object in an old save cannot override the pack.
 globalThis.self=globalThis;
-const states={};
+let states;
 globalThis.postMessage=e=>{states[e.type]=structuredClone(e);};
 await import('../web/engine.js');
-async function send(type,data={}) {
+async function send(type,data={},expectRestoreFailure=false) {
+  states={};
   await self.onmessage({data:{...data,type}});
   assert(!states.error,states.error?.message);
+  if(expectRestoreFailure)assert(states.restoreFailed && !states.restored);
+  else assert(!states.restoreFailed,states.restoreFailed?.message);
 }
-await send('load',{wasm:readFileSync(new URL('../.local/build/rnr.wasm',import.meta.url)),pack:settingsPack});
+const wasm=readFileSync(new URL('../.local/build/rnr.wasm',import.meta.url));
+await send('load',{wasm,pack:settingsPack});
 assert(states.ready.packId);
 assert.equal(states.career.career.drivers[1].cash,80000);
 await send('drivers',{seats:4});
-await send('save');
-assert.equal(states.saved.seats,4);
-states.saved.career.drivers[1].cash=55700;
-states.saved.career.gameplay.startingCash=1;
-await send('restore',states.saved);
+// Pair the in-memory snapshot captured above with an older JS career.
+// Only this legacy format stored balances outside the native session.
+const career=states.career.career;
+career.drivers[1].cash=55700;
+career.gameplay.startingCash=1;
+await send('restore',{bytes:m.FS.readFile('/race.scsnap'),seats:4,career});
 assert(states.restored);
 assert.equal(states.career.career.drivers[1].cash,55700);
 assert.equal(states.career.career.gameplay.startingCash,80000);
+await send('save');
+const {saved}=states;
+assert.equal(saved.version,2);
+assert.equal(saved.seats,4);
+assert.equal(saved.bytes.length,m._rnr_state_size());
+assert.equal(saved.pixels.length,256*224*4);
+assert(!Object.hasOwn(saved,'career'));
 await send('reset');
 assert.equal(states.career.career.drivers[1].cash,80000);
 assert.equal(states.career.career.gameplay.startingCash,80000);
-console.log('Worker load, reset, current pack settings and restored extra balances passed.');
+await send('restore',{...saved,career:newCareer()});
+assert(states.restored);
+assert.equal(states.restoredSeats.seats,4);
+assert.equal(states.career.career.drivers[1].cash,55700);
+assert.deepEqual(states.career.career.gameplay,gameplay);
+await send('load',{wasm});
+assert(!states.ready.packId);
+await send('restore',saved,true);
+assert.match(states.restoreFailed.message,/incompatible asset pack/);
+console.log('Worker legacy import, native restore, reset, pack settings and incompatible pack rejection passed.');

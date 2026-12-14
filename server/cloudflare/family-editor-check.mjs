@@ -176,6 +176,13 @@ try {
     }
   }
   await fill(p,'driver.14.topSpeed',4);
+  assert.equal(await field(p,'driver.14.acceleration').inputValue(),'1');
+  assert.equal(await field(p,'driver.14.jump').getAttribute('step'),'0.125');
+  await fill(p,'driver.14.jump',0.1);
+  assert.ok(await button(p,'Use these rules').isDisabled());
+  assert.match(await p.locator('.ed-status').textContent(),/0–2 in steps of 0\.125/);
+  await input(p,'Jump slider').fill('1.125');
+  assert.equal(await field(p,'driver.14.jump').inputValue(),'1.125');
   await shot(p,'desktop-drivers');
   await click(p,'Upgrades');
   for(const part of ['Engine','Tires','Armor','Suspension','Equipment']) {
@@ -215,7 +222,7 @@ try {
   assert.deepEqual(preset.race,{speed:110,circuit:3,laps:[[1,3],[36,5]]});
   assert.equal(Object.keys(preset.values).length,152);
   for(const [key,value] of Object.entries({startingCash:62000,'prize.4':6000,'car.2.price':25000,
-    'car.2.topSpeed':39,'driver.14.topSpeed':4,'upgrade.health.1':9,'price.nitro':17000,
+    'car.2.topSpeed':39,'driver.14.topSpeed':4,'driver.14.jump':9,'upgrade.health.1':9,'price.nitro':17000,
     'points.multi.0':1200,difficulty:2}))assert.equal(preset.values[key],value,key);
   const edited={...fromPreset(preset),speed:110,circuit:3,laps:[[1,3],[36,5]]};
   await apply(p,edited);
@@ -259,6 +266,7 @@ try {
   await click(p,'Drivers');
   await p.locator('#panel button[data-index="14"]').click();
   assert.equal(await field(p,'driver.14.topSpeed').inputValue(),'4');
+  assert.equal(await field(p,'driver.14.jump').inputValue(),'1.125');
   await p.locator('#close').click();
 
   // A custom-only draft has no scalar settings. The engine should accept it
@@ -272,6 +280,7 @@ try {
   await input(p,'Home planet').fill('Luna');
   await input(p,'Computer role').selectOption('1');
   await p.locator('.cc-creator').getByLabel('Jump',{exact:true}).fill('13');
+  assert.deepEqual(await p.locator('.cc-bonuses span').allTextContents(),['+1','+1','+0','+1.625']);
   await shot(p,'desktop-creator');
   // One-pixel accents in the upload must survive independently at 2×.
   // Start with the generated helmet so no game assets enter the preset.
@@ -341,6 +350,7 @@ try {
   await importPreset(phone,json);
   await click(phone,'Drivers');
   await click(phone,'ASTER');
+  assert.deepEqual(await phone.locator('.cc-bonuses span').allTextContents(),['+1','+1','+0','+1.625']);
   const mobileFace=phone.locator('.cc-portrait canvas');
   assert.equal(await mobileFace.getAttribute('width'),'128');
   await shot(phone,'phone-creator');

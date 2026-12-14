@@ -14,19 +14,21 @@ All four seats share **Select Hero**, locally and online. Use **Left / Right** t
 
 Custom drivers buy cars, upgrade parts, earn money and points, and appear on the podium and in the Hall of Heroes. The announcer uses the uploaded name clip with the usual race commentary. Without a clip the spoken name is silent.
 
-Driver bonuses are extra points on any car you drive. They stack with installed parts. For example, Snake Sanders takes a stock Dirt Devil from 36 to 37 top speed and from 160 to 176 acceleration. Changing a bonus in the editor replaces the amount shown for that driver.
+**Select Hero** and the **Drivers** editor use the same points for every driver. A +1 bonus adds 16 to the car's acceleration, 8 to its jump rating, or 1 to its top speed or cornering. Bonuses stack with installed parts. Snake Sanders has +1 top speed and +1 acceleration, so a stock Dirt Devil goes from 36 to 37 top speed and from 160 to 176 acceleration.
+
+Fractional bonuses preserve the exact tuning of edited drivers. For example, +1.25 acceleration adds 20 and +0.5 jump adds 4. Vehicles, part upgrades and exported presets use the underlying car values.
 
 **Top speed** raises the car's speed limit, capped at 48. **Acceleration** helps you get back up to speed after a hit or a turn. **Cornering** improves control through turns. **Jump** helps the suspension absorb hard landings, reducing bounce and speed loss.
 
 | Added drivers | Original driver | Default bonuses |
 | --- | --- | --- |
-| Viper Mackay | Snake Sanders | +16 acceleration, +1 top speed |
-| Grinder X19, Rip | Cyberhawk | +16 acceleration, +8 jump |
-| Ragewortt | Ivanzypher | +8 jump, +1 top speed |
-| Roadkill Kelly | Katarina Lyons | +8 jump, +1 cornering |
-| Butcher Icebone, Shred | Jake Badlands | +16 acceleration, +1 cornering |
+| Viper Mackay | Snake Sanders | +1 acceleration, +1 top speed |
+| Grinder X19, Rip | Cyberhawk | +1 acceleration, +1 jump |
+| Ragewortt | Ivanzypher | +1 jump, +1 top speed |
+| Roadkill Kelly | Katarina Lyons | +1 jump, +1 cornering |
+| Butcher Icebone, Shred | Jake Badlands | +1 acceleration, +1 cornering |
 | J.B. Slash | Tarquinn | +1 top speed, +1 cornering |
-| — | Olaf | +1 top speed, +16 acceleration, +1 cornering, +8 jump |
+| — | Olaf | +1 top speed, +1 acceleration, +1 cornering, +1 jump |
 
 **Computer role** defaults to **Player only**. Assign a custom driver to one planet boss or to Rip's or Shred's spot to face them when nobody chooses them. Each role can have one custom driver. If a human chooses that driver, the original opponent returns. If that opponent is also taken, the game uses an unused original hero, starting with Snake. It resolves conflicts in planet order, then Rip and Shred.
 

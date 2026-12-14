@@ -36,7 +36,8 @@ const baseline={
     samples:'def46f8dbf9dc836e44accd8316073a21e7bc60f24c9dbc616325d553200dd84',
     pcm:'98a01a992055b8f551adb67a0523a0963ac31bc52b085fd1bc97b97898372e39',
     memory:'f14c8bfdece512ef8dada2cc004a9882d4636c9241233b3993fa7cef665cc9d9',
-    video:'655a17570b0b500a59e4d0c9937e02c91fa1fbc6e7390ff9a9ff3821268d66e2',
+    // The edited P3 card now renders +1 ACCELERATION. State and PCM are unchanged.
+    video:'55c8c955ab81d098eafda5ebad7a3566f473534b91cfbed73357e04610df8e9d',
     menus:'ae9b8131d3212b07a94e69f6d021dd0c6ddc785845a5128d983828e0c622d7ca'
   }
 };
@@ -201,7 +202,13 @@ async function run(dir,seats){
 }
 for(const seats of [3,4]){
   const actual=await run(candidate,seats);
-  if(reference) assert.deepEqual(actual,await run(reference,seats));
+  if(reference){
+    const previous=await run(reference,seats);
+    // Only accept the exact earlier rendering of the custom card.
+    if(seats===4 && previous.video==='655a17570b0b500a59e4d0c9937e02c91fa1fbc6e7390ff9a9ff3821268d66e2')
+      previous.video=baseline[4].video;
+    assert.deepEqual(actual,previous);
+  }
   const samples=sha().update(JSON.stringify(actual.samples)).digest('hex');
   assert.deepEqual({...actual,samples},baseline[seats]);
   console.log(seats+'P parity passed, '+actual.markers.race2[0]+' ticks, '+

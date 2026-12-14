@@ -1,5 +1,5 @@
-import {createCreator} from '/creator.js';
-import {validateDrivers} from '/characters.js';
+import {createCreator,bonusHint} from '/creator.js';
+import {validateDrivers,fieldUnit} from '/characters.js';
 
 const pages={economy:['Economy','economy'],vehicles:['Vehicles','vehicles'],upgrades:['Upgrades','upgrades'],
   drivers:['Drivers','characters'],difficulty:['Difficulty','tuning']};
@@ -53,6 +53,8 @@ function validation(v,drivers=roster){
   if(key){
     const [lo,hi,step]=schema.bounds[key],format=step===1000?dollars:fmt;
     const name=controls.get(key)?.input.getAttribute('aria-label')||fieldLabel(key);
+    const unit=fieldUnit(key);
+    if(unit>1)return name+' needs a value from '+lo/unit+' to '+hi/unit+' in steps of '+step/unit+'.';
     return name+' needs a value from '+format(lo)+' to '+format(hi)+(step>1?' in steps of '+format(step):'')+'.';
   }
   if(v.startingCash<Math.min(v['car.2.price'],v['car.3.price'],v['car.4.price']))
@@ -91,8 +93,8 @@ function refresh(){
     c.input.setAttribute('aria-invalid',String(invalid(key,draft[key])));
     if(c.display)c.display.textContent=dollars(draft[key]);
     if(c.range){
-      const [lo,hi]=schema.bounds[key];
-      c.range.value=draft[key]??lo;
+      const lo=+c.range.min,hi=+c.range.max;
+      c.range.value=c.input.value||lo;
       c.range.style.setProperty('--fill',100*(c.range.value-lo)/(hi-lo)+'%');
     }
   }
@@ -110,12 +112,12 @@ function refresh(){
 }
 
 function number(key,label,{slider=false,short=label}={}){
-  const [lo,hi,step]=schema.bounds[key],cash=step===1000;
+  const unit=fieldUnit(key),[lo,hi,step]=schema.bounds[key].map(n=>n/unit),cash=step===1000;
   const wrap=el('div',undefined,'field'+(slider?' slider':'')+(cash?' cash':''));
   const input=el('input'),id='field-'+key;
-  input.id=id;input.type='number';input.inputMode='numeric';input.setAttribute('aria-label',label);
-  input.min=lo;input.max=hi;input.step=step;input.value=draft[key]??'';
-  input.title=label+' · '+(cash?dollars:fmt)(lo)+' – '+(cash?dollars:fmt)(hi)+' · Original '+(cash?dollars:fmt)(original[key]);
+  input.id=id;input.type='number';input.inputMode=unit>1?'decimal':'numeric';input.setAttribute('aria-label',label);
+  input.min=lo;input.max=hi;input.step=step;input.value=draft[key]==null?'':draft[key]/unit;
+  input.title=label+' · '+(cash?dollars:fmt)(lo)+' – '+(cash?dollars:fmt)(hi)+' · Original '+(cash?dollars:fmt)(original[key]/unit);
   if(short){const name=el('label',short);name.htmlFor=id;wrap.append(name);}
   let range;
   if(slider){
@@ -128,9 +130,12 @@ function number(key,label,{slider=false,short=label}={}){
   if(cash){
     display=el('span','','formatted');display.setAttribute('aria-hidden','true');
     box.append(el('span','$'),display);
+  }else if(key.startsWith('driver.')){
+    const plus=el('span','+');plus.setAttribute('aria-hidden','true');
+    wrap.classList.add('bonus');box.append(plus);
   }
   box.append(input);wrap.append(box);
-  input.oninput=()=>{draft[key]=input.value===''?null:input.valueAsNumber;refresh();};
+  input.oninput=()=>{draft[key]=input.value===''?null:input.valueAsNumber*unit;refresh();};
   controls.set(key,{wrap,input,range,display});
   return wrap;
 }
@@ -187,7 +192,7 @@ function drivers(){
   right.append(reset('Driver bonuses',k=>k.startsWith(prefix)));
   for(const stat of ['topSpeed','acceleration','cornering','jump'])
     right.append(number(prefix+stat,labels[stat],{slider:true}));
-  right.append(hint('Bonuses add to the car and its upgrades. Top speed caps at 48. Cornering helps you hold a turn. Jump reduces bounce and speed loss on hard landings.'));
+  right.append(hint(bonusHint),hint('Top speed caps at 48. Cornering helps you hold a turn. Jump reduces bounce and speed loss on hard landings.'));
   split.append(left,right);section.append(split);
 }
 
