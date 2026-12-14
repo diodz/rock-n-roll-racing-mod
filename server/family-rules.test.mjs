@@ -5,6 +5,8 @@ import {createRequire} from 'node:module';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {original,validateRules,fromPreset,describe,details,rulePack,fingerprint} from '../web/family/rules.js';
+import {exampleSeries,validateSeries,seriesBytes,SERIES} from '../web/track-data.js';
+import {parsePreset,serializePreset} from '../web/family/editor-presets.js';
 import {manifest,verify} from '../web/family/session.js';
 
 // Compare directly to the gameplay editor's synthetic fixture. The test never
@@ -45,6 +47,10 @@ test('six portraits and recordings fit the room and authenticate every byte',asy
   assert.equal(describe(full)[0],'Edited rules');
   const m=manifest('a'.repeat(64),full,id);
   assert.ok(JSON.stringify(m).length<124000);
+  const tour={...full,circuit:SERIES,series:exampleSeries()};
+  const shared=manifest('c'.repeat(64),tour,await fingerprint(tour));
+  assert.ok(JSON.stringify(shared).length<124000);
+  assert.deepEqual(await verify(shared),tour);
   assert.deepEqual(await verify(m),full);
   const data=Buffer.from(rulePack(full));
   assert.equal(data.readUInt32LE(8),6);
@@ -138,6 +144,59 @@ test('Switchback 37 is a separate circuit and its lap count travels in the room 
   assert.deepEqual(validateRules({...stock,laps}).laps,laps);
   for(const invalid of [[[37,2],[37,3]],[[37,4],[36,3]],[['37',2]],[[36.5,2]],new Array(1)])
     assert.throws(()=>validateRules({...selected,laps:invalid}));
+});
+
+test('championship rules bind the route, features, worlds and schedule to an invitation',async()=>{
+  const rules={...original(),circuit:SERIES,series:exampleSeries()};
+  const full=manifest('a'.repeat(64),rules,await fingerprint(rules));
+  assert.deepEqual(await verify(full),rules);
+  assert.deepEqual(describe(rules).slice(2),['Frontier Cup','1. Skyline · Aurelia · 3 laps',
+    '2. Solar Bend · Helion · 2 laps','3. Switchback 37 · Vesper · 3 laps']);
+  for(const change of [
+    s=>s.rounds.reverse(),s=>s.rounds[1].world=4,s=>s.rounds[2].laps=1,
+    s=>s.tracks[0].pickups[0].kind='repair',s=>s.tracks[1].hazards.pop(),
+    s=>s.tracks[1].route=[s.tracks[1].route[0],...s.tracks[1].route.slice(1).reverse()]
+  ]){
+    const copy=structuredClone(full);
+    change(copy.rules.series);
+    assert.notDeepEqual(seriesBytes(copy.rules.series),seriesBytes(rules.series));
+    await assert.rejects(verify(copy));
+  }
+  rules.series.tracks[0].route.pop();
+  assert.deepEqual(full.rules.series,exampleSeries());
+  assert.throws(()=>validateRules({...full.rules,laps:[[37,1]]}));
+  assert.throws(()=>validateRules({...full.rules,circuit:0}));
+  assert.throws(()=>validateRules({...original(),circuit:SERIES}));
+});
+
+test('malformed or unsupported tracks are rejected before touching the engine',()=>{
+  for(const change of [
+    s=>s.v=2, s=>s.name=' ',s=>s.tracks[0].name='A'.repeat(32),
+    s=>s.tracks[0].name=s.tracks[1].name,s=>s.tracks[0].url='unexpected',
+    s=>s.rounds.length=0,s=>s.rounds=Array(13).fill(s.rounds[0]),
+    s=>s.rounds[0].track=242,s=>s.rounds[0].track=0,s=>s.rounds[0].track=38,
+    s=>s.rounds[0].world=10,s=>s.rounds[0].laps=0,s=>s.rounds[0].laps=10,
+    s=>s.tracks[0].route.pop(),s=>s.tracks[0].route[2]=58,
+    s=>s.tracks[0].route[0]=64,s=>s.tracks[0].route[3]=55,
+    s=>s.tracks[0].hills.push(58),s=>s.tracks[0].hazards.push(40),
+    s=>s.tracks[0].pickups.push({kind:'cash',cell:56}),
+    s=>s.tracks[0].pickups[0].kind='unknown',s=>s.tracks[0].pickups[0].cell='24'
+  ]){
+    const s=exampleSeries();change(s);
+    assert.throws(()=>validateSeries(s),String(change));
+    assert.throws(()=>seriesBytes(s),String(change));
+  }
+});
+
+test('championships round-trip through gameplay preset files',canUseEditor,()=>{
+  const values=fixture.presets.Original;
+  const rules={...fromPreset(preset(values)),series:exampleSeries(),circuit:SERIES};
+  const text=serializePreset({original:values},rules);
+  assert.deepEqual(parsePreset(text),rules);
+  assert.deepEqual(parsePreset(JSON.stringify(preset(values)),rules),rules);
+  const broken=JSON.parse(text);
+  broken.race.series.rounds[0].track=255;
+  assert.throws(()=>parsePreset(JSON.stringify(broken)));
 });
 
 test('stock settings produce no asset pack, canonical hashes lock all simulation options',async()=>{

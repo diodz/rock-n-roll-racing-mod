@@ -10,6 +10,9 @@ import {createGraphicsPack} from './graphics-pack.js';
 import {remaster} from './remaster.js';
 import {lightFlags} from './race-light.js';
 
+import {SERIES,exampleSeries} from './track-data.js';
+import {openTrackEditor,cupLabel} from './track-editor.js';
+import {worldEffects} from './world-fx.js';
 const el = id => document.getElementById(id);
 const canvas=el('game'), stage=el('stage');
 const screens=[canvas,el('p2'),el('p3'),el('p4')];
@@ -63,7 +66,8 @@ for(const [i,s] of screens.entries())s.rnrStreamSource=()=>{
   }catch{streamRenderer=false;}
   return s;
 };
-let showroom,career,racing=false;
+const venueEffects=worldEffects(stage);
+let showroom,career,racing=false,cupLocked=false;
 const useAssets=new URLSearchParams(location.search).get('mods')==='1';
 let saveKey='v1';
 const dialogs=[el('settings'),el('help'),el('drivers')];
@@ -182,6 +186,7 @@ function updateCareer(c) {
   const wasPit=!!career?.menus;
   career=c;
   if(c.menus || wasPit) {
+    venueEffects(null);
     racing=false;
     layout();
     if(c.menus) tell(c.menus.map((m,i)=>'P'+(i+3)+' · '+({hero:'Select driver',cars:'Buy car',parts:'Upgrades',garage:'Garage',ready:'Ready'})[m.page]).join('     /     '));
@@ -196,6 +201,8 @@ function resize(s,wide){
   if(s.dataset.aspect!==aspect)s.dataset.aspect=aspect;
 }
 function paintFrame(data) {
+  cupLocked=data.busy;
+  venueEffects(career?.menus?null:data,graphics.prefs);
   const cameras=!!data.cameras;
   if(!career?.menus) {
     const n=data.cameras?.length||players.count;
@@ -282,12 +289,17 @@ function dispatch({data:d}) {
       graphicsKey=undefined;graphics.update();
       // A local test link selects only a registered bonus circuit. Loading
       // a save afterwards still restores that save's own settings.
-      if(linkedCourse) {
+      if(params.get('cup')==='frontier') useSeries(exampleSeries());
+      else if(linkedCourse) {
         el('track').value=String(linkedCourse.id);
         applyRaceOptions();
       }
       if(el('help').open) continueAfterDialog=true;
       setPause(document.hidden || el('help').open);
+      if(params.get('editor')==='tracks'){
+        el('garage').click();
+        el('editTracks').click();
+      }
       break;
     case 'career':
       updateCareer(d.career);break;
@@ -299,6 +311,12 @@ function dispatch({data:d}) {
       if(!paused && ctx?.state==='running' && d.audio.byteLength) audio?.port.postMessage(d.audio,[d.audio]);
       break;
     case 'error': fail(d.message);break;
+    case 'modsFailed':
+      if(d.series)registerSeries(d.series);
+      el('track').value=d.circuit;el('speed').value=d.speed;
+      showCircuit();
+      el('saveInfo').textContent=d.message;
+      break;
     case 'restoreFailed':
       el('saveInfo').textContent=d.message;
       break;
@@ -312,8 +330,9 @@ function dispatch({data:d}) {
     case 'restored':
       multiplayer=d.multiplayer;
       if(!multiplayer && players.open) players.leave();
+      if(d.series)registerSeries(d.series);
       el('speed').value=d.speed;el('track').value=d.circuit;
-      route.update(d.circuit);
+      showCircuit();
       el('saveInfo').textContent='Save loaded.';
       fatal=false;
       if(career.champion===undefined && !career.menus) tell();
@@ -416,14 +435,32 @@ el('garage').onclick=()=>{
   slot().then(v=>{el('restore').disabled=!v;}).catch(()=>{el('saveInfo').textContent='Browser storage is disabled.';});
 };
 const route=coursePreview();
-const requestedTrack=new URLSearchParams(location.search).get('track');
+const params=new URLSearchParams(location.search), requestedTrack=params.get('track');
+let cup;
+function registerSeries(series){
+  cup=series;
+  el('track').querySelector('[value="'+SERIES+'"]')?.remove();
+  el('track').add(new Option(series.name,SERIES));
+}
+function useSeries(series){
+  registerSeries(series);
+  el('track').value=SERIES;
+  applyRaceOptions();
+}
+el('editTracks').onclick=()=>openTrackEditor({series:cup,onUse:useSeries,locked:racing||cupLocked});
+function showCircuit(){
+  const circuit=+el('track').value;
+  el('cupInfo').textContent=circuit===SERIES?cupLabel(cup):'Draw a track or load a saved cup';
+  route.update(circuit);
+}
+showCircuit();
 const linkedCourse=extraCourses.find(c=>String(c.id)===requestedTrack);
 for(const {id,name} of extraCourses)el('track').add(new Option(name,id));
 el('track').closest('label').after(route.element);
 function applyRaceOptions(){
   const circuit=+el('track').value;
-  route.update(circuit);
-  send('mods',{speed:+el('speed').value,circuit});
+  showCircuit();
+  send('mods',{speed:+el('speed').value,circuit,series:circuit===SERIES?cup:null});
 }
 el('track').onchange=el('speed').onchange=applyRaceOptions;
 el('save').onclick=()=>send('save');
@@ -437,7 +474,7 @@ el('restore').onclick=async()=>{
       el('saveInfo').textContent='This save uses '+seats+' players. Switch online players to Local before loading it.';
       return;
     }
-    send('restore',{version:data.version,seats,bytes:data.bytes,pixels:data.pixels,circuit:data.circuit,
+    send('restore',{series:data.series,version:data.version,seats,bytes:data.bytes,pixels:data.pixels,circuit:data.circuit,
       speed:data.speed,career:data.career,choice:data.choice,bank:data.bank});
   } catch {el('saveInfo').textContent='No usable save in this browser.';}
 };

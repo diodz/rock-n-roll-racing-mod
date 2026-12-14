@@ -43,7 +43,8 @@ h1 strong{color:var(--coral);font-size:1.18em}
 #message,#preview{margin:10px 0 18px;max-width:42ch}
 #message{color:#edf1ff}
 #message:empty,#tip:empty,#note:empty{display:none}
-#preview{background:#10132ded;border-radius:10px;padding:12px 16px}
+#preview{background:#10132ded;border-radius:10px;padding:12px 16px;overflow-wrap:anywhere}
+#welcome:has(#preview:not([hidden])){align-items:safe center}
 progress{width:100%;accent-color:var(--mint);margin-top:15px}
 #select,#join{padding:12px 26px;font-size:19px}
 #lobby{background:linear-gradient(90deg,#0b0e23 3%,#0b0e23ec 55%,#0b0e2390),url(/assets/canyon.png) center/cover;display:grid;align-content:safe center;gap:12px;padding-block:22px}

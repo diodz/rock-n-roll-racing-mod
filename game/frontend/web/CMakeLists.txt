@@ -41,7 +41,7 @@ else()
   target_sources(rnr_v10_2_scpu PRIVATE
     ../../runtime/rnr_library.c ../../runtime/rnr_track.c
     ../../runtime/rnr_track_roads.c ../../runtime/rnr_track_scenery.c
-    ../../runtime/rnr_track_pickups.c ../../runtime/rnr_content.c)
+    ../../runtime/rnr_track_pickups.c ../../runtime/rnr_content.c ../../runtime/rnr_series.c)
 endif()
 target_link_options(rnr_family PRIVATE -sABORTING_MALLOC=0)
 set_target_properties(rnr_family PROPERTIES

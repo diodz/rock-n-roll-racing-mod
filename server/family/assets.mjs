@@ -1,6 +1,8 @@
 // Keep both servers on exactly the same allowlist. Never walk the web tree.
 export const shell = [
   'creator.js', 'creator.css', 'characters.js', 'courses.js', 'course-catalog.js', 'courses.css',
+  'track-data.js', 'track-editor.js', 'track-editor.css', 'track-board.js', 'track-board.css',
+  'world-fx.js', 'world-fx.css',
   'family/index.html', 'family/style.css', 'family/app.js', 'family/storage.js',
   'family/editor.js', 'family/editor.css', 'family/editor-model.js', 'family/editor-art.js', 'family/editor-presets.js',
   'family/rules.js', 'family/worker.js', 'family/session.js', 'family/timeline.js',

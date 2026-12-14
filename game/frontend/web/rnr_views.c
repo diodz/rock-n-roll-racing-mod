@@ -28,12 +28,14 @@ void rnr_views_reset(void) {
 }
 
 void rnr_views_prepare(const uint8_t *ram, const uint8_t *video, const uint16_t *colors,
-                       const int frames[4], int count, int wide, int hd, int light, int now) {
+                       const int frames[4], int count, int wide, int hd, int light, int now,
+                       unsigned planet, unsigned world) {
     seats = count;
     frame = now;
     lights = hd ? light : 0;
     memcpy(poses, frames, sizeof poses);
     rnr_raster_prepare(&raster, ram, video, colors);
+    if (world >= 7) rnr_raster_world(&raster, world);
     raster.width = view.width = wide ? WIDE : WIDTH;
     raster.height = view.height = HEIGHT;
     int length = view.width * HEIGHT;
@@ -43,7 +45,7 @@ void rnr_views_prepare(const uint8_t *ram, const uint8_t *video, const uint16_t 
     raster.owners = hd ? (uint8_t *)(maps + 2 * length) : NULL;
     view.visible = hd ? raster.visible : NULL;
     view.light = commands;
-    view.planet = ram[0x299];
+    view.planet = (int)planet;
     view.track = ram[0x13bf];
 }
 

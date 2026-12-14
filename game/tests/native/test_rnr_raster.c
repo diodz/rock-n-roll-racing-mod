@@ -72,6 +72,30 @@ static void terrain(void) {
     CHECK(pixels[0] == red && pixels[1] == blue);
 }
 
+static void worlds(void) {
+    uint32_t colors_seen[3];
+    colors[15] = 31;
+    memset(vram+0x8000+32*1014,0xff,32);
+    prepare();
+    for (unsigned i = 0; i < 3; ++i) {
+        rnr_raster_world(&r,7+i);
+        layers(0,FLOOR);
+        rnr_terrain(&r,0,0);
+        colors_seen[i] = pixels[0];
+        CHECK(pixels[0] != red && tiles[0] == FLOOR);
+        CHECK(r.palette[15] == red && r.palette[129] == green && r.palette[1] == UINT32_MAX);
+        layers(0,1014);
+        rnr_terrain(&r,0,0);
+        CHECK(pixels[0] == red && tiles[0] == 1014);
+        prepare();
+        layers(0,FLOOR);
+        rnr_terrain(&r,0,0);
+        CHECK(pixels[0] == red);
+    }
+    CHECK(colors_seen[0] != colors_seen[1] && colors_seen[1] != colors_seen[2] &&
+          colors_seen[2] != colors_seen[0]);
+}
+
 static void overlays(void) {
     layers(FLOOR | RAISED,OVERLAY);
     rnr_terrain(&r,0,0);
@@ -124,6 +148,7 @@ int main(void) {
     r.owners = owners;
     r.effects = effects;
     terrain();
+    worlds();
     overlays();
     return 0;
 }

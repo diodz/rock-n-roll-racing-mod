@@ -4,6 +4,8 @@ import {models,heroes,money} from '../career.js';
 import {libraryView} from '../library.js';
 import {createCreator,bonusHint} from '../creator.js';
 import {fieldUnit} from '../characters.js';
+import {openTrackEditor,cupLabel} from '../track-editor.js';
+import {SERIES} from '../track-data.js';
 import {coursePreview} from '../courses.js';
 import {circuits,original,validTrack,validateRules} from './rules.js';
 import {createEditorModel,presetRules,toRules,valuesFor} from './editor-model.js';
@@ -76,6 +78,7 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
   let saved=[];
   try{saved=listPresets();}catch{/* Show the storage error in Presets. */}
   let values={...initial},speed=applied.speed,circuit=applied.circuit,lapText=formatLaps(applied.laps);
+  let series=applied.series;
   let custom=structuredClone(applied.drivers??[]);
   let car=2,driver=0,group='Engine',page='Race',live=true;
   const fields=new Map(),validOnly=[],updates=[];
@@ -95,17 +98,18 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     return b;
   }
   function draftRace(){
-    return {...original(),speed,circuit,laps:readLaps(lapText),...(custom.length?{drivers:custom}:{})};
+    return {...original(),speed,circuit,laps:circuit===SERIES?[]:readLaps(lapText),...(circuit===SERIES?{series}:{}),...(custom.length?{drivers:custom}:{})};
   }
   const current=()=>toRules(model,values,draftRace());
   function changes(){
     let total=keys.filter(k=>initial[k]!==values[k]).length+Number(speed!==applied.speed)+Number(circuit!==applied.circuit);
-    try{total+=Number(!same(readLaps(lapText),applied.laps));}catch{total++;}
-    return total+Number(!same(custom,applied.drivers??[]));
+    try{total+=Number(!same(circuit===SERIES?[]:readLaps(lapText),applied.laps));}catch{total++;}
+    return total+Number(circuit===SERIES && !same(series,applied.series))+Number(!same(custom,applied.drivers??[]));
   }
   function load(next){
     values=valuesFor(model,next);
     custom=structuredClone(next.drivers??[]);
+    series=next.series;
     speed=next.speed;circuit=next.circuit;lapText=formatLaps(next.laps);render();
   }
   function replace(next){
@@ -128,7 +132,7 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     return !Number.isInteger(v)||v<lo||v>hi||v%step!==0;
   };
   function validate(){
-    try{readLaps(lapText);}catch(e){return e.message;}
+    try{if(circuit!==SERIES)readLaps(lapText);}catch(e){return e.message;}
     const key=keys.find(invalid);
     if(key){
       const [lo,hi,step]=bounds[key],fmt=step===1000?money:n=>n.toLocaleString('en-US');
@@ -210,10 +214,17 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     laps.oninput=()=>{lapText=laps.value;notice.textContent='';refresh();};
     const reset=button('Reset',()=>{speed=100;circuit=0;lapText='';render();},'ed-reset');
     reset.setAttribute('aria-label','Reset race options');
+    const tracks=button('Track editor',()=>openTrackEditor({series,onUse:next=>{
+      series=next;circuit=SERIES;render();
+    }}));
+    const choicesList=[...circuits];
+    if(series)choicesList.push([SERIES,series.name]);
     const options=block('ed-stack',block('ed-row',title('Race options'),reset),
       labeled('Speed',choices('Speed',[75,100,110].map(n=>[n,n+'%']),speed,n=>{speed=n;refresh();})),
-      labeled('Circuit',choices('Circuit',[...circuits],circuit,n=>{circuit=n;refresh();})),
-      route.element,
+      labeled('Circuit',choices('Circuit',choicesList,circuit,n=>{circuit=n;render();})),
+      block('te-launch',tracks,hint(circuit===SERIES?cupLabel(series):'Draw tracks and schedule a championship.')),
+      route.element);
+    if(circuit!==SERIES)options.append(
       hint('A selected circuit repeats each race. Choose Original order for the usual 36 tracks.'),
       labeled('Track laps',laps),
       hint('Use 37=4 for four laps on Switchback 37. Separate tracks with commas. Leave blank for default laps.'));

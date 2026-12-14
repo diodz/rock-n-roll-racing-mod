@@ -1,3 +1,4 @@
+import {SERIES,installSeries,trackName} from './track-data.js';
 import {createRaceViews} from './race-views.js';
 import {readGameplay,fourthPrize,setCharacters} from './career.js';
 import {sessionView,menuMemory,restoreLegacy} from './new-game.js';
@@ -7,6 +8,7 @@ import {LIBRARY_SIZE,libraryView} from './library.js';
 
 const rate = 39375000 / 655171;
 const period = 1000 / rate;
+let series=null;
 let m, title, running = false, timer, next = 0, outstanding = 0;
 // A chain of short browser timers is clamped to at least 4 ms. A race
 // with several cameras often has less than that left in a 16.64 ms tick.
@@ -65,8 +67,8 @@ function paint(audio, force=false) {
   if (outstanding < 2 || force) {
     const enhanced=graphics.wide || graphics.hd;
     // The native renderer reads live course data once per displayed tick.
-    // Keep the solo and two-seat original paths on the console framebuffer.
-    const race=enhanced || seats>2 || individual ? views.render(localMask,graphics,extras) : null;
+    // Custom planets need native terrain colors even with the classic display.
+    const race=enhanced || seats>2 || individual || series ? views.render(localMask,graphics,extras) : null;
     if(race){
       cameras=race.cameras;
       metadata=race.views;
@@ -92,7 +94,12 @@ function paint(audio, force=false) {
     outstanding++;
   }
   const prize=pixels && gameplay?.prizes[3] ? fourthPrize(ram(),seats,gameplay) : undefined;
-  postMessage({type:'frame',pixels,cameras,audio,frame:m._rnr_frame(),prize,tick:stamp,
+  const index=series && cameras?m._rnr_series_round():-1;
+  const round=series?.rounds[index];
+  const venue=round?{number:index+1,total:series.rounds.length,cup:series.name,
+    title:trackName(series,round.track),world:round.world,lapCount:round.laps}:undefined;
+  const busy=!!m._rnr_series_busy?.();
+  postMessage({type:'frame',pixels,cameras,venue,busy,audio,frame:m._rnr_frame(),prize,tick:stamp,
     wide:!!cameras && graphics.wide,views:metadata,scene},
     [pixels,...(cameras||[]),...extras,audio].filter(Boolean));
 }
@@ -155,6 +162,7 @@ async function offlineMessage({data}) {
         stop();
         if(!data.wasm?.byteLength) throw Error('Missing private WebAssembly build.');
         const {default:createRacer}=await import('./build/rnr.js');
+        series=null;
         m=await createRacer({wasmBinary:new Uint8Array(data.wasm)});
         const base=m._rnr_boot();
         check(base);
@@ -216,9 +224,25 @@ async function offlineMessage({data}) {
       case 'ack': outstanding=Math.max(0,outstanding-1); break;
       case 'pause': stop(); break;
       case 'play': play(); break;
-      case 'mods':
-        check(m._rnr_mods(data.circuit,data.speed));
+      case 'mods': {
+        const previous=m._rnr_play_settings();
+        try {
+          if((data.circuit===SERIES)!==!!data.series)throw Error('Choose a championship.');
+          const changed=JSON.stringify(series)!==JSON.stringify(data.series??null);
+          if(changed && (m._rnr_series_busy?.() || m._rnr_render_count()))throw Error('Finish this race before changing championships.');
+          const next=changed?installSeries(m,data.series):series;
+          if(!m._rnr_mods(data.circuit,data.speed)) {
+            if(changed)installSeries(m,series);
+            m._rnr_mods(previous&255,previous>>>8);
+            throw Error('Unable to select this circuit.');
+          }
+          if(changed)m._rnr_series_restart?.();
+          series=next;
+        } catch(e) {
+          postMessage({type:'modsFailed',circuit:previous&255,speed:previous>>>8,series,message:e.message});
+        }
         break;
+      }
       case 'reset':
         stop(); views.reset(); check(m._rnr_reset()); outstanding=0;
         publishCareer();
@@ -234,34 +258,44 @@ async function offlineMessage({data}) {
           check(m._rnr_state_write(ptr,size));
           const bytes=m.HEAPU8.slice(ptr,ptr+size), start=m._rnr_pixels();
           const pixels=m.HEAPU8.slice(start,start+rgba.byteLength);
-          postMessage({type:'saved',version:2,bytes,pixels,seats:session.seats},
+          postMessage({type:'saved',version:2,bytes,pixels,seats:session.seats,series},
             [bytes.buffer,pixels.buffer]);
         } finally { m._free(ptr); }
         break;
       }
       case 'restore': {
-        if(data.version===2) {
-          const size=m._rnr_state_size();
-          if(!(data.bytes instanceof Uint8Array) || data.bytes.length!==size ||
-             !(data.pixels instanceof Uint8Array) || data.pixels.length!==rgba.byteLength)
-            throw Error('Invalid local save.');
-          const ptr=m._malloc(size);
-          check(ptr);
-          try {
-            m.HEAPU8.set(data.bytes,ptr);
-            if(!m._rnr_play_resume(ptr,size,data.seats)) throw Error('Invalid local save or incompatible asset pack.');
-          } finally { m._free(ptr); }
-          m.HEAPU8.set(data.pixels,m._rnr_pixels());
-        } else if(data.version===undefined) {
-          if(!restoreLegacy(m,data)) throw Error('Invalid legacy save or incompatible asset pack.');
-        } else throw Error('Unsupported save version.');
+        const previous=m._rnr_play_settings();
+        const next=installSeries(m,data.version===2?data.series:null);
+        try {
+          if(data.version===2) {
+            const size=m._rnr_state_size();
+            if(!(data.bytes instanceof Uint8Array) || data.bytes.length!==size ||
+               !(data.pixels instanceof Uint8Array) || data.pixels.length!==rgba.byteLength)
+              throw Error('Invalid local save.');
+            const ptr=m._malloc(size);
+            check(ptr);
+            try {
+              m.HEAPU8.set(data.bytes,ptr);
+              if(!m._rnr_play_resume(ptr,size,data.seats)) throw Error('Invalid local save or incompatible asset pack.');
+            } finally { m._free(ptr); }
+            m.HEAPU8.set(data.pixels,m._rnr_pixels());
+          } else if(data.version===undefined) {
+            if(!restoreLegacy(m,data)) throw Error('Invalid legacy save or incompatible asset pack.');
+          } else throw Error('Unsupported save version.');
+        } catch(error) {
+          installSeries(m,series);
+          m._rnr_mods(previous&255,previous>>>8);
+          throw error;
+        }
+        series=(m._rnr_play_settings()&255)===SERIES?next:null;
+        if(next && !series)installSeries(m,null);
         postMessage({type:'restoredSeats',seats:session.seats});
         views.reset();
         publishCareer();
         const settings=m._rnr_play_settings(), speed=settings>>>8, circuit=settings&255;
         paint(new ArrayBuffer(0),true);
         const multiplayer=!!m._rnr_play_multiplayer();
-        postMessage({type:'restored',speed,circuit,multiplayer});
+        postMessage({type:'restored',speed,circuit,multiplayer,series});
         break;
       }
     }
@@ -281,6 +315,7 @@ export function familyEngine(module,base,config,assetPack) {
   gameplay=readGameplay(m,rom);
   menuScene=createMenuScenes(decodeShowroom(rom,()=>null,setCharacters(assetPack)),rom);
   views=createRaceViews(m);
+  series=installSeries(m,config.series);
   check(m._rnr_mods(config.circuit,config.speed));
   individual=true;
   outstanding=0;

@@ -9,6 +9,7 @@ import {RollbackTimeline} from '../web/family/timeline.js';
 import {InputLog} from '../web/family/storage.js';
 import {prepare,atCount,catchUp} from '../web/family/game.js';
 import {packLibrary} from '../web/library.js';
+import {SERIES,exampleSeries} from '../web/track-data.js';
 import {original} from '../web/family/rules.js';
 import {raceInput} from '../web/family/benchmark.js';
 import createRacer from '../.local/family/rnr.js';
@@ -66,6 +67,12 @@ async function device({id,mask,seats,rules,measure}) {
     if(driving) {
       if(raceTick===undefined) {
         raceTick=tl.tick;
+        if(rules.circuit===SERIES) {
+          assert.equal(m._rnr_series_round(),0);
+          assert.equal(ram[0x13bf],240);
+          assert.equal(ram[0x1f40],rules.series.rounds[0].laps);
+          assert.ok(m._rnr_track_stats(10)>0,'Missing championship pickups');
+        }
         if(rules.circuit===37) {
           assert.equal(ram[0x13bf],37);
           assert.equal(ram[0x1f40],2);
@@ -138,7 +145,8 @@ async function device({id,mask,seats,rules,measure}) {
 async function main() {
   const seats=process.argv.includes('--two')?2:process.argv.includes('--three')?3:4;
   const masks=singleView?[1,(1<<seats)-2]:seats===2?[2,1]:seats===3?[1,6]:[5,10];
-  const rules=process.argv.includes('--switchback') ?
+  const rules=process.argv.includes('--championship')?{...original(),circuit:SERIES,series:exampleSeries()}:
+    process.argv.includes('--switchback') ?
     {...original(),circuit:37,laps:[[37,2]]} : {...original(),laps:[[1,2]]};
   const workers=masks.map((mask,id)=>new Worker(new URL(import.meta.url),{
     workerData:{id,mask,seats,rules,measure:singleView && !id}

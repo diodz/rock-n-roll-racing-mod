@@ -1,6 +1,7 @@
 // Private integration run. All state and activation secrets belong to
 // disposable contexts. Only --cloudflare-turn uses an external relay.
 // --worker --auto-game puts the local game in a disposable private R2 bucket.
+// --worker --race --edited --championship tests shared tracks and career recovery.
 import {createRequire} from 'node:module';
 import {mkdtemp,rm,readFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -10,10 +11,18 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {makeFamilyServer} from './family/server.mjs';
 import {liveTurnBindings} from './family/test-turn-bindings.mjs';
+import {SERIES,FIRST_TRACK,starterTrack} from '../web/track-data.js';
 const env=liveTurnBindings(), cloud=!!env.FAMILY_TURN_KEY_ID;
 const library=process.argv.includes('--library');
 const autoGame=library || process.argv.includes('--auto-game');
 const custom=process.argv.includes('--creator');
+const championship=process.argv.includes('--championship');
+const edited=process.argv.includes('--edited')||custom||championship;
+const racing=process.argv.includes('--race');
+const cup={v:1,name:'Loopback Cup',tracks:[{...starterTrack(),name:'High Ridge'}],
+  rounds:[{track:FIRST_TRACK,world:8,laps:2},{track:37,world:9,laps:1}]};
+const [start,...tail]=cup.tracks[0].route;
+cup.tracks[0].route=[start,...tail.reverse()];
 if(autoGame && !process.argv.includes('--worker'))throw Error('Use --auto-game with --worker.');
 const compare=process.argv.includes('--compare');
 const forced=!compare && (cloud||process.argv.includes('--relay'));
@@ -45,6 +54,14 @@ const state=p=>p.evaluate(()=>[document.querySelector('#line').textContent,docum
   document.querySelector('#lobbyNote').textContent, document.querySelector('#alert').textContent,document.querySelector('#fps').textContent,
   {...document.querySelector('#stage').dataset}]);
 async function shot(p,name){await p.screenshot({path:join(evidence,name+'.png')});}
+async function checkVenue(p){
+  const round=cup.rounds[0];
+  // Only visible camera panes count. The other local seats can have hidden canvases.
+  const intro=p.locator('.world-fx[data-world="'+round.world+'"]:visible .world-intro').first();
+  await intro.waitFor({timeout:10000});
+  assert.equal(await intro.locator('span').textContent(),'Round 1/'+cup.rounds.length);
+  assert.equal(await intro.locator('strong').textContent(),cup.tracks[0].name);
+}
 async function wait(p,selector,timeout=40000){
   await p.waitForFunction(s=>document.querySelector(s)?.getClientRects().length>0 ||
     document.querySelector('#title')?.textContent==='Unable to start',selector,{timeout});
@@ -103,6 +120,11 @@ async function player(href,mobile=false){
     p.on('console',m=>{if(m.text().startsWith('Race qualification '))console.log(m.text());});
   }
   const [login]=await Promise.all([p.waitForResponse(url+'family/login'),p.goto(href)]);
+  if(championship && guest){
+    const {preview}=await login.json();
+    assert.equal(preview.rules.rules.circuit,SERIES);
+    assert.deepEqual(preview.rules.rules.series,cup,'Invitation changed the edited championship');
+  }
   if(custom && guest){
     const preview=(await login.json()).preview;
     assert.ok(preview.names.includes('RIVER'));
@@ -125,12 +147,25 @@ try{
   const a=await player(url+(forced?'?relay=1':'')+'#admin='+server.adminToken);
   await wait(a,'#sound',100000);
   console.log('title',await state(a));
-  if(process.argv.includes('--edited')||custom){
+  if(edited){
     await a.locator('#rules').click();
     await a.getByRole('button',{name:'Presets',exact:true}).click();
     await a.getByRole('button',{name:'Family night',exact:true}).click();
     await a.getByRole('button',{name:'Race',exact:true}).click();
-    await a.getByLabel('Track laps').fill('1=3');
+    if(championship){
+      await a.getByRole('button',{name:'Track editor',exact:true}).click();
+      await a.getByLabel('Championship',{exact:true}).fill(cup.name);
+      await a.getByLabel('Track name',{exact:true}).fill(cup.tracks[0].name);
+      await a.getByRole('button',{name:'Reverse',exact:true}).click();
+      await a.getByLabel('Planet',{exact:true}).selectOption('8');
+      await a.getByLabel('Laps',{exact:true}).selectOption('2');
+      await shot(a,'championship');
+      await a.getByRole('button',{name:'Add round',exact:true}).click();
+      await a.getByLabel('Round track',{exact:true}).selectOption('37');
+      await a.getByLabel('Planet',{exact:true}).selectOption('9');
+      await a.getByLabel('Laps',{exact:true}).selectOption('1');
+      await a.getByRole('button',{name:'Use championship',exact:true}).click();
+    }else await a.getByLabel('Track laps').fill('1=3');
     await a.getByRole('button',{name:'Difficulty',exact:true}).click();
     assert.equal(await a.getByLabel('Computer drivers',{exact:true}).inputValue(),'0');
     if(custom){
@@ -151,6 +186,12 @@ try{
     }
     await a.getByText('Use these rules').click();
     await wait(a,'#sound',35000);
+    if(championship){
+      await a.locator('#panel').waitFor({state:'hidden'});
+      const applied=await a.evaluate(()=>JSON.parse(localStorage.getItem('family-applied-rules-v2')));
+      assert.equal(applied.circuit,SERIES);
+      assert.deepEqual(applied.series,cup,'Editor changed the authored championship');
+    }
     if(custom)assert.ok(await a.evaluate(()=>localStorage.getItem('family-applied-rules-v2').length>65536));
   }
   await sleep(550);await tap(a,'g');await sleep(1700);await tap(a,'d');
@@ -165,10 +206,14 @@ try{
   const b=await player(link,true);
   await wait(b,'#join');
   assert.ok(await b.locator('#rules').isHidden());
-  if(process.argv.includes('--edited')||custom){
+  if(edited){
     const summary=await b.locator('#preview').innerText();
     if(custom)assert.match(summary,/RIVER/);
-    assert.match(summary,/Track 1 · 3 laps/);
+    if(championship){
+      assert.ok(summary.includes(cup.name));
+      assert.match(summary,/1\. High Ridge · Helion · 2 laps/);
+      assert.match(summary,/2\. Switchback 37 · Vesper · 1 lap/);
+    }else assert.match(summary,/Track 1 · 3 laps/);
     assert.match(summary,/\$50,000 starting cash/);
     assert.match(summary,/\$4,000/);
     assert.match(summary,/Opponents · Match game difficulty/);
@@ -197,7 +242,7 @@ try{
   await b.waitForSelector('#touch',{state:'hidden',timeout:2500});
   await b.evaluate(()=>delete navigator.getGamepads);
   await wait(b,'#touch',2500);
-  if(process.argv.includes('--race')){
+  if(racing){
     if(custom){
       for(let i=0;i<16 && (await state(a))[5].mode!=='24';i++){
         await tap(a,'d');await sleep(1100);
@@ -216,6 +261,7 @@ try{
       await Promise.all(pages.map(p=>tap(p,'d')));await sleep(1050);
     }
     assert.equal((await state(a))[5].racing,'true');
+    if(championship)await Promise.all([checkVenue(a),checkVenue(b)]);
     await a.keyboard.down('d');await b.keyboard.down('d');await sleep(1500);
     await b.keyboard.down('ArrowRight');await sleep(300);await b.keyboard.up('ArrowRight');
     for(let n=0;n<32;n++){
@@ -242,6 +288,7 @@ try{
   await checkGame(b);
   await a.locator('#start').click();await wait(b,'#pause',100000);
   await sleep(2200);console.log('rejoined',await state(a),await state(b));
+  if(championship&&racing)await checkVenue(b);
   await a.locator('#pause').click();await wait(a,'#exit:enabled');
   await a.reload();await wait(a,'#start:enabled',30000);
   await checkGame(a);
@@ -259,7 +306,11 @@ try{
   await wait(a,'#pause',40000);
   await sleep(2500);
   console.log('resumed career on one screen',await state(a));
-  if(process.argv.includes('--race'))assert.equal(await a.locator('#screens').getAttribute('data-count'),'2');
+  if(racing)assert.equal(await a.locator('#screens').getAttribute('data-count'),'2');
+  if(championship&&racing){
+    await checkVenue(a);
+    console.log('PASS edited championship, guest preview, racing on both devices, reconnect and local career');
+  }
   if(process.argv.includes('--backup')){
     await a.locator('#pause').click();await a.locator('#exit').click();
     await a.locator('#careers').click();
@@ -285,7 +336,7 @@ try{
     await c.locator('#body section').first().getByText('Continue').click();
     await wait(c,'#start:enabled',25000);await c.locator('#start').click();
     await wait(c,'#pause',100000);
-    if(process.argv.includes('--race'))await c.waitForFunction(()=>document.getElementById('stage').dataset.racing==='true');
+    if(racing)await c.waitForFunction(()=>document.getElementById('stage').dataset.racing==='true');
     console.log('PASS approved browser hosted and restored the encrypted backup with the first two browsers closed');
   }
   assert.deepEqual(errors,[]);

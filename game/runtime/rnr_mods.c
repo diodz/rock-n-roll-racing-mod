@@ -2,11 +2,20 @@
 #include "rnr_rom_audit.h"
 #include "rnr_gameplay.h"
 #include "rnr_roster.h"
+#include <stddef.h>
 #include <string.h>
 
+#ifdef RNR_LIBRARY
+_Static_assert(offsetof(RnrMods, career_requests) == 112, "Keep existing rollback slot layout");
+#endif
+
 int rnr_mods_set(RnrMods *mods, int circuit, int speed_percent) {
-    if (!mods || circuit < 0 || (circuit > 4 &&
-        (circuit <= RNR_STOCK_LAST || !rnr_known_course((unsigned)circuit))) ||
+    int allowed = circuit >= 0 && circuit <= 4;
+    if (circuit > RNR_STOCK_LAST) allowed = rnr_known_course((unsigned)circuit);
+#ifdef RNR_LIBRARY
+    if (circuit == RNR_SERIES_MODE) allowed = rnr_series_race(0) != NULL;
+#endif
+    if (!mods || !allowed ||
         (speed_percent != 75 && speed_percent != 100 && speed_percent != 110))
         return 0;
     mods->circuit = (uint8_t)circuit;
@@ -179,6 +188,10 @@ static void career_step(RnrMods *mods, JSV10_2Machine *m) {
     /* A loaned P2 slot must not obscure P2's qualification or trophy. */
     unsigned second = mods->menus.turn ? mods->menus.bank[0][23] : r[0x02a9];
     if (rnr_roster_career(r)) {
+#ifdef RNR_LIBRARY
+        if (m->cpu.pc == 0xac96 && r[0x31b] == 1)
+            mods->series_busy = mods->series_round = 0;
+#endif
         /* The generated code cannot run the planet flyover interrupt.
            Retain the same path after either driver advances alone. */
         if (!r[0x029a] && r[0x0299] < RNR_PLANETS) {
@@ -417,6 +430,57 @@ static void driver_step(RnrMods *mods, JSV10_2Machine *m) {
     }
 }
 
+#ifdef RNR_LIBRARY
+/* The career planet still determines opponents, shops, qualifying points,
+   stock pickup counts and promotion. Override only terrain consumers, after
+   each has read $0299. Every new index is in the original range 0..5. */
+void rnr_series_step(RnrMods *mods, JSV10_2Machine *m) {
+    JSCPU *cpu = &m->cpu;
+    if (cpu->e || m->scheduler.nmi_pending || m->scheduler.nmi_signal ||
+        (m->scheduler.irq_source && !(cpu->p & JS_P_I))) return;
+    uint8_t *r = m->wram;
+    if (!mods->series_busy) return;
+    const RnrRound *round = rnr_series_race(mods->series_round);
+    if (!round || !rnr_roster_career(r) || r[0x299] >= 6) return;
+    unsigned width = cpu->p & (JS_P_M | JS_P_X);
+    if (cpu->pbr == 0x80 && width == (JS_P_M | JS_P_X)) {
+        if (cpu->pc == 0x80b3) {
+            /* The compressed resource selector is in A. Pass only real
+               library IDs to the loader, never a user-defined ID. */
+            if (round->track <= RNR_STOCK_LAST) {
+                r[0x13bf] = round->track;
+                js_op_load_a(cpu, round->track, 8);
+            }
+            return;
+        }
+        if (cpu->pc == 0x80b7) {
+            if (round->track > RNR_STOCK_LAST &&
+                !rnr_install_course(rnr_series_course(round->track), r)) return;
+            if (r[0x13bf] == round->track) r[0x1f40] = round->laps;
+            return;
+        }
+    }
+    if (!round->world || r[0x13bf] != round->track) return;
+    uint16_t planet = (uint16_t)rnr_series_planet(round->world, r[0x299]);
+    if (cpu->pbr == 0x92) {
+        if (cpu->pc == 0xe5f5 && width == (JS_P_M | JS_P_X))
+            js_op_load_y(cpu, planet, 8); /* tire and cornering modifiers */
+        if (cpu->pc == 0xf4e9 && !width) js_op_load_a(cpu, planet, 16); /* snow */
+    } else if (cpu->pbr == 0x80) {
+        if (cpu->pc == 0x8923 && !width) js_op_load_a(cpu, planet, 16); /* palette cycles */
+        if (width != (JS_P_M | JS_P_X)) return;
+        switch (cpu->pc) {
+        case 0xc1fb: /* scenery and road templates */
+        case 0xc25b: /* hazard effect selector */
+            js_op_load_x(cpu, planet, 8);
+            break;
+        case 0xc204: js_op_load_a(cpu, planet, 8); break; /* dictionaries, palette and patterns */
+        case 0x8cb9: js_op_load_y(cpu, planet, 8); break; /* driving surface response */
+        }
+    }
+}
+#endif
+
 void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
     uint8_t *ram = m->wram;
     unsigned players = ram[0x0bff];
@@ -477,8 +541,19 @@ void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
     }
     if (m->cpu.pc != 0x80b3u && m->cpu.pc != 0xa01du) {
         if (m->cpu.pc == 0x80a2u) {
+#ifdef RNR_LIBRARY
+            mods->series_busy = (uint8_t)rnr_roster_career(ram);
+#endif
             memset(mods->pickup, 0, sizeof(mods->pickup));
             if (two_player_career(ram)) ++mods->race_requests;
+#ifdef RNR_LIBRARY
+        } else if (m->cpu.pc == 0x80c4u && mods->series_busy) {
+            /* Settlement completed, just before the stock division counter
+               advances. $029B can reset before all twelve rounds are over. */
+            if (mods->circuit == RNR_SERIES_MODE && rnr_series_race(0))
+                mods->series_round = (uint8_t)rnr_series_index(mods->series_round + 1u);
+            mods->series_busy = 0;
+#endif
         } else if (m->cpu.pc == 0x8a51u || m->cpu.pc == 0x8a82u) {
             rnr_roster_grid(mods, m);
             if (m->cpu.pc == 0x8a51u) init_profile(mods, m);

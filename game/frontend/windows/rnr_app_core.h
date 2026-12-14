@@ -34,6 +34,12 @@ int rnr_recomp_points(RockNRollRacingRecomp *instance, int p3, int p4);
 uint32_t rnr_recomp_event(const RockNRollRacingRecomp *instance, unsigned event);
 unsigned rnr_recomp_roster(const RockNRollRacingRecomp *instance);
 unsigned rnr_recomp_settings(const RockNRollRacingRecomp *instance);
+#ifdef RNR_LIBRARY
+int rnr_recomp_series(RockNRollRacingRecomp *instance, const uint8_t *data, size_t size);
+int rnr_recomp_series_round(const RockNRollRacingRecomp *instance);
+int rnr_recomp_series_busy(const RockNRollRacingRecomp *instance);
+int rnr_recomp_series_restart(RockNRollRacingRecomp *instance);
+#endif
 uint8_t *rnr_recomp_ram(RockNRollRacingRecomp *instance);
 uint8_t *rnr_recomp_menu(RockNRollRacingRecomp *instance);
 const JSV10_2Machine *rnr_recomp_race(const RockNRollRacingRecomp *instance);

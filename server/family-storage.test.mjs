@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {InputLog,validateRows,importGame,importCareer,saveCareer,canResume,unifiedBuild,
-  rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,usesLegacyHash} from '../web/family/storage.js';
+  rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,usesLegacyHash} from '../web/family/storage.js';
 import {original} from '../web/family/rules.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256} from '../web/library.js';
 
@@ -17,7 +17,7 @@ test('cross-build replay is restricted to verified releases and their original r
   const roster='7ca5c05724a5c0792d7d497964f29eb0fab9db931596d5aa51c018a60be2cff5';
   const custom={...record,rules:{...rules,drivers:[{}]}};
   assert.ok(canResume(record,build));
-  const releases=[previous,roster,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild];
+  const releases=[previous,roster,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild];
   assert.equal(new Set(releases).size,releases.length);
   for(const [index,source] of releases.entries()){
     assert.equal(usesLegacyHash(source),index<2);
@@ -28,6 +28,9 @@ test('cross-build replay is restricted to verified releases and their original r
       assert.equal(canResume({...custom,build:source},target),i>=index && source!==previous);
     }
   }
+  const cup={...record,rules:{...rules,series:{}}};
+  assert.equal(canResume({...cup,build:contentBuild},seriesBuild),false);
+  assert.equal(canResume({...cup,build:seriesBuild},seriesBuild),true);
   assert.equal(usesLegacyHash(build),false);
   assert.equal(canResume({},undefined),false);
 });
@@ -120,7 +123,7 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       const url=route.request().url();
       requests.push(url);
       if(url===origin+'/') return route.fulfill({contentType:'text/html',body:'<input type="file">'});
-      for(const name of ['characters.js','library.js','course-catalog.js']) if(url===origin+'/'+name)
+      for(const name of ['characters.js','library.js','course-catalog.js','track-data.js']) if(url===origin+'/'+name)
         return route.fulfill({contentType:'text/javascript',path:fileURLToPath(new URL('../web/'+name,import.meta.url))});
       for(const name of ['storage.js','rules.js','checkpoint.js']) if(url===origin+'/'+name)
         return route.fulfill({contentType:'text/javascript',path:fileURLToPath(new URL('../web/family/'+name,import.meta.url))});
@@ -267,5 +270,5 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       });
       assert.equal(verified,true);
     }
-    assert.ok(requests.every(url=>['/','/rules.js','/characters.js','/library.js','/course-catalog.js','/storage.js','/checkpoint.js','/favicon.ico'].includes(url.slice(origin.length))));
+    assert.ok(requests.every(url=>['/','/rules.js','/characters.js','/library.js','/course-catalog.js','/track-data.js','/storage.js','/checkpoint.js','/favicon.ico'].includes(url.slice(origin.length))));
   });

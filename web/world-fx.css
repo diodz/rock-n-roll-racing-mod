@@ -1,0 +1,92 @@
+.world-fx{
+  --accent:#c4fb60;
+  position:absolute;pointer-events:none;user-select:none;overflow:hidden;
+  contain:strict;container-type:size
+}
+#stage[data-views] .world-fx{z-index:1}
+.world-fx[data-world="7"]{--accent:#73ffd3}
+.world-fx[data-world="8"]{--accent:#ffba72}
+.world-fx[data-world="9"]{--accent:#a5ebff}
+.world-intro{
+  position:absolute;bottom:9%;left:50%;transform:translateX(-50%);
+  padding:.55em 1.65em .65em 2em;width:max-content;max-width:80%;
+  text-align:center;text-transform:uppercase;color:var(--accent);
+  font:700 clamp(9px,2.35cqw,17px)/1.15 Barlow,Arial,sans-serif;letter-spacing:.04em;
+  background:linear-gradient(104deg,var(--accent) 1.42em,#080d25ee 1.44em);
+  border-bottom:2px solid var(--accent);
+  clip-path:polygon(.95em 0,100% 0,calc(100% - .95em) 100%,0 100%);
+  animation:world-round 2.8s ease-in-out both
+}
+.world-intro span{
+  color:white;padding-right:.65em;margin-right:.65em;border-right:1px solid #adbcd1a8
+}
+.world-intro strong{
+  display:block;overflow-wrap:anywhere;color:white;letter-spacing:normal;
+  font:italic 900 min(4.25cqw,32px)/1 Racer,Impact,sans-serif;margin-top:.1em
+}
+@keyframes world-round{0%,100%{opacity:0}9%,84%{opacity:1}}
+
+/* Keep the HUD, radar and pickup notices clear. Only one moving layer per view.
+   Each animation advances by one complete tile for a seamless loop. */
+.world-air{
+  position:absolute;inset:19% 0 0;overflow:hidden;
+  clip-path:polygon(0 24%,29% 24%,29% 0,100% 0,100% 100%,0 100%);
+  -webkit-mask-image:radial-gradient(ellipse 43% 38% at top left,transparent 86%,#000),linear-gradient(transparent,#000 24%,#000);
+  -webkit-mask-composite:source-in;
+  mask-image:radial-gradient(ellipse 43% 38% at top left,transparent 86%,#000),linear-gradient(transparent,#000 24%,#000);
+  mask-composite:intersect
+}
+.world-fx[data-weather="off"] .world-air{display:none}
+.world-air::before{
+  content:"";position:absolute;inset:-128px calc(-16cqh - 40px) 0;
+  background-size:160px 128px;opacity:.32;animation:world-fall 1s linear infinite
+}
+.world-fx[data-world="7"] .world-air{
+  background:linear-gradient(10deg,#00cc962e,transparent 35%)
+}
+.world-fx[data-world="7"] .world-air::before{
+  --slant:-17deg;
+  background-image:
+    radial-gradient(1px 6px at 15px 12px,#8cffd4 80%,transparent),
+    radial-gradient(1px 4px at 84px 37px,#abffe6 80%,transparent),
+    radial-gradient(1px 8px at 51px 94px,#97ffdf 80%,transparent),
+    radial-gradient(1px 5px at 130px 77px,#abffe6 80%,transparent),
+    radial-gradient(1px 3px at 116px 112px,#5eeec1 80%,transparent);
+  animation-duration:.64s
+}
+.world-fx[data-world="8"] .world-air{
+  background:radial-gradient(ellipse at bottom left,#ff994e4d,transparent 47%),
+    radial-gradient(ellipse at right,#e5641e35,transparent 36%)
+}
+.world-fx[data-world="8"] .world-air::before{
+  inset:0 -160px 0 0;
+  background-image:
+    radial-gradient(2px 1px at 26px 19px,#ffda99 80%,transparent),
+    radial-gradient(32px 6px at 54px 34px,#ffbd7559,transparent),
+    radial-gradient(1px 1px at 126px 64px,#ffba72 80%,transparent),
+    radial-gradient(4px 1px at 79px 95px,#ffca82 80%,transparent);
+  animation:world-drift 3.6s linear infinite
+}
+.world-fx[data-world="9"] .world-air{
+  background:radial-gradient(ellipse at 100% -30%,transparent 38%,#61ffda42 47%,#977bff2e 54%,transparent 64%),
+    linear-gradient(155deg,transparent 53%,#4650c836)
+}
+.world-fx[data-world="9"] .world-air::before{
+  --slant:12deg;opacity:.6;
+  background-image:
+    radial-gradient(1.5px at 23px 17px,#dcfcff 75%,transparent),
+    radial-gradient(1px at 65px 78px,#a5ebff 75%,transparent),
+    radial-gradient(1px at 103px 15px,#e9fcff 75%,transparent),
+    radial-gradient(1.5px at 134px 47px,#ddfbff 75%,transparent),
+    radial-gradient(1px at 128px 103px,#f3fcff 75%,transparent);
+  animation-duration:3.2s
+}
+@keyframes world-fall{
+  from{transform:skewX(var(--slant)) translateY(0)}
+  to{transform:skewX(var(--slant)) translateY(128px)}
+}
+@keyframes world-drift{to{transform:translateX(-160px)}}
+.world-fx[data-weather="still"] .world-air::before{display:none}
+@media(prefers-reduced-motion:reduce){
+  .world-air::before{display:none}
+}

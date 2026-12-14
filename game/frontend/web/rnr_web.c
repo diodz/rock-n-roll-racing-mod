@@ -5,6 +5,9 @@
 #include "rnr_session.h"
 #include "rnr_views.h"
 #include "rnr_rom_audit.h"
+#ifdef RNR_LIBRARY
+#include "rnr_series.h"
+#endif
 
 #ifndef RNR_FAMILY
 /* Private web build. The compiler places the verified local import in a
@@ -107,6 +110,24 @@ EMSCRIPTEN_KEEPALIVE int rnr_step(uint16_t p1, uint16_t p2) {
 EMSCRIPTEN_KEEPALIVE int rnr_mods(int circuit, int speed_percent) {
     return rnr_recomp_set_mods(game, circuit, speed_percent);
 }
+#ifdef RNR_LIBRARY
+EMSCRIPTEN_KEEPALIVE int rnr_series(const uint8_t *data, size_t size) {
+    error[0] = 0;
+    if (((!data && !size) || in_memory(data, size)) && rnr_recomp_series(game, data, size))
+        return 1;
+    strcpy(error, "Invalid championship schedule or course.");
+    return 0;
+}
+EMSCRIPTEN_KEEPALIVE int rnr_series_round(void) {
+    return rnr_recomp_series_round(game);
+}
+EMSCRIPTEN_KEEPALIVE int rnr_series_busy(void) {
+    return rnr_recomp_series_busy(game);
+}
+EMSCRIPTEN_KEEPALIVE int rnr_series_restart(void) {
+    return rnr_recomp_series_restart(game);
+}
+#endif
 EMSCRIPTEN_KEEPALIVE int rnr_drivers(int seats, uint16_t p3, uint16_t p4) {
     return rnr_recomp_drivers(game, seats, p3, p4);
 }
@@ -202,8 +223,18 @@ EMSCRIPTEN_KEEPALIVE int rnr_camera_begin(int wide, int hd, int light) {
     int poses[4];
     for (int i = 0; i < 4; ++i)
         poses[i] = hd || wide ? rnr_render_pose(i) : -1;
+    unsigned planet = m->wram[0x299], world = 0;
+#ifdef RNR_LIBRARY
+    if ((rnr_recomp_settings(game) & 255) == RNR_SERIES_MODE) {
+        const RnrRound *round = rnr_series_race(rnr_series_round());
+        if (round && round->track == m->wram[0x13bf]) {
+            world = round->world;
+            planet = rnr_series_planet(world, planet);
+        }
+    }
+#endif
     rnr_views_prepare(m->wram, m->ppu.vram, m->ppu.cgram, poses, seats,
-                      wide, hd, light & 31, rnr_frame());
+                      wide, hd, light & 31, rnr_frame(), planet, world);
     return (int)seats;
 }
 EMSCRIPTEN_KEEPALIVE const RnrView *rnr_camera_draw(unsigned car) {

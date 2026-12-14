@@ -34,6 +34,9 @@ struct RockNRollRacingRecomp {
     uint64_t audio_frames_dropped;
     JSV10_2Stop stop;
     char last_error[512];
+#ifdef RNR_LIBRARY
+    uint8_t series_digest[32];
+#endif
 };
 
 static const uint8_t k_expected_sha256[32] = {
@@ -327,6 +330,9 @@ int rnr_recomp_create(RockNRollRacingRecomp **out_instance,
         return 0;
     }
     set_instance_error(instance, "");
+#ifdef RNR_LIBRARY
+    rnr_series_set(NULL, 0, NULL, NULL);
+#endif
     *out_instance = instance;
     return 1;
 }
@@ -352,6 +358,9 @@ int rnr_recomp_reset(RockNRollRacingRecomp *instance,
     js_v10_2_shutdown(&instance->machine);
     memset(&instance->machine, 0, sizeof(instance->machine));
     memset(instance->mods.pickup, 0, sizeof(instance->mods.pickup));
+#ifdef RNR_LIBRARY
+    instance->mods.series_round = instance->mods.series_busy = 0;
+#endif
     instance->audio_read_index = 0u;
     instance->audio_write_index = 0u;
     instance->audio_frames = 0u;
@@ -416,6 +425,36 @@ unsigned rnr_recomp_settings(const RockNRollRacingRecomp *instance) {
     unsigned speed = instance->mods.speed_percent;
     return (speed ? speed : 100u) << 8 | instance->mods.circuit;
 }
+
+#ifdef RNR_LIBRARY
+int rnr_recomp_series(RockNRollRacingRecomp *instance, const uint8_t *data, size_t size) {
+    if (!instance || !rnr_series_set(data, size, instance->rom, rnr_track_check_course)) return 0;
+    if (size) {
+        digest_bytes(data, size, instance->series_digest);
+    } else {
+        memset(instance->series_digest, 0, sizeof instance->series_digest);
+        if (instance->mods.circuit == RNR_SERIES_MODE) instance->mods.circuit = 0;
+    }
+    return 1;
+}
+
+int rnr_recomp_series_round(const RockNRollRacingRecomp *instance) {
+    if (!instance || instance->mods.circuit != RNR_SERIES_MODE) return -1;
+    return rnr_series_index(instance->mods.series_round);
+}
+
+int rnr_recomp_series_busy(const RockNRollRacingRecomp *instance) {
+    if (!instance) return 0;
+    const uint8_t *r = instance->machine.wram;
+    return instance->mods.series_busy || (r[0x328] == 1 && rnr_roster_career(r));
+}
+
+int rnr_recomp_series_restart(RockNRollRacingRecomp *instance) {
+    if (!instance || rnr_recomp_series_busy(instance)) return 0;
+    instance->mods.series_round = 0;
+    return 1;
+}
+#endif
 
 uint8_t *rnr_recomp_ram(RockNRollRacingRecomp *instance) {
     return instance ? instance->machine.wram : NULL;
@@ -632,9 +671,24 @@ static uint32_t state_check(const void *slot, size_t size) {
     return hash;
 }
 
-static const uint8_t *state_pack(const RockNRollRacingRecomp *instance) {
-    static const uint8_t stock[32] = {0};
-    return instance->mods.assets ? instance->mods.assets->digest : stock;
+static int state_pack(const RockNRollRacingRecomp *instance, unsigned circuit, uint8_t out[32]) {
+    if (instance->mods.assets) memcpy(out, instance->mods.assets->digest, 32);
+    else memset(out, 0, 32);
+#ifdef RNR_LIBRARY
+    /* Preserve the original slot size and digest for every older save.
+       Championship slots bind both immutable inputs, including no-pack games. */
+    if (circuit == RNR_SERIES_MODE) {
+        if (!rnr_series_race(0)) return 0;
+        SHA256_CTX hash;
+        sha256_init(&hash);
+        sha256_update(&hash, out, 32);
+        sha256_update(&hash, instance->series_digest, 32);
+        sha256_final(&hash, out);
+    }
+#else
+    (void)circuit;
+#endif
+    return 1;
 }
 
 int rnr_recomp_state_write(const RockNRollRacingRecomp *instance, void *data, size_t size) {
@@ -647,9 +701,13 @@ int rnr_recomp_state_write(const RockNRollRacingRecomp *instance, void *data, si
     memset(slot, 0, sizeof(*slot));
     slot->version = 1;
     slot->instructions = instance->instruction_count;
-    memcpy(slot->pack, state_pack(instance), sizeof(slot->pack));
+    if (!state_pack(instance, instance->mods.circuit, slot->pack)) return 0;
     slot->mods = instance->mods;
     slot->mods.assets = NULL;
+#ifdef RNR_LIBRARY
+    if (slot->mods.circuit != RNR_SERIES_MODE)
+        slot->mods.series_round = slot->mods.series_busy = 0;
+#endif
     prefix = (uint8_t *)data + sizeof(*slot);
     memcpy(prefix, machine, PPU_PIXELS);
     memset(prefix + offsetof(JSV10_2Machine, rom), 0, sizeof(instance->machine.rom));
@@ -668,12 +726,13 @@ int rnr_recomp_state_read(RockNRollRacingRecomp *instance, const void *data, siz
     const RnrRollback *slot = (const RnrRollback *)data;
     const uint8_t *prefix, *tail;
     RnrAssets *assets;
+    uint8_t pack[32];
     uint8_t *machine;
     uint64_t master;
     if (!instance || !data || ((uintptr_t)data & 7u) ||
         size != rnr_recomp_state_size() || slot->version != 1 || slot->mods.assets ||
         slot->mods.seats > 4 || slot->mods.menus.count > 4 || slot->mods.menus.turn > 3 ||
-        memcmp(slot->pack, state_pack(instance), sizeof(slot->pack)) ||
+        !state_pack(instance, slot->mods.circuit, pack) || memcmp(slot->pack, pack, sizeof pack) ||
         slot->check != state_check(data, size)) return 0;
     prefix = (const uint8_t *)data + sizeof(*slot);
     if (!valid_machine_prefix(prefix, &master) ||
@@ -974,6 +1033,9 @@ int rnr_recomp_snapshot_load(RockNRollRacingRecomp *instance,
     js_v10_2_apu_set_sink(audio_sink, instance);
     instance->instruction_count = header.instruction_count;
     memset(instance->mods.pickup, 0, sizeof(instance->mods.pickup));
+#ifdef RNR_LIBRARY
+    instance->mods.series_round = instance->mods.series_busy = 0;
+#endif
     instance->audio_read_index = 0u;
     instance->audio_write_index = 0u;
     instance->audio_frames = 0u;

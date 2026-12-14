@@ -273,18 +273,20 @@ export const graphicsBuild='5b9dc9e2b52483354df1d6b892cb595f842af32facc3d4d4c7e2
 export const libraryBuild='e4d5002f86f31cc016a85f9e86ccfa61e045c1dbc153f0f64e5514e5116603b7';
 export const mobileBuild='f53c2e5ab15fcf1f83b2cfce336c4b6c5fe1b03329470a96456ea02a89363c9f';
 export const contentBuild='a4726095e857e6911a171082f0c3816a61db604e056cf764fad58d504971777b';
+export const seriesBuild='8d2b6d6a21f9ae78396ae298f05e70bff7f9e72d9f95db038f6f13b2b60113e6';
 // Only the two original engines included the JS career in their hash.
 // The new timeline leaves the native session checksum unchanged.
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild];
 export function canResume(save,build){
   if(!save?.rules || typeof build!=='string' || !/^[a-f0-9]{64}$/.test(build))return false;
   if(save.build===originalBuild && save.rules.drivers)return false;
   // Newer releases can replay verified predecessors. Unknown builds
   // can only open saves of their own exact version.
   const source=releases.indexOf(save.build);
+  if(save.rules.series && source>=0 && source<releases.indexOf(seriesBuild))return false;
   return save.build===build || (source>=0 && releases.indexOf(build)>source);
 }
 

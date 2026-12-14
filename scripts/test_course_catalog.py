@@ -15,7 +15,8 @@ class CourseCatalogTest(unittest.TestCase):
     def test_reject_stock_ids_bad_arrays_and_unsafe_tokens(self):
         c = self.course
         for change in (
-            {'id': 36}, {'id': 256}, {'version': True}, {'laps': 3.0}, {'laps': 10},
+            {'id': 36}, {'id': 240}, {'id': 247}, {'id': 255}, {'id': 256},
+            {'version': True}, {'laps': 3.0}, {'laps': 10},
             {'name': "Jack's"}, {'name': 'x"};'}, {'route': [0]*15}, {'route': [0]*65},
             {'route': ['1']*16}, {'checkpoints': [64]*15}, {'checkpoints': [0]*16},
             {'hills': [dict(cell=3, heights=[0]*6)]},
@@ -33,8 +34,8 @@ class CourseCatalogTest(unittest.TestCase):
                 path.write_text(json.dumps(self.course), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'duplicate course ID 37'):
                 catalog.load_courses()
-            a.write_text(json.dumps(dict(self.course, id=255)), encoding='utf-8')
-            self.assertEqual([c['id'] for c in catalog.load_courses()], [37, 255])
+            a.write_text(json.dumps(dict(self.course, id=239)), encoding='utf-8')
+            self.assertEqual([c['id'] for c in catalog.load_courses()], [37, 239])
 
     def test_geometry_and_placement(self):
         c = self.course

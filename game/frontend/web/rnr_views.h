@@ -22,6 +22,7 @@ typedef struct {
 
 void rnr_views_reset(void);
 void rnr_views_prepare(const uint8_t *ram, const uint8_t *video, const uint16_t *colors,
-                       const int poses[4], int seats, int wide, int hd, int light, int frame);
+                       const int poses[4], int seats, int wide, int hd, int light, int frame,
+                       unsigned planet, unsigned world);
 const RnrView *rnr_view_draw(int car, int look, int max_hp, int pickup);
 #endif

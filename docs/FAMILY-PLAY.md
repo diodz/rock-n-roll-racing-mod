@@ -29,6 +29,10 @@ On a phone, rotate to landscape and tap **Fullscreen**. Touch controls overlay t
 
 ## Rules and careers
 
+To race a custom cup, open **Rules → Race → Track editor** on the creator’s device. Choose **Load cup → Frontier Cup · example** for a ready-made tour or **New cup** to draw the first track. Select **Save cup** to keep a separate editable copy, then **Use championship → Use these rules** before starting a new career. Each guest sees the schedule in the invitation. Everyone receives the same routes and settings, including custom drivers. A saved career keeps its original cup even if you later edit or delete the library copy.
+
+The laptop game and the family site have separate libraries. To move a cup between them, use **Export cup** in one editor, then **Import cup** and **Save cup** in the other. Guests joining your career through an invitation need no separate cup file. [Track editor and championship guide](COURSES.md#visual-track-editor)
+
 For the bonus track, choose **Rules → Race → Circuit → Switchback 37 → Use these rules** before starting a new career. Leave **Track laps** blank for three laps, or enter `37=1` for a quick one-lap race. The invitation shows the selected course. It repeats on each planet for this career. Choose **Original order** when starting a career with the regular schedule. Resuming a career restores its saved rules.
 
 Use **Rules** before starting, or choose **Family site address** in the gameplay editor and then **Play online**. The default destination is the local test. Enter only the root address of your own hosted site when using it. The editor sends the current valid draft through the browser URL fragment. The invitation includes validated rules, including any speed, circuit and lap changes. Each guest can review the summary and all 152 editor values before joining.

@@ -2,6 +2,7 @@
 // bounded extension with their own validation and native pack entry.
 import {validateDrivers,driverBytes} from '../characters.js';
 import {extraCourses} from '../course-catalog.js';
+import {SERIES,validateSeries,trackName,worlds} from '../track-data.js';
 export const original=()=>({v:1,speed:100,circuit:0,settings:null,laps:[]});
 export const fields=[];
 const add=(name,min,max,step=1)=>fields.push([name,min,max,step]);
@@ -28,9 +29,11 @@ const extraTracks=new Map(extraCourses.map(({id,name})=>[id,name]));
 export const circuits=new Map([[0,'Original order'],...[1,2,3,4].map(n=>[n,'Circuit '+n]),...extraTracks]);
 export const validTrack=id=>integer(id,1,36)||extraTracks.has(id);
 export function validateRules(r) {
-  if(!r || r.v!==1 || !circuits.has(r.circuit) || ![75,100,110].includes(r.speed) ||
-    !Array.isArray(r.laps) || r.laps.length>36+extraTracks.size || Object.keys(r).length!==5+Number(Object.hasOwn(r,'drivers')))
+  if(!r || r.v!==1 || (!circuits.has(r.circuit) && r.circuit!==SERIES) ||
+    Object.hasOwn(r,'series')!==(r.circuit===SERIES) || ![75,100,110].includes(r.speed) ||
+    !Array.isArray(r.laps) || r.laps.length>36+extraTracks.size || Object.keys(r).length!==5+Number(Object.hasOwn(r,'drivers'))+Number(r.circuit===SERIES))
     throw Error('Unsupported race settings.');
+  if(r.circuit===SERIES && r.laps.length)throw Error('Use the lap count for each round of the championship.');
   const s=r.settings;
   if(s!==null){
     if(!Array.isArray(s) || s.length!==fields.length || s[0]<Math.min(s[7],s[8],s[9]))
@@ -46,7 +49,12 @@ export function validateRules(r) {
     return [...row];
   });
   const drivers=Object.hasOwn(r,'drivers')?validateDrivers(r.drivers):[];
-  return {v:1,speed:r.speed,circuit:r.circuit,settings:s?.slice()??null,laps,...(drivers.length?{drivers}:{})};
+  const series=r.circuit===SERIES?validateSeries(r.series):null;
+  const result={v:1,speed:r.speed,circuit:r.circuit,settings:s?.slice()??null,laps,
+    ...(drivers.length?{drivers}:{}),...(series?{series}:{})};
+  if(series && JSON.stringify(result).length>(drivers.length?123400:15700))
+    throw Error('The invitation is too large. Remove unused tracks or shorten driver audio.');
+  return result;
 }
 export function fromPreset(preset){
   if(preset?.version!==1 || !preset.values || Object.keys(preset.values).length!==fields.length)
@@ -58,15 +66,17 @@ export function fromPreset(preset){
   })});
 }
 export function describe(rules,previewNames){
-  const {settings:s,circuit,speed,laps,drivers}=validateRules(rules);
+  const {settings:s,circuit,speed,laps,drivers,series}=validateRules(rules);
   const names=drivers?.map(d=>d.name)??previewNames;
   const edited=s || speed!==100 || circuit || laps.length || names?.length;
-  const lines=[edited?'Edited rules':'Original rules',speed+'% speed',circuits.get(circuit)];
+  const lines=[edited?'Edited rules':'Original rules',speed+'% speed',series?.name??circuits.get(circuit)];
+  series?.rounds.forEach(({track,laps,world},i)=>lines.push(
+    (i+1)+'. '+trackName(series,track)+' · '+worlds[world]+' · '+laps+(laps===1?' lap':' laps')));
   if(s) lines.push('$'+(s[0]*1000).toLocaleString('en-US')+' starting cash',
     'Prizes '+s.slice(1,5).map(n=>'$'+(n*1000).toLocaleString('en-US')).join(' / '),
     'Opponents · '+['Match game difficulty','Rookie','Veteran','Warrior'][s[127]]);
   if(names?.length)lines.push('Custom drivers · '+names.join(', '));
-  for(const [track,n] of laps) lines.push('Track '+track+' · '+n+(n===1?' lap':' laps'));
+  if(!series)for(const [track,n] of laps) lines.push('Track '+track+' · '+n+(n===1?' lap':' laps'));
   return lines;
 }
 export function details(rules) {

@@ -17,6 +17,7 @@ void rnr_raster_prepare(RnrRaster *r, const uint8_t *ram, const uint8_t *vram,
                         const uint16_t *colors) {
     r->ram = ram;
     r->vram = vram;
+    r->ground = r->palette;
     if (!r->spread[0][1]) {
         for (unsigned n = 0; n < 256; ++n) {
             for (unsigned i = 0; i < 8; ++i) {
@@ -49,6 +50,32 @@ void rnr_raster_prepare(RnrRaster *r, const uint8_t *ram, const uint8_t *vram,
     }
 }
 
+/* Four stops per world give the deepest shadows and brightest highlights
+   separate hues. Regrade 128 palette entries once per frame, before the
+   cameras split. Never write CGRAM or change sprite, decal or HUD colors. */
+void rnr_raster_world(RnrRaster *r, unsigned world) {
+    static const uint8_t ramps[3][4][3] = {
+        {{ 0, 6,19}, {  8,111,105}, { 57,205,153}, {223,255,213}}, /* Aurelia */
+        {{18, 2,21}, {151, 52, 43}, {253,136, 64}, {255,239,194}}, /* Helion */
+        {{ 5, 2,31}, { 73, 59,158}, {178,149,248}, {255,239,255}}, /* Vesper */
+    };
+    r->ground = r->palette;
+    if (world < 7 || world > 9) return;
+    const uint8_t (*ramp)[3] = ramps[world-7];
+    for (unsigned i = 0; i < 128; ++i) {
+        uint32_t c = r->palette[i], color = 0xff000000u;
+        unsigned luma = (3*(c & 255) + 5*((c >> 8) & 255) + ((c >> 16) & 255)) / 9;
+        unsigned stop = (3*luma) >> 8, t = (3*luma) & 255;
+        for (unsigned k = 0; k < 3; ++k) {
+            unsigned v = ((256-t)*ramp[stop][k] + t*ramp[stop+1][k]) >> 8;
+            unsigned original = (c >> (8*k)) & 255;
+            color |= ((v + original) / 2) << (8*k);
+        }
+        r->terrain[i] = color;
+    }
+    r->ground = r->terrain;
+}
+
 /* Both indirections in the course map are data-dependent. A missing byte
    contributes zero, including a partial word at the end of WRAM. */
 static unsigned word(const uint8_t *ram, unsigned addr) {
@@ -66,7 +93,8 @@ static const uint32_t *pattern(const RnrRaster *r, unsigned cell) {
 }
 
 static const uint32_t *colors_for(const RnrRaster *r, unsigned cell) {
-    return r->palette + ((cell >> 10) & 7) * 16;
+    const uint32_t *colors = (cell & 1023) >= 1014 ? r->palette : r->ground;
+    return colors + ((cell >> 10) & 7) * 16;
 }
 
 /* Most cells are a completely opaque floor with an empty upper layer.

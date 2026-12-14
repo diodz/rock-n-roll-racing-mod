@@ -114,19 +114,22 @@ export function parsePreset(text,baseRules=original()) {
     throw Error('Choose a preset exported by the gameplay editor.');
   const roster=Object.hasOwn(file,'drivers')?{drivers:file.drivers}:{};
   if (!Object.hasOwn(file,'race')) {
-    const {speed,circuit,laps}=baseRules;
-    return validateRules({v:1,settings,speed,circuit,laps,...roster});
+    const {speed,circuit,laps,series}=baseRules;
+    return validateRules({v:1,settings,speed,circuit,laps,...(series?{series}:{}),...roster});
   }
   const race = file.race;
-  if (!race || typeof race !== 'object' || Object.keys(race).length !== 3)
+  if (!race || typeof race !== 'object' || Object.keys(race).length !== 3+Number(Object.hasOwn(race,'series')))
     throw Error('Check the speed, circuit and track laps in this preset.');
-  return validateRules({v:1,settings,speed:race.speed,circuit:race.circuit,laps:race.laps,...roster});
+  return validateRules({v:1,settings,speed:race.speed,circuit:race.circuit,laps:race.laps,...(Object.hasOwn(race,'series')?{series:race.series}:{}),...roster});
 }
 
 export function serializePreset(model,rules) {
   // Use the same optional roster as the local editor. Always include race
   // defaults so an online import can explicitly clear old overrides.
-  const {speed,circuit,laps,drivers} = validateRules(rules);
+  const {speed,circuit,laps,drivers,series} = validateRules(rules);
   const preset = exportPreset(valuesFor(model,rules));
-  return JSON.stringify({...preset,race:{speed,circuit,laps},drivers},null,2);
+  // Dense cups can have hundreds of features. Keep the exported file
+  // within the same size budget as its importer.
+  const data={...preset,race:{speed,circuit,laps,...(series?{series}:{})},drivers};
+  return JSON.stringify(data,null,series?0:2);
 }

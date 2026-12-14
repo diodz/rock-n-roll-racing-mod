@@ -364,6 +364,17 @@ try {
   await setup(phone);
   await open(phone);
   await shot(phone,'phone-race');
+  await click(phone,'Track editor');
+  const editor=phone.getByRole('dialog',{name:'Track editor',exact:true});
+  await editor.getByLabel('Load cup').selectOption('sample');
+  await editor.getByRole('button',{name:'Reverse',exact:true}).tap();
+  await editor.getByLabel('Planet',{exact:true}).selectOption('9');
+  assert.equal(await editor.evaluate(d=>d.clientWidth===d.scrollWidth),true);
+  assert.equal(await editor.getByRole('gridcell').count(),64);
+  await editor.getByRole('button',{name:'Use championship',exact:true}).tap();
+  assert.equal(await input(phone,'Circuit').inputValue(),'255');
+  assert.ok(await input(phone,'Track laps').isHidden());
+  await click(phone,'Discard');
   await input(phone,'Circuit').selectOption('37');
   await shot(phone,'phone-switchback');
   assert.ok((await phone.locator('.course-preview svg').boundingBox()).width>=78);

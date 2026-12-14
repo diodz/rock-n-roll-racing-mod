@@ -8,6 +8,9 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./courses.css">
+  <link rel="stylesheet" href="./track-editor.css">
+  <link rel="stylesheet" href="./track-board.css">
+  <link rel="stylesheet" href="./world-fx.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body class="active">
@@ -91,9 +94,10 @@
 <dialog id="settings">
   <h2>Garage</h2>
   <section id="records" hidden aria-label="Extra driver careers"></section>
-  <p>Adjust the human drivers’ speed limit or pick a circuit. Circuits 1–4 follow the current planet. Switchback 37 is an extra track. Your choice repeats until you select Original order.</p>
+  <p>Circuits 1–4 follow your planet. Select a single track to repeat it, or build a championship in the track editor.</p>
   <label>Speed limit <select id="speed"><option value="75">75%</option><option value="100" selected>Original</option><option value="110">110%</option></select></label>
   <label>Circuit <select id="track"><option value="0">Original order</option><option value="1">Circuit 1</option><option value="2">Circuit 2</option><option value="3">Circuit 3</option><option value="4">Circuit 4</option></select></label>
+  <div class="te-launch"><button type="button" id="editTracks">Track editor</button><span id="cupInfo"></span></div>
   <details id="visuals"><summary>Graphics</summary>
     <div id="displaySettings"></div>
   </details>

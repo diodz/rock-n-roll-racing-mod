@@ -7,6 +7,7 @@
 #include "rnr_voice.h"
 #ifdef RNR_LIBRARY
 #include "rnr_track.h"
+#include "rnr_series.h"
 #endif
 
 typedef struct RnrDriverProfile {
@@ -34,6 +35,10 @@ typedef struct RnrMods {
     uint16_t pressed[2];
     RnrDriverProfile profile[2];
     RnrMenus menus;
+#ifdef RNR_LIBRARY
+    /* Two previously unused alignment bytes in browser rollback slots. */
+    uint8_t series_round, series_busy;
+#endif
     /* Monotonic events for two-player career setup, grid entry and review. */
     uint32_t career_requests;
     uint32_t race_requests;
@@ -64,6 +69,9 @@ int rnr_mods_set_points(RnrMods *mods, int p3, int p4);
 void rnr_mods_release_drivers(RnrMods *mods);
 int rnr_mods_race_active(const RnrMods *mods, const JSV10_2Machine *machine);
 void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *machine);
+#ifdef RNR_LIBRARY
+void rnr_series_step(RnrMods *mods, JSV10_2Machine *m);
+#endif
 
 /* Keep the default path free of function calls per instruction. */
 static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
@@ -74,6 +82,10 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
     if (m->cpu.pbr != 0x80u) {
         if (m->cpu.pbr == 0x92u) {
             rnr_course_before_step(m);
+#ifdef RNR_LIBRARY
+            if (mods->circuit == RNR_SERIES_MODE &&
+                (m->cpu.pc == 0xe5f5u || m->cpu.pc == 0xf4e9u)) rnr_series_step(mods, m);
+#endif
             if (m->cpu.pc == 0xe61fu && mods->assets) rnr_mods_apply(mods, m);
             return;
         }
@@ -126,6 +138,18 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
     if (m->cpu.pc == 0xc258u || m->cpu.pc == 0xdcbfu ||
         m->cpu.pc == 0xdce5u || m->cpu.pc == 0xb99cu)
         rnr_track_before_step(m);
+    if (m->cpu.pc == 0x80c4u && mods->series_busy) {
+        rnr_mods_apply(mods, m);
+        return;
+    }
+    if (mods->circuit == RNR_SERIES_MODE && mods->series_busy) {
+        switch (m->cpu.pc) {
+        case 0x80b3: case 0x80b7: case 0xc1fb: case 0xc204: case 0xc25b:
+        case 0x8923: case 0x8cb9:
+            rnr_series_step(mods, m);
+            return;
+        }
+    }
 #endif
     if (mods->assets && (m->cpu.pc == 0xfbceu || m->cpu.pc == 0xfc5bu)) {
         rnr_custom_voice(mods->assets, m);

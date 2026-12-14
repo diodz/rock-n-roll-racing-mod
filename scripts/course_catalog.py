@@ -33,7 +33,8 @@ def array(values, low, high):
 def validate(c):
     fields(c, 'version', 'id', 'name', 'laps', 'route', 'checkpoints', 'hills', 'hazards', 'pickups')
     number(c['version'], 1, 1)
-    number(c['id'], 37, 255)
+    # IDs 240..247 belong to user tracks and 255 selects the championship.
+    number(c['id'], 37, 239)
     number(c['laps'], 1, 9)
     name = c['name']
     if type(name) is not str or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 -]{0,30}', name):

@@ -1,3 +1,4 @@
+import {worldEffects} from '../world-fx.js';
 import {FamilyNet} from './net.js';
 import {Session,manifest,verify} from './session.js';
 import {Diagnostics} from './diagnostics.js';
@@ -114,7 +115,11 @@ function audioFrame(d){
   if(net.room)audio.port.postMessage({audio:d.audio,tick:d.tick,replace:d.type==='replace'},[d.audio]);
   else audio.port.postMessage(d.audio,[d.audio]);
 }
+const venueEffects=worldEffects(stage);
 function paint(d){
+  const quality=limited>=2?{...prefs,mode:'original'}:
+    limited?{...prefs,performance:'speed',effects:'off',reducedMotion:true}:prefs;
+  venueEffects(d,quality);
   const count=d.cameras?.length||1,w=d.wide?342:256;
   const grid=$('screens');
   const changed=grid.dataset.count!==String(count)||grid.classList.contains('wide')!==!!d.wide;
@@ -134,8 +139,6 @@ function paint(d){
       s.setAttribute('aria-label',d.cameras?'Player '+((order[i]??i)+1):'Game');
       filters[i].position();
     }
-    const quality=limited>=2?{...prefs,mode:'original'}:
-      limited?{...prefs,performance:'speed',effects:'off',reducedMotion:true}:prefs;
     filters[i].paint(quality,
       {view:d.views?.[i],pixels:d.cameras?.[i],scene:d.scene,frame:d.frame});
   });
@@ -329,7 +332,7 @@ function launch(){
   const bytes=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
   plugin.setPortraits((rules.drivers||[]).map(d=>d.hd?
     {hd:bytes(d.hd),colors:palette(bytes(d.portrait).subarray(2048))}:{}));
-  worker?.terminate();pending=null;session.loaded=null;loading=true;local=loaded=false;
+  venueEffects(null);worker?.terminate();pending=null;session.loaded=null;loading=true;local=loaded=false;
   welcome('Preparing the game','Checking this browser and game version…','progress');
   $('progress').value=0;
   const w=worker=new Worker('/family/worker.js',{type:'module'});
@@ -487,7 +490,7 @@ async function onEvent(e){
     if(activeRoom){
       if(session.phase==='playing')post('hold');
       if(creator)localStorage.removeItem('family-owner');
-      activeRoom=null;session.reset();creator=null;local=false;
+      venueEffects(null);activeRoom=null;session.reset();creator=null;local=false;
       diagnostics.reset();
       if(!net.device.approved){worker?.terminate();worker=null;loaded=loading=false;}
       if(!leaving && !net.device.approved){welcome('Session ended','Ask the creator for another invitation.');return;}
@@ -594,7 +597,7 @@ $('exit').onclick=safe(async()=>{
   try{
     await saveQueue;
     if(saveError&&!confirm('The latest save failed. End this session and keep the previous save?'))return;
-    await net.leave();panel.close();
+    await net.leave();venueEffects(null);panel.close();
     if(!net.device.approved)welcome('Session ended','You can join again with a new invitation.');
     else if(!loaded)await enter();
   }finally{leaving=false;$('exit').disabled=!!session.pendingSave;}

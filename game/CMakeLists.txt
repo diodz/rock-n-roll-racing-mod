@@ -84,6 +84,16 @@ add_executable(test_rnr_content tests/native/test_rnr_content.c runtime/rnr_cont
 target_include_directories(test_rnr_content PRIVATE runtime)
 add_test(NAME rnr_content COMMAND test_rnr_content)
 
+# Compile the same series hooks as the browser against the native CPU.
+# A private .rnrlib and RNS1 file are optional arguments for manual checks.
+add_executable(test_rnr_series tests/native/test_rnr_series.c
+    runtime/rnr_series.c runtime/rnr_content.c runtime/rnr_mods.c runtime/rnr_library.c
+    runtime/rnr_track.c runtime/rnr_track_pickups.c runtime/rnr_track_roads.c
+    runtime/rnr_track_scenery.c)
+target_compile_definitions(test_rnr_series PRIVATE RNR_LIBRARY=1)
+target_link_libraries(test_rnr_series PRIVATE rnr_v10_2_scpu)
+add_test(NAME rnr_series COMMAND test_rnr_series)
+
 add_executable(test_rnr_track_pickups tests/native/test_rnr_track_pickups.c
     runtime/rnr_track_pickups.c runtime/rnr_track_roads.c runtime/rnr_track_scenery.c)
 target_include_directories(test_rnr_track_pickups PRIVATE runtime)
