@@ -29,6 +29,8 @@ On a phone, rotate to landscape and tap **Fullscreen**. Touch controls overlay t
 
 ## Rules and careers
 
+For the bonus track, choose **Rules → Race → Circuit → Switchback 37 → Use these rules** before starting a new career. Leave **Track laps** blank for three laps, or enter `37=1` for a quick one-lap race. The invitation shows the selected course. It repeats on each planet for this career. Choose **Original order** when starting a career with the regular schedule. Resuming a career restores its saved rules.
+
 Use **Rules** before starting, or choose **Family site address** in the gameplay editor and then **Play online**. The default destination is the local test. Enter only the root address of your own hosted site when using it. The editor sends the current valid draft through the browser URL fragment. The invitation includes validated rules, including any speed, circuit and lap changes. Each guest can review the summary and all 152 editor values before joining.
 
 If a shared team is available, open the normal family address on an approved device. The drivers appear beside **Choose New Game**. Starting a new game keeps your tuning and adds the family drivers unless you already use another roster or opted out. **Rules → Presets → Family Team → Use these rules** selects the full family preset. **Original** removes the extra drivers for future games on that browser. Existing careers keep their own roster.

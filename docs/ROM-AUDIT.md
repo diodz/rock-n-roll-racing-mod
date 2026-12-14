@@ -104,4 +104,6 @@ The decoder reads 17,016 distinct bank 92 template and dispatch bytes, including
 
 The core owns a mutable copy of the verified data. Packs can change frame payloads, voices, prices and gameplay tables. The gameplay editor reads the stock defaults separately. The full save identity still includes the original revision and pack digest. Rollback restores the live store pointer and retains the original logical bus size for compatibility. The library and decoder scratch data stay outside the save and rollback formats.
 
-To check migration, run `node --test scripts/rollback-checkpoint.test.mjs` in the browser test environment. The test checks six historical engine releases, a custom roster, backup and restore, and hash rejection. The browser worker accepts only the new library on the production path. The local launcher test blocks both cartridge and library file access after the build.
+To check migration, run `node --test scripts/rollback-checkpoint.test.mjs` in the browser test environment. The test checks eight historical engine releases, a custom roster, backup and restore, and hash rejection. The browser worker accepts only the new library on the production path. The local launcher test blocks both cartridge and library file access after the build.
+
+The reference audit covers the original 36 courses. Run the [bonus course checks](COURSES.md#verification) separately for authored tracks.

@@ -80,6 +80,15 @@ if(EMSCRIPTEN)
 endif()
 
 enable_testing()
+add_executable(test_rnr_content tests/native/test_rnr_content.c runtime/rnr_content.c)
+target_include_directories(test_rnr_content PRIVATE runtime)
+add_test(NAME rnr_content COMMAND test_rnr_content)
+
+add_executable(test_rnr_track_pickups tests/native/test_rnr_track_pickups.c
+    runtime/rnr_track_pickups.c runtime/rnr_track_roads.c runtime/rnr_track_scenery.c)
+target_include_directories(test_rnr_track_pickups PRIVATE runtime)
+add_test(NAME rnr_track_pickups COMMAND test_rnr_track_pickups)
+
 add_executable(test_rnr_dispatch tests/native/test_rnr_dispatch.c runtime/rnr_dispatch.c)
 target_compile_definitions(test_rnr_dispatch PRIVATE RNR_LIBRARY=1)
 target_link_libraries(test_rnr_dispatch PRIVATE rnr_v10_2_scpu)

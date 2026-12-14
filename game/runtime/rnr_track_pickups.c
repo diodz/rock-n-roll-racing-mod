@@ -105,3 +105,53 @@ int rnr_track_pickups(RnrTrack *map, const uint8_t *tables, const uint8_t *ram,
     }
     return (int)used;
 }
+
+static void store_word(uint8_t *p, unsigned value) {
+    p[0] = (uint8_t)value;
+    p[1] = (uint8_t)(value >> 8);
+}
+
+int rnr_track_place_pickups(uint8_t *ram, const uint8_t *tables,
+                            const RnrTrackPickup *items, unsigned count) {
+    if (!ram || !tables || (!items && count) || count > RNR_TRACK_MAX_PICKUPS ||
+        read_word(ram + 0x1264) != FIRST_COPY || read_word(ram + 0x1266) != FIRST_COPY)
+        return -1;
+
+    /* Work on both layers privately. An invalid final object must not leave
+       an earlier half-pair on the road or advance either strip cursor. */
+    RnrTrack map;
+    uint8_t clones[COPY_COUNT * STRIP_BYTES];
+    memcpy(map.back, ram + 0x10000, sizeof map.back);
+    memcpy(map.front, ram + 0x3500, sizeof map.front);
+    /* A stale reference could alias a newly allocated strip, causing a
+       second decal to appear somewhere outside the authored positions. */
+    for (unsigned i = 0; i < 114*96; ++i)
+        if (map.back[i] >= FIRST_COPY || map.front[i] >= FIRST_COPY) return -1;
+    unsigned used = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned x = items[i].x, y = items[i].y, kind = items[i].kind;
+        if (x >= 383 || y >= 114 || kind > RNR_TRACK_REPAIR) return -1;
+        if (available(&map, ram, clones, used, x, y) != 1 ||
+            available(&map, ram, clones, used, x+1, y) != 1) return -1;
+
+        /* The collision routine uses both the decal's priority bit and its
+           tile number. Only an intact two-tile pair of this kind is valid. */
+        unsigned pair = tables[0x5d16 + kind];
+        if (pair != kind*4) return -1;
+        const uint8_t *tiles = tables + 0x638f + pair;
+        unsigned tile = 0x23f6 + kind*2;
+        if (read_word(tiles) != tile || read_word(tiles+2) != tile+1) return -1;
+        if (!put_tile(&map, ram, clones, &used, x+1, y, tiles+2) ||
+            !put_tile(&map, ram, clones, &used, x, y, tiles)) return -1;
+    }
+
+    /* $80:894D initializes this index once. The native collection routine
+       needs those exact pointers to find the pair and erase both tiles. */
+    for (unsigned i = 0; i < used; ++i)
+        if (read_word(ram + 0x185c0 + 2*i) != FIRST_COPY + STRIP_BYTES*i) return -1;
+    memcpy(ram + 0x10000, map.back, sizeof map.back);
+    memcpy(ram + 0x1b1c0, clones, used * STRIP_BYTES);
+    store_word(ram + 0x1264, FIRST_COPY + 2*used);
+    store_word(ram + 0x1266, FIRST_COPY + STRIP_BYTES*used);
+    return (int)used;
+}

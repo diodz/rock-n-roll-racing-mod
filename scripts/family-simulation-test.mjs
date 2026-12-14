@@ -66,6 +66,11 @@ async function device({id,mask,seats,rules,measure}) {
     if(driving) {
       if(raceTick===undefined) {
         raceTick=tl.tick;
+        if(rules.circuit===37) {
+          assert.equal(ram[0x13bf],37);
+          assert.equal(ram[0x1f40],2);
+          assert.ok(m._rnr_track_stats(10)>0,'Missing authored pickups');
+        }
         assert.deepEqual(turns,[24,6,10].flatMap(scene=>
           Array.from({length:seats},(_,car)=>[scene,car])));
         assert.deepEqual([...ram.slice(0x29c,0x29c+seats)],[0,1,3,2].slice(0,seats));
@@ -133,7 +138,8 @@ async function device({id,mask,seats,rules,measure}) {
 async function main() {
   const seats=process.argv.includes('--two')?2:process.argv.includes('--three')?3:4;
   const masks=singleView?[1,(1<<seats)-2]:seats===2?[2,1]:seats===3?[1,6]:[5,10];
-  const rules={...original(),laps:[[1,2]]};
+  const rules=process.argv.includes('--switchback') ?
+    {...original(),circuit:37,laps:[[37,2]]} : {...original(),laps:[[1,2]]};
   const workers=masks.map((mask,id)=>new Worker(new URL(import.meta.url),{
     workerData:{id,mask,seats,rules,measure:singleView && !id}
   }));

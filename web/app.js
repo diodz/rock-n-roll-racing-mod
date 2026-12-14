@@ -3,6 +3,8 @@ import {createPlayers} from './players.js';
 import {createShowroom} from './showroom.js';
 import {drawPit} from './pit.js';
 import {heroes,models,money,setCharacters} from './career.js';
+import {extraCourses} from './course-catalog.js';
+import {coursePreview} from './courses.js';
 import {displaySettings,presenter,pipeline} from './display.js';
 import {createGraphicsPack} from './graphics-pack.js';
 import {remaster} from './remaster.js';
@@ -278,6 +280,12 @@ function dispatch({data:d}) {
       saveKey=d.packId?'v1:'+d.packId:'v1';
       loaded=true;fatal=false;canvas.hidden=false;
       graphicsKey=undefined;graphics.update();
+      // A local test link selects only a registered bonus circuit. Loading
+      // a save afterwards still restores that save's own settings.
+      if(linkedCourse) {
+        el('track').value=String(linkedCourse.id);
+        applyRaceOptions();
+      }
       if(el('help').open) continueAfterDialog=true;
       setPause(document.hidden || el('help').open);
       break;
@@ -305,6 +313,7 @@ function dispatch({data:d}) {
       multiplayer=d.multiplayer;
       if(!multiplayer && players.open) players.leave();
       el('speed').value=d.speed;el('track').value=d.circuit;
+      route.update(d.circuit);
       el('saveInfo').textContent='Save loaded.';
       fatal=false;
       if(career.champion===undefined && !career.menus) tell();
@@ -312,6 +321,7 @@ function dispatch({data:d}) {
       showRecords();
       break;
     case 'reset':
+      applyRaceOptions();
       fatal=false;tell();setPause(false);break;
   }
 }
@@ -405,7 +415,17 @@ el('garage').onclick=()=>{
   el('restore').disabled=true;
   slot().then(v=>{el('restore').disabled=!v;}).catch(()=>{el('saveInfo').textContent='Browser storage is disabled.';});
 };
-el('track').onchange=el('speed').onchange=()=>send('mods',{speed:+el('speed').value,circuit:+el('track').value});
+const route=coursePreview();
+const requestedTrack=new URLSearchParams(location.search).get('track');
+const linkedCourse=extraCourses.find(c=>String(c.id)===requestedTrack);
+for(const {id,name} of extraCourses)el('track').add(new Option(name,id));
+el('track').closest('label').after(route.element);
+function applyRaceOptions(){
+  const circuit=+el('track').value;
+  route.update(circuit);
+  send('mods',{speed:+el('speed').value,circuit});
+}
+el('track').onchange=el('speed').onchange=applyRaceOptions;
 el('save').onclick=()=>send('save');
 el('restore').onclick=async()=>{
   try {

@@ -4,7 +4,8 @@ import {models,heroes,money} from '../career.js';
 import {libraryView} from '../library.js';
 import {createCreator,bonusHint} from '../creator.js';
 import {fieldUnit} from '../characters.js';
-import {original,validateRules} from './rules.js';
+import {coursePreview} from '../courses.js';
+import {circuits,original,validTrack,validateRules} from './rules.js';
 import {createEditorModel,presetRules,toRules,valuesFor} from './editor-model.js';
 import {listPresets,savePreset,deletePreset,parsePreset,serializePreset,maxPresetBytes,withFamilyDrivers} from './editor-presets.js';
 import {editorArt} from './editor-art.js';
@@ -59,8 +60,8 @@ function labeled(text,control){
 function readLaps(text){
   if(!text.trim())return [];
   const rows=text.split(',').map(s=>{
-    const pair=/^\s*(\d{1,2})\s*=\s*([1-9])\s*$/.exec(s);
-    if(!pair || +pair[1]<1 || +pair[1]>36)throw Error('Use tracks 1–36 and 1–9 laps. For example, 1=3, 8=4.');
+    const pair=/^\s*(\d{1,3})\s*=\s*([1-9])\s*$/.exec(s);
+    if(!pair || !validTrack(+pair[1]))throw Error('Choose an available track and 1–9 laps. For example, 1=3, 37=4.');
     return [+pair[1],+pair[2]];
   }).sort((a,b)=>a[0]-b[0]);
   if(rows.some(([id],i)=>id===rows[i-1]?.[0]))throw Error('Enter each track only once in Race.');
@@ -204,16 +205,24 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     return block('ed-row',title(text),reset);
   }
   function race(){
-    const laps=el('input');laps.value=lapText;laps.placeholder='1=3, 8=4';laps.maxLength=260;
+    const route=coursePreview();
+    const laps=el('input');laps.value=lapText;laps.placeholder='1=3, 37=4';laps.maxLength=7*255;
     laps.oninput=()=>{lapText=laps.value;notice.textContent='';refresh();};
     const reset=button('Reset',()=>{speed=100;circuit=0;lapText='';render();},'ed-reset');
     reset.setAttribute('aria-label','Reset race options');
     const options=block('ed-stack',block('ed-row',title('Race options'),reset),
       labeled('Speed',choices('Speed',[75,100,110].map(n=>[n,n+'%']),speed,n=>{speed=n;refresh();})),
-      labeled('Circuit',choices('Circuit',[0,1,2,3,4].map(n=>[n,n?'Circuit '+n:'Original order']),circuit,n=>{circuit=n;refresh();})),
+      labeled('Circuit',choices('Circuit',[...circuits],circuit,n=>{circuit=n;refresh();})),
+      route.element,
+      hint('A selected circuit repeats each race. Choose Original order for the usual 36 tracks.'),
       labeled('Track laps',laps),
-      hint('Enter track number = laps. For example, 1=3, 8=4. Leave blank for original laps.'));
-    updates.push(()=>{try{readLaps(lapText);laps.setAttribute('aria-invalid','false');}catch{laps.setAttribute('aria-invalid','true');}});
+      hint('Use 37=4 for four laps on Switchback 37. Separate tracks with commas. Leave blank for default laps.'));
+    updates.push(()=>{
+      let rows;
+      try{rows=readLaps(lapText);}catch{/* The status line explains invalid lap counts. */}
+      laps.setAttribute('aria-invalid',String(!rows));
+      route.update(circuit,rows);
+    });
     const starters=block('ed-starters',...[2,3,4].map(i=>art.car(i)));
     const preview=block('ed-stack',title('New career'),starters,
       block('ed-line',el('span','','Starting cash'),el('strong','',cash(values.startingCash))),

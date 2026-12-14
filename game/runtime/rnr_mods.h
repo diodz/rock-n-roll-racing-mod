@@ -123,7 +123,8 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
         return;
     }
 #ifdef RNR_LIBRARY
-    if (m->cpu.pc == 0xc258u || m->cpu.pc == 0xdcbfu || m->cpu.pc == 0xb99cu)
+    if (m->cpu.pc == 0xc258u || m->cpu.pc == 0xdcbfu ||
+        m->cpu.pc == 0xdce5u || m->cpu.pc == 0xb99cu)
         rnr_track_before_step(m);
 #endif
     if (mods->assets && (m->cpu.pc == 0xfbceu || m->cpu.pc == 0xfc5bu)) {
@@ -131,8 +132,9 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
     } else if (mods->assets && (m->cpu.pc == 0x85b5u || m->cpu.pc == 0x8458u)) {
         rnr_assets_after_decode(mods->assets, m);
     } else if (m->cpu.pc == 0x80a2u || m->cpu.pc == 0x8a51u || m->cpu.pc == 0xe285u ||
-        (mods->circuit && m->cpu.pc == 0x80b3u) ||
-        (mods->assets && (m->cpu.pc == 0x80b7u || m->cpu.pc == 0xe086u)) ||
+        (mods->circuit && mods->circuit <= 4 && m->cpu.pc == 0x80b3u) ||
+        ((mods->assets || mods->circuit > RNR_STOCK_LAST) && m->cpu.pc == 0x80b7u) ||
+        (mods->assets && m->cpu.pc == 0xe086u) ||
         (mods->speed_percent && m->cpu.pc == 0xa01du)) {
         rnr_mods_apply(mods, m);
     } else if (mods->seats || mods->driving) {

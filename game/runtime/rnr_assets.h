@@ -2,6 +2,7 @@
 #define RNR_ASSETS_H
 
 #include "v10_2_machine.h"
+#include "rnr_content.h"
 
 #define RNR_PACK_LIMIT (2u * 1024u * 1024u)
 #define RNR_PORTRAIT_FIRST 0x3fu
@@ -13,7 +14,12 @@
 typedef struct RnrAssets {
     uint8_t digest[32];
     char id[65];
-    uint8_t laps[37]; /* Course IDs are one-based. Zero retains the original laps. */
+    /* Keep the original native ABI. Extra circuits live in the browser. */
+#ifdef RNR_LIBRARY
+    uint8_t laps[RNR_COURSE_SLOTS];
+#else
+    uint8_t laps[RNR_STOCK_LAST+1];
+#endif
     const uint8_t *gameplay; /* Optional validated settings in the owned pack. */
     /* Kind 6. Name[15], home[10], role, four bonuses, 2 KiB tiles,
        32 palette bytes and an optional mono BRR name call. */

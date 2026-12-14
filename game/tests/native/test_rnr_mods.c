@@ -925,6 +925,7 @@ int main(void) {
     CHECK(ram[0x13bf] == 7);
     CHECK(rnr_mods_set(&mods, 2, 75));
     CHECK(!rnr_mods_set(&mods, 5, 110));
+    CHECK(!rnr_mods_set(&mods, 37, 100)); /* Extra courses require the browser library. */
     CHECK(!rnr_mods_set(&mods, -1, 100));
     CHECK(!rnr_mods_set(&mods, 1, 120));
     CHECK(mods.circuit == 2 && mods.speed_percent == 75);

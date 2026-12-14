@@ -223,6 +223,20 @@ test('preset cap, storage errors and corrupt libraries do not silently discard e
   assert.throws(()=>listPresets(),/storage/);
 });
 
+test('Switchback 37 survives applied settings, named presets, file export and import',synthetic,t=>{
+  storage(t);
+  const model=createEditorModel(fixture.bytes);
+  const options={...original(),circuit:37,laps:[[36,3],[37,4]]};
+  const edited=toRules(model,model.presets['Family night'],options);
+  setApplied(edited);
+  assert.deepEqual(readApplied(fixture.bytes),edited);
+  savePreset('Extra race',edited);
+  assert.deepEqual(listPresets(),[{name:'Extra race',rules:edited}]);
+  const text=serializePreset(model,edited);
+  assert.deepEqual(parsePreset(text),edited);
+  assert.deepEqual(parsePreset(JSON.stringify(exportPreset(model.original)),edited).laps,options.laps);
+});
+
 test('desktop imports preserve race options, online exports restore them and exclude unrelated data',synthetic,()=>{
   const model = createEditorModel(fixture.bytes);
   const options = {...original(),speed:75,circuit:4,laps:[[2,6],[34,3]]};

@@ -73,7 +73,8 @@ int rnr_assets_load(RnrAssets **out, uint8_t *image, const uint8_t *pack,
         memcmp(pack, "RNRPACK1", 8u)) return 0;
     count = dword(pack + 8);
     if (!count) return size == pos;
-    if (count > FRAME_COUNT + VOICE_COUNT + RNR_PORTRAIT_LAST - RNR_PORTRAIT_FIRST + 1u + 36u + 1u + RNR_CUSTOM_LIMIT) return 0;
+    if (count > FRAME_COUNT + VOICE_COUNT + RNR_PORTRAIT_LAST - RNR_PORTRAIT_FIRST + 1u +
+                sizeof assets->laps + RNR_CUSTOM_LIMIT) return 0;
     assets = (RnrAssets *)calloc(1, sizeof(*assets) + size);
     if (!assets) return 0;
     storage = (uint8_t *)(assets + 1);
@@ -120,7 +121,7 @@ int rnr_assets_load(RnrAssets **out, uint8_t *image, const uint8_t *pack,
                 if ((data[j] & 3u) != (unsigned)(j + 9u == n)) goto invalid;
             voices[id] = data;
         } else if (kind == 4u) {
-            if (id < 1u || id > 36u || assets->laps[id] || n != 1u ||
+            if (!rnr_known_course(id) || assets->laps[id] || n != 1u ||
                 data[0] < 1u || data[0] > 9u) goto invalid;
             assets->laps[id] = data[0];
         } else if (kind == 5u) {

@@ -26,6 +26,8 @@ The native C/C++ core, launcher, source generators, research notes, and tests ar
 
 In Chrome, press **Esc** to pause. Open **Garage** to save or load one slot in this browser, choose a circuit on your current planet, or adjust human drivers' speed limits. Select **Original** and **Original order** for the standard speeds and schedule. Keep the same browser profile and address to access your save. Press a button on each standard gamepad to enable it.
 
+**Bonus circuit** · [Play Switchback 37 locally](http://127.0.0.1:8080/?track=37) with the server running, or select **Garage → Circuit → Switchback 37** before the next race. The preview shows the start, direction and lap count. This three-lap circuit takes on the current planet's terrain. It repeats until you choose **Original order**, which resumes the regular 36-track schedule. [Course format and tests](docs/COURSES.md)
+
 ## Try the new browser graphics
 
 With the local server running, [try Remastered with widescreen racing](http://127.0.0.1:8080/?graphics=remastered&wide=1). In any game open **Garage → Graphics** to choose Original, Enhanced or Remastered. Turn on **Widescreen racing** to show more track on both sides for everyone. Hold **Left Shift** during play to compare the unfiltered view on your own screen.

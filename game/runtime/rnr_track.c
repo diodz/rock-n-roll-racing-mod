@@ -3,6 +3,7 @@
    before the game converts the original course records to driving cells. */
 #ifdef RNR_LIBRARY
 #include "rnr_track.h"
+#include "rnr_content.h"
 #include "rnr_library.h"
 #include "v10_2_machine.h"
 #include <string.h>
@@ -74,6 +75,23 @@ static void build_planes(JSV10_2Machine *m) {
     ++counters[RNR_MAP_MATCH];
 }
 
+static void pickup_tables(const JSV10_2Machine *m, uint8_t *tables) {
+    rnr_library_copy(m->rom, 0x5cfe, tables + 0x5cfe, 0x35);
+    rnr_library_copy(m->rom, 0x638f, tables + 0x638f, 0x14);
+}
+
+static void place_pickups(JSV10_2Machine *m, const RnrCourse *course) {
+    uint8_t tables[0x63a3] = {0};
+    pickup_tables(m, tables);
+    int used = rnr_track_place_pickups(m->wram, tables, course->pickups, course->pickup_count);
+    if (used < 0) {
+        ++counters[RNR_PICKUP_FAILURE];
+        return;
+    }
+    ++counters[RNR_CUSTOM_PLACEMENTS];
+    counters[RNR_CLONED_STRIPS] += (unsigned)used;
+}
+
 static void predict_pickups(const JSV10_2Machine *m) {
     const uint8_t *ram = m->wram;
     uint8_t tables[0x63a3] = {0};
@@ -81,8 +99,7 @@ static void predict_pickups(const JSV10_2Machine *m) {
     prediction.track = 0;
     /* Only the count, type and paired decal tables are needed. Use the
        exact live state at $80:DCBF, including the arbitrary ten-byte seed. */
-    rnr_library_copy(m->rom, 0x5cfe, tables + 0x5cfe, 0x35);
-    rnr_library_copy(m->rom, 0x638f, tables + 0x638f, 0x14);
+    pickup_tables(m, tables);
     memcpy(map->back, ram + BACKGROUND, sizeof map->back);
     memcpy(map->front, ram + FOREGROUND, sizeof map->front);
     map->failed = 0;
@@ -125,10 +142,21 @@ void rnr_track_before_step(JSV10_2Machine *m) {
         m->scheduler.cpu_stop != JSV10_2_CPU_RUNNING || m->pending_bus_stop ||
         m->scheduler.nmi_pending || m->scheduler.nmi_signal ||
         (m->scheduler.irq_source && !(m->cpu.p & JS_P_I))) return;
+    /* Read the resolved course from snapshot memory even if the player
+       changed their selection for the next race or restored mid-load. */
+    const RnrCourse *course = rnr_extra_course(m->wram[0x13bf]);
     switch (m->cpu.pc) {
     case 0xc258: build_planes(m); break;
-    case 0xdcbf: predict_pickups(m); break;
-    case 0xb99c: check_pickups(m->wram); break;
+    case 0xdcbf: if (!course) predict_pickups(m); break;
+    case 0xdce5:
+        /* STA $13AF stores the random count for each item type. A zero
+           count leaves the strip pool clean for authored placements. */
+        if (course) m->cpu.a = 0;
+        break;
+    case 0xb99c:
+        if (course) place_pickups(m, course);
+        else check_pickups(m->wram);
+        break;
     }
 }
 #endif

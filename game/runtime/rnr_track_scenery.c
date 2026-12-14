@@ -229,7 +229,8 @@ static int patterns(RnrTrack *m, uint8_t *seed, unsigned *last) {
 
 unsigned rnr_track_decorate(RnrTrack *m, unsigned track, unsigned terrain) {
     uint8_t seed[10];
-    if (!m || !m->bank || m->failed || !track || track > 36 || !terrain || terrain > 6) return 0;
+    /* The track number is a scenery seed byte, never a table index. */
+    if (!m || !m->bank || m->failed || !track || track > UINT8_MAX || !terrain || terrain > 6) return 0;
     memset(seed, (int)track, sizeof(seed));
     /* The last pattern handler shares two bytes with the later pickup seed. */
     unsigned handler = rnr_track_word(m, 0xa22e + 2 * terrain);

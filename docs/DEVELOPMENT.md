@@ -28,6 +28,7 @@
 | `game/runtime/rnr_mods.c` | Career circuit, speed, extra drivers and race completion |
 | `game/runtime/rnr_roster.c` | Hero selection, portraits, bonuses, announcer clips, replacement opponents and trophies |
 | `game/runtime/rnr_course.h` | Handles the second map marker at `$92:A24C`, missing from the generated course scanner |
+| `game/content/`, `scripts/course_catalog.py`, `game/runtime/rnr_content.c` | [Bonus courses](COURSES.md), shared IDs, route previews and WebAssembly course compiler |
 | `game/frontend/windows/rnr_launcher_win32.c` | Launcher, menus, keyboard/gamepad polling, frame loop, screenshots |
 | `game/frontend/windows/rnr_frontend_settings_win32.c` | Settings and input bindings |
 | `game/frontend/windows/rnr_app_core.c` | Native frontend/core interface, ROM identity, frame advance, snapshots |

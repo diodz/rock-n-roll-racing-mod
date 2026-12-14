@@ -106,7 +106,7 @@ try {
     assert.equal(route.request().method(),'POST');
     return route.fulfill({status:503,json:{error:'Engine temporarily unavailable.'}});
   },{times:1});
-  await host.goto(url);
+  await host.goto(url+'/?track=37');
   await host.waitForSelector('#retry:visible');
   assert.equal(modules.length,1);
   assert.equal(modules.shift().status,503);
@@ -137,6 +137,8 @@ try {
     await host.click('#restore');
     await host.getByText('Save loaded.',{exact:true}).waitFor();
     assert.ok(await host.evaluate(()=>window.savedFrame>1045 && window.restoredFrame===window.savedFrame));
+    assert.equal(await host.inputValue('#track'),'37');
+    assert.ok(await host.locator('.course-preview').isVisible());
     await host.click('#settings form button:last-child');
     await waitFrames(10);
   };
@@ -163,8 +165,12 @@ try {
   await host.waitForFunction(()=>window.sound?.state==='running' && window.hasAudio);
   await waitFrames(145);
   await host.click('#garage');
+  assert.equal(await host.inputValue('#track'),'37');
+  assert.ok(await host.getByRole('img',{name:/Switchback 37/}).isVisible());
   await host.click('#save');
   await host.getByText('Game saved in this browser.',{exact:true}).waitFor();
+  await host.selectOption('#track','0');
+  assert.ok(await host.locator('.course-preview').isHidden());
   await host.click('#settings form button:last-child');
   await waitFrames(10);
   await press('d');
@@ -217,7 +223,7 @@ try {
   assert.equal(await host.locator('#drivers[open],#players:visible').count(),0);
   assert.deepEqual(forbidden,[]);
   assert.deepEqual(errors,[]);
-  console.log('PASS: embedded WASM, no cartridge access, native title, failed module retry, reload, keyboard audio, solo, 2–4 players, Back, gamepad, fullscreen, offline retry, local fallback and restore.');
+  console.log('PASS: embedded WASM, no cartridge access, native title, failed module retry, reload, keyboard audio, solo, 2–4 players, Back, gamepad, fullscreen, offline retry, local fallback and Switchback 37 restore.');
 } finally {
   await browser?.close();
   service.closeAllConnections();

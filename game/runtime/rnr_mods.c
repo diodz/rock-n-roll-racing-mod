@@ -5,7 +5,8 @@
 #include <string.h>
 
 int rnr_mods_set(RnrMods *mods, int circuit, int speed_percent) {
-    if (!mods || circuit < 0 || circuit > 4 ||
+    if (!mods || circuit < 0 || (circuit > 4 &&
+        (circuit <= RNR_STOCK_LAST || !rnr_known_course((unsigned)circuit))) ||
         (speed_percent != 75 && speed_percent != 100 && speed_percent != 110))
         return 0;
     mods->circuit = (uint8_t)circuit;
@@ -461,11 +462,16 @@ void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
         return;
     }
     if (m->cpu.pbr != 0x80u || width != (JS_P_M | JS_P_X)) return;
-    if (m->cpu.pc == 0x80b7u && mods->assets) {
-        /* $81:B6D2 has populated the course data. Change the resolved
-           course's laps before either the grid or the HUD reads them. */
+    if (m->cpu.pc == 0x80b7u) {
+        /* Finish the timed load with a valid stock index. Only now can an
+           extra course take over, before the grid, scenery and HUD read it. */
+        if (!rnr_roster_career(ram)) return;
+#ifdef RNR_LIBRARY
+        if (mods->circuit > RNR_STOCK_LAST &&
+            !rnr_install_course(rnr_extra_course(mods->circuit), ram)) return;
+#endif
         unsigned id = ram[0x13bf];
-        if (rnr_roster_career(ram) && id >= 1u && id <= 36u && mods->assets->laps[id])
+        if (mods->assets && id < sizeof mods->assets->laps && mods->assets->laps[id])
             ram[0x1f40] = mods->assets->laps[id];
         return;
     }
@@ -485,7 +491,7 @@ void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
     }
     if (!players || players > 2u || ram[0x0255] || ram[0x031c]) return;
 
-    if (m->cpu.pc == 0x80b3u && mods->circuit) {
+    if (m->cpu.pc == 0x80b3u && mods->circuit && mods->circuit <= 4) {
         /* The normal $80:80A2 path has just selected the next course. Read
            the same planet-relative tables but leave career progress alone. */
         unsigned planet = ram[0x0299];

@@ -132,6 +132,9 @@ def open_game(port, online=False, mods=False, launch=True):
 def build(jobs, family=False, audit=False):
     if audit and not family:
         raise ValueError('Audits require a separate family build')
+    if not audit:
+        subprocess.run([sys.executable, "-B", "scripts/course_catalog.py", "--check"],
+                       cwd=ROOT, check=True)
     if not family:
         try:
             prepare(validated_rom(LOCAL_ROM)[0] if LOCAL_ROM.exists() else None)

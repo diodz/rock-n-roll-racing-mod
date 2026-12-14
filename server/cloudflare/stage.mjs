@@ -7,6 +7,7 @@ const files = [
   'index.html', 'style.css', 'app.js', 'engine.js', 'library.js', 'audio.js', 'input.js', 'display.js','net/rooms.js',
   'net/relay.js', 'net/stream.js', 'players.js', 'race-views.js',
   'career.js', 'characters.js', 'pit.js', 'showroom.js', 'new-game.js', 'count-menu.js',
+  'course-catalog.js', 'courses.js', 'courses.css',
   'graphics-pack.js','hd-hud.js','hd-labels.js','remaster.js','decal-art.js','race-light.js',
   'crash-art.js','surface-art.js',
   'build/THIRD-PARTY-NOTICES.txt',

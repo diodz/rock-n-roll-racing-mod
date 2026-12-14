@@ -1,6 +1,7 @@
 // Scalar fields keep their original layout. Custom drivers are a separate,
 // bounded extension with their own validation and native pack entry.
 import {validateDrivers,driverBytes} from '../characters.js';
+import {extraCourses} from '../course-catalog.js';
 export const original=()=>({v:1,speed:100,circuit:0,settings:null,laps:[]});
 export const fields=[];
 const add=(name,min,max,step=1)=>fields.push([name,min,max,step]);
@@ -21,9 +22,14 @@ add('difficulty',0,3);
   for(let n=0;n<4;n++) add('upgrade.'+name+'.'+n,Number(i===5),i===5||n?[6,20,14,3,12,12][i]:0);
 });
 const integer=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+// Circuit 1–4 are relative to the planet. Extra circuits use their track ID.
+// Lap overrides always use absolute track IDs, including all 36 stock tracks.
+const extraTracks=new Map(extraCourses.map(({id,name})=>[id,name]));
+export const circuits=new Map([[0,'Original order'],...[1,2,3,4].map(n=>[n,'Circuit '+n]),...extraTracks]);
+export const validTrack=id=>integer(id,1,36)||extraTracks.has(id);
 export function validateRules(r) {
-  if(!r || r.v!==1 || !integer(r.circuit,0,4) || ![75,100,110].includes(r.speed) ||
-    !Array.isArray(r.laps) || r.laps.length>36 || Object.keys(r).length!==5+Number(Object.hasOwn(r,'drivers')))
+  if(!r || r.v!==1 || !circuits.has(r.circuit) || ![75,100,110].includes(r.speed) ||
+    !Array.isArray(r.laps) || r.laps.length>36+extraTracks.size || Object.keys(r).length!==5+Number(Object.hasOwn(r,'drivers')))
     throw Error('Unsupported race settings.');
   const s=r.settings;
   if(s!==null){
@@ -34,8 +40,8 @@ export function validateRules(r) {
       if(!integer(s[i],min,max) || (i>=128 && i%4 && s[i]<s[i-1])) throw Error('Check '+key+'.');
     }
   }
-  const laps=r.laps.map((row,i)=>{
-    if(!Array.isArray(row)||row.length!==2||!integer(row[0],1,36)||!integer(row[1],1,9)||
+  const laps=Array.from(r.laps,(row,i)=>{
+    if(!Array.isArray(row)||row.length!==2||!validTrack(row[0])||!integer(row[1],1,9)||
        (i && row[0]<=r.laps[i-1][0])) throw Error('Invalid track lap counts.');
     return [...row];
   });
@@ -55,12 +61,12 @@ export function describe(rules,previewNames){
   const {settings:s,circuit,speed,laps,drivers}=validateRules(rules);
   const names=drivers?.map(d=>d.name)??previewNames;
   const edited=s || speed!==100 || circuit || laps.length || names?.length;
-  const lines=[edited?'Edited rules':'Original rules',speed+'% speed',circuit?'Circuit '+circuit:'Original order'];
+  const lines=[edited?'Edited rules':'Original rules',speed+'% speed',circuits.get(circuit)];
   if(s) lines.push('$'+(s[0]*1000).toLocaleString('en-US')+' starting cash',
     'Prizes '+s.slice(1,5).map(n=>'$'+(n*1000).toLocaleString('en-US')).join(' / '),
     'Opponents · '+['Match game difficulty','Rookie','Veteran','Warrior'][s[127]]);
   if(names?.length)lines.push('Custom drivers · '+names.join(', '));
-  for(const [track,n] of laps) lines.push('Track '+track+' · '+n+' laps');
+  for(const [track,n] of laps) lines.push('Track '+track+' · '+n+(n===1?' lap':' laps'));
   return lines;
 }
 export function details(rules) {

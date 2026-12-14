@@ -114,12 +114,38 @@ test('pack contains the specified lap changes and only settings the game accepts
   assert.notEqual(copy.settings[0],88);
 });
 
+test('Switchback 37 is a separate circuit and its lap count travels in the room manifest and pack',async()=>{
+  const stock=original();
+  for(let circuit=0;circuit<37;circuit++){
+    const rules={...stock,circuit};
+    if(circuit<=4)assert.equal(describe(rules)[2],circuit?'Circuit '+circuit:'Original order');
+    else assert.throws(()=>validateRules(rules));
+  }
+  for(const circuit of [256,'37',37.5,null])assert.throws(()=>validateRules({...stock,circuit}));
+  const selected={...stock,circuit:37};
+  assert.equal(rulePack(selected),null);
+  assert.notEqual(await fingerprint(selected),await fingerprint(stock));
+  const rules={...selected,laps:[[37,4]]};
+  assert.deepEqual(describe(rules),['Edited rules','100% speed','Switchback 37','Track 37 · 4 laps']);
+  assert.equal(describe({...selected,laps:[[37,1]]}).at(-1),'Track 37 · 1 lap');
+  const room=manifest('a'.repeat(64),rules,await fingerprint(rules));
+  assert.deepEqual(await verify(room),rules);
+  await assert.rejects(verify({...room,rules:selected}));
+  const pack=Buffer.from(rulePack(rules));
+  assert.deepEqual([8,12,16,20].map(i=>pack.readUInt32LE(i)),[1,4,37,1]);
+  assert.equal(pack[24],4);
+  const laps=Array.from({length:37},(_,i)=>[i+1,9]);
+  assert.deepEqual(validateRules({...stock,laps}).laps,laps);
+  for(const invalid of [[[37,2],[37,3]],[[37,4],[36,3]],[['37',2]],[[36.5,2]],new Array(1)])
+    assert.throws(()=>validateRules({...selected,laps:invalid}));
+});
+
 test('stock settings produce no asset pack, canonical hashes lock all simulation options',async()=>{
   const v=original();
   assert.equal(rulePack(v),null);
   assert.equal(details(v),'');
   for(const patch of [{v:2},{circuit:-1},{circuit:5},{speed:95},{pack:[1]}, {laps:[[2,1],[1,1]]},
-    {laps:[[2,2],[2,1]]},{laps:[[0,1]]},{laps:[[37,1]]},{laps:[[1,0]]},{laps:[[1,10]]},
+    {laps:[[2,2],[2,1]]},{laps:[[0,1]]},{laps:[[256,1]]},{laps:[[1,0]]},{laps:[[1,10]]},
     {laps:[[3,1.5]]},{laps:[[1,1,1]]},{laps:['x']},{settings:[]},{settings:Array(152).fill(0)}])
     assert.throws(()=>validateRules({...v,...patch}));
   const digest=await fingerprint(v);
