@@ -188,6 +188,9 @@ void rnr_assets_after_decode(const RnrAssets *assets, JSV10_2Machine *m) {
         dest *= 2u; /* VRAM word address */
         if (dest + n > JSV10_2_VRAM_BYTES || m->ppu.vram_remap ||
             m->ppu.vram_increment != 1 || m->ppu.vram_address != ((dest+n)/2u & 0x7fffu)) return;
+#ifdef __EMSCRIPTEN__
+        js_v10_2_ppu_flush_rows(&m->ppu);
+#endif
         memcpy(m->ppu.vram + dest, assets->resource[id], n);
     }
 }

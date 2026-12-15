@@ -87,6 +87,8 @@ EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_boot(void) {
     if (game) rnr_recomp_destroy(game);
     game = NULL;
     error[0] = 0;
+    /* The same event-bounded CPU and sound scheduler as family races. */
+    js_v10_2_batch_bus(1);
     if (!rnr_recomp_create(&game, library, sizeof(library), error, sizeof(error)))
         return NULL;
     return rnr_session_init(game, 0) ? library : NULL;
@@ -223,7 +225,14 @@ EMSCRIPTEN_KEEPALIVE int rnr_look_ahead(unsigned car) {
     int y = 44 + (int8_t)RNR_BYTE(m->rom, 0x5bcc + angle, RNR_CAMERA);
     return RNR_BYTE(m->rom, 0x5b8c + angle, RNR_CAMERA) | (y << 8);
 }
+EMSCRIPTEN_KEEPALIVE void rnr_native_race(int enabled) {
+    rnr_recomp_native_race(game, enabled);
+}
+EMSCRIPTEN_KEEPALIVE unsigned rnr_native_frames(void) {
+    return rnr_recomp_native_frames(game);
+}
 EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_pixels(void) {
+    rnr_recomp_require_pixels(game);
     return rnr_recomp_frame_bgra(game);
 }
 EMSCRIPTEN_KEEPALIVE unsigned rnr_frame(void) {
@@ -287,6 +296,7 @@ EMSCRIPTEN_KEEPALIVE size_t rnr_read_audio(void) {
     return rnr_recomp_audio_read(game, samples, 8192);
 }
 EMSCRIPTEN_KEEPALIVE int rnr_save(void) {
+    rnr_recomp_require_pixels(game);
     return rnr_recomp_snapshot_save(game, "/race.scsnap", error, sizeof(error));
 }
 EMSCRIPTEN_KEEPALIVE int rnr_restore(void) {

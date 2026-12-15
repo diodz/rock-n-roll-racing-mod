@@ -64,6 +64,8 @@ export async function qualify(m, progress = () => {}, captureTitle) {
     }
     if (m._rnr_render_count() !== 4 || !m._rnr_race_ram())
       return fail('The four-driver test race did not start.');
+    // Match the live family worker's individual camera path.
+    m._rnr_native_race?.(1);
     save(slots - 1);
     const trace = Array.from({length:groups * depth}, (_,i) => raceInput(i));
     let result;
@@ -111,6 +113,7 @@ export async function qualify(m, progress = () => {}, captureTitle) {
     progress(100);
     return result;
   } finally {
+    m._rnr_native_race?.(0);
     channel?.port1.close();
     channel?.port2.close();
     m._free(ring);

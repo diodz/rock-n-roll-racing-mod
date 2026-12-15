@@ -233,7 +233,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     const histories=await page.evaluate(async()=>{
       const storage=await import('/family/storage.js');
       const {original}=await import('/family/rules.js');
-      if(build!==storage.startupBuild)throw Error('Verify the built engine before pinning a migration target');
+      if(build!==storage.nativeRaceBuild)throw Error('Verify the built engine before pinning a migration target');
       // Old engine recordings. P3 chooses the first custom driver, slot 15.
       const idle=n=>[n,0,0,0,0,0,0,0,0];
       function press(i,button=32768){

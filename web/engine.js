@@ -70,6 +70,9 @@ function bootToTitle() {
 function publishCareer() {
   postMessage({type:'career',career:session.career()});
 }
+function useCameras() {
+  return !!(graphics.wide || graphics.hd || session.seats>2 || individual || series || fleet);
+}
 function paint(audio, force=false) {
   // A second buffer lets us produce the next frame while Chrome displays
   // the first. If both are busy, slow compositing never
@@ -81,7 +84,7 @@ function paint(audio, force=false) {
     const enhanced=graphics.wide || graphics.hd;
     // The native renderer reads live course data once per displayed tick.
     // Custom planets need native terrain colors even with the classic display.
-    const race=enhanced || seats>2 || individual || series || fleet ? views.render(localMask,graphics,extras) : null;
+    const race=useCameras() ? views.render(localMask,graphics,extras) : null;
     if(race){
       cameras=race.cameras;
       metadata=race.views;
@@ -135,6 +138,7 @@ function problem(e) {
 // Status bits returned by rnr_play_local and rnr_play_step in rnr_session.c.
 const ADVANCED=1, CHANGED=2, SETUP=4, COUNT=8, SOLO=16;
 function localTick() {
+  m._rnr_native_race?.(+useCameras());
   const flags=m._rnr_play_local();
   check(flags>=0);
   if(flags&SETUP) {
@@ -341,6 +345,7 @@ export function familyEngine(module,base,config,assetPack) {
   series=installSeries(m,config.series);
   check(m._rnr_mods(config.circuit,config.speed));
   individual=true;
+  m._rnr_native_race?.(1);
   outstanding=0;
   session=sessionView(m,gameplay,fleet);
   const size=m._rnr_state_size(), slots=20;

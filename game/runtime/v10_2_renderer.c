@@ -227,24 +227,138 @@ static int mode1_line(unsigned y, uint8_t *dst, uint8_t pal[256], uint8_t pri[25
 }
 
 #ifdef __EMSCRIPTEN__
-/* Each WASM module owns a single core. Replay must still evaluate OBJ
-   range/time flags at exactly the original scanline. */
-static int skip_pixels;
-void js_v10_2_ppu_skip_pixels(int skip) { skip_pixels = skip; }
+/* One core per WASM module. Live camera frames can still be requested as
+   Classic after the tick (pause, quicksave, graphics switch). Record only
+   the small per-line control state, plus a bounded log of changes to
+   shared video memory. These presentation caches never enter rollback or saved state. */
+enum {
+    ROW_START = offsetof(JSV10_2Ppu, registers),
+    ROW_SIZE = offsetof(JSV10_2Ppu, framebuffer) - ROW_START
+};
+static uint8_t rows[JSV10_2_FRAME_MAX_HEIGHT][ROW_SIZE];
+/* Split-screen races rewrite sprite memory around line 110. Keep the
+   replaced bytes so either half can be reconstructed without taking
+   a copy of VRAM on every row. Addresses stay within this core's PPU. */
+typedef struct {
+    uint8_t *address;
+    uint8_t value, after_line;
+} VideoWrite;
+static VideoWrite writes[4096];
+static unsigned row_count, write_count;
+static int skip_pixels, defer_pixels;
+static uint8_t *pending_target;
+static struct {
+    unsigned line;
+    uint16_t address;
+    uint8_t priority, size;
+} pending_obj;
+
+void js_v10_2_ppu_skip_pixels(int skip) {
+    if (!skip && pending_obj.line) js_v10_2_ppu_resolve_obj(g_i);
+    skip_pixels = skip;
+}
+
+void js_v10_2_ppu_defer(int enabled) {
+    row_count = write_count = pending_obj.line = 0;
+    pending_target = NULL;
+    defer_pixels = enabled;
+}
+
+int js_v10_2_ppu_deferred(void) { return pending_target != NULL; }
+
+/* Each scanline replaces the last line's overflow flags. Only evaluate
+   the most recent line on a status read, before changing OAM, or when
+   committing a tick. Address, priority and size may have changed since. */
+void js_v10_2_ppu_resolve_obj(JSV10_2Ppu *p) {
+    if (!pending_obj.line) return;
+    uint16_t address = p->internal_oam_address;
+    uint8_t priority = p->enable_oam_priority, size = p->registers[1];
+    p->internal_oam_address = pending_obj.address;
+    p->enable_oam_priority = pending_obj.priority;
+    p->registers[1] = pending_obj.size;
+    g_i = p;
+    obj_select(pending_obj.line - 1, NULL);
+    p->internal_oam_address = address;
+    p->enable_oam_priority = priority;
+    p->registers[1] = size;
+    pending_obj.line = 0;
+}
+
+void js_v10_2_ppu_before_write(JSV10_2Ppu *p, void *address, unsigned bytes) {
+    if (!row_count) return;
+    if (bytes > sizeof(writes) / sizeof(writes[0]) - write_count) {
+        js_v10_2_ppu_flush_rows(p);
+        return;
+    }
+    uint8_t *dst = address;
+    for (unsigned i = 0; i < bytes; ++i) {
+        VideoWrite *w = &writes[write_count++];
+        w->address = dst + i;
+        w->value = dst[i];
+        w->after_line = (uint8_t)row_count;
+    }
+}
+
+static void swap_video_byte(VideoWrite *w) {
+    uint8_t value = *w->address;
+    *w->address = w->value;
+    w->value = value;
+}
+
+void js_v10_2_ppu_flush_rows(JSV10_2Ppu *p) {
+    if (!row_count) return;
+    uint8_t saved[ROW_SIZE], *regs = (uint8_t *)p + ROW_START;
+    js_v10_2_ppu_resolve_obj(p);
+    defer_pixels = 0;
+    memcpy(saved, regs, ROW_SIZE);
+    /* Undo in reverse order, then replay writes after their last visible
+       row. This also restores repeated writes to the same address. */
+    for (unsigned j = write_count; j; --j) swap_video_byte(&writes[j - 1]);
+    unsigned next = 0;
+    for (unsigned y = 0; y < row_count; ++y) {
+        memcpy(regs, rows[y], ROW_SIZE);
+        js_v10_2_ppu_render_scanline(p, y + 1, y);
+        while (next < write_count && writes[next].after_line == y + 1)
+            swap_video_byte(&writes[next++]);
+    }
+    memcpy(regs, saved, ROW_SIZE);
+    row_count = write_count = 0;
+    if (pending_target) {
+        memcpy(pending_target, p->framebuffer, sizeof(p->framebuffer));
+        pending_target = NULL;
+    }
+}
+
+void js_v10_2_ppu_publish(JSV10_2Ppu *p, uint8_t *dst) {
+    js_v10_2_ppu_resolve_obj(p);
+    if (skip_pixels) return;
+    if (row_count) pending_target = dst;
+    else memcpy(dst, p->framebuffer, sizeof(p->framebuffer));
+}
 #endif
 
 int js_v10_2_ppu_render_scanline(JSV10_2Ppu *i,unsigned raster_y,unsigned output_y){
     unsigned x;uint8_t opal[256],opri[256];
     if(!i||raster_y>(i->overscan?239u:224u)||output_y>=(i->overscan?239u:224u))return 0;
-    i->range_over=0u;i->time_over=0u;
     /* SNES OBJ data displayed on visible scanline N is evaluated/fetched on
      * scanline N-1. BG fetches use N itself.  output_y is exactly N-1 for the
      * natural non-overscan scanline path, so keep the two source coordinates
      * separate instead of introducing a one-line OBJ displacement. */
     g_i=i;
 #ifdef __EMSCRIPTEN__
-    if (skip_pixels) {
-        obj_select(output_y, NULL);
+    if (defer_pixels && (output_y != row_count || raster_y != output_y + 1)) {
+        js_v10_2_ppu_flush_rows(i);
+        defer_pixels = 0;
+    }
+#endif
+    i->range_over=0u;i->time_over=0u;
+#ifdef __EMSCRIPTEN__
+    if (skip_pixels || defer_pixels) {
+        pending_obj.line = output_y + 1;
+        pending_obj.address = i->internal_oam_address;
+        pending_obj.priority = i->enable_oam_priority;
+        pending_obj.size = i->registers[1];
+        if (!skip_pixels) memcpy(rows[row_count++], (uint8_t *)i + ROW_START, ROW_SIZE);
         return 1;
     }
 #endif

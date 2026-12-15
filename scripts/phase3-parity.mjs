@@ -13,6 +13,7 @@ const read=path=>readFileSync(new URL('../.local/'+path,import.meta.url));
 const rom=read("rom/Rock n' Roll Racing (USA).sfc");
 const m=await createRacer({wasmBinary:read('family/rnr.wasm')});
 boot(m,packLibrary(rom));
+m._rnr_native_race(1);
 const native=createRaceViews(m),old=reference();
 const settings=m._rnr_gameplay();
 const armor=settings?m.HEAPU8.slice(settings+148,settings+152):rom.slice(0x213a,0x213e);
@@ -119,6 +120,10 @@ if(checkpoint){
       assert.equal(ram[0x299],planet);
       assert.equal(m._rnr_render_count(),4);
       native.reset();old.reset();
+      check(15,hdWide);
+      const before=m._rnr_native_frames();
+      step(raceInput(0));
+      assert.equal(m._rnr_native_frames(),before+1,'Classic fallback on track '+track);
       check(15,hdWide);
       seen.add(track);
     }

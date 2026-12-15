@@ -57,13 +57,17 @@ The native state includes the CPU, scheduler, RAM, PPU registers and video memor
 | `_rnr_play_input(a,b,c,d)`, `_rnr_play_local()` | Accumulate local controller samples, then process one tick with the same native rules. |
 | `_rnr_step_replay(p1,p2)` | Low-level machine step for the introduction, qualification and diagnostic tests. |
 
-Phone testing uses one local seat and one camera while all four drivers remain in the simulation. Replay skips drawing but still computes sprite overflow flags. The browser dispatch cache checks the complete CPU context key. The family build combines short bus intervals only between observable events and discards the timing shortcut on frame entry and device accesses.
+Phone testing uses one local seat and one camera while all four drivers remain in the simulation. Replay skips drawing but still computes sprite overflow flags. The browser dispatch cache checks the complete CPU context key. Both browser builds combine short bus intervals only between observable events and discards the timing shortcut on frame entry and device accesses.
 
 The [audio replay cache](../game/runtime/rnr_audio.cpp) holds eight frames in about 2.3 MiB of worker memory. Reuse requires a byte-for-byte match of the starting sound state and every synchronization time, read, and write. At the first difference the processor executes the matching prefix from its untouched starting state and continues with the new events. A full match restores the ending sound state and emits the stereo samples once. Long rewinds and full logs fall back to ordinary emulation. The cache, displayed pixels and playback queue stay outside rollback slots and career saves. Use a normal step before presenting native menu pixels after a rewind.
 
 ## Race graphics
 
 Phase 3 runs the same camera renderer in the private and family WebAssembly builds. The worker calls `_rnr_camera_begin` once per displayed race frame to prepare the live palette, terrain and car poses. It calls `_rnr_camera_draw` only for the seats on this screen. The return value points to reusable scratch memory described in [rnr_views.h](../game/frontend/web/rnr_views.h). [The browser adapter](../web/race-views.js) copies each camera before drawing the next one. Only those copies cross the worker boundary.
+
+Phase 6B removes the duplicate Classic picture on normal camera ticks. The worker calls `_rnr_native_race(1)` for camera output and `_rnr_native_race(0)` for a Classic-only local picture. The engine checks the active race before each step. Menus keep their normal drawing path. `_rnr_native_frames()` counts live ticks published with the Classic picture deferred, including ticks later read back. Replay ticks skip both pictures.
+
+[The renderer](../game/runtime/v10_2_renderer.c) stores the video registers for each line and a bounded history of writes to tiles, sprites and colors. The split-screen game can update sprite memory in the middle of the frame. Reading `_rnr_pixels()` or saving a machine snapshot reconstructs both halves from the same tick, without replaying inputs or audio. Nonsequential lines, direct tile transfers and a history exceeding 4,096 bytes of writes trigger immediate drawing. Sprite overflow flags are evaluated on status reads, before sprite memory changes and at frame completion. Starting a new tick or restoring a slot discards the previous drawing history. This scratch memory stays outside rollback slots.
 
 Camera smoothing and lighting history are local. They stay out of rollback snapshots, agreement hashes and saves. Replaying inputs requires no camera drawing. The browser applies the requested artwork, lighting and screen filters. Changing graphics quality leaves the shared field of view and simulation alone.
 
@@ -101,6 +105,19 @@ python scripts/dev.py test
 ```
 
 Use `--single-view` for phone performance checks. One worker prepares a single widescreen HD camera and stereo audio while the second worker supplies the other three drivers. The simulated link delays, duplicates and drops packets. After a pause, the local seat changes from player one to player three. The reported correction time includes both replay and preparation of the next visible frame. The two workers share the test machine, and this check excludes physical playback, browser compositing and Internet latency.
+
+For a Phase 6B comparison, keep the previous family and local `rnr.js` and `rnr.wasm` pairs privately in `.cache/phase6b/base/family` and `.cache/phase6b/base/build` before rebuilding. Use `--reference DIR` for another baseline. Build both targets and run the following checks.
+
+```powershell
+python -B scripts/deferred_check.py
+python -B scripts/web.py family
+python -B scripts/web.py build
+node scripts/phase6-parity.mjs --frames 480
+node scripts/phase6-parity.mjs --local --frames 480
+node scripts/phase6-parity.mjs --local --seats 3 --frames 480
+```
+
+The synthetic scanline test needs Emscripten and Node only. The game comparison drives the menus, switches rendering paths, rewinds eight ticks, pauses and forces a finish. It compares the camera output, Classic pixels, stereo samples and saved state. Family hashes must match exactly. For the older local scheduler the comparison excludes four sound synchronization diagnostics and the two checksums containing them. Solo play also restores the original quicksave with both checksums intact. Timings include simulation and camera preparation for the local seats or one online seat. They exclude network latency and browser display time.
 
 The Phase 3 comparison checks camera pixels, HUD values, sprites and HD maps against the earlier JavaScript renderer on a four-driver race. It exercises different seat selections, picture settings, resets and repeated draws while checking that the simulation hash stays unchanged. With `--tracks` it also checks all 36 starting grids across six planets. The optional timing run measures the worker's preparation of three and four widescreen HD cameras. Use [the Chrome check](GRAPHICS.md) to measure displayed frames.
 

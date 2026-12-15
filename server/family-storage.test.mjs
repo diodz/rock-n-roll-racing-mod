@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {InputLog,validateRows,importGame,importCareer,saveCareer,canResume,unifiedBuild,
-  rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,usesLegacyHash} from '../web/family/storage.js';
+  rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,usesLegacyHash} from '../web/family/storage.js';
 import {original} from '../web/family/rules.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256} from '../web/library.js';
 
@@ -17,7 +17,7 @@ test('cross-build replay is restricted to verified releases and their original r
   const roster='7ca5c05724a5c0792d7d497964f29eb0fab9db931596d5aa51c018a60be2cff5';
   const custom={...record,rules:{...rules,drivers:[{}]}};
   assert.ok(canResume(record,build));
-  const releases=[previous,roster,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild];
+  const releases=[previous,roster,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild];
   assert.equal(new Set(releases).size,releases.length);
   for(const [index,source] of releases.entries()){
     assert.equal(usesLegacyHash(source),index<2);
@@ -37,6 +37,8 @@ test('cross-build replay is restricted to verified releases and their original r
     assert.equal(canResume({...race,build:modularBuild},modularBuild),true);
     assert.equal(canResume({...race,build:modularBuild},startupBuild),true);
     assert.equal(canResume({...race,build:startupBuild},modularBuild),false);
+    assert.equal(canResume({...race,build:startupBuild},nativeRaceBuild),true);
+    assert.equal(canResume({...race,build:nativeRaceBuild},startupBuild),false);
   }
   assert.equal(usesLegacyHash(build),false);
   assert.equal(canResume({},undefined),false);

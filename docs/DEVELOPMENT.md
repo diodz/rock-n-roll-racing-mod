@@ -63,6 +63,12 @@ The [asset pack launcher](ASSETS.md) opens `/?mods=1`. In that mode the host req
 
 The server checks the origin of local requests and accepts them only over loopback. Setting `publicOrigin` through `RNR_PUBLIC_ORIGIN` disables the local routes. The guest listener exposes none of them. Remastered can request the private graphics manifest and its active PNGs using the same checks. [Browser graphics](GRAPHICS.md) describes how to test this path. **Never stage or publish the local engine, private library, cartridge, graphics packs or snapshots.** Keep these files outside `web/`, Cloudflare staging directories and shared build artifacts.
 
+## Browser race rendering
+
+Phase 6B lets WebAssembly race cameras supply the picture directly. On a local screen, two or fewer seats in Classic still use the original raster when the course and cars allow it. The browser can request that raster after a tick for a quicksave, a menu transition or a graphics change. See [race graphics](FAMILY-RUNTIME.md#race-graphics) for the timing rules and comparison tests.
+
+The local browser build now runs the same event-based timing code as the family build. It groups CPU and sound work between observable events. Older local saves retain their original checksum when opened. After the next tick, audio synchronization counters can differ from the older engine even with identical sound and gameplay. Online career checksums still require an exact match.
+
 ## Multiplayer
 
 The first two drivers use independent masks in `rnr_recomp_advance_two_player`. The shared WebAssembly session routes all four masks, including P3 and P4 during their native shopping turns. Chrome assigns up to four gamepads to local seats and lets the host change the assignments. Windows uses two keyboard latches and SDL controller slots.

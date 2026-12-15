@@ -18,6 +18,9 @@ const char *rnr_recomp_asset_id(const RockNRollRacingRecomp *instance);
 
 #ifdef __EMSCRIPTEN__
 const uint8_t *rnr_recomp_rom(const RockNRollRacingRecomp *instance);
+void rnr_recomp_native_race(RockNRollRacingRecomp *instance, int enabled);
+unsigned rnr_recomp_native_frames(const RockNRollRacingRecomp *instance);
+void rnr_recomp_require_pixels(RockNRollRacingRecomp *instance);
 int rnr_recomp_replay(RockNRollRacingRecomp *instance, uint16_t p1, uint16_t p2);
 size_t rnr_recomp_state_size(void);
 int rnr_recomp_state_write(const RockNRollRacingRecomp *instance, void *data, size_t size);

@@ -77,6 +77,7 @@ test('fresh family engine runs a four-driver qualification from cold boot', asyn
   assert.equal(progress.at(-1), 100);
   assert(progress.every((v,i) => Number.isInteger(v) && (!i || v > progress[i-1])));
   assert.equal(m._rnr_render_count(), 4);
+  assert.ok(m._rnr_native_frames()>0,'Qualification must use the live camera path');
   // Slow machines can complete this correctness test and still be ineligible.
   assert([1,2].includes(result.attempts));
   assert(result.normalMs > 0 && result.replayMs > 0 && result.correctionMs > 0);

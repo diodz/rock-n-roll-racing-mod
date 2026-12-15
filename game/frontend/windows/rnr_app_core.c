@@ -22,6 +22,10 @@
 #define RNR_AUDIO_PROGRESS_INSTRUCTIONS 16384u
 
 struct RockNRollRacingRecomp {
+#ifdef __EMSCRIPTEN__
+    int native_race, pixels_pending;
+    unsigned native_frames;
+#endif
     JSV10_2Machine machine;
     RnrMods mods;
     uint8_t *rom;
@@ -264,7 +268,32 @@ static void convert_frame(RockNRollRacingRecomp *instance) {
     }
 }
 
+#ifdef __EMSCRIPTEN__
+void rnr_recomp_native_race(RockNRollRacingRecomp *instance, int enabled) {
+    if (instance) instance->native_race = enabled;
+}
+
+unsigned rnr_recomp_native_frames(const RockNRollRacingRecomp *instance) {
+    return instance ? instance->native_frames : 0;
+}
+
+void rnr_recomp_require_pixels(RockNRollRacingRecomp *instance) {
+    if (!instance || !instance->pixels_pending) return;
+    js_v10_2_ppu_flush_rows(&instance->machine.ppu);
+    convert_frame(instance);
+    instance->pixels_pending = 0;
+}
+
+static void begin_video_frame(RockNRollRacingRecomp *instance, int defer) {
+    instance->pixels_pending = 0;
+    js_v10_2_ppu_defer(defer);
+}
+#endif
+
 static int cold_power_on(RockNRollRacingRecomp *instance) {
+#ifdef __EMSCRIPTEN__
+    begin_video_frame(instance, 0);
+#endif
 #if defined(RNR_FAMILY) && defined(RNR_LIBRARY)
     rnr_audio_reset();
 #endif
@@ -528,6 +557,12 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
     for (frame = 0u; frame < frame_count; ++frame) {
         uint64_t sequence = js_v10_2_frame_sequence(&instance->machine);
         uint32_t watchdog = 0u;
+#ifdef __EMSCRIPTEN__
+        /* Race views read terrain and objects directly. A transition back
+           to a menu can demand Classic pixels after the tick completes. */
+        int defer = render_output && instance->native_race && rnr_recomp_render_count(instance);
+        begin_video_frame(instance, defer);
+#endif
         js_v10_2_set_controller_state(&instance->machine, 0u, input_mask);
         js_v10_2_set_controller_state(&instance->machine, 1u, player2);
 #if defined(RNR_FAMILY) && defined(RNR_LIBRARY)
@@ -560,6 +595,12 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
             set_instance_error(instance, "Audio replay diverged.");
             return 0;
         }
+#endif
+#ifdef __EMSCRIPTEN__
+        if (defer && js_v10_2_ppu_deferred()) {
+            instance->pixels_pending = 1;
+            ++instance->native_frames;
+        } else
 #endif
         if (render_output) convert_frame(instance);
         js_v10_2_frame_acknowledge(&instance->machine);
@@ -762,6 +803,7 @@ int rnr_recomp_state_read(RockNRollRacingRecomp *instance, const void *data, siz
     instance->mods.assets = assets;
     instance->instruction_count = slot->instructions;
     machine = (uint8_t *)&instance->machine;
+    begin_video_frame(instance, 0);
     memcpy(machine, prefix, PPU_PIXELS);
     tail = prefix + PPU_PIXELS;
     memcpy(machine + PPU_END, tail, PPU_TAIL);
@@ -1070,6 +1112,9 @@ static int load_snapshot(RockNRollRacingRecomp *instance, const char *path,
     instance->failed = 0;
     js_v10_2_stop_clear(&instance->stop);
     set_instance_error(instance, "");
+#ifdef __EMSCRIPTEN__
+    begin_video_frame(instance, 0);
+#endif
     convert_frame(instance);
     set_error(error, error_capacity, "");
     ok = 1;

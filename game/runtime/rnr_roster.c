@@ -438,6 +438,9 @@ void rnr_roster_trophy(const RnrMods *mods, JSV10_2Machine *m) {
     switch (m->cpu.pc) {
     case 0xf756: m->cpu.a = (uint16_t)portrait(id); break;
     case 0xf760: {
+#ifdef __EMSCRIPTEN__
+        js_v10_2_ppu_flush_rows(&m->ppu);
+#endif
         uint8_t *tiles = m->ppu.vram + 0x4000;
         unsigned row;
         const uint8_t *d = custom(mods,id);
