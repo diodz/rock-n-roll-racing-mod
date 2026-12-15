@@ -1,6 +1,9 @@
 #include "rnr_roster.h"
 #include "rnr_rom_audit.h"
 #include "rnr_gameplay.h"
+#ifdef RNR_LIBRARY
+#include "rnr_fleet.h"
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -51,6 +54,30 @@ static const uint8_t *custom(const RnrMods *mods, unsigned id) {
     return id >= RNR_ROSTER && id < rnr_roster_size(mods) ? mods->assets->custom[id - RNR_ROSTER] : NULL;
 }
 
+/* Called once, on removal of a pickup by a human. No cooldown or random
+   state. The bonus lands in the same rollback bytes as a regular pickup. */
+void rnr_roster_pickup(const RnrMods *mods, JSV10_2Machine *m, unsigned car, unsigned tile) {
+    uint8_t *r = m->wram;
+    if (car >= 4) return;
+    const uint8_t *d = custom(mods, r[0x29c + car]);
+    if (!d) return;
+    unsigned ability = rnr_driver_ability(d);
+    if (ability == RNR_PIT_CREW && (tile == 0x3fa || tile == 0x3fc)) {
+        unsigned armor = r[0xdfe + car], health = r[0xedf + car], limit = 0;
+        if (!health || armor > 3) return;
+#ifdef RNR_LIBRARY
+        limit = rnr_fleet_hp(car, armor);
+#endif
+        if (!limit) limit = mods->assets->gameplay ?
+            mods->assets->gameplay[RNR_GAMEPLAY_HEALTH + armor] : 6u + 2u * armor;
+        if (health < limit)
+            r[0xedf + car] = (uint8_t)(health + 2 > limit ? limit : health + 2);
+    } else if (ability == RNR_RESERVE && (tile == 0x3fa || tile == 0x3fe)) {
+        unsigned type = r[0xe3b + car], slot = car + 4 * type;
+        if (type <= 1 && r[0xea9 + slot] < r[0xe87 + slot]) ++r[0xea9 + slot];
+    }
+}
+
 /* The stock loader still decompresses into its fixed scratch buffer. Change
    the completed tile/palette data before the game's own upload. No transient
    resource index is carried between instructions or across a rollback. */
@@ -80,7 +107,7 @@ static unsigned opponent(const RnrMods *mods, const uint8_t *r, unsigned id) {
     /* Custom roles are optional. If picked by a human, the ordinary
        opponent returns, with the existing exclusions still in force. */
     for (i = RNR_ROSTER; i < rnr_roster_size(mods); ++i)
-        if ((custom(mods,i)[25] & 127u) == id - RNR_HEROES + 1u && !used[i]) return i;
+        if ((custom(mods,i)[25] & RNR_ROLE_MASK) == id - RNR_HEROES + 1u && !used[i]) return i;
     if (!used[id]) return id;
     for (i = RNR_HEROES; i <= id; ++i) {
         if (!used[i]) continue;
@@ -114,32 +141,67 @@ static unsigned text_start(const uint8_t *rom, unsigned id) {
     return RNR_BYTE(rom, entry, RNR_DIRECT) | ((unsigned)RNR_BYTE(rom, entry+1, RNR_DIRECT) << 8);
 }
 
-/* Keep the original raw increments in the queue and VRAM. These bytes
-   participate in saved career hashes. Convert to points only on display. */
+/* Sixteenths need at most four digits after the decimal point. */
+static unsigned points(char *text, unsigned value, unsigned unit) {
+    unsigned n = 0, remainder = value % unit;
+    text[n++] = '+';
+    text[n++] = (char)('0' + value / unit);
+    if (remainder) text[n++] = '.';
+    while (remainder) {
+        remainder *= 10;
+        text[n++] = (char)('0' + remainder / unit);
+        remainder %= unit;
+    }
+    text[n] = 0;
+    return n;
+}
+
+/* Legacy cards keep the original raw increments in the queue and VRAM.
+   These bytes participate in saved career hashes. Special abilities share
+   the same three rows, combining acceleration and jump if space is tight. */
 static void hero_bonuses(const RnrMods *mods, JSV10_2Machine *m, unsigned id, unsigned first) {
     const uint8_t *g = mods->assets ? mods->assets->gameplay : NULL;
     const uint8_t *b;
-    unsigned i, j, n = 0, base = rnr_ability(id);
+    unsigned i, n = 0, base = rnr_ability(id), ability = 0;
     char lines[3][16] = {{0}};
-    if (custom(mods,id)) b = custom(mods,id) + 26;
-    else {
+    const uint8_t *driver = custom(mods,id);
+    if (driver) {
+        b = driver + 26;
+        ability = rnr_driver_ability(driver);
+    } else {
         if (!g || !rnr_roster_career(m->wram) || id >= RNR_ROSTER) return;
         b = g + RNR_GAMEPLAY_HEROES + id * 4;
         for (i = 0; i < 4; ++i)
             if (b[i] != RNR_BYTE(m->rom, 0xabed + 7*i + base, RNR_DIRECT)) break;
         if (i == 4) return;
     }
-    if (b[0] && b[1] && b[2] && b[3]) {
+    if (b[0] && b[3] && (ability || (b[1] && b[2]))) {
         snprintf(lines[n++], 16, "+%u SPD  +%u TURN", (unsigned)b[0], (unsigned)b[3]);
     } else {
         if (b[0]) snprintf(lines[n++], 16, "+%u TOP SPEED", (unsigned)b[0]);
         if (b[3]) snprintf(lines[n++], 16, "+%u CORNERING", (unsigned)b[3]);
     }
-    if (b[1]) snprintf(lines[n++], 16, "+%u ACCEL", (unsigned)b[1]);
-    if (b[2]) snprintf(lines[n++], 16, "+%u JUMPING", (unsigned)b[2]);
+    if (ability && n && b[1] && b[2]) {
+        char *row = lines[n++], jump[7];
+        unsigned a = points(row, b[1], 16), j = points(jump, b[2], 8);
+        if (a + j <= 6) {
+            memcpy(row+a, " ACC ", 5);
+            memcpy(row+a+5, jump, j);
+            memcpy(row+a+5+j, " JMP", 4);
+        } else {
+            row[a++] = 'A';
+            if (a + j <= 13) row[a++] = ' ';
+            memcpy(row+a, jump, j);
+            row[a+j] = 'J';
+        }
+    } else {
+        if (b[1]) snprintf(lines[n++], 16, "+%u ACCEL", (unsigned)b[1]);
+        if (b[2]) snprintf(lines[n++], 16, "+%u JUMPING", (unsigned)b[2]);
+    }
+    if (ability) memcpy(lines[n++], ability == RNR_PIT_CREW ? "PIT CREW" : "RESERVE", 8);
     if (!n) memcpy(lines[0], "NO BONUSES", 10);
     for (i = 0; i < 3; ++i) {
-        for (j = 0; j < 15; ++j) {
+        for (unsigned j = 0; j < 15; ++j) {
             char ch = lines[i][j];
             m->wram[0xdb00 + ((first + 27 + 16*i + j) & 1023)] = (uint8_t)(ch ? ch - 32 : 0);
         }
@@ -176,17 +238,7 @@ unsigned rnr_hero_row(const JSV10_2Ppu *ppu, unsigned y, uint16_t tiles[RNR_HERO
     else if (!strcmp(text+pos, " JUMPING") && value <= 16) unit = 8;
     else return 0;
 
-    /* Sixteenths need at most four digits. Long division avoids rounding
-       or a locale-dependent decimal separator in the tile font. */
-    n = 1;
-    text[n++] = (char)('0' + value / unit);
-    unsigned remainder = value % unit;
-    if (remainder) text[n++] = '.';
-    while (remainder) {
-        remainder *= 10;
-        text[n++] = (char)('0' + remainder / unit);
-        remainder %= unit;
-    }
+    n = points(text, value, unit);
     const char *label = unit == 8 ? " JUMPING" : n == 2 ? " ACCELERATION" : " ACCEL";
     for (unsigned i = 0; i < RNR_HERO_COLUMNS; ++i) {
         char ch = i < n ? text[i] : *label ? *label++ : ' ';

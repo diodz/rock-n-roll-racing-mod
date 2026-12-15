@@ -68,6 +68,37 @@ static int approach(int current, int target, int step) {
     return target;
 }
 
+static uint32_t sheets[4][RNR_SHEET_WORDS];
+static uint8_t custom[4];
+
+int rnr_view_sheet(unsigned car, const uint32_t *pixels) {
+    if (car >= 4) return 0;
+    custom[car] = pixels != NULL;
+    if (pixels) memcpy(sheets[car], pixels, sizeof sheets[car]);
+    return 1;
+}
+
+/* Use the same draw order and depth as a priority-3 OBJ. Clear the HD
+   replacement identity so a stock chassis cannot cover a new body. */
+static void body(int id, int x, int y, int heading) {
+    const uint32_t *p = sheets[id] + heading * 48 * 48;
+    int end = x + 48 <= view.width ? 48 : view.width - x;
+    for (int j = y < 0 ? -y : 0; j < 48 && j + y < HEIGHT; ++j) {
+        int start = (y + j) * view.width + x;
+        for (int i = x < 0 ? -x : 0; i < end; ++i) {
+            const int k = start + i;
+            uint32_t color = p[j * 48 + i];
+            if (!color || raster.depth[k] > 10) continue;
+            raster.output[k] = color;
+            raster.depth[k] = 10;
+            if (raster.tiles) {
+                raster.tiles[k] = raster.effects[k] = UINT16_MAX;
+                raster.owners[k] = (uint8_t)(id + 1);
+            }
+        }
+    }
+}
+
 static void vehicle(int id, int x, int y) {
     static const int bases[] = {0, 6, 0x60, 0x66};
     const uint8_t *r = raster.ram;
@@ -81,7 +112,13 @@ static void vehicle(int id, int x, int y) {
         id, x, y, r[0xdf2+id], r[0xc7a+id] & 31, flip, poses[id],
         r[0x2a2+id], r[0xedf+id], r[0xa45+id], r[0xe5b+id], (int8_t)r[0x48+id]
     };
-    memcpy(view.cars + RNR_CAR_WORDS * view.car_count++, car, sizeof car);
+    int32_t *shown = view.cars + RNR_CAR_WORDS * view.car_count++;
+    memcpy(shown, car, sizeof car);
+    if (id < seats && custom[id] && car[8] && r[0xb37+id] < 45 && poses[id] < 225) {
+        shown[6] = -1;
+        body(id, x, y, car[4]);
+        return;
+    }
     rnr_sprite(&raster, x+(flip ? 16 : 0), y, 32, tile, attr, id+1, 0);
     rnr_sprite(&raster, x+(flip ? 0 : 32), y, 16, tile+4, attr, id+1, 0);
     rnr_sprite(&raster, x+(flip ? 0 : 32), y+16, 16, tile+36, attr, id+1, 0);

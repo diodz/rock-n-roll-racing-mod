@@ -31,6 +31,7 @@
 .cc-actions button:last-child{background:var(--cc-accent);color:var(--cc-base);font-weight:700;padding-inline:20px}
 .cc-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .cc-fields label:last-child{grid-column:1/-1}
+.cc-ability{display:grid;grid-template-columns:minmax(140px,37%) 1fr;align-items:center;gap:12px;padding-top:10px;border-top:1px solid var(--cc-edge)}
 #body .cc-creator label{display:grid;gap:5px;min-width:0;grid-template-columns:minmax(0,1fr);font-size:16px}
 #body .cc-creator :is(input,select){font-size:16px;max-width:100%;min-width:0;width:100%;margin:0}
 #body .cc-creator :is(input[type=text],select){
@@ -51,6 +52,7 @@
   .cc-portrait .cc-upload{flex:1 1 100%}
 }
 @container (max-width:550px){
+  .cc-ability{grid-template-columns:minmax(0,1fr);gap:6px}
   .cc-profile{grid-template-columns:minmax(0,1fr)}
   .cc-portrait{display:grid;grid-template-columns:34% minmax(0,1fr);align-items:center;gap:10px}
   .cc-portrait .cc-adjust{grid-column:1/-1}

@@ -8,7 +8,7 @@
 enum {
     CASH = 0, PRIZES = 1, VEHICLES = 5, PARTS = 10, EQUIPMENT = 22,
     MODELS = 30, HEROES = RNR_GAMEPLAY_HEROES, QUALIFY = 115, DIFFICULTY = 127,
-    UPGRADES = 128, HEALTH = 148
+    UPGRADES = 128, HEALTH = RNR_GAMEPLAY_HEALTH
 };
 
 int rnr_gameplay_valid(const uint8_t *g) {

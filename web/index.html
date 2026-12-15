@@ -7,6 +7,8 @@
   <title>Rock n’ Roll Racing</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./local-editor.css">
+  <link rel="stylesheet" href="./family/editor.css">
   <link rel="stylesheet" href="./courses.css">
   <link rel="stylesheet" href="./track-editor.css">
   <link rel="stylesheet" href="./track-board.css">
@@ -98,12 +100,17 @@
   <label>Speed limit <select id="speed"><option value="75">75%</option><option value="100" selected>Original</option><option value="110">110%</option></select></label>
   <label>Circuit <select id="track"><option value="0">Original order</option><option value="1">Circuit 1</option><option value="2">Circuit 2</option><option value="3">Circuit 3</option><option value="4">Circuit 4</option></select></label>
   <div class="te-launch"><button type="button" id="editTracks">Track editor</button><span id="cupInfo"></span></div>
+  <div class="te-launch"><button type="button" id="editRules">Gameplay editor</button><span id="rulesInfo">Game modes, fleet and custom drivers</span></div>
   <details id="visuals"><summary>Graphics</summary>
     <div id="displaySettings"></div>
   </details>
   <p id="saveInfo">One quick save in this browser for all drivers.</p>
   <div class="tools"><button id="save">Save game</button><button id="restore" disabled>Load save</button></div>
   <form method="dialog"><button type="button" id="reset">Restart</button><button>Done</button></form>
+</dialog>
+<dialog id="panel" aria-labelledby="heading">
+  <div class="dialogHead"><h2 id="heading">Gameplay editor</h2><button id="close" aria-label="Close">✕</button></div>
+  <div id="body"></div>
 </dialog>
 </body>
 </html>

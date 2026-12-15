@@ -1,0 +1,27 @@
+/* Shared gameplay editor inside the local garage. Scope the family's
+   form layout so the original local command bar keeps its dimensions. */
+#panel{--edge:#39405e;--mint:#c4fb60;--coral:#ff633c;--muted:#c0c6dc;color:white}
+#panel :is(h2,h3,p,label,form){margin:0}
+#panel :is(button,input,select){
+  font:inherit;color:inherit;min-width:0;background:#191e39;border:1px solid var(--edge);
+  border-radius:8px;padding:9px 14px;min-height:42px;max-width:100%;text-transform:none
+}
+#panel button{font-weight:700;touch-action:manipulation;line-height:1.1;justify-content:flex-start}
+#panel button.primary,#panel button[aria-pressed=true]{background:var(--mint);color:#11172d}
+#panel button:hover:not(:disabled){filter:brightness(1.25);border-color:#8495be}
+#panel :is(.dialogHead,label){display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+#panel :is(#close,.ed-footer button,.ed-pick){justify-content:center}
+#panel #body{display:grid;min-width:0}
+#panel #body label :is(select,input){max-width:64%}
+#panel #body .ed-choice :is(select,input){max-width:100%}
+#panel #body :is(.fleet-kit,.fleet-assign) select{max-width:100%}
+#panel .ed-nav button{background:transparent;padding:8px}
+#panel .ed-nav button[aria-pressed=true]{background:var(--mint)}
+#panel #body .fleet-tune input{padding-inline:5px}
+#panel #body .fleet-assign select{padding-inline:4px}
+#panel #body .fleet-add{padding-inline:7px}
+@media(max-width:720px){
+  #panel .ed-nav button{padding:4px;font-size:14px;min-height:34px;justify-content:center}
+  #panel #body .fleet-add{padding:0 0 8px}
+  #panel .ed-footer button{padding-inline:6px}
+}

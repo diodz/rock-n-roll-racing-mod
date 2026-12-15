@@ -66,27 +66,46 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     return data;
   });
   await load();
-  const results = await page.evaluate(async meta => {
-    const record = async action => {
+  await page.evaluate(() => {
+    window.record = async (key,action) => {
       const db = await new Promise(resolve => {
         const req = indexedDB.open('rnr-family-resume');
         req.onsuccess = () => resolve(req.result);
       });
       return new Promise((resolve,reject) => {
         const tx = db.transaction('local','readwrite');
-        const store = tx.objectStore('local'), req = store.get('recent');
-        let count;
+        const store = tx.objectStore('local'), req = store.get(key);
         req.onsuccess = () => {
-          count = req.result?.length ?? 0;
           if (action) {
             action(req.result);
-            store.put(req.result,'recent');
+            store.put(req.result,key);
           }
         };
-        tx.oncomplete = () => { db.close(); resolve(count); };
+        tx.oncomplete = () => { db.close(); resolve(req.result); };
         tx.onabort = () => reject(tx.error);
       });
     };
+    window.workerSession = () => {
+      const worker=new Worker('/family/worker.js',{type:'module'});
+      function exchange(message,want){
+        return new Promise((resolve,reject)=>{
+          const timer=setTimeout(()=>reject(Error('Timed out waiting for '+want)),60000);
+          worker.onerror=e=>{clearTimeout(timer);reject(Error(e.message));};
+          worker.onmessage=({data})=>{
+            if(data.type==='frame')worker.postMessage({type:'ack'});
+            if(data.type==='packet' && data.packet.type!=='hash')return;
+            if(data.type!==want && data.type!=='error' && data.type!=='mismatch')return;
+            clearTimeout(timer);
+            if(data.type===want)resolve(data);
+            else reject(Error(message.type+' returned '+(data.message||data.type)+' instead of '+want));
+          };
+          worker.postMessage(message);
+        });
+      }
+      return {worker,exchange};
+    };
+  });
+  const results = await page.evaluate(async meta => {
     const check = (change={},current=true) => cache.restoreCheckpoint(game,{...meta,...change},()=>current);
     const original = game.hash();
     const misses = [
@@ -110,7 +129,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     const latest = {ticks:300,hash:game.hash(),log:[[300,...log[0].slice(1)]]};
     const wasGood = await check(latest);
     let encryptedSize;
-    const count = await record(entries => {
+    const entries = await record('recent',entries => {
       encryptedSize=entries[0].data.byteLength;
       new Uint8Array(entries[0].data)[8] ^= 1;
     });
@@ -119,8 +138,8 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     const protectedState = game.hash() === original;
     const storage = await import('/family/storage.js');
     await storage.removeGame();
-    return {misses,unchanged,restored,hash,coldHash,old,wasGood,count,corrupt,protectedState,
-      nativeOnly:encryptedSize===game.localSize+16,cleared:await record()};
+    return {misses,unchanged,restored,hash,coldHash,old,wasGood,count:entries.length,corrupt,protectedState,
+      nativeOnly:encryptedSize===game.localSize+16,cleared:(await record('recent'))?.length ?? 0};
   }, meta);
   assert.deepEqual(results,{misses:Array(7).fill(false),unchanged:true,restored:true,hash:meta.hash,
     coldHash:meta.hash,old:false,wasGood:true,count:2,corrupt:false,protectedState:true,nativeOnly:true,cleared:0});
@@ -137,11 +156,84 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     });
     assert.deepEqual(errors,['archive','history full']);
   });
+  await t.test('workers share a private title across rules, with cold-start state and audio',async()=>{
+    const result=await page.evaluate(async()=>{
+      const {default:createRacer}=await import('/family/build/rnr.js');
+      const {prepare,atCount}=await import('/family/game.js');
+      const {original,digest}=await import('/family/rules.js');
+      const {modularBuild,removeGame}=await import('/family/storage.js');
+      const edited={...original(),speed:110,circuit:2,laps:[[1,2]]};
+      async function start(rules) {
+        const {worker,exchange}=workerSession();
+        try {
+          const {rulesId}=await exchange({type:'load',library:bytes,rules,qualified:build,hd:false},'loaded');
+          const vote=await exchange({type:'align',build,rulesId,seats:4,session:crypto.randomUUID(),
+            owner:false,mask:4,log:[],saveBuild:build},'aligned');
+          return vote.hash;
+        } finally { worker.terminate(); }
+      }
+      if(await cache.readTitle(build)!==null)throw Error('Expected an empty title cache');
+      await start(original());
+      const saved=await record('title'), title=await cache.readTitle(build);
+      if(!(title instanceof Uint8Array) || !title.length || saved.data.byteLength!==title.length+16 ||
+         (await record('key')).key.extractable || await record('recent'))
+        throw Error('Expected one encrypted device title and no career');
+      if(await cache.readTitle(modularBuild)!==null)throw Error('Title from a different build accepted');
+      const vote=await start(edited);
+      if(await digest((await record('title')).data)!==await digest(saved.data))
+        throw Error('Edited rules regenerated the neutral title');
+
+      // Exercise the real native restore. Count intro calls instead of timing
+      // the browser, where module compilation and machine load vary widely.
+      const wasmBinary=new Uint8Array(await (await fetch('/family/build/rnr.wasm')).arrayBuffer());
+      async function probe(snapshot) {
+        const core=await createRacer({wasmBinary});
+        let replayed=false;
+        const replay=core._rnr_step_replay;
+        core._rnr_step_replay=(...pads)=>{replayed=true;return replay(...pads);};
+        const g=prepare(core,bytes,edited,snapshot);
+        try {
+          const state={frame:core._rnr_frame(),hash:g.hash(),pcm:[]};
+          const pixels=core._rnr_pixels();
+          state.pixels=await digest(core.HEAPU8.subarray(pixels,pixels+256*224*4));
+          for(let i=0;i<5;i++){
+            if(!core._rnr_step(0,0))throw Error('Title playback failed');
+            const n=core._rnr_read_audio(),p=core._rnr_pcm();
+            if(!n)throw Error('Title audio missing');
+            state.pcm.push(await digest(core.HEAPU8.subarray(p,p+n*4)));
+          }
+          atCount(g,4);
+          state.menu=g.hash();
+          return {replayed,state};
+        } finally { g.dispose(); }
+      }
+      const cold=await probe(null), warm=await probe(title);
+      const invalid=title.slice();
+      invalid[invalid.length-1]^=1;
+      const fallback=await probe(invalid);
+      await record('title',entry=>{new Uint8Array(entry.data)[8]^=1;});
+      if(await cache.readTitle(build)!==null)throw Error('Damaged title decrypted');
+      const recovered=await start(edited);
+      if(await digest(await cache.readTitle(build))!==await digest(title))
+        throw Error('Worker failed to repair the damaged title');
+      await removeGame();
+      if(await cache.readTitle(build)!==null || await record('title') || await record('key'))
+        throw Error('Clearing device data left a title or key');
+      return {cold,warm,fallback,vote,recovered};
+    });
+    const {cold,warm,fallback,vote,recovered}=result;
+    assert.equal(cold.replayed,true);
+    assert.equal(cold.state.frame,1045);
+    assert.deepEqual(warm,{replayed:false,state:cold.state});
+    assert.deepEqual(fallback,cold);
+    assert.equal(vote,cold.state.menu);
+    assert.equal(recovered,cold.state.menu);
+  });
   await t.test('historical backups replay on the worker and new progress resumes using only the native hash',async()=>{
     const histories=await page.evaluate(async()=>{
       const storage=await import('/family/storage.js');
       const {original}=await import('/family/rules.js');
-      if(build!==storage.seriesBuild)throw Error('Verify the built engine before pinning a migration target');
+      if(build!==storage.startupBuild)throw Error('Verify the built engine before pinning a migration target');
       // Old engine recordings. P3 chooses the first custom driver, slot 15.
       const idle=n=>[n,0,0,0,0,0,0,0,0];
       function press(i,button=32768){
@@ -165,26 +257,13 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
         {build:storage.graphicsBuild,hash:nativeHash,log:customLog,drivers:[driver]},
         {build:storage.libraryBuild,hash:nativeHash,log:customLog,drivers:[driver]},
         {build:storage.mobileBuild,hash:nativeHash,log:customLog,drivers:[driver]},
-        {build:storage.contentBuild,hash:nativeHash,log:customLog,drivers:[driver]}
+        {build:storage.contentBuild,hash:nativeHash,log:customLog,drivers:[driver]},
+        {build:storage.seriesBuild,hash:nativeHash,log:customLog,drivers:[driver]},
+        {build:storage.modularBuild,hash:nativeHash,log:customLog,drivers:[driver]}
       ];
       async function replay({drivers,...source}){
         const rules={...original(),laps:[[1,2]],...(drivers?{drivers}:{})};
-        const worker=new Worker('/family/worker.js',{type:'module'});
-        function exchange(message,want){
-          return new Promise((resolve,reject)=>{
-            const timer=setTimeout(()=>reject(Error('Timed out waiting for '+want)),60000);
-            worker.onerror=e=>{clearTimeout(timer);reject(Error(e.message));};
-            worker.onmessage=({data})=>{
-              if(data.type==='frame')worker.postMessage({type:'ack'});
-              if(data.type==='packet' && data.packet.type!=='hash')return;
-              if(data.type!==want && data.type!=='error' && data.type!=='mismatch')return;
-              clearTimeout(timer);
-              if(data.type===want)resolve(data);
-              else reject(Error(message.type+' returned '+(data.message||data.type)+' instead of '+want));
-            };
-            worker.postMessage(message);
-          });
-        }
+        const {worker,exchange}=workerSession();
         const pass='local test backup';
         async function backup(save){
           const saved=await storage.saveCareer({...save,rules,seats:4,name:'Migration'});
@@ -239,7 +318,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       for(const save of saves)ticks.push(await replay(save));
       return ticks;
     });
-    assert.deepEqual(histories,[180,1260,1260,1260,1260,1260,1260,1260,1260]);
+    assert.deepEqual(histories,[180,1260,1260,1260,1260,1260,1260,1260,1260,1260,1260]);
   });
   if (process.env.RNR_RACE_PROBE === '1') {
     const report = await page.evaluate(async () => {

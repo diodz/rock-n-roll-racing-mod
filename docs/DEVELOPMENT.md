@@ -55,7 +55,9 @@ The [C entry point](../game/frontend/web/rnr_web.c) uses `#embed` to store the p
 
 The host browser loads the engine with `POST /local/engine`. Once the build exists, launching, playing and restarting the browser game need no separate `.sfc`. Use `python scripts/web.py open` or **Play in browser.cmd** to reuse the build. The first key press or click may be needed to start browser audio.
 
-For fast startup, the build runs `node scripts/title.mjs` to prepare a private snapshot of the first interactive title frame in `.cache/title.scsnap`. When the host requests `POST /local/title`, the server checks the combined SHA-256 of the engine and snapshot against `.cache/title.sha256`. If the cache is missing or stale, the worker advances the intro silently. Restart reuses the title state in memory. The player's quick save stays in IndexedDB.
+For fast startup, the build runs `node scripts/title.mjs` to prepare a private snapshot of the first interactive title frame in `.cache/title.scsnap`. When the host requests `POST /local/title`, the server checks the combined SHA-256 of the engine and snapshot against `.cache/title.sha256`. Phase 6A uses this state for both original rules and browser edits, including custom championships. The worker installs the rules first. The dedicated WebAssembly entry point accepts only a stock snapshot at frame 1045, on a fresh engine with no replacement media. Normal save loading still requires the matching pack. Restart reuses the title in memory. The player's quick save stays in IndexedDB.
+
+If the title is missing, stale or invalid, the worker advances all 1,044 ticks, discards the audio and draws only the final frame. The [family build](FAMILY-RUNTIME.md#build-and-first-run) creates a separate title on each device.
 
 The [asset pack launcher](ASSETS.md) opens `/?mods=1`. In that mode the host requests `POST /local/mods`, skips the cached title and installs the pack before advancing the first frame. Nonempty packs get a separate save slot per SHA-256 digest. Reopen the game to pick up new edits.
 
@@ -82,6 +84,7 @@ python scripts/dev.py test
 python scripts/dev.py verify
 python scripts/dev.py smoke
 python scripts/web.py test
+node scripts/startup-check.mjs
 node scripts/web-test.mjs --mods
 node scripts/web-test.mjs --four
 node scripts/web-test.mjs --menus
@@ -96,6 +99,8 @@ node server/check-multiplayer.mjs
 With no ROM, CTest checks 11 targets and skips the two-player scenario. With an imported ROM, all 12 run. Set `RNR_ROM` to an unheadered cartridge to override the CTest input. The verifier checks upstream evidence, and smoke runs 600 headless frames.
 
 `python scripts/web.py test` rebuilds the private engine from the library or the verified import. To run the standard replay against an existing build, use `node scripts/web-test.mjs`. It compares 21 reference pictures, audio and a replay, then checks both players. The `--mods` variant tests the modified race and rejection of invalid settings. Both verify the starting grid, the picture while racing and the instruction count.
+
+`node scripts/startup-check.mjs` compares the full intro, the fallback and the cached title through menu entry with eight custom drivers, edited settings, a fleet and a championship. It checks pixels, stereo audio, state hashes and rejection of incompatible snapshots. It uses the private browser build and writes no saves.
 
 `node server/check-setup.mjs` uses the private browser build and Playwright Chromium. It blocks access to separate library and cartridge files in the test process and checks the title picture, engine retry, reload and audio activation. It also exercises solo play, the multiplayer setup screen for every count, full screen, controller navigation, Back, Retry, and returning to local play. It simulates an unavailable online service on an isolated port and keeps its save in a temporary browser profile.
 

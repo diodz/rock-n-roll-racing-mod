@@ -21,7 +21,7 @@ let schema,original,applied,draft,revision,keys,saving=false;
 let roster=[],appliedRoster=[];
 const controls=new Map();
 const sameRoster=(a,b)=>a.length===b.length && a.every((d,i)=>
-  d.name===b[i].name && d.planet===b[i].planet && d.role===b[i].role &&
+  d.name===b[i].name && d.planet===b[i].planet && d.role===b[i].role && d.ability===b[i].ability &&
   d.portrait===b[i].portrait && d.hd===b[i].hd && d.voice===b[i].voice && d.bonus.every((v,k)=>v===b[i].bonus[k]));
 const differences=(a,b,first,second)=>keys.filter(k=>a[k]!==b[k]).length+Number(!sameRoster(first,second));
 const pending=()=>differences(draft,applied,roster,appliedRoster);
@@ -351,7 +351,7 @@ async function init(){
   $('source').onchange=async()=>{
     const file=$('source').files[0];$('source').value='';if(!file)return;
     try{
-      if(file.size>160*1024)throw Error('Choose a gameplay JSON file up to 160 KiB.');
+      if(file.size>192*1024)throw Error('Choose a gameplay JSON file up to 192 KiB.');
       const preset=JSON.parse(await file.text());
       if(!preset||preset.version!==1||typeof preset.values!=='object'||!preset.values||
          Object.keys(preset.values).length!==keys.length)throw Error('Choose a gameplay preset exported by this editor.');

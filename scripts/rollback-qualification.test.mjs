@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {qualify} from '../web/family/benchmark.js';
-import {boot} from '../web/family/game.js';
+import {boot,captureTitle,createTitle} from '../web/family/game.js';
 import {packLibrary} from '../web/library.js';
 
 function fixture({retry=false, fail=false, corrupt=false} = {}) {
@@ -66,7 +66,12 @@ test('fresh family engine runs a four-driver qualification from cold boot', asyn
   boot(m,packLibrary(source));
   const hash = m._rnr_state_hash();
   const progress = [];
-  const result = await qualify(m, percent => progress.push(percent));
+  let captured;
+  const result = await qualify(m, percent => progress.push(percent), () => {
+    assert.equal(m._rnr_frame(),1045);
+    assert.equal(captured,undefined);
+    captured=captureTitle(m);
+  });
   console.log('Local simulation qualification', result);
   assert.equal(progress[0], 0);
   assert.equal(progress.at(-1), 100);
@@ -79,4 +84,7 @@ test('fresh family engine runs a four-driver qualification from cold boot', asyn
   assert.throws(()=>boot(m,source),/library/);
   boot(m,packLibrary(source));
   assert.equal(m._rnr_state_hash(), hash);
+  assert.ok(captured?.byteLength);
+  assert.deepEqual(captured,createTitle(m,packLibrary(source)),
+    'First-run qualification must capture the same neutral title as a standalone start');
 });

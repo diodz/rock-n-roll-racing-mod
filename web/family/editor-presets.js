@@ -6,7 +6,7 @@ import {createEditorModel, exportPreset, presetName, valuesFor, toRules} from '.
 const appliedKey = 'family-applied-rules-v2';
 const presetsKey = 'family-gameplay-presets-v1';
 const maxPresets = 100;
-export const maxPresetBytes=160*1024;
+export const maxPresetBytes=192*1024;
 const folded = name => name.normalize('NFC').toUpperCase().toLowerCase();
 
 function write(key,value) {
@@ -102,34 +102,35 @@ export function deletePreset(name,rules) {
 
 export function parsePreset(text,baseRules=original()) {
   if(typeof text!=='string' || text.length>maxPresetBytes)
-    throw Error('Choose a gameplay JSON file under 160 KB.');
+    throw Error('Choose a gameplay JSON file under 192 KB.');
   const size=new TextEncoder().encode(text).length;
-  if(size>maxPresetBytes)throw Error('Choose a gameplay JSON file under 160 KB.');
+  if(size>maxPresetBytes)throw Error('Choose a gameplay JSON file under 192 KB.');
   let file;
   try { file = JSON.parse(text.replace(/^\uFEFF/,'')); }
-  catch { throw Error('Choose a valid gameplay JSON file under 64 KB or 160 KB with custom drivers.'); }
+  catch { throw Error('Choose a valid gameplay JSON file under 64 KB or 192 KB with custom drivers.'); }
   if(size>65536 && !file?.drivers?.length)throw Error('Choose a gameplay JSON file under 64 KB.');
   const {settings} = fromPreset(file);
   if (Object.keys(file).some(key => !['version','values','race','drivers'].includes(key)))
     throw Error('Choose a preset exported by the gameplay editor.');
   const roster=Object.hasOwn(file,'drivers')?{drivers:file.drivers}:{};
   if (!Object.hasOwn(file,'race')) {
-    const {speed,circuit,laps,series}=baseRules;
-    return validateRules({v:1,settings,speed,circuit,laps,...(series?{series}:{}),...roster});
+    const {speed,circuit,laps,series,fleet,tour}=baseRules;
+    return validateRules({v:1,settings,speed,circuit,laps,...(series?{series}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{}),...roster});
   }
   const race = file.race;
-  if (!race || typeof race !== 'object' || Object.keys(race).length !== 3+Number(Object.hasOwn(race,'series')))
+  if (!race || typeof race !== 'object' || !['speed','circuit','laps'].every(k=>Object.hasOwn(race,k)) ||
+      Object.keys(race).some(k=>!['speed','circuit','laps','series','fleet','tour'].includes(k)))
     throw Error('Check the speed, circuit and track laps in this preset.');
-  return validateRules({v:1,settings,speed:race.speed,circuit:race.circuit,laps:race.laps,...(Object.hasOwn(race,'series')?{series:race.series}:{}),...roster});
+  return validateRules({v:1,settings,...race,...roster});
 }
 
 export function serializePreset(model,rules) {
   // Use the same optional roster as the local editor. Always include race
   // defaults so an online import can explicitly clear old overrides.
-  const {speed,circuit,laps,drivers,series} = validateRules(rules);
+  const {drivers,settings,v,...race} = validateRules(rules);
   const preset = exportPreset(valuesFor(model,rules));
   // Dense cups can have hundreds of features. Keep the exported file
   // within the same size budget as its importer.
-  const data={...preset,race:{speed,circuit,laps,...(series?{series}:{})},drivers};
-  return JSON.stringify(data,null,series?0:2);
+  const data={...preset,race,drivers};
+  return JSON.stringify(data,null,race.series?0:2);
 }

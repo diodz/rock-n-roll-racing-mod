@@ -15,11 +15,13 @@ function check(result) {
 }
 check(m._rnr_boot());
 const custom=process.argv.includes('--creator');
-const drivers=['RIVER','LUNA','MICA','ASH','ORBIT','NOVA'].map((name,i)=>{
+const drivers=['RIVER','LUNA','RAIN','TWIST','MICA','ASH','ORBIT','NOVA'].map((name,i)=>{
   const portrait=Buffer.alloc(2080);
   for(let j=0;j<2048;j+=2)portrait[j]=(j%32<16)?0x80+i:0;
   portrait.writeUInt16LE(0x421f-i*4,2050);
-  return {name,planet:'HOME '+i,role:[1,7,8,0,0,0][i],bonus:[i%4,i*3,i*2,i%3],portrait:portrait.toString('base64'),voice:''};
+  const k=i<4?i:i-2;
+  return {name,planet:'HOME '+i,role:[1,7,8,0,0,0,0,0][i],ability:i%2+1,
+    bonus:[k%4,k*3,k*2,k%3],portrait:portrait.toString('base64'),voice:''};
 });
 if(custom){
   drivers[0].hd=Buffer.alloc(8192,0x11).toString('base64');
@@ -31,8 +33,8 @@ const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
 const menus=menuMemory(m), career=newCareer();
 const read=(address,n)=>Array.from(ram.subarray(address,address+n));
 const voices=[17,15,14,16,22,27,13,24,23,21,18,19,20,25,26];
-if(custom)voices.push(40,41,42,43,44,45);
-const picks=custom?[20,19,18,17]:[7,13,14,8];
+if(custom)voices.push(40,41,42,43,44,45,46,47);
+const picks=custom?[22,21,20,19]:[7,13,14,8];
 assert.deepEqual(picks.map(i=>heroes[i]),custom?['NOVA','ORBIT','ASH','MICA']:['Viper Mackay','Rip','Shred','Grinder X19']);
 const left=0x200,right=0x100,confirm=0x8000;
 
@@ -72,7 +74,7 @@ function step(pads,extra,seats) {
 // Each row gives the cursor at rest and after each press. P1 wraps left
 // from 0. P3 skips Rip in both directions. P4 skips Shred and Rip at the
 // wrap, then skips Viper in both directions on the way to Grinder.
-const paths=custom?[[0,20],[0,19],[0,18,17,18],[0,17,16,17]]:[
+const paths=custom?[[0,22],[0,21],[0,20,19,20],[0,19,18,19]]:[
   [0,14,13,12,11,10,9,8,7],
   [0,14,13],
   [0,14,12,14],
@@ -110,6 +112,11 @@ function selectDrivers() {
             restored=true;
           }
           if(i===path.length-1) {
+            if(custom){
+              const card=Buffer.from(ram.subarray(0xdb00,0xdf00)).map(c=>c+32).toString('latin1');
+              const ability=car%2?'PIT CREW':'RESERVE';
+              assert((card+card).includes(ability),'Missing '+ability+' on P'+(car+1)+' hero card');
+            }
             pads[car]=confirm;
             console.log('P'+(car+1)+' selected '+heroes[path[i]]);
           } else pads[car]=car>=2 && i===path.length-2 ? right : left;
@@ -183,14 +190,14 @@ if(custom){
   }
   assert.equal(m._rnr_event(5),1);
   assert.equal(ram[0x26f],picks[2]);
-  assert.deepEqual(read(0x2100,32),[...Buffer.from(drivers[3].portrait,'base64').subarray(2048)]);
+  assert.deepEqual(read(0x2100,32),[...Buffer.from(drivers[picks[2]-15].portrait,'base64').subarray(2048)]);
   console.log('PASS custom podium and P3 Hall of Heroes');
 }
 
 // Replay the instant before setup with fewer humans. Keep the stock two
 // controller ports for 3P and clear the absent profiles and extra menus.
 for(const [humans,opponents] of custom?[
-  [[20,19,18],[15]], [[20,19],[15,16]], [[15,16],[7,13]], [[15,7],[0,16]], [[0],[15,16,17]]
+  [[22,21,20],[15]], [[22,21],[15,16]], [[15,16],[7,13]], [[15,7],[0,16]], [[0],[15,16,17]]
 ]:[
   [[7,13,14],[0]],  // P3 keeps Shred, Snake takes Viper's slot.
   [[7,13],[0,1]],   // Both the boss and Rip have been selected.

@@ -1,6 +1,8 @@
 // Only fixed-size tile data and bounded name samples can cross the room
 // boundary. Never import file names, arbitrary images, or URLs from peers.
 const limits=[4,24,16,3];
+export const maxDrivers=8;
+export const talentNames=['None','Pit Crew','Reserve'];
 // One point on Select Hero in the same order as the four driver bytes.
 // Binary fractions preserve every existing preset value exactly.
 export const bonusUnits={topSpeed:1,acceleration:16,jump:8,cornering:1};
@@ -19,10 +21,10 @@ function binary(text,max){
   throw Error('Invalid driver media. Upload the portrait or voice again.');
 }
 export function validateDrivers(drivers){
-  if(!Array.isArray(drivers)||drivers.length>6)throw Error('Choose up to six custom drivers.');
+  if(!Array.isArray(drivers)||drivers.length>maxDrivers)throw Error('Choose up to eight custom drivers.');
   const names=new Set(),roles=new Set();
   return Array.from(drivers,d=>{
-    if(!d || typeof d!=='object' || Object.keys(d).length!==6+Number(Object.hasOwn(d,'hd')) ||
+    if(!d || typeof d!=='object' || Object.keys(d).length!==6+Number(Object.hasOwn(d,'hd'))+Number(Object.hasOwn(d,'ability')) ||
         !label(d.name,15) || !label(d.planet,10))
       throw Error('Enter a driver name and home planet using letters or numbers.');
     const {name,planet,role,bonus,portrait,voice}=d;
@@ -39,6 +41,11 @@ export function validateDrivers(drivers){
     for(let i=0;i<sample.length;i+=9)
       if(sample.length%9 || (sample[i]&3)!==Number(i+9===sample.length))throw Error('Invalid driver name clip.');
     const driver={name,planet,role,bonus:bonus.slice(),portrait,voice};
+    if(Object.hasOwn(d,'ability')){
+      if(!Number.isInteger(d.ability)||d.ability<1||d.ability>=talentNames.length)
+        throw Error('Choose a valid driver ability.');
+      driver.ability=d.ability;
+    }
     if(Object.hasOwn(d,'hd')){
       if(binary(d.hd,8192).length!==8192)throw Error('Use a complete HD portrait.');
       driver.hd=d.hd;
@@ -53,7 +60,7 @@ export function driverBytes(d){
   const voice=binary(d.voice,4095),hd=d.hd?binary(d.hd,8192):null;
   const data=new Uint8Array(2110+voice.length+(hd?.length||0));
   data.set(new TextEncoder().encode(d.name.padEnd(15)+d.planet.padEnd(10)));
-  data.set([d.role|(hd?128:0),...d.bonus],25);
+  data.set([d.role|((d.ability??0)<<4)|(hd?128:0),...d.bonus],25);
   data.set(binary(d.portrait,2080),30);
   data.set(voice,2110);
   if(hd)data.set(hd,2110+voice.length);

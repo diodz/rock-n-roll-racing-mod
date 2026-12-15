@@ -220,6 +220,10 @@ try {
   await set('Driver name','RIVER');
   await set('Home planet','LUNA');
   await page.getByLabel('Computer role',{exact:true}).selectOption('1');
+  const ability=custom.getByLabel('Driver ability',{exact:true});
+  assert.equal(await ability.inputValue(),'0');
+  await ability.selectOption('1');
+  await custom.getByText(/restore 2 HP/).waitFor();
   const image=await page.evaluate(()=>{
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
     canvas.width=320;canvas.height=200;
@@ -243,7 +247,7 @@ try {
   const payload=JSON.parse(await readFile(rosterFile,'utf8'));
   assert.equal(payload.drivers.length,1);
   const [driver]=payload.drivers;
-  assert.deepEqual([driver.name,driver.planet,driver.role],['RIVER','LUNA',1]);
+  assert.deepEqual([driver.name,driver.planet,driver.role,driver.ability],['RIVER','LUNA',1,1]);
   assert.deepEqual(driver.bonus,[1,16,8,0]);
   assert.equal(Buffer.from(driver.portrait,'base64').length,2080);
   assert.equal(Buffer.from(driver.hd,'base64').length,8192);
@@ -256,7 +260,7 @@ try {
   await active('Active · Team roster');
   const characterPack=await pack();
   assert.deepEqual(characterPack,Buffer.from(rulePack({...original(),drivers:payload.drivers})));
-  assert.equal(characterPack[24+25],0x80|driver.role);
+  assert.equal(characterPack[24+25],0x80|0x10|driver.role);
   assert.deepEqual(characterPack.subarray(24+2110,-8192),Buffer.from(driver.voice,'base64'));
   assert.deepEqual(characterPack.subarray(-8192),Buffer.from(driver.hd,'base64'));
   await page.reload();
@@ -320,6 +324,19 @@ try {
   page.once('dialog',dlg=>dlg.accept());
   await click('Remove driver');
   assert(await button('Apply changes').isDisabled());
+  await custom.getByRole('button',{name:'RIVER',exact:true}).click();
+  assert.equal(await ability.inputValue(),'1');
+  await ability.selectOption('0');
+  assert(await button('Apply changes').isEnabled(),'Ability edits must dirty an otherwise unchanged roster');
+  await ability.selectOption('1');
+  assert(await button('Apply changes').isDisabled());
+  for(let i=1;i<8;i++)await click('Add driver');
+  assert(await button('Add driver').isDisabled());
+  assert.equal(await custom.locator('.cc-picks button').count(),8);
+  await ability.selectOption('2');
+  await custom.getByText(/refill 1 X charge/).waitFor();
+  assert.equal(await page.locator('#canvas').evaluate(n=>n.scrollWidth<=n.clientWidth),true);
+  await click('Discard');
   await click('Shred');
   const pos=await button('Shred').boundingBox();
   assert(pos.x>0 && pos.x+pos.width<=390);

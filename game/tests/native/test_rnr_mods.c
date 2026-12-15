@@ -93,12 +93,12 @@ static size_t driver_entry(uint8_t *entry, unsigned slot, uint8_t role, unsigned
 }
 
 static int test_custom_drivers(void) {
-    static uint8_t bytes[12 + 7 * (12 + 2110) + 4104 + 8192] = {
+    static uint8_t bytes[12 + 9 * (12 + 2110) + 4104 + 8192] = {
         'R','N','R','P','A','C','K','1', 1,0,0,0
     };
     const uint8_t digest[32] = {0};
-    const unsigned bad[] = {0,15,25,26,27,28,29,2110,2119};
-    const uint8_t invalid[] = {'?',0,9,5,25,17,4,1,3};
+    const unsigned bad[] = {0,15,25,25,25,26,27,28,29,2110,2119};
+    const uint8_t invalid[] = {'?',0,9,0x30,0x40,5,25,17,4,1,3};
     uint8_t *d = bytes + 24;
     RnrMods mods = {0};
     size_t size, end;
@@ -130,8 +130,8 @@ static int test_custom_drivers(void) {
     size = 12 + driver_entry(bytes+12, 0, 0x81, 4095);
     CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, size-1, digest));
     bytes[8] = 2;
-    end = size + driver_entry(bytes+size, 1, 1, 0);
-    /* A standard portrait and an HD one cannot share the same boss role. */
+    end = size + driver_entry(bytes+size, 1, 0x11, 0);
+    /* Different abilities and portraits cannot share the same boss role. */
     CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, end, digest));
     bytes[size+12+25] = 0;
     bytes[size+12] = 'A'; /* Duplicate name. */
@@ -141,18 +141,78 @@ static int test_custom_drivers(void) {
     CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, end, digest));
     bytes[size+4] = 16;
     for (i = 2; i < 6; ++i) end += driver_entry(bytes+end, i, 0, 0);
-    bytes[8] = 7;
-    size = end + driver_entry(bytes+end, 6, 0, 0);
+    end += driver_entry(bytes+end, 6, 0x12, 0);
+    end += driver_entry(bytes+end, 7, 0x28, 0);
+    bytes[8] = 9;
+    size = end + driver_entry(bytes+end, 8, 0, 0);
     CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, size, digest));
-    bytes[8] = 6;
+    bytes[8] = 8;
     CHECK(rnr_assets_load(&mods.assets, fake_rom, bytes, end, digest));
-    CHECK(rnr_roster_size(&mods) == 21 && mods.assets->voice_size[0] == 4095);
-    CHECK(mods.assets->voice_size[1] == 0 && mods.assets->custom[5][0] == 'F');
+    CHECK(rnr_roster_size(&mods) == 23 && mods.assets->voice_size[0] == 4095);
+    CHECK(mods.assets->voice_size[1] == 0 && mods.assets->custom[7][0] == 'H');
     /* The owned copy keeps the HD tail separate from the audio bytes. */
     d[2110+4095] = 0;
     CHECK(mods.assets->custom[0][2110+4095] == 0x73);
-    CHECK(rnr_mods_set_profile(&mods, 3, 20, 1, 0));
-    CHECK(!rnr_mods_set_profile(&mods, 3, 21, 1, 0));
+    CHECK(rnr_mods_set_profile(&mods, 3, 22, 1, 0));
+    CHECK(!rnr_mods_set_profile(&mods, 3, 23, 1, 0));
+    memset(&machine, 0, sizeof(machine));
+    machine.rom = fake_rom;
+    machine.rom_size = sizeof(fake_rom);
+    uint8_t *r = machine.wram;
+    JSCPU *cpu = &machine.cpu;
+    cpu->pbr = 0x80;
+    r[0xbff] = 1;
+    r[0x299] = 1;
+    r[0xe26] = r[0xe28] = 1;
+    cpu->pc = 0x8a51;
+    cpu->p = JS_P_M | JS_P_X;
+    cpu->x = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0x20d] == 46);
+    cpu->x = 3;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0x20f] == 47);
+    /* The existing pickup-removal hook ignores CPU cars and the matching
+       power-up, but treats each of the four players identically. */
+    cpu->pc = 0xe285;
+    cpu->p = 0;
+    cpu->a = 0x23fa;
+    r[0x328] = 1;
+    r[0xbd0] = 1;
+    r[0x29d] = 21;
+    r[0xee0] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0xee0] == 1);
+    r[0xbff] = 2;
+    mods.driving = 4;
+    for (i = 0; i < 4; ++i) {
+        unsigned slot = i + 4 * (i % 2);
+        r[0xbd0] = (uint8_t)i;
+        r[0x29c+i] = 21;
+        r[0xdfe + i] = (uint8_t)i;
+        r[0xedf+i] = (uint8_t)(3 + 2*i);
+        cpu->a = 0x23fe;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(r[0xedf+i] == 3 + 2*i);
+        cpu->a = 0x23fa;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(r[0xedf+i] == 5 + 2*i);
+        cpu->a = 0x23fc;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(r[0xedf+i] == 6 + 2*i);
+        r[0x29c+i] = 22;
+        r[0xe3b+i] = (uint8_t)(i % 2);
+        r[0xe87+slot] = 2;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(!r[0xea9+slot]);
+        cpu->a = 0x23fa;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(r[0xea9+slot] == 1);
+        cpu->a = 0x23fe;
+        rnr_mods_before_step(&mods, &machine);
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(r[0xea9+slot] == 2);
+    }
     free(mods.assets);
     return 0;
 }

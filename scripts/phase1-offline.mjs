@@ -48,7 +48,7 @@ assert.equal(migrated('restored').speed,75);
 assert.equal(migrated('restored').circuit,2);
 const display=migrated('frame').pixels;
 const saved=(await send('save'))('saved');
-assert.deepEqual(Object.keys(saved).sort(),['bytes','pixels','seats','type','version']);
+assert.deepEqual(Object.keys(saved).sort(),['bytes','pixels','seats','series','type','version']);
 assert.equal(saved.version,2);
 assert.equal(saved.seats,4);
 await send('reset');

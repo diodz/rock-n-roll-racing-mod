@@ -1,0 +1,85 @@
+# Phase 5 · Vehicles, drivers and game modes
+
+These additions share the [course and planet system from 5A–5C](COURSES.md). Both the local browser and the family site use the same gameplay editor. The Windows launcher and the desktop asset explorer have separate menus.
+
+## Try a three-race tour
+
+1. Save any race you want to keep. On the laptop open [Garage → Gameplay editor](http://127.0.0.1:8080/?editor=rules). On the family site the creator opens **Rules** before making a room.
+2. Choose **Race → Track editor → Load cup → Frontier Cup · example → Use championship**. You can draw your own tracks here too. Select **Game mode → Points Cup** and check **Number of races** is 3. For a one-race test, choose **Switchback 37** from **Circuit**, set **Track laps** to `37=1` and set **Number of races** to 1.
+3. In **Fleet**, add Kestrel, Atlas or Firefly. Assign designs to the seats people will use. Leave a seat on **Dealer car** for the standard experience.
+4. In **Drivers**, choose or add drivers. Save the complete selection with **Presets → New preset**. Choose **Use these rules** to restart. On the family site, create the room and send invitations as usual. Everyone sees the same race format and vehicle assignments.
+5. Choose the player count and difficulty, select heroes, buy a chassis and start racing. The normal parts shop works between rounds. The final results stay on screen. Use **Garage → Restart** locally or start another career on the family site.
+
+Use **Presets → Original → Use these rules** to return to the unmodified settings. To move a complete preset between browsers, choose **Export** under **Presets**, then **Import** on the other device. A cup export in the track editor carries only its schedule and tracks. Presets can include portraits and name recordings, so share them privately.
+
+## 5D · Fleet
+
+Keep up to eight designs in a preset. Each has its own name, body, paint, performance, upgrades and equipment. The starters are an interceptor, a truck and a buggy. **Rotate** shows another angle. The first free seat receives each new design automatically. Several players can choose the same design. Removing one returns its drivers to dealer cars. Unoccupied seats keep the usual computer vehicles.
+
+| Control | What changes |
+| --- | --- |
+| **Fleet** | Select a racing design per human seat. This choice follows the seat between races and after reconnecting. |
+| **Vehicles** | Tune dealer prices and the standard vehicle models. The purchased chassis still sets the cost, what the dealer offers and which upgrades you own. Changing chassis keeps the assigned design. |
+| **Base / Gain / Max** | Base is the level-zero rating. Gain is the total across three upgrade levels, rounded at each level. Max shows the fully upgraded value before driver bonuses. Speed caps at 48 and armor at 12. |
+| **Equipment** | Choose the front, rear and boost slots. The matching items appear in the parts shop. Installed levels determine charges. |
+
+Engine levels affect speed and acceleration. Tires affect grip and cornering. Suspension affects jumps. Armor controls health and repair limits. The editor rejects invalid combinations before applying. Body and paint change appearance only. The dealer still displays the purchased chassis. The race renderer draws the custom vehicle in 32 headings, with the game's existing special poses and destruction effects.
+
+## 5E · Drivers
+
+The roster has 15 built-in heroes and room for eight custom drivers. Follow [Create a driver](ASSETS.md#create-a-driver) for portraits, recordings, rival roles and stat bonuses. New drivers appear after Shred. Select Hero and the editor display the [same bonus units](GAMEPLAY.md#choose-a-hero). Choose one additional ability per custom driver.
+
+| Ability | Extra pickup effect for a human driver |
+| --- | --- |
+| None | Standard pickup behavior |
+| Pit Crew | Cash or a charge also restores up to 2 HP, limited by the installed armor. |
+| Reserve | Cash or repair also restores one X charge, limited by installed capacity. |
+
+The original pickup reward still applies. The added ability travels with the driver. Old drivers default to None. The invitation preview includes names and abilities. Only joined participants receive the portrait and voice data needed for the session.
+
+## 5F · Modes and progression
+
+| Mode | Finish condition |
+| --- | --- |
+| Career | Keep the selected difficulty, regular divisions, qualification and final trophy. |
+| Points Cup | Race 1–12 rounds. First through fourth earn 400, 200, 100 and 0 points. Most points wins, then most wins, then the better finish in the last race. |
+| Win Chase | The first team to reach 1–12 wins takes the tour. Four teams can need up to 45 races for a target of 12. |
+
+A schedule chooses **where** you race. The game mode chooses **when** the competition ends. A short schedule repeats. Selecting Points Cup while a schedule is active initially sets the target to its length. Check the target again after editing a schedule.
+
+Both tours track all four seats. Computer teams can win. The next boss inherits the previous boss's seat and standings. A human earns $5,000 for the second consecutive podium and each one thereafter. A fourth place or quitting resets the streak. Official placings still count for team points. Wallets receive normal race prizes before the final screen appears.
+
+Tours keep the whole group together through automatic division reviews. A late start can repeat the final division until the tour is decided. Original career qualification requirements apply in Career mode. Choosing a vehicle or game mode leaves computer difficulty alone.
+
+## Runtime and save compatibility
+
+* [Fleet](../game/runtime/rnr_fleet.c) checks the compact RNF1 assignments and tuning records before installing them. The browser generates [vehicle art](../web/coachwork.js) once at load. [The native renderer](../game/frontend/web/rnr_views.c) composites these frames with scenery, other drivers and effects. No body images need to cross the network.
+* [Driver abilities](../game/runtime/rnr_roster.c) run at pickup removal in the simulation. The existing driver payload stores an optional ability beside the role and HD flag. Drivers without an ability retain their prior bytes.
+* [Tour scoring](../game/runtime/rnr_tour.c), [session state](../game/frontend/web/rnr_session.c), settlement and promotion run in WebAssembly. The browser draws standings from a read-only view. Stock sessions keep the version 2 slot. Tours add a 112-byte version 3 record for race count, phase, participants, points, wins, streaks, bonuses and winner. Rules and active fleet data are checked on restore.
+* The local game stores one quicksave per tuning, lap, driver, fleet and mode combination. Speed, circuit and championship selection restore from the save itself. A named preset lets you return to the matching rules later. The family site has a separate library and stores the original rules with each career. A replacement player takes over the same seat. [Earlier verified engines](FAMILY-RUNTIME.md#resuming-a-career) use replay and hash checks. A checkpoint from a different build is never substituted.
+* The browser editor accepts JSON up to 64 KiB without custom drivers and 192 KiB with them. A separate size check ensures the rules and preview fit the invitation. If necessary, remove unused tracks or shorten audio. A preset includes neither the game library nor a career.
+
+## Local verification
+
+Build both browser targets first. Use the [family testing setup](FAMILY-RUNTIME.md#reproduce-locally) with Playwright, the local Worker dependencies and private test data. All commands below run locally.
+
+```powershell
+node --test server/*.test.mjs scripts/*.test.mjs
+node scripts/fleet-check.mjs
+node scripts/custom-voices-test.mjs
+node scripts/roster-test.mjs --creator
+node scripts/tour-check.mjs
+node scripts/course-check.mjs
+node scripts/series-check.mjs
+node scripts/phase1-parity.mjs
+node scripts/family-simulation-test.mjs --single-view --championship --tour
+node server/check-motorsport.mjs
+node server/check-track-editor.mjs
+node server/cloudflare/family-stage.mjs
+node server/cloudflare/family-preflight.mjs
+node server/cloudflare/family-editor-check.mjs
+node server/check-family.mjs --worker --race --championship --creator --library --backup
+node server/check-family-four.mjs --worker --race --mixed-graphics --tour
+```
+
+The Switchback replay drives a real one-lap race through 16 checkpoints. The local browser test restores that winner. The long tour tests supply controlled finish orders after the grid to check ties, streaks, quitting, promotion, replay and final saves. The network checks use separate browser contexts on loopback. A phone-sized viewport tests the layout. Physical device performance and long-distance network quality need separate measurements.

@@ -1,3 +1,4 @@
+import {drawStandings} from '../standings.js';
 import {worldEffects} from '../world-fx.js';
 import {FamilyNet} from './net.js';
 import {Session,manifest,verify} from './session.js';
@@ -58,9 +59,9 @@ function select(name,values,value,change){
   el.value=value;el.onchange=()=>change(el.value);
   return label(name,el);
 }
-function summary(target,r,names){
-  target.replaceChildren(...describe(r,names).map(line=>make('div',line)));
-  if(r.settings){
+function summary(target,r,names,abilities){
+  target.replaceChildren(...describe(r,names,abilities).map(line=>make('div',line)));
+  if(r.settings || r.fleet){
     const more=make('details');
     more.append(make('summary','All gameplay values'),make('pre',details(r)));target.append(more);
   }
@@ -131,7 +132,8 @@ function paint(d){
     if(s.width!==w)s.width=w;
     const c=screens2d[i];
     c.putImageData(new ImageData(new Uint8ClampedArray(d.cameras?.[i]||d.pixels),w,224),0,0);
-    if(d.prize){
+    drawStandings(c,d.standings,currentRules?.drivers);
+    if(d.prize && !d.standings?.[3]){
       c.fillStyle='#0a1226';c.fillRect(60,210,136,14);c.fillStyle='#ffda65';c.font='700 11px Barlow';
       c.textAlign='center';c.fillText(d.prize,128,221,132);
     }
@@ -253,7 +255,7 @@ function welcome(title,message,action){
   for(const key of ['join','select','downloadGame','retry','progress'])show(key,key===action);
   show('leaveSetup',action==='retry' && !!net.room);
   show('preview',!!net.preview);
-  if(net.preview)summary($('preview'),net.preview.rules.rules,net.preview.names);
+  if(net.preview)summary($('preview'),net.preview.rules.rules,net.preview.names,net.preview.abilities);
   status(title);controls();
 }
 let fetchingGame=false,team,teamRequest;
@@ -383,7 +385,7 @@ async function onWorker(d){
       $('stage').dataset.hero=d.status.hero;
       $('stage').dataset.racing=String(d.status.driving);
       if(d.stats)$('stage').dataset.agreed=d.stats.agreed;
-      if(d.status.champion!=null)status('Career complete');
+      if(d.status.champion!=null)status(currentRules?.tour?'Tour complete':'Career complete');
       else if(changed && rules.drivers && (local || (net.room && session.me && session.phase==='playing')))playStatus();
       return;
     case 'progress':
@@ -432,6 +434,7 @@ $('join').onclick=safe(async()=>{
     const full=await verify(room.rules);
     if(preview.rules.rulesId!==room.rules.rulesId ||
         JSON.stringify(preview.names)!==JSON.stringify(full.drivers?.map(d=>d.name)) ||
+        JSON.stringify(preview.abilities)!==JSON.stringify(full.drivers?.some(d=>d.ability)?full.drivers.map(d=>d.ability||0):undefined) ||
         JSON.stringify(rules)!==JSON.stringify(validateRules({...full,drivers:[]})))
       throw Error('The invitation changed. Ask for a new link.');
     await enter();

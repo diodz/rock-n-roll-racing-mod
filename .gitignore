@@ -1,5 +1,6 @@
 # Local tools, builds, and user-owned game data
 /.cache/
+/.codex-attachments/
 /.wrangler/
 /.local/
 /web/build/

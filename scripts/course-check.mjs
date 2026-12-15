@@ -9,6 +9,7 @@ import {original,rulePack} from '../web/family/rules.js';
 import {gridInput,raceInput} from '../web/family/benchmark.js';
 import {libraryView} from '../web/library.js';
 import {createRaceViews} from '../web/race-views.js';
+import {solo} from './fixtures/switchback-solo.mjs';
 import {extraCourses} from '../web/course-catalog.js';
 
 const read=file=>readFileSync(new URL('../'+file,import.meta.url));
@@ -19,38 +20,6 @@ assert.equal(id,37);
 assert.deepEqual(extraCourses.find(c=>c.id===id).route,route);
 const types=['slip','damage','cash','charge','repair'];
 const collected=new Set();
-
-// Fresh solo career on the first planet. Each run is a number of frames
-// holding acceleration, either straight (B), left (L) or right (R). No RAM
-// writes, checkpoint injection, steering assistance or saved states.
-function solo(step,ram) {
-  for(let i=1;i<3900 && ram[0x328]!==1;i++){
-    const t=i&~1;
-    step([t===1200?0x1000:[1350,1500,1650,2040,2310,3090].includes(t)?0x8000:0,0]);
-  }
-  assert.equal(ram[0x328],1);
-  assert.equal(ram[0x13bf],id);
-  assert.equal(ram[0xef1],1);
-  const tape=`
-    R156 B19 R32 B31 L2 B28 R56 B7 R2 B16 L2 B97 R83 B1 R5 B22 L2 B28 L2 R6 L6 B4 L2 B1
-    L29 B37 L2 R4 B6 L2 B4 L2 B1 L5 B4 L2 B4 L2 B3 L15 R6 L1 B48 R2 B4 R2 B4 R2 L1 B9
-    R2 B1 R8 B70 R2 B1 R5 B1 R47 B25 L2 B13 L2 B247 R2 B7 R2 B1 R5 B4 R32 B91 R2 B4
-    R123 B6 L2 R4 L2 B1 L20 B16 R2 B52 L14 B2 R5 B9 L20 B4 L2 B10 L2 B55 R2 B7 R2 B7
-    R2 L1 B6 R2 B4 R2 B1 R5 B4 R6 B36 R8 B4 R2 B7 R2 L4 B3 R14 B4 R2 L6 R6 B196 R14 B7 R2 B6`;
-  const gates=[];
-  for(const run of tape.trim().split(/\s+/)){
-    const buttons={B:0x8000,L:0x8200,R:0x8100}[run[0]];
-    for(let i=0;i<Number(run.slice(1));i++){
-      step([buttons,0]);
-      if(gates.at(-1)!==ram[0xc41])gates.push(ram[0xc41]);
-    }
-  }
-  assert.deepEqual(gates,Array.from({length:16},(_,i)=>i));
-  assert.equal(ram[0xef1],0);
-  for(let i=0;i<750 && ram[0x328]===1;i++)step([0,0]);
-  assert.equal(ram[0x328],3);
-  console.log('PASS solo controller replay through the finish line');
-}
 
 async function run(family) {
   const wasmBinary=read(family?'.local/family/rnr.wasm':'.local/build/rnr.wasm');
@@ -92,6 +61,32 @@ async function run(family) {
     check(m._rnr_mods(id,100));
     solo(step,ram);
     check(m._rnr_reset());
+    // Replay the same controller tape through the full session layer.
+    // Score the race, settle the podium, then reload the winning slot.
+    check(m._rnr_tour(1,1));
+    check(m._rnr_mods(id,100));
+    const standings=new Uint32Array(m.HEAPU8.buffer,m._rnr_tour_view(),28);
+    const drive=([a,b])=>{
+      check(m._rnr_play_step(a,b,0,0,a,b,0,0,1)>=0);
+      m._rnr_read_audio();
+    };
+    solo(drive,ram);
+    for(let i=0;i<1800&&!standings[3];i++)drive([i%40<2?0x8000:0,0]);
+    assert.equal(standings[2],1);
+    assert.equal(standings[24],1);
+    const winner=standings[3];
+    assert.ok(winner>=1 && winner<=4);
+    assert.equal(standings[5+(winner-1)*5],4);
+    const size=m._rnr_state_size(),saved=check(m._malloc(size)),hash=m._rnr_state_hash();
+    check(m._rnr_state_write(saved,size));
+    check(m._rnr_reset());
+    check(m._rnr_state_read(saved,size));
+    assert.equal(m._rnr_state_hash(),hash);
+    assert.equal(standings[3],winner);
+    m._free(saved);
+    console.log('PASS Points Cup finish and save recovery from controller input, winner P'+winner);
+    check(m._rnr_reset());
+    check(m._rnr_tour(0,0));
   }
   const views=createRaceViews(m), stats=()=>Array.from({length:11},(_,i)=>m._rnr_track_stats(i));
   for(let i=1;i<=4669;i++)step(gridInput(i));

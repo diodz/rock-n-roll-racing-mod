@@ -1,5 +1,6 @@
 /* No cartridge or generated core required. */
 #include "rnr_career.h"
+#include "rnr_tour.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -165,8 +166,67 @@ static int bank_and_rules(void) {
     return 0;
 }
 
+static int tours(void) {
+    RnrTour *t = &rnr_tour_state;
+    RnrCareerRules rules;
+    RnrCareer c;
+    rnr_career_rules(&rules,NULL,23);
+    rnr_career_init(&c,&rules);
+    c.drivers[0].hero = 22;
+    CHECK(rnr_career_valid(&c,&rules));
+    CHECK(!rnr_tour_start(0,1) && !rnr_tour_start(1,0) && !rnr_tour_start(2,13) &&
+          !rnr_tour_start(3,4) && rnr_tour_start(1,2));
+    CHECK(rnr_tour_valid(t,23,-1));
+    uint8_t ram[0x1000] = {0};
+    ram[0x355] = 18;
+    ram[0x356] = 6;
+    t->humans = 4;
+    t->phase = RNR_TOUR_GRID;
+    t->drivers[2].hero = 22;
+    CHECK(!rnr_tour_score(t,&c,ram)); /* unfinished permutation */
+    memcpy(ram+0xc39, (uint8_t[]){0,2,1,3}, 4);
+    CHECK(rnr_tour_score(t,&c,ram) && !rnr_tour_score(t,&c,ram));
+    CHECK(t->races == 1 && t->leader == 1 && !t->winner && t->drivers[0].bonus == 0);
+    CHECK(rnr_tour_valid(t,23,-1) && !rnr_tour_valid(t,22,-1));
+    rnr_tour_finish(t,&c);
+    CHECK(t->phase == RNR_TOUR_WAIT && !t->winner && c.champion == -1);
+    /* Same points, same wins. Most recent finisher takes the cup. */
+    ram[0xe07] = 0x90;
+    ram[0xe08] = 0x99;
+    t->phase = RNR_TOUR_GRID;
+    memcpy(ram+0xc39, (uint8_t[]){1,3,0,2}, 4);
+    CHECK(rnr_tour_score(t,&c,ram));
+    CHECK(t->leader == 3 && t->drivers[2].points == 6 && t->drivers[0].points == 6);
+    CHECK(t->drivers[2].bonus == 5000 && t->drivers[2].streak == 2);
+    CHECK(c.drivers[0].cash == 25000 && c.drivers[0].last_bonus == 5000);
+    CHECK(t->drivers[1].streak == 0 && t->drivers[3].bonus == 0);
+    CHECK(ram[0xe07] == 0x40 && ram[0xe08] == 0 && ram[0xe09] == 1);
+    CHECK(rnr_tour_valid(t,23,-1));
+    rnr_tour_finish(t,&c);
+    CHECK(t->winner == 3 && c.champion == 22 && rnr_tour_valid(t,23,22));
+    RnrTour saved = *t;
+    CHECK(rnr_tour_start(2,12) && !rnr_tour_valid(&saved,23,22));
+    /* Longest possible chase: 11 wins for each car, then P4 wins.
+       Only a human driver's streak produces a payout. */
+    t->humans = 1;
+    c.champion = -1;
+    for (unsigned race = 0; race < 45; ++race) {
+        for (unsigned i = 0; i < 4; ++i) ram[0xc39+i] = (uint8_t)((i+1+race)%4);
+        t->phase = RNR_TOUR_GRID;
+        CHECK(rnr_tour_score(t,&c,ram) && rnr_tour_valid(t,23,-1));
+        rnr_tour_finish(t,&c);
+        CHECK(t->winner == (race == 44 ? 4u : 0u));
+        CHECK(rnr_tour_valid(t,23,c.champion));
+    }
+    CHECK(t->drivers[0].bonus > 0 && !t->drivers[1].bonus && !t->drivers[2].bonus &&
+          !t->drivers[3].bonus && t->drivers[3].wins == 12);
+    CHECK(rnr_tour_start(0,0) && !t->winner && !t->races);
+    return 0;
+}
+
 int main(void) {
-    if (garage() || bank_and_rules()) return 1;
+    if (garage() || bank_and_rules() || tours()) return 1;
     puts("PASS four-seat career, garage, menu banks and settlement");
+    puts("PASS points cup, win chase, podium streaks and standings validation");
     return 0;
 }

@@ -1,4 +1,5 @@
 import {SERIES,installSeries,trackName} from './track-data.js';
+import {installMotorsport} from './coachwork.js';
 import {createRaceViews} from './race-views.js';
 import {readGameplay,fourthPrize,setCharacters} from './career.js';
 import {sessionView,menuMemory,restoreLegacy} from './new-game.js';
@@ -8,7 +9,12 @@ import {LIBRARY_SIZE,libraryView} from './library.js';
 
 const rate = 39375000 / 655171;
 const period = 1000 / rate;
-let series=null;
+let series=null, tourView, fleet;
+function installExtras(rules){
+  installMotorsport(m,rules);
+  fleet=rules.fleet;
+  tourView=rules.tour?new Uint32Array(m.HEAPU8.buffer,m._rnr_tour_view(),28):null;
+}
 let m, title, running = false, timer, next = 0, outstanding = 0;
 // A chain of short browser timers is clamped to at least 4 ms. A race
 // with several cameras often has less than that left in a 16.64 ms tick.
@@ -33,25 +39,27 @@ const rgba = new Uint32Array(256*224);
 function check(value) {
   if (!value) throw Error(m.UTF8ToString(m._rnr_error()) || 'Game operation failed.');
 }
-function bootToTitle() {
-  // The host can supply a private snapshot produced by this build. Keep a
-  // separate in-memory copy for Restart, independent of the user's save.
-  if(title?.byteLength) {
-    m.FS.writeFile('/race.scsnap',title);
-    if(m._rnr_restore() && m._rnr_frame()===1045 && ram()[0x355]===12 && !ram()[0x330]) {
-      paint(new ArrayBuffer(0),true);
-      return;
-    }
-    check(m._rnr_reset());
-  }
-  // In the verified USA game the logo settles and Start becomes active on
-  // frame 1045, after 1044 video steps. Let the sound chip run in sync, but
-  // discard the intro audio and show only the first interactive frame.
+// Run all logic and drain sound through frame 1045. Only the final frame
+// will be displayed. This path also works without persistent storage.
+export function advanceToTitle(core) {
   for(let i=0;i<1044;i++) {
-    check(m._rnr_step(0,0));
-    m._rnr_read_audio();
+    const step=i===1043?core._rnr_step:core._rnr_step_replay;
+    if(!step(0,0))
+      throw Error(core.UTF8ToString(core._rnr_error()) || 'Could not start the game.');
+    core._rnr_read_audio();
   }
-  title=m._rnr_save()?m.FS.readFile('/race.scsnap'):null;
+}
+function restoreTitle(bytes,shared) {
+  if(!bytes?.byteLength)return false;
+  m.FS.writeFile('/race.scsnap',bytes);
+  // Only a self-generated, pack-specific restart uses ordinary restore.
+  return Boolean(shared?m._rnr_title():m._rnr_restore());
+}
+function bootToTitle() {
+  if(!restoreTitle(title?.bytes,title?.shared)) {
+    advanceToTitle(m);
+    title=m._rnr_save()?{bytes:m.FS.readFile('/race.scsnap'),shared:false}:null;
+  }
   paint(new ArrayBuffer(0),true);
 }
 function publishCareer() {
@@ -68,7 +76,7 @@ function paint(audio, force=false) {
     const enhanced=graphics.wide || graphics.hd;
     // The native renderer reads live course data once per displayed tick.
     // Custom planets need native terrain colors even with the classic display.
-    const race=enhanced || seats>2 || individual || series ? views.render(localMask,graphics,extras) : null;
+    const race=enhanced || seats>2 || individual || series || fleet ? views.render(localMask,graphics,extras) : null;
     if(race){
       cameras=race.cameras;
       metadata=race.views;
@@ -99,7 +107,9 @@ function paint(audio, force=false) {
   const venue=round?{number:index+1,total:series.rounds.length,cup:series.name,
     title:trackName(series,round.track),world:round.world,lapCount:round.laps}:undefined;
   const busy=!!m._rnr_series_busy?.();
-  postMessage({type:'frame',pixels,cameras,venue,busy,audio,frame:m._rnr_frame(),prize,tick:stamp,
+  const standings=pixels && tourView?.[2] && (tourView[3] || tourView[25]===2)?tourView.slice():null;
+  if(standings?.[3])scene=undefined;
+  postMessage({type:'frame',pixels,cameras,venue,busy,standings,audio,frame:m._rnr_frame(),prize,tick:stamp,
     wide:!!cameras && graphics.wide,views:metadata,scene},
     [pixels,...(cameras||[]),...extras,audio].filter(Boolean));
 }
@@ -166,6 +176,9 @@ async function offlineMessage({data}) {
         m=await createRacer({wasmBinary:new Uint8Array(data.wasm)});
         const base=m._rnr_boot();
         check(base);
+        // The editor always compares with the unmodified tuning tables,
+        // even if the active pack overrides the data used for rendering.
+        const editorBytes=assets(base);
         let packId;
         if(data.pack) {
           if(!m._rnr_assets) throw Error('Rebuild the private game to enable asset packs.');
@@ -179,7 +192,11 @@ async function offlineMessage({data}) {
           const id=m._rnr_asset_id();
           if(id) packId=m.UTF8ToString(id);
         }
-        const rom=assets(base);
+        const rules=data.rules??{};
+        installExtras(rules);
+        series=installSeries(m,rules.series);
+        if(data.rules)check(m._rnr_mods(rules.circuit,rules.speed));
+        const rom=packId?assets(base):editorBytes;
         gameplay=readGameplay(m,rom);
         const showroom=decodeShowroom(rom,(id,size)=>{
           const p=packId && m._rnr_resource(id);
@@ -188,13 +205,12 @@ async function offlineMessage({data}) {
         menuScene=createMenuScenes(showroom,rom);
         views=createRaceViews(m);
         outstanding=0;
-        session=sessionView(m,gameplay);
+        session=sessionView(m,gameplay,fleet);
         publishCareer();
-        // A stock title snapshot can contain previously loaded artwork.
-        title=!packId && (data.title instanceof Uint8Array || data.title instanceof ArrayBuffer)
-          ? new Uint8Array(data.title) : null;
+        title=data.title instanceof Uint8Array || data.title instanceof ArrayBuffer
+          ? {bytes:new Uint8Array(data.title),shared:true} : null;
         bootToTitle();
-        postMessage({type:'ready',showroom,packId});
+        postMessage({type:'ready',showroom,packId,editorBytes});
         break;
       }
       case 'controls':
@@ -315,11 +331,12 @@ export function familyEngine(module,base,config,assetPack) {
   gameplay=readGameplay(m,rom);
   menuScene=createMenuScenes(decodeShowroom(rom,()=>null,setCharacters(assetPack)),rom);
   views=createRaceViews(m);
+  installExtras(config);
   series=installSeries(m,config.series);
   check(m._rnr_mods(config.circuit,config.speed));
   individual=true;
   outstanding=0;
-  session=sessionView(m,gameplay);
+  session=sessionView(m,gameplay,fleet);
   const size=m._rnr_state_size(), slots=20;
   const pool=m._malloc(size*slots);
   if(!pool) throw Error('Insufficient memory for multiplayer. Close other tabs and retry.');
@@ -347,6 +364,7 @@ export function familyEngine(module,base,config,assetPack) {
     const pcm=samples(n);
     if(replay) postMessage({type:'replace',tick,audio:pcm},[pcm]);
     else paint(pcm,session.champion!==undefined);
+    if(replay && tourView?.[3])paint(new ArrayBuffer(0),true);
   }
   return {
     save,restore,advance,module:m,pool,frame,resetViews:()=>views.reset(),
@@ -395,11 +413,8 @@ export function familyEngine(module,base,config,assetPack) {
     select(n){
       if(!Number.isInteger(n) || !m._rnr_play_select(n)) throw Error('Cannot enter player setup.');
     },
-    bootTitle(){
-      for(let i=0;i<1044;i++) {
-        check((i===1043?m._rnr_step:m._rnr_step_replay)(0,0));
-        m._rnr_read_audio();
-      }
+    bootTitle(bytes){
+      if(!restoreTitle(bytes,true))advanceToTitle(m);
       save(16);
     },
     countScreen:()=>!!m._rnr_play_count_screen(),

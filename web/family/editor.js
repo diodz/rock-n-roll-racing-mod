@@ -1,6 +1,6 @@
 // Family hosts edit a private draft. Only validated rules reach the game or
 // invitation. Stock previews come from this browser's own copy.
-import {models,heroes,money} from '../career.js';
+import {models,heroes as roster,money} from '../career.js';
 import {libraryView} from '../library.js';
 import {createCreator,bonusHint} from '../creator.js';
 import {fieldUnit} from '../characters.js';
@@ -12,9 +12,14 @@ import {createEditorModel,presetRules,toRules,valuesFor} from './editor-model.js
 import {listPresets,savePreset,deletePreset,parsePreset,serializePreset,maxPresetBytes,withFamilyDrivers} from './editor-presets.js';
 import {editorArt} from './editor-art.js';
 
-const pages={Race:'frames',Economy:'economy',Vehicles:'vehicles',Upgrades:'upgrades',
+import {fleetEditor} from './fleet-editor.js';
+import {tourNames} from '../motorsport.js';
+
+const heroes=roster.slice(0,15);
+const pages={Race:'frames',Economy:'economy',Vehicles:'vehicles',Fleet:'fleet',Upgrades:'upgrades',
   Drivers:'characters',Difficulty:'tuning',Presets:'bookmark'};
 const paths={
+  fleet:'M4 5h16v4H4zM4 13h16v5H4zM7 7h2m-2 8h2M15 7h2m-2 8h2M6 18v2m12-2v2',
   bookmark:'M5 3h14v18l-7-5-7 5z',
   economy:'M3 11a6 2.7 0 1 1 12 0a6 2.7 0 1 1-12 0M3 11v8c0 3 12 3 12 0v-8M3 15c0 3 12 3 12 0M9 8V5a6 2.7 0 0 1 12 0v10c0 1-3 2-6 2M9 5c0 3 12 3 12 0M15 12q6 0 6-3',
   upgrades:'M14 4a6 6 0 0 0-2 7l-9 8 2 3 9-9a6 6 0 0 0 7-7l-4 4-3-3 4-4q-2-1-4 1',
@@ -78,7 +83,7 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
   let saved=[];
   try{saved=listPresets();}catch{/* Show the storage error in Presets. */}
   let values={...initial},speed=applied.speed,circuit=applied.circuit,lapText=formatLaps(applied.laps);
-  let series=applied.series;
+  let series=applied.series, fleet=structuredClone(applied.fleet),tour=applied.tour;
   let custom=structuredClone(applied.drivers??[]);
   let car=2,driver=0,group='Engine',page='Race',live=true;
   const fields=new Map(),validOnly=[],updates=[];
@@ -98,18 +103,18 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     return b;
   }
   function draftRace(){
-    return {...original(),speed,circuit,laps:circuit===SERIES?[]:readLaps(lapText),...(circuit===SERIES?{series}:{}),...(custom.length?{drivers:custom}:{})};
+    return {...original(),speed,circuit,laps:circuit===SERIES?[]:readLaps(lapText),...(circuit===SERIES?{series}:{}),...(custom.length?{drivers:custom}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{})};
   }
   const current=()=>toRules(model,values,draftRace());
   function changes(){
     let total=keys.filter(k=>initial[k]!==values[k]).length+Number(speed!==applied.speed)+Number(circuit!==applied.circuit);
     try{total+=Number(!same(circuit===SERIES?[]:readLaps(lapText),applied.laps));}catch{total++;}
-    return total+Number(circuit===SERIES && !same(series,applied.series))+Number(!same(custom,applied.drivers??[]));
+    return total+Number(!same(fleet,applied.fleet))+Number(!same(tour,applied.tour))+Number(circuit===SERIES && !same(series,applied.series))+Number(!same(custom,applied.drivers??[]));
   }
   function load(next){
     values=valuesFor(model,next);
     custom=structuredClone(next.drivers??[]);
-    series=next.series;
+    series=next.series;fleet=structuredClone(next.fleet);tour=next.tour;
     speed=next.speed;circuit=next.circuit;lapText=formatLaps(next.laps);render();
   }
   function replace(next){
@@ -158,7 +163,7 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     const next=problem?null:current();
     const matched=next && saved.find(p=>same(presetRules(model,p.rules,values.difficulty),next));
     const shared=team && next && same(next,presetRules(model,team,values.difficulty));
-    const base=builtin && !custom.length && speed===100 && !circuit && !lapText.trim();
+    const base=builtin && !fleet && !tour && !custom.length && speed===100 && !circuit && !lapText.trim();
     badge.textContent=matched?.name||(shared?'Family Team':base?builtin:'Custom');
     badge.title=badge.textContent;
     status.textContent=problem||(count?count+' pending change'+(count===1?'':'s'):'No pending changes');
@@ -212,7 +217,7 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     const route=coursePreview();
     const laps=el('input');laps.value=lapText;laps.placeholder='1=3, 37=4';laps.maxLength=7*255;
     laps.oninput=()=>{lapText=laps.value;notice.textContent='';refresh();};
-    const reset=button('Reset',()=>{speed=100;circuit=0;lapText='';render();},'ed-reset');
+    const reset=button('Reset',()=>{speed=100;circuit=0;lapText='';tour=undefined;render();},'ed-reset');
     reset.setAttribute('aria-label','Reset race options');
     const tracks=button('Track editor',()=>openTrackEditor({series,onUse:next=>{
       series=next;circuit=SERIES;render();
@@ -239,6 +244,21 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
       block('ed-line',el('span','','Starting cash'),el('strong','',cash(values.startingCash))),
       block('ed-line',el('span','','First prize'),el('strong','',cash(values['prize.1']))),
       block('ed-line',el('span','','Computer drivers'),el('strong','',values.difficulty?rivals[values.difficulty]:'Game difficulty')));
+    const formats=choices('Game mode',tourNames.map((n,i)=>[i,n]),tour?.mode??0,n=>{
+      tour=n?{mode:n,target:n===1&&circuit===SERIES?series.rounds.length:3}:undefined;
+      render();
+    });
+    const format=block('ed-format',labeled('Game mode',formats));
+    options.firstChild.after(format);
+    if(tour){
+      const label=tour.mode===1?'Number of races':'Wins needed';
+      format.append(labeled(label,choices(label,Array.from({length:12},(_,i)=>[i+1,i+1]),tour.target,n=>{
+        tour={...tour,target:n};refresh();
+      })));
+      preview.append(hint(tour.mode===1?'Score 400, 200, 100 or 0 points per race. Most points wins. Ties go to most wins, then the better final finish.':
+        'First to the target wins. Computer teams can win too.'),
+        hint('Earn $5,000 for every consecutive podium after the first. Everyone advances together.'));
+    }else preview.append(hint('Choose Points Cup or Win Chase for a shorter competition. Assign custom vehicles in Fleet.'));
     content.append(block('ed-split',options,preview),
       hint('New careers use these rules on every device. Saved careers keep their original settings.'));
   }
@@ -360,7 +380,7 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     file.onchange=async()=>{
       const selected=file.files[0];if(!selected)return;
       try{
-        if(selected.size>maxPresetBytes)throw Error('Choose a gameplay JSON file under 160 KB.');
+        if(selected.size>maxPresetBytes)throw Error('Choose a gameplay JSON file under 192 KB.');
         const raw=await selected.text();
         if(!live||!file.isConnected)return;
         const parsed=parsePreset(raw,draftRace());
@@ -423,7 +443,12 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     content.append(block('ed-row',title('Presets'),tools),form,list,
       hint('All presets except Original keep your Computer drivers setting. Original resets everything. Choose “Use these rules” to apply a preview.'));
   }
-  const sections={Race:race,Economy:economy,Vehicles:vehicles,Drivers:drivers,Upgrades:upgrades,Difficulty:difficulty,Presets:presets};
+  const state={index:0,angle:29};
+  function garage(){
+    content.append(fleetEditor({fleet,setFleet:next=>fleet=next,button,block,hint,title,choices,labeled,
+      refresh,rerender:render,state}));
+  }
+  const sections={Race:race,Fleet:garage,Economy:economy,Vehicles:vehicles,Drivers:drivers,Upgrades:upgrades,Difficulty:difficulty,Presets:presets};
   function render(scroll=false){
     if(!live)return;
     const top=scroll?0:content.scrollTop;

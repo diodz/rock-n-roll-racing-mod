@@ -7,7 +7,7 @@ For high-resolution artwork, open **Graphics editor** from the library. [Browser
 1. On the host laptop, double-click **Open asset explorer.cmd**. If the explorer is already running, open [the local library](http://127.0.0.1:8095/).
 2. Select **Tracks → Chem VI · Track 1**. Choose **2 laps** and click **Save laps**. The orange dot marks a change.
 3. Click **Play with mods**. In the new game tab, press **G**, start a new career and choose the usual drivers. Everyone in that race gets the same lap count. Each later visit to that layout uses the same change.
-4. To reverse it, open **Modified**, select the track and choose **Restore**. Start a new game tab to use the updated pack. **Play in browser.cmd** always opens the original assets, even when you keep edits in the library.
+4. To reverse it, open **Modified**, select the track and choose **Restore**. Start a new game tab to use the updated pack. **Play in browser.cmd** opens the game with its browser preferences. Desktop library edits apply only when you choose **Play with mods**.
 
 The explorer runs only on the host. If you started it from a shortcut, keep its console open while you work. Press **Ctrl+C** there to stop it. The game can keep running after you close the explorer. Other players join through the usual [guest invitations](NETPLAY.md).
 
@@ -15,7 +15,7 @@ The explorer runs only on the host. If you started it from a shortcut, keep its 
 
 1. Open **Gameplay editor** in the library or go to [the editor on the host](http://127.0.0.1:8095/editor). On a narrow screen, open the menu at the top left.
 2. Select **Family night** to preview a $50,000 start and race prizes of $15,000, $10,000, $7,000 and $4,000. Family night, saved presets and imported files keep your current **Computer drivers** selection. Leave it at **Match game difficulty** to choose the bot level in the game. Try changing a driver's bonuses or a dealer price. **Reset** restores the original values for the selected group. **Discard** returns the whole preview to the last applied settings.
-3. **New preset** saves a named copy on this computer. **Export** downloads the preview as JSON, including any custom drivers, converted portraits and voice clips. **Import** previews an exported file up to 160 KiB. Saving, deleting, importing or selecting a preset leaves the running game and applied settings alone.
+3. **New preset** saves a named copy on this computer. **Export** downloads the preview as JSON, including any custom drivers, converted portraits and voice clips. **Import** previews an exported file up to 192 KiB. Saving, deleting, importing or selecting a preset leaves the running game and applied settings alone.
 4. Choose **Apply changes → Play with mods** and start a new career. Starting cash applies only at the beginning of a career. The host runs the same settings for all local and online players. An already open game keeps its old settings. In a separate editor tab, reload before making further edits.
 5. To switch back, choose **Original → Apply changes** and reopen the game. Other asset edits stay in place. Keep a copy of each preset and its other asset edits to return to the same save.
 
@@ -24,7 +24,7 @@ The explorer runs only on the host. If you started it from a shortcut, keep its 
 | Economy | Starting cash and four place prizes in $1,000 steps. Each driver must be able to afford at least one of the Dirt Devil, Marauder and Air Blade on Chem VI. Fourth place pays the wallet without a fourth podium card. The browser also shows a payout notice. |
 | Vehicles | Dealer price, top speed, acceleration, tire grip, cornering and jump for each of the five cars. Performance values use game units. Speed including driver and engine bonuses caps at 48, the game's nitro limit. |
 | Upgrades | Prices for parts and extra equipment charges. Each upgrade level gives the displayed total bonus over the base car. Armor sets total health, including after repairs. A higher level must keep or increase each effect. |
-| Drivers | Independent [speed, acceleration, cornering and jump bonuses](GAMEPLAY.md#choose-a-hero) for the 15 built-in drivers and up to six [custom drivers](#create-a-driver). |
+| Drivers | Independent [speed, acceleration, cornering and jump bonuses](GAMEPLAY.md#choose-a-hero) for the 15 built-in drivers and up to eight [custom drivers](#create-a-driver). Custom drivers can also have a pickup ability. |
 | Difficulty | Match the menu choice or fix computer performance at Rookie, Veteran or Warrior. The game's menu still controls career progression. Four human drivers fill every seat. Each planet has separate solo and multiplayer qualifying targets in 100-point steps. |
 
 Named presets live in `.local/mods/presets.json`. Applied gameplay changes live in `.local/mods/overrides/gameplay/settings.json`. The editor creates both files as needed. Rebuild older game binaries once to add support. Editing settings after that requires no rebuild or new extraction.
@@ -35,13 +35,16 @@ Named presets live in `.local/mods/presets.json`. Applied gameplay changes live 
 2. Enter a unique **Driver name** up to 15 characters and a **Home planet** up to 10. The game uses uppercase letters, digits, spaces, periods, apostrophes and hyphens. Each field needs a letter or digit. The home planet appears on the card. **Computer role** separately controls [when the computer races as this driver](GAMEPLAY.md#choose-a-hero).
 3. Keep the helmet or choose **Upload portrait** for a JPEG, PNG or WebP image up to 12 MiB. Adjust the crop before leaving the card. The editor converts the crop to a 64 × 64 portrait and a 128 × 128 HD version with the same 15 colors plus transparency. **Use helmet** clears the uploaded portrait.
 4. Optionally **Upload voice** with a recording of the name, up to 4 MiB and 30 seconds. Try WAV or MP3. The game uses up to 0.81 seconds. Adjust **Start (ms)** for longer clips. The editor automatically levels each new excerpt and softens peaks. **Play voice** previews the compressed sample. Existing presets keep their recordings until you replace them. Without a recording, the announcer skips the name and keeps the shared commentary.
-5. Adjust **Top speed** (0–4), **Acceleration** (0–1.5), **Cornering** (0–3) and **Jump** (0–2) in the same points shown on **Select Hero**. Each slider step adds one unit to the underlying car stat. A full acceleration point takes 16 steps and a jump point takes 8. [Driver bonuses](GAMEPLAY.md#choose-a-hero) explains the conversion. Choose **Done** to close the card. Click the driver's portrait to edit or **Remove driver**. Save a preset to keep a copy before replacing your roster.
+5. Choose **Driver ability**. **Pit Crew** restores up to 2 HP when you collect cash or a charge. **Reserve** restores an X charge when you collect cash or a repair. **None** keeps the original behavior. The ability applies to a human driver only.
+6. Adjust **Top speed** (0–4), **Acceleration** (0–1.5), **Cornering** (0–3) and **Jump** (0–2) in the same points shown on **Select Hero**. Each slider step adds one unit to the underlying car stat. A full acceleration point takes 16 steps and a jump point takes 8. [Driver bonuses](GAMEPLAY.md#choose-a-hero) explains the conversion. Choose **Done** to close the card. Click the driver's portrait to edit or **Remove driver**. Save a preset to keep a copy before replacing your roster.
 
-**On the laptop**, choose **Apply changes → Play with mods → New Game**. A changed pack has its own save slot. To resume an earlier save, restore the identical roster, tuning and asset edits, reopen **Play with mods** in the same browser profile and choose **Garage → Load save**. **Play in browser.cmd** opens the unmodified game.
+**In the local browser**, use **Garage → Gameplay editor → Drivers**, then **Use these rules** to restart with your roster. Save a named preset to retain your [vehicles, cup and game mode](MOTORSPORT.md) too.
+
+**In the desktop asset explorer**, choose **Apply changes → Play with mods → New Game**. A changed pack has its own save slot. To resume an earlier save, restore the identical roster, tuning and asset edits, reopen **Play with mods** in the same browser profile and choose **Garage → Load save**.
 
 **On the family site**, choose **Use these rules** and start a new game. You can also transfer a laptop draft through **Family site address → Play online**. Confirm the destination before sharing. Invitation previews show the names. Joining downloads the converted portraits and clips automatically. Keep exported files and links private. [Family careers](FAMILY-PLAY.md#rules-and-careers) retain their saved roster.
 
-**Family night** keeps custom drivers and your computer difficulty. Saved and imported presets restore their own roster and keep the current difficulty. **Original** resets the roster and tuning, including **Match game difficulty**. Confirm the reset and choose **Apply changes** locally or **Use these rules** online.
+**Family night** keeps custom drivers and your computer difficulty. Saved and imported presets restore their own roster and keep the current difficulty. **Original** resets the roster and tuning, including **Match game difficulty**. Confirm the reset and choose **Apply changes** in the desktop explorer or **Use these rules** in either browser game.
 
 ## Find and edit files
 
@@ -116,12 +119,12 @@ Keep `.local/`, `.cache/`, the private WebAssembly build, extracted files, scree
 
 Kind 5, ID 1 holds one 152-byte gameplay profile. The field order and limits live in `scripts/assetlib/gameplay.py` and `game/runtime/rnr_gameplay.c`. Each byte holds one value, with money in thousands and qualifying points in hundreds. The compiler omits a profile equal to the original. The runtime validates the entire pack before changing its in-memory tables. The browser also reads the validated profile for the third and fourth wallets, garage and payouts.
 
-Kind 6 adds up to six custom drivers with consecutive IDs starting at 15. A roster can load without a kind 5 entry.
+Kind 6 adds up to eight custom drivers with consecutive IDs 15–22. A roster can load without a kind 5 entry. A driver with no ability omits the optional `ability` field so earlier presets produce exactly the same bytes.
 
 | Payload bytes | Contents |
 | --- | --- |
 | 0–24 | Name (15 bytes) and home planet (10 bytes) in space-padded ASCII |
-| 25 | Role 0 for player only, 1–6 for planet bosses, 7 for Rip, 8 for Shred. Bit `0x80` indicates an HD portrait. |
+| 25 | Low nibble holds role 0 for player only, 1–6 for planet bosses, 7 for Rip or 8 for Shred. Bits 4–6 hold ability 0 for none, 1 for Pit Crew or 2 for Reserve. Bit `0x80` indicates an HD portrait. |
 | 26–29 | Speed, acceleration, jump and cornering |
 | 30–2109 | 2,048 bytes of tiled 4-bit pixels and a 32-byte palette |
 | From 2110 | Optional 8,988 Hz BRR clip in 9-byte blocks up to 4,095 bytes, with END only on the last block |
@@ -143,4 +146,5 @@ node scripts/web-test.mjs
 node scripts/web-test.mjs --menus --voices
 node scripts/roster-test.mjs
 node scripts/roster-test.mjs --creator
+node scripts/custom-voices-test.mjs
 ```

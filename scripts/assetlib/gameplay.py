@@ -15,7 +15,7 @@ EFFECTS = (*VEHICLE,'health')
 EFFECT_TABLES = (0x96711,0x96715,0x96719,0x9671d,0x96721,0x213a)
 LENGTHS = (8,10,12,14,14,14)
 SIZE = 152
-PRESET_LIMIT = 160*1024
+PRESET_LIMIT = 192*1024
 
 
 def fields():
@@ -117,12 +117,12 @@ def _character_bytes(value, limit):
 
 
 def encode_drivers(drivers):
-    """Pack kind 6, IDs 15–20. Match the browser's fixed header and bounded BRR samples."""
-    if not isinstance(drivers,list) or len(drivers)>6:
-        raise ValueError('Choose up to six custom drivers.')
+    """Pack kind 6, IDs 15–22. Match the browser's fixed header and bounded BRR samples."""
+    if not isinstance(drivers,list) or len(drivers)>8:
+        raise ValueError('Choose up to eight custom drivers.')
     names, roles, result = set(), set(), []
     for d in drivers:
-        if not isinstance(d,dict) or d.keys()-{'hd'}!={'name','planet','role','bonus','portrait','voice'}:
+        if not isinstance(d,dict) or d.keys()-{'hd','ability'}!={'name','planet','role','bonus','portrait','voice'}:
             raise ValueError('Invalid driver fields.')
         name = _character_text(d['name'],15)
         planet = _character_text(d['planet'],10)
@@ -133,6 +133,10 @@ def encode_drivers(drivers):
         if type(role) is not int or not 0<=role<=8 or role and role in roles:
             raise ValueError('Assign each boss or rival role to only one driver.')
         roles.add(role)
+        if 'ability' in d:
+            if type(d['ability']) is not int or d['ability'] not in (1,2):
+                raise ValueError('Choose a valid driver ability.')
+            role |= d['ability'] << 4
         if (not isinstance(bonus,list) or len(bonus)!=4 or
                 any(type(v) is not int or not 0<=v<=hi for v,hi in zip(bonus,(4,24,16,3)))):
             raise ValueError('Invalid driver bonuses.')

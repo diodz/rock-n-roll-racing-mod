@@ -2,6 +2,8 @@
 
 Switchback 37 is a double chicane with 12 turns, three hills, three terrain hazards and nine pickups. Its three laps use the current planet's surface and opponents. Its route, start, checkpoints and pickup coordinates come from [switchback-37.json](../game/content/switchback-37.json).
 
+For vehicles, driver abilities, race formats and save compatibility, continue with [Phase 5D–5F](MOTORSPORT.md).
+
 ## Play
 
 * **Local browser** — With the server running, [open the game with track 37 selected](http://127.0.0.1:8080/?track=37). Start a game as usual. **Garage → Circuit** changes the next race. Choose **Original order** to return to the championship schedule. A quicksave restores its own selection.
@@ -43,7 +45,7 @@ The [placement pass](../game/runtime/rnr_track.c) suppresses random drops on bon
 
 ## 5C · Planets and championships
 
-A cup can mix up to eight user tracks and the built-in tracks in 1–12 rounds. Rounds advance on race settlement, carry across divisions and wrap after the final round. The original career determines points, shops, opponents and promotion. Choosing **Career planet** uses the current location. The six existing planets or any of the following destinations can also be assigned per round.
+A cup can mix up to eight user tracks and the built-in tracks in 1–12 rounds. Rounds advance on race settlement, carry across divisions and wrap after the final round. In Career mode the original career determines points, shops, opponents and promotion. With Points Cup or Win Chase, the schedule and the winning target are independent. Choosing **Career planet** uses the current location. The six existing planets or any of the following destinations can also be assigned per round.
 
 | Destination | Environment | Terrain and handling |
 | --- | --- | --- |

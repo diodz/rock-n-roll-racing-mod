@@ -83,6 +83,7 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
         if (m->cpu.pbr == 0x92u) {
             rnr_course_before_step(m);
 #ifdef RNR_LIBRARY
+            if (m->cpu.pc == 0xe5f2u) rnr_mods_apply(mods, m);
             if (mods->circuit == RNR_SERIES_MODE &&
                 (m->cpu.pc == 0xe5f5u || m->cpu.pc == 0xf4e9u)) rnr_series_step(mods, m);
 #endif
@@ -110,6 +111,9 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
             }
         }
         switch (m->cpu.pc) {
+#ifdef RNR_LIBRARY
+        case 0x8e32:
+#endif
         /* Completed tile and palette transfers, before DMA to the screen. */
         case 0xa85e: case 0xa86a: case 0xb365: case 0xb37b: case 0xb40e: case 0xb420:
         case 0xfb7e: case 0xfba5: case 0xfbe8: case 0xfc0f: case 0xfc33: case 0xfc5a:
@@ -123,7 +127,7 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
         case 0xfca7: case 0xfcad: case 0xfcd2:
         case 0xac96: case 0xc913: case 0xc96b:
         case 0xabeb: case 0xf9c1: case 0xfabf: case 0xfaf3:
-        case 0xc690: case 0xc6f5: case 0xc8d2:
+        case 0xc690: case 0xc6f5: case 0xc8c8: case 0xc8d2:
         case 0xc94d: case 0xc95d: case 0xc99f: case 0xc9a7:
         case 0xcf6d: case 0xd883: case 0xd899: case 0xde00:
             rnr_mods_apply(mods, m);
@@ -138,7 +142,7 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
     if (m->cpu.pc == 0xc258u || m->cpu.pc == 0xdcbfu ||
         m->cpu.pc == 0xdce5u || m->cpu.pc == 0xb99cu)
         rnr_track_before_step(m);
-    if (m->cpu.pc == 0x80c4u && mods->series_busy) {
+    if ((m->cpu.pc == 0x80c4u && mods->series_busy) || m->cpu.pc == 0x8ad4u || m->cpu.pc == 0xe086u) {
         rnr_mods_apply(mods, m);
         return;
     }

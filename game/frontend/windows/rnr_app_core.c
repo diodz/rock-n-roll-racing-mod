@@ -1,5 +1,8 @@
 #include "rnr_app_core.h"
 #include "rnr_mods.h"
+#ifdef RNR_LIBRARY
+#include "rnr_fleet.h"
+#endif
 #include "v10_2_machine.h"
 
 #ifdef __EMSCRIPTEN__
@@ -35,7 +38,8 @@ struct RockNRollRacingRecomp {
     JSV10_2Stop stop;
     char last_error[512];
 #ifdef RNR_LIBRARY
-    uint8_t series_digest[32];
+    uint8_t series_digest[32], fleet_digest[32];
+    int has_fleet;
 #endif
 };
 
@@ -332,6 +336,7 @@ int rnr_recomp_create(RockNRollRacingRecomp **out_instance,
     set_instance_error(instance, "");
 #ifdef RNR_LIBRARY
     rnr_series_set(NULL, 0, NULL, NULL);
+    rnr_fleet_set(NULL, 0);
 #endif
     *out_instance = instance;
     return 1;
@@ -427,6 +432,13 @@ unsigned rnr_recomp_settings(const RockNRollRacingRecomp *instance) {
 }
 
 #ifdef RNR_LIBRARY
+int rnr_recomp_fleet(RockNRollRacingRecomp *instance, const uint8_t *data, size_t size) {
+    if (!instance || !rnr_fleet_set(data, size)) return 0;
+    instance->has_fleet = size != 0;
+    if (size) digest_bytes(data, size, instance->fleet_digest);
+    return 1;
+}
+
 int rnr_recomp_series(RockNRollRacingRecomp *instance, const uint8_t *data, size_t size) {
     if (!instance || !rnr_series_set(data, size, instance->rom, rnr_track_check_course)) return 0;
     if (size) {
@@ -685,6 +697,13 @@ static int state_pack(const RockNRollRacingRecomp *instance, unsigned circuit, u
         sha256_update(&hash, instance->series_digest, 32);
         sha256_final(&hash, out);
     }
+    if (instance->has_fleet) {
+        SHA256_CTX hash;
+        sha256_init(&hash);
+        sha256_update(&hash, out, 32);
+        sha256_update(&hash, instance->fleet_digest, 32);
+        sha256_final(&hash, out);
+    }
 #else
     (void)circuit;
 #endif
@@ -940,9 +959,9 @@ done:
     return ok;
 }
 
-int rnr_recomp_snapshot_load(RockNRollRacingRecomp *instance,
-                                const char *path,
-                                char *error, size_t error_capacity) {
+static int load_snapshot(RockNRollRacingRecomp *instance, const char *path,
+                         char *error, size_t error_capacity, int title_only) {
+    const int packed = !title_only && instance && instance->mods.assets;
     RnrSnapshotHeader header;
     JSV10_2Machine *loaded_machine = NULL;
     JSV10_2Machine *old_machine = NULL;
@@ -970,8 +989,8 @@ int rnr_recomp_snapshot_load(RockNRollRacingRecomp *instance,
     file = fopen(path, "rb");
     if (!file || fread(&header, 1u, sizeof(header), file) != sizeof(header) ||
         memcmp(header.magic, "RNRSNAP1", 8u) != 0 ||
-        header.version != (instance->mods.assets ? RNR_PACK_SNAPSHOT_VERSION : RNR_SNAPSHOT_VERSION) ||
-        header.header_size != snapshot_header_size(instance) ||
+        header.version != (packed ? RNR_PACK_SNAPSHOT_VERSION : RNR_SNAPSHOT_VERSION) ||
+        header.header_size != (title_only ? sizeof(header) : snapshot_header_size(instance)) ||
         header.machine_size != sizeof(*loaded_machine) ||
         header.apu_size != apu_size ||
         memcmp(header.rom_sha256, k_expected_sha256,
@@ -980,7 +999,7 @@ int rnr_recomp_snapshot_load(RockNRollRacingRecomp *instance,
                   "The snapshot is invalid or belongs to another build or asset pack.");
         goto done;
     }
-    if (instance->mods.assets) {
+    if (packed) {
         uint8_t digest[32];
         if (fread(digest, 1u, sizeof(digest), file) != sizeof(digest) ||
             memcmp(digest, instance->mods.assets->digest, sizeof(digest))) {
@@ -1008,6 +1027,13 @@ int rnr_recomp_snapshot_load(RockNRollRacingRecomp *instance,
         loaded_machine->timing.plan != NULL ||
         !loaded_machine->apu.acquired) {
         set_error(error, error_capacity, "The snapshot payload failed validation.");
+        goto done;
+    }
+    /* The shared entry point is a stock, input-free title, never a save.
+       Validate it before changing the running machine or its sound state. */
+    if (title_only && (loaded_machine->frame_sequence != 1045u ||
+                       loaded_machine->wram[0x355] != 12 || loaded_machine->wram[0x330])) {
+        set_error(error, error_capacity, "Expected the first interactive title frame.");
         goto done;
     }
     *old_machine = instance->machine;
@@ -1055,6 +1081,23 @@ done:
     free(loaded_machine);
     return ok;
 }
+
+int rnr_recomp_snapshot_load(RockNRollRacingRecomp *instance, const char *path,
+                             char *error, size_t error_capacity) {
+    return load_snapshot(instance, path, error, error_capacity, 0);
+}
+
+#ifdef RNR_LIBRARY
+int rnr_recomp_title_load(RockNRollRacingRecomp *instance, const char *path,
+                          char *error, size_t error_capacity) {
+    if (!instance || instance->instruction_count ||
+        (instance->mods.assets && instance->mods.assets->replaces_media)) {
+        set_error(error, error_capacity, "Shared title unavailable for this session.");
+        return 0;
+    }
+    return load_snapshot(instance, path, error, error_capacity, 1);
+}
+#endif
 
 int rnr_recomp_sram_copy(const RockNRollRacingRecomp *instance,
                             void *destination, size_t capacity) {

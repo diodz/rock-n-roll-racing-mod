@@ -37,7 +37,7 @@ export async function makeFamilyServer({
       await rm(resolve(stateDir,'bootstrap.url.txt'), {force:true}).catch(() => {});
     }
   });
-  const sockets = new WebSocketServer({noServer:true, maxPayload:131072, perMessageDeflate:false});
+  const sockets = new WebSocketServer({noServer:true, maxPayload:196608, perMessageDeflate:false});
   const origin = () => 'http://127.0.0.1:' + server.address().port;
   const allowed = req => 'http://' + req.headers.host === origin() && /^\/(?!\/)/.test(req.url) &&
     !req.url.includes('\\') && req.headers['sec-fetch-site'] !== 'cross-site';

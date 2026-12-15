@@ -6,6 +6,8 @@
 #include <string.h>
 
 #ifdef RNR_LIBRARY
+#include "rnr_fleet.h"
+#include "rnr_tour.h"
 _Static_assert(offsetof(RnrMods, career_requests) == 112, "Keep existing rollback slot layout");
 #endif
 
@@ -189,6 +191,33 @@ static void career_step(RnrMods *mods, JSV10_2Machine *m) {
     unsigned second = mods->menus.turn ? mods->menus.bank[0][23] : r[0x02a9];
     if (rnr_roster_career(r)) {
 #ifdef RNR_LIBRARY
+        if (rnr_tour_state.mode) {
+            /* Complete whole divisions on tour. Prevent early exits and
+               keep every seat at automatic review, including solo or a
+               two-driver team that missed the normal qualifying score. */
+            switch (m->cpu.pc) {
+            case 0xc690: case 0xc6f5:
+                if (m->cpu.pc == 0xc6f5 && r[0x2aa] == 0xff) m->cpu.p |= JS_P_C;
+                else m->cpu.p &= (uint8_t)~JS_P_C;
+                return;
+            case 0xc8c8: case 0xc8d2:
+                /* A password may start a tour near the end of the career.
+                   Use the native replay path on that difficulty's last
+                   division. It resets only division scores and the local
+                   race index, preserving every seat and the tour calendar. */
+                if (!r[0x29a] && r[0x336] < 3 &&
+                    r[0x299] == RNR_BYTE(m->rom, 0xd9a3u + r[0x336], RNR_DIRECT)) {
+                    m->cpu.pc = 0xc90a;
+                    return;
+                }
+                m->cpu.p |= JS_P_C;
+                return;
+            case 0xc99f: case 0xc9a7:
+            case 0xc94d: case 0xc95d:
+                m->cpu.p |= JS_P_C;
+                return;
+            }
+        }
         if (m->cpu.pc == 0xac96 && r[0x31b] == 1)
             mods->series_busy = mods->series_round = 0;
 #endif
@@ -504,10 +533,16 @@ void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
             (car < players || (players == 2 && car < mods->driving))) {
             mods->pickup[car].tile = (uint16_t)tile;
             mods->pickup[car].ticks = 60;
+            rnr_roster_pickup(mods, m, car, tile);
         }
         return;
     }
     if (mods->assets && mods->assets->gameplay) rnr_gameplay_step(mods->assets->gameplay, m);
+#ifdef RNR_LIBRARY
+    if ((m->cpu.pbr == 0x80u && (m->cpu.pc == 0x8ad4u || m->cpu.pc == 0xe086u)) ||
+        (m->cpu.pbr == 0x92u && m->cpu.pc == 0xe5f2u) ||
+        (m->cpu.pbr == 0x81u && m->cpu.pc == 0x8e32u)) rnr_fleet_step(mods, m);
+#endif
     if (m->cpu.pbr == 0x9fu) {
         trophy_step(mods, m);
         return;
@@ -516,6 +551,9 @@ void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
         if (mods->menus.count) menu_step(&mods->menus, m);
         if ((m->cpu.pc >= 0xa801 && m->cpu.pc <= 0xbfea) || m->cpu.pc == 0xdeaf)
             rnr_roster_menu(mods, m);
+#ifdef RNR_LIBRARY
+        if (m->cpu.pc == 0xabebu) rnr_fleet_step(mods, m);
+#endif
         if (width == (JS_P_M | JS_P_X)) {
             career_step(mods, m);
         } else if (m->cpu.pc == 0x80cau && width == JS_P_M) {

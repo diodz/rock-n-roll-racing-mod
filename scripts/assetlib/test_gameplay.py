@@ -96,6 +96,7 @@ class Settings(unittest.TestCase):
         for patch in (dict(name='A'*16),dict(name='LOWERcase'),dict(name=' '),dict(name='///'),
                       dict(planet='~'),dict(planet='P'*11),dict(planet=1),dict(name='LEAD '),
                       dict(role=True),dict(role=9),dict(role=-1),dict(bonus=[1,1,1,4]),
+                      dict(ability=True),dict(ability=0),dict(ability=3),dict(ability='1'),
                       dict(bonus=[1,None,1,1]),dict(bonus=[2,1,1]),dict(bonus=[4,24,17,3]),
                       dict(voice=b64(bytes(9))),dict(voice=b64(bytes([3])+bytes(8))),
                       dict(voice=b64(bytes([1])+bytes(8))*2),dict(voice=b64(bytes(8))),
@@ -106,7 +107,8 @@ class Settings(unittest.TestCase):
             with self.subTest(patch=list(patch)), self.assertRaises(ValueError):
                 gameplay.encode_drivers([{**d,**patch}])
         for invalid in (None,{},[{}],[d,driver('SECOND',1)],[d,driver('PILOT',2)],
-                        [driver('P'+str(i)) for i in range(7)]):
+                        [driver('P'+str(i)) for i in range(9)],
+                        [d,dict(driver('SECOND',1),ability=1)]):
             with self.assertRaises(ValueError):
                 gameplay.encode_drivers(invalid)
 
@@ -269,16 +271,18 @@ class GameplayExplorer(unittest.TestCase):
         self.assertNotEqual(apply(revision),revision)
         self.assertEqual(self.request('/gameplay')['drivers'],roster)
 
-    def test_six_hd_drivers_fit_a_preset(self):
+    def test_eight_hd_drivers_fit_a_preset(self):
         hd = base64.b64encode(bytes([255])*8192).decode()
         voice = base64.b64encode(bytes(4086)+bytes([1])+bytes(8)).decode()
-        roster = [dict(driver(f'BOSS {i}',i),hd=hd,voice=voice) for i in range(1,7)]
+        roster = [dict(driver(f'BOSS {i}',i),hd=hd,voice=voice,ability=i%2+1) for i in range(1,9)]
+        self.assertEqual([data[25] for data in gameplay.encode_drivers(roster)],
+                         [0xa1,0x92,0xa3,0x94,0xa5,0x96,0xa7,0x98])
         preset = dict(values=self.original,drivers=roster)
-        body = dict(name='All six',**preset)
-        self.assertGreater(len(gameplay.serialize(body)),64*1024)
+        body = dict(name='All eight',**preset)
+        self.assertGreater(len(gameplay.serialize(body)),128*1024)
         self.assertLess(len(gameplay.serialize(body)),gameplay.PRESET_LIMIT)
-        self.assertEqual(self.request('/gameplay/save',body)['saved'],{'All six':preset})
-        self.assertEqual(self.request('/gameplay')['saved'],{'All six':preset})
+        self.assertEqual(self.request('/gameplay/save',body)['saved'],{'All eight':preset})
+        self.assertEqual(self.request('/gameplay')['saved'],{'All eight':preset})
 
     def test_failed_pack_publish_keeps_previous_settings(self):
         apply = '/gameplay/apply'

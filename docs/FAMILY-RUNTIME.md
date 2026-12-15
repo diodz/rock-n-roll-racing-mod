@@ -18,11 +18,21 @@ When a browser first sees a new build it runs a stock four-driver race from powe
 
 A slow result retries the timed part once. A mismatch in audio or game state fails immediately. These thresholds leave time for the user interface and cameras on a normal 16.64 ms tick. They measure local simulation only. Browser compositing, handheld thermal throttling, physical controllers, sound playback and network conditions need separate tests.
 
+### Fast startup with custom rules
+
+During first-run qualification the worker captures the first interactive title frame before any controller input. It keeps the capture only after the performance test passes. On later launches it can reuse that title across rule changes, custom drivers, fleets and championships. The verified game library is still required.
+
+The device stores one AES-GCM encrypted title in `rnr-family-resume`, separate from creator checkpoints. Authentication binds it to the family engine digest, library digest and title format. The local embedded build has its own private title. No title bytes travel through invitations, backup files or multiplayer messages. Removing the game clears the cache.
+
+Storage is optional. A cache miss rebuilds the title from this device's verified library, with the intro graphics skipped until the last frame. A native validation failure falls back to running the intro with the active rules. The original hash checks still apply to career recovery and multiplayer.
+
 ## Shared game logic
 
 Both browser targets compile [the session](../game/frontend/web/rnr_session.c) and [the career rules](../game/runtime/rnr_career.c). The session owns the player count, controller routing, native menu turns, late-join shops, payouts, upgrades, division points and winner. It reads the validated rules and roster once per pack. Live play and replay run the same logic.
 
 The browser handles physical input, clock scheduling, WebRTC, storage, sound output and final presentation. The read-only view in `web/new-game.js` converts the native words to display data on demand. Update this adapter and the snapshot version together if the layout changes. The earlier JS implementation lives in `scripts/career-reference.mjs` for tests only.
+
+The [Phase 5 modules](MOTORSPORT.md#runtime-and-save-compatibility) add per-seat designs, pickup abilities and standings. The room fingerprint covers all definitions. The native state includes the optional competition record for rollback, reconnect and resume.
 
 ## Rollback
 
@@ -59,7 +69,7 @@ Camera smoothing and lighting history are local. They stay out of rollback snaps
 
 ## Resuming a career
 
-For the five earlier family builds listed in `canResume` in [storage.js](../web/family/storage.js), each browser replays the original history from the beginning and verifies its old hash before adopting the current build. The two earliest versions use the legacy career hash. Phase 1, Phase 2, the hero display update and Phase 3 use the same native session hash. A mismatch blocks the resume. The earlier stock build cannot supply custom drivers. Old encrypted checkpoints are cache misses. To support another build, compare the complete journal and the original hashes, register the verified build pair and rerun the migration tests.
+For the earlier family builds listed in `canResume` in [storage.js](../web/family/storage.js), each browser replays the original history from the beginning and verifies its old hash before adopting the current build. The two earliest versions use the legacy career hash. Phase 1, Phase 2, the hero display update and Phase 3 use the same native session hash. A mismatch blocks the resume. The earlier stock build cannot supply custom drivers. Old encrypted checkpoints are cache misses. To support another build, compare the complete journal and the original hashes, register the verified build pair and rerun the migration tests.
 
 The portable save contains settings, a validated controller history and an agreed hash. A joining device reconstructs the game by replaying the history. A long career can take time to restore on another device. A live worker can resume from a recent matching point. A repair requested after a disagreement bypasses these shortcuts.
 

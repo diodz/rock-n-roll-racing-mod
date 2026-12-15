@@ -1,10 +1,10 @@
 import createRacer from './build/rnr.js';
-import {boot,prepare,atCount,catchUp} from './game.js';
+import {boot,captureTitle,createTitle,prepare,atCount,catchUp} from './game.js';
 import {qualify} from './benchmark.js';
 import {RollbackTimeline} from './timeline.js';
 import {InputLog,validateRows,canResume,usesLegacyHash} from './storage.js';
 import {digest,fingerprint,validateRules} from './rules.js';
-import {cacheCheckpoint,restoreCheckpoint} from './checkpoint.js';
+import {cacheTitle,readTitle,cacheCheckpoint,restoreCheckpoint} from './checkpoint.js';
 
 const send=(type,fields={})=>postMessage({type,...fields});
 const period=1000*655171/39375000;
@@ -92,6 +92,15 @@ function step(){
   if(now-target>period*4)target=now;
   schedule();
 }
+// A blocked storage request must never hold a player outside the room.
+async function optionalStorage(task) {
+  let timer;
+  try {
+    return await Promise.race([task,new Promise(resolve=>{
+      timer=setTimeout(()=>resolve(null),500);
+    })]);
+  } finally { clearTimeout(timer); }
+}
 async function load({library,rules,qualified,hd,light}){
   stop();
   const response=await fetch('./build/rnr.wasm',{cache:'no-store'});
@@ -99,17 +108,23 @@ async function load({library,rules,qualified,hd,light}){
   const wasmBinary=new Uint8Array(await response.arrayBuffer());
   build=await digest(wasmBinary);
   rulesId=await fingerprint(rules);
+  const prior=qualified===build?optionalStorage(readTitle(build)):null;
   const m=await createRacer({wasmBinary});
+  let fresh;
   if(qualified!==build){
     boot(m,library);
-    const test=await qualify(m,percent=>send('progress',{message:'Testing race performance',percent}));
+    const test=await qualify(m,percent=>send('progress',{message:'Testing race performance',percent}),
+      ()=>{fresh=captureTitle(m);});
     send('tested',{build,test});
     if(!test.pass)throw Error(test.reason+' Close busy apps and retry, or switch devices.');
   }
   send('progress',{message:'Starting your game',percent:100});
   timeline=journal=null;anchors=[];loadedSeats=0;owner=false;
   activeRules=validateRules(rules);
-  game=prepare(m,library,activeRules);
+  const cached=await prior;
+  const title=cached || fresh || createTitle(m,library);
+  game=prepare(m,library,activeRules,title);
+  if(!cached && title)await optionalStorage(cacheTitle(build,title));
   game.display(15,hd,light);
   game.show();send('loaded',{build,rulesId});
 }
@@ -180,6 +195,7 @@ async function align(d){
     onMismatch(){mismatched=true;},
     send:(packet,reliable)=>send('packet',{packet,reliable})
   });
+  if(activeRules.tour && game.status.champion!==undefined)game.show();
   send('aligned',{session,hash:agreedHash,ticks:end});
 }
 let loadedSeats=0;

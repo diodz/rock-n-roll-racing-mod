@@ -45,14 +45,14 @@ static int add_driver(RnrAssets *a, unsigned id, const uint8_t *data, unsigned n
         if (n < RNR_CUSTOM_HEADER + 8192u) return 0;
         n -= 8192u;
     }
-    role = data[25] & 127u;
-    if (n > RNR_CUSTOM_HEADER + 4095u ||
+    role = data[25] & RNR_ROLE_MASK;
+    if (rnr_driver_ability(data) > RNR_RESERVE || n > RNR_CUSTOM_HEADER + 4095u ||
         (n - RNR_CUSTOM_HEADER) % 9u ||
         !label_ok(data, 15) || !label_ok(data + 15, 10) || role > 8 ||
         data[26] > 4 || data[27] > 24 || data[28] > 16 || data[29] > 3) return 0;
     for (i = 0; i < slot; ++i)
         if (!memcmp(a->custom[i], data, 15) ||
-            (role && role == (a->custom[i][25] & 127u))) return 0;
+            (role && role == (a->custom[i][25] & RNR_ROLE_MASK))) return 0;
     for (i = RNR_CUSTOM_HEADER; i < n; i += 9)
         if ((data[i] & 3u) != (unsigned)(i + 9u == n)) return 0;
     a->custom[slot] = data;
@@ -90,6 +90,10 @@ int rnr_assets_load(RnrAssets **out, uint8_t *image, const uint8_t *pack,
         if (n > size - pos) goto invalid;
         data = storage + pos;
         pos += n;
+#ifdef RNR_LIBRARY
+        /* Only laps, tuning and added drivers are inert during the intro. */
+        if (kind != 4u && kind != 5u && kind != 6u) assets->replaces_media = 1;
+#endif
         if (kind == 1u) {
             const uint8_t *entry;
             unsigned source;

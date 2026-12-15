@@ -13,7 +13,7 @@ const valid = (condition, reason = 'This action is unavailable.') => {
 };
 const maskOK = (room, mask) => Number.isInteger(mask) && mask >= 0 && mask < 1 << room.seats;
 const validateRules = rules => valid(rules && typeof rules === 'object' && !Array.isArray(rules) &&
-  JSON.stringify(rules).length <= (rules.rules?.drivers ? 124_000 : 16_384), 'Invalid room settings.');
+  JSON.stringify(rules).length <= (rules.rules?.drivers ? 190_000 : 20_480), 'Invalid room settings.');
 
 // Login and identity responses preview the lineup. Portraits and voice clips
 // travel only in the room after claim. Keep the full rulesId to bind the
@@ -23,7 +23,8 @@ function publicPreview(preview) {
   if (!Array.isArray(rules?.drivers)) return preview;
   const {drivers,...basic} = rules;
   return {...preview, rules:{...manifest,rules:basic},
-    names:drivers.slice(0,6).map(d=>String(d?.name??'').slice(0,15))};
+    ...(drivers.some(d=>d?.ability)?{abilities:drivers.slice(0,8).map(d=>Number(d?.ability)||0)}:{}),
+    names:drivers.slice(0,8).map(d=>String(d?.name??'').slice(0,15))};
 }
 const tokenPattern = /^[\w-]{43}$/;
 const pair = (a,b) => [a,b].sort().join(':');
@@ -303,7 +304,7 @@ export class FamilyCoordinator {
     if (this.live.get(session.device.id) !== session) return;
     const now = this.now();
     if (session.rate.expires <= now) session.rate = {n:0, actions:0, expires:now + 10_000};
-    if (typeof text !== 'string' || text.length > 131072 || ++session.rate.n > 384 ||
+    if (typeof text !== 'string' || text.length > 196608 || ++session.rate.n > 384 ||
         now >= session.expires) return session.socket.close(1008,'Invalid message');
     let msg;
     try {

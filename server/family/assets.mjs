@@ -2,7 +2,7 @@
 export const shell = [
   'creator.js', 'creator.css', 'characters.js', 'courses.js', 'course-catalog.js', 'courses.css',
   'track-data.js', 'track-editor.js', 'track-editor.css', 'track-board.js', 'track-board.css',
-  'world-fx.js', 'world-fx.css',
+  'world-fx.js', 'world-fx.css', 'motorsport.js', 'coachwork.js', 'standings.js', 'family/fleet-editor.js',
   'family/index.html', 'family/style.css', 'family/app.js', 'family/storage.js',
   'family/editor.js', 'family/editor.css', 'family/editor-model.js', 'family/editor-art.js', 'family/editor-presets.js',
   'family/rules.js', 'family/worker.js', 'family/session.js', 'family/timeline.js',
@@ -21,7 +21,7 @@ export const gameSize = 1048576;
 export const libraryKey = 'game/usa-v1.rnrlib';
 export const librarySize = 980722;
 export const teamKey = 'presets/family-team-v1.json';
-export const maxTeamBytes = 160 * 1024;
+export const maxTeamBytes = 192 * 1024;
 export function sourceFile(file) {
   return file.startsWith('build/') ? 'game/' + file.slice(6) : 'web/' + file;
 }
@@ -70,7 +70,7 @@ export function validTeam(bytes) {
     const file = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
     return file?.version === 1 && file.values !== null && typeof file.values === 'object' &&
       !Array.isArray(file.values) && Array.isArray(file.drivers) &&
-      file.drivers.length >= 1 && file.drivers.length <= 6 &&
+      file.drivers.length >= 1 && file.drivers.length <= 8 &&
       file.drivers.every(driver => typeof driver?.name === 'string' && driver.name.length > 0) &&
       Object.keys(file).every(key => ['version','values','drivers','race'].includes(key));
   } catch {

@@ -10,6 +10,7 @@ import {InputLog} from '../web/family/storage.js';
 import {prepare,atCount,catchUp} from '../web/family/game.js';
 import {packLibrary} from '../web/library.js';
 import {SERIES,exampleSeries} from '../web/track-data.js';
+import {designs} from '../web/motorsport.js';
 import {original} from '../web/family/rules.js';
 import {raceInput} from '../web/family/benchmark.js';
 import createRacer from '../.local/family/rnr.js';
@@ -67,6 +68,10 @@ async function device({id,mask,seats,rules,measure}) {
     if(driving) {
       if(raceTick===undefined) {
         raceTick=tl.tick;
+        if(rules.tour){
+          const t=new Uint32Array(m.HEAPU8.buffer,m._rnr_tour_view(),28);
+          assert.deepEqual([t[0],t[1],t[24]],[2,3,seats]);
+        }
         if(rules.circuit===SERIES) {
           assert.equal(m._rnr_series_round(),0);
           assert.equal(ram[0x13bf],240);
@@ -148,6 +153,12 @@ async function main() {
   const rules=process.argv.includes('--championship')?{...original(),circuit:SERIES,series:exampleSeries()}:
     process.argv.includes('--switchback') ?
     {...original(),circuit:37,laps:[[37,2]]} : {...original(),laps:[[1,2]]};
+  if(process.argv.includes('--tour')){
+    rules.tour={mode:2,target:3};
+    rules.fleet={seats:[1,2,3,1],cars:designs};
+    rules.drivers=Array.from({length:8},(_,i)=>({name:'PILOT '+i,planet:'EARTH',role:i+1,
+      bonus:[0,0,0,0],ability:1+i%2,portrait:Buffer.alloc(2080,2).toString('base64'),voice:''}));
+  }
   const workers=masks.map((mask,id)=>new Worker(new URL(import.meta.url),{
     workerData:{id,mask,seats,rules,measure:singleView && !id}
   }));

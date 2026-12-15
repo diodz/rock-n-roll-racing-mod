@@ -1,6 +1,12 @@
 // The laptop and family editors share these controls and the exact converted
 // assets. Portraits share one palette for native tiles and a 2× browser image.
-import {bonusUnits} from './characters.js';
+import {bonusUnits,maxDrivers,talentNames} from './characters.js';
+
+const abilityHints=[
+  'Optional for human players. Computer drivers keep their usual behavior.',
+  'Cash and charge pickups also restore 2 HP, up to your armor limit.',
+  'Cash and repair pickups also refill 1 X charge, up to your installed capacity.'
+];
 
 export const bonusHint='Bonuses match Select Hero. +1 acceleration adds 16 to the car’s acceleration. +1 jump adds 8 to its jump rating.';
 const base64=bytes=>btoa(String.fromCharCode(...bytes));
@@ -108,9 +114,10 @@ function draw(c,encoded,hd){
   ctx.putImageData(frame,0,0);
 }
 
-// A hand-pixeled helmet in six liveries for drivers without a photo.
+// A hand-pixeled helmet in eight liveries for drivers without a photo.
 const paint=[['#c4fb60','#55b043'],['#ff7143','#c32f51'],['#57dbff','#2474d3'],
-  ['#ffcb44','#e06a29'],['#ed90ff','#9944d0'],['#f9f6f1','#a8a8bd']];
+  ['#ffcb44','#e06a29'],['#ed90ff','#9944d0'],['#f9f6f1','#a8a8bd'],
+  ['#59ffd0','#0e978f'],['#ff709c','#c5277e']];
 function helmet(index){
   const ctx=canvas().getContext('2d'),[light,shade]=paint[index];
   const ink='#080e24',steel='#4b5680',glow='#c2fcff';
@@ -385,7 +392,7 @@ export function createCreator({drivers,planets,changed}){
   const root=row('creator'),picks=row('picks'),body=row('body');
   const title=node('h3','','Character creator'),count=node('span','cc-hint');
   const add=button('Add driver',()=>{
-    if(drivers.length>=6)return;
+    if(drivers.length>=maxDrivers)return;
     let n=1;
     while(drivers.some(d=>d.name==='DRIVER '+n))n++;
     drivers.push({name:'DRIVER '+n,planet:'EARTH',role:0,bonus:[1,16,0,0],portrait:helmet(drivers.length),voice:''});
@@ -397,7 +404,7 @@ export function createCreator({drivers,planets,changed}){
   root.append(row('header',title,count,add),picks,body);
   const roles=['Player only',...planets.map(p=>p+' boss'),'Rival · Rip’s spot','Rival · Shred’s spot'];
   function render(selected=-1){
-    add.disabled=drivers.length>=6;count.textContent=drivers.length+' / 6';
+    add.disabled=drivers.length>=maxDrivers;count.textContent=drivers.length+' / '+maxDrivers;
     picks.replaceChildren();body.replaceChildren();
     drivers.forEach((d,i)=>{
       const icon=canvas(),name=node('span');
@@ -405,7 +412,7 @@ export function createCreator({drivers,planets,changed}){
       b.setAttribute('aria-pressed',String(i===selected));b.append(icon,name);picks.append(b);
       const caption=()=>{
         name.textContent=d.name||'Driver '+(i+1);
-        b.title=name.textContent+' · '+roles[d.role];
+        b.title=name.textContent+' · '+roles[d.role]+(d.ability?' · '+talentNames[d.ability]:'');
       };
       caption();draw(icon,d.portrait);
       if(i!==selected)return;
@@ -438,6 +445,16 @@ export function createCreator({drivers,planets,changed}){
       role.onchange=()=>{d.role=+role.value;caption();explain();changed();};
       const form=row('fields',text('name','Driver name',15),text('planet','Home planet',10),
         label('Computer role',role));
+      const ability=node('select'),effect=node('span','cc-hint');
+      talentNames.forEach((name,id)=>ability.add(new Option(name,id)));
+      ability.value=d.ability??0;
+      effect.setAttribute('aria-live','polite');
+      effect.textContent=abilityHints[ability.value];
+      ability.onchange=()=>{
+        if(+ability.value)d.ability=+ability.value;
+        else delete d.ability;
+        effect.textContent=abilityHints[ability.value];caption();changed();
+      };
       const photo=portraitTools(d,i,()=>{draw(icon,d.portrait);changed();});
       const bonuses=row('bonuses');
       for(const [name,id,max,unit] of [['Top speed',0,4,bonusUnits.topSpeed],['Acceleration',1,24,bonusUnits.acceleration],
@@ -449,7 +466,8 @@ export function createCreator({drivers,planets,changed}){
         drivers.splice(i,1);render();changed();add.focus({preventScroll:true});
       },'cc-remove');
       const done=button('Done',()=>{render();picks.children[i].focus({preventScroll:true});});
-      body.append(row('profile',photo,row('details',form,hint,bonuses,node('span','cc-hint',bonusHint))),
+      body.append(row('profile',photo,row('details',form,hint,row('ability',label('Driver ability',ability),effect),
+          bonuses,node('span','cc-hint',bonusHint))),
         voiceTools(d,changed),
         row('actions',node('span','cc-hint','Shared with invited players and included in exported presets.'),remove,done));
     });

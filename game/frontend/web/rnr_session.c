@@ -4,6 +4,8 @@
 #include "rnr_session.h"
 #include "rnr_career.h"
 #include "rnr_mods.h"
+#include "rnr_roster.h"
+#include "rnr_tour.h"
 
 /* The immutable presentation view in new-game.js mirrors this word layout.
    Input samples are consumed each tick. Only input gates survive a restore. */
@@ -23,6 +25,7 @@ static RockNRollRacingRecomp *game;
 static RnrCareerRules rules;
 static Session s;
 static uint16_t held[4], tapped[4];
+static RnrTour *const tour = &rnr_tour_state;
 
 static void clear_samples(void) {
     memset(held, 0, sizeof(held));
@@ -48,6 +51,7 @@ int rnr_session_init(RockNRollRacingRecomp *instance, int restart) {
     memset(&s, 0, sizeof(s));
     s.seats = seats;
     s.locked = locked;
+    rnr_tour_start(restart ? tour->mode : 0, restart ? tour->target : 0);
     rnr_career_rules(&rules, rnr_recomp_gameplay(game), rnr_recomp_roster(game));
     rnr_career_init(&s.career, &rules);
     memset(rnr_recomp_menu(game), 0, sizeof(RnrMenus));
@@ -56,6 +60,16 @@ int rnr_session_init(RockNRollRacingRecomp *instance, int restart) {
 }
 
 EMSCRIPTEN_KEEPALIVE const Session *rnr_play_view(void) { return &s; }
+
+EMSCRIPTEN_KEEPALIVE int rnr_tour(unsigned mode, unsigned target) {
+    if (!game) return 0;
+    if (mode == tour->mode && target == tour->target) return 1;
+    if (tour->phase || tour->races || s.career.champion >= 0 ||
+        rnr_recomp_render_count(game)) return 0;
+    return rnr_tour_start(mode, target);
+}
+
+EMSCRIPTEN_KEEPALIVE const RnrTour *rnr_tour_view(void) { return tour; }
 
 EMSCRIPTEN_KEEPALIVE int rnr_play_count_screen(void) {
     const uint8_t *r = rnr_recomp_ram(game);
@@ -139,15 +153,42 @@ EMSCRIPTEN_KEEPALIVE int rnr_play_drivers(unsigned n) {
 /* Translate the machine's edge counters exactly once, including during
    replay. Rewinding restores both sides of each counter comparison. */
 enum { ADVANCED = 1, CHANGED = 2, SETUP = 4, COUNT = 8, SOLO = 16 };
+
+/* The original career stores hero numbers for human seats only. Resolve
+   computer names just once per race, using the podium's voice mapping. */
+static int tour_step(RnrCareer *c, uint8_t *r) {
+    if (tour->phase == RNR_TOUR_WAIT) {
+        const JSV10_2Machine *m = rnr_recomp_render_state(game);
+        if (!m) return 0;
+        tour->humans = r[0xbff] == 1 ? 1 : s.seats;
+        for (unsigned car = 0; car < 4; ++car) {
+            unsigned id = 0;
+            while (id < rules.hero_count && rnr_voice(m, id) != r[0x20c+car]) ++id;
+            tour->drivers[car].hero = id < rules.hero_count ? id : 0;
+        }
+        tour->phase = RNR_TOUR_GRID;
+        return 1;
+    }
+    if (tour->phase == RNR_TOUR_GRID) {
+        if (!rnr_roster_career(r) || !rnr_tour_score(tour, c, r)) return 0;
+        c->results = 1;
+        return 1;
+    }
+    if (r[0x355] == 0x12) return 0;
+    rnr_tour_finish(tour, c);
+    return 1;
+}
+
 static int track(unsigned turn) {
     uint32_t now[6];
     counters(now);
     uint8_t *u = rnr_recomp_menu(game);
-    const uint8_t *r = rnr_recomp_ram(game);
+    uint8_t *r = rnr_recomp_ram(game);
     RnrCareer *c = &s.career;
     int changed = 0;
     if (now[0] != s.events[0]) {
         rnr_career_init(c, &rules);
+        if (tour->mode) rnr_tour_start(tour->mode, tour->target);
         s.has_pre_grid = 0;
         memset(u, 0, sizeof(RnrMenus));
         if (s.seats > 2) {
@@ -191,14 +232,16 @@ static int track(unsigned turn) {
         }
     }
     memcpy(s.events, now, sizeof(now));
-    if (rnr_career_complete(c, &rules, r)) {
-        if (c->native_count) rnr_career_credit(c, u);
+    int paid = rnr_career_complete(c, &rules, r);
+    if (paid) {
         c->results = 1;
         changed = 1;
     } else if (c->results == 1 && r[0x355] != 0x12) {
         c->results = 0;
         changed = 1;
     }
+    if (tour->mode) changed |= tour_step(c, r);
+    if (paid && c->native_count) rnr_career_credit(c, u);
     if (!changed) return 0;
     return sync_profiles() ? CHANGED : -1;
 }
@@ -234,6 +277,8 @@ static int simulate(int replay) {
     uint16_t a = held[0] | tapped[0], b = held[1] | tapped[1];
     if (rnr_play_count_screen()) {
         choose_count(r);
+        if (tour->mode && (tour->phase || tour->races))
+            rnr_tour_start(tour->mode, tour->target);
         b = 0;
         if (s.confirm_frames) {
             a = s.confirm_frames == 2 ? 0x8000 : 0;
@@ -298,12 +343,12 @@ EMSCRIPTEN_KEEPALIVE int rnr_play_step(uint16_t a, uint16_t b, uint16_t c, uint1
    outer checksum binds the session to this exact machine and rules pack.
    Keep the inner format intact to verify input journals from older builds. */
 size_t rnr_session_size(void) {
-    return rnr_recomp_state_size() + sizeof(SessionSlot);
+    return rnr_recomp_state_size() + sizeof(SessionSlot) + (tour->mode ? sizeof(RnrTour) : 0);
 }
 
-static uint32_t session_check(uint32_t hash, const Session *value) {
-    const uint8_t *bytes = (const uint8_t *)value;
-    for (size_t i = 0; i < sizeof(*value); i += 4) {
+static uint32_t hash_words(uint32_t hash, const void *value, size_t size) {
+    const uint8_t *bytes = value;
+    for (size_t i = 0; i < size; i += 4) {
         uint32_t part;
         memcpy(&part, bytes+i, sizeof(part));
         hash = (hash ^ part) * UINT32_C(16777619);
@@ -311,32 +356,44 @@ static uint32_t session_check(uint32_t hash, const Session *value) {
     return hash;
 }
 
+/* Tour slots alone have a v3 trailer. Original sessions retain their v2
+   size and exact checksums, including historical journal checkpoints. */
+static uint32_t session_check(uint32_t hash, const Session *value, const RnrTour *v) {
+    hash = hash_words(hash, value, sizeof(*value));
+    return tour->mode ? hash_words(hash, v, sizeof(*v)) : hash;
+}
+
 uint32_t rnr_session_hash(void) {
-    return session_check(rnr_recomp_state_hash(game), &s);
+    return session_check(rnr_recomp_state_hash(game), &s, tour);
 }
 
 int rnr_session_write(void *data, size_t size) {
     size_t base = rnr_recomp_state_size();
-    if (size != base + sizeof(SessionSlot) || !rnr_recomp_state_write(game,data,base)) return 0;
+    if (size != rnr_session_size() || !rnr_recomp_state_write(game,data,base)) return 0;
     SessionSlot *slot = (SessionSlot *)((uint8_t *)data + base);
     slot->value = s;
-    slot->version = 2;
-    slot->check = session_check(*(const uint32_t *)data, &s);
+    slot->version = tour->mode ? 3 : 2;
+    if (tour->mode) memcpy(slot+1, tour, sizeof(*tour));
+    slot->check = session_check(*(const uint32_t *)data, &s, tour);
     return 1;
 }
 
 int rnr_session_read(const void *data, size_t size) {
     size_t base = rnr_recomp_state_size();
-    if (!data || ((uintptr_t)data & 7u) || size != base + sizeof(SessionSlot)) return 0;
+    if (!data || ((uintptr_t)data & 7u) || size != rnr_session_size()) return 0;
     const SessionSlot *slot = (const SessionSlot *)((const uint8_t *)data + base);
     const Session *v = &slot->value;
-    if (slot->version != 2 || slot->check != session_check(*(const uint32_t *)data, v) ||
+    const RnrTour *saved = (const RnrTour *)(slot+1);
+    if (slot->version != (tour->mode ? 3u : 2u) ||
+        slot->check != session_check(*(const uint32_t *)data, v, saved) ||
+        (tour->mode && !rnr_tour_valid(saved, rules.hero_count, v->career.champion)) ||
         v->choice > 4 || v->seats < 2 || v->seats > 4 || v->setup > 1 ||
         v->locked > 1 || v->confirm_frames > 3 || v->awaiting_neutral > 15 ||
         v->has_pre_grid > 1 || !rnr_career_valid(&v->career, &rules)) return 0;
     for (unsigned i = 0; i < 4; ++i) if (v->disarmed[i] > 1) return 0;
     if (!rnr_recomp_state_read(game,data,base)) return 0;
     s = *v;
+    if (tour->mode) *tour = *saved;
     clear_samples();
     return 1;
 }
@@ -376,7 +433,7 @@ EMSCRIPTEN_KEEPALIVE void *rnr_play_legacy(void) {
 EMSCRIPTEN_KEEPALIVE int rnr_play_import(unsigned choice, unsigned seats, int circuit, int speed) {
     RnrMods settings = {0};
     unsigned count = legacy.menus.count, turn = legacy.menus.turn;
-    if (seats < 2 || seats > 4 || !rnr_mods_set(&settings,circuit,speed) ||
+    if (tour->mode || seats < 2 || seats > 4 || !rnr_mods_set(&settings,circuit,speed) ||
         choice > 4 || count == 1 || count > 4 || (turn && (turn < 2 || turn >= count)) ||
         legacy.menus.phase > 3 || !rnr_career_valid(&legacy.career, &rules)) return 0;
     char error[256];

@@ -1,9 +1,13 @@
 #include "rnr_career.h"
+#ifdef RNR_LIBRARY
+#include "rnr_fleet.h"
+#endif
 #include <string.h>
 
 _Static_assert(sizeof(RnrCareerDriver) == 21 * 4, "driver view");
 _Static_assert(sizeof(RnrCareerMenu) == 6 * 4, "garage view");
 _Static_assert(sizeof(RnrCareer) == 69 * 4, "career view");
+enum { CAREER_HERO_LIMIT = 15 + 8 }; /* Base roster plus eight custom drivers. */
 
 /* The first two slots use the original wallets. Extra slots borrow the
    second player's native menu, or use the garage below if they joined late. */
@@ -14,7 +18,7 @@ void rnr_career_rules(RnrCareerRules *rules, const uint8_t *gameplay, unsigned h
         {20000,14000,20000,20000,20000,24000,24000,6000}, {10,16,25,28,28,28}
     };
     *rules = stock;
-    if (hero_count >= 15 && hero_count <= 21) rules->hero_count = hero_count;
+    if (hero_count >= 15 && hero_count <= CAREER_HERO_LIMIT) rules->hero_count = hero_count;
     if (!gameplay) return;
     /* Kind 5 packs store prices in thousands and targets in hundreds. */
     rules->starting_cash = 1000u * gameplay[0];
@@ -84,7 +88,7 @@ static int valid_cursor(const RnrCareer *c, const RnrCareerRules *rules, unsigne
 }
 
 int rnr_career_valid(const RnrCareer *c, const RnrCareerRules *rules) {
-    if (!c || !rules || rules->hero_count < 15 || rules->hero_count > 21) return 0;
+    if (!c || !rules || rules->hero_count < 15 || rules->hero_count > CAREER_HERO_LIMIT) return 0;
     if (c->menu_count > 2 || c->has_round > 1 || c->planet > 5 || c->division > 1 ||
         c->race > 256 || c->original_heroes[0] > 255 || c->original_heroes[1] > 255 ||
         c->entrants == 1 || c->entrants > 4 || c->pre_grid > 1 ||
@@ -182,16 +186,21 @@ void rnr_career_begin(RnrCareer *c, const RnrCareerRules *rules, unsigned seats,
     c->drivers[0].bonus = c->drivers[1].bonus = 0;
 }
 
-int rnr_career_complete(RnrCareer *c, const RnrCareerRules *rules, const uint8_t *ram) {
-    static const uint8_t points[] = {4,2,1,0};
+int rnr_career_podium(const uint8_t *ram) {
     unsigned seen = 0;
-    if (c->entrants < 2 || c->entrants > 4 || ram[0x355] != 0x12 || ram[0x356] != 6) return 0;
+    if (ram[0x355] != 0x12 || ram[0x356] != 6) return 0;
     /* Only the finalized podium has a complete permutation including DNFs. */
     for (unsigned car = 0; car < 4; ++car) {
         unsigned rank = ram[0xc39+car];
         if (rank > 3 || (seen & (1u << rank))) return 0;
         seen |= 1u << rank;
     }
+    return 1;
+}
+
+int rnr_career_complete(RnrCareer *c, const RnrCareerRules *rules, const uint8_t *ram) {
+    static const uint8_t points[] = {4,2,1,0};
+    if (c->entrants < 2 || c->entrants > 4 || !rnr_career_podium(ram)) return 0;
     for (unsigned car = 2; car < c->entrants; ++car) {
         RnrCareerDriver *d = &c->drivers[car-2];
         unsigned rank = ram[0xc39+car];
@@ -272,8 +281,14 @@ int rnr_career_navigate(RnrCareer *c, const RnrCareerRules *rules, unsigned inde
                 m->message = RNR_MSG_FULL;
                 return 1;
             }
-            price = part < 4 ? rules->costs[part][d->levels[part]] :
-                    rules->charges[equipment[d->model][part-4]];
+            if (part < 4) price = rules->costs[part][d->levels[part]];
+            else {
+                unsigned type = equipment[d->model][part-4];
+#ifdef RNR_LIBRARY
+                type = rnr_fleet_gear(index + 2, part - 4, type);
+#endif
+                price = rules->charges[type];
+            }
         }
         if (price > d->cash) {
             m->message = RNR_MSG_NEED;

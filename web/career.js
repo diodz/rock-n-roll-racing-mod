@@ -1,4 +1,4 @@
-import {bonusUnits} from './characters.js';
+import {bonusUnits,maxDrivers,talentNames} from './characters.js';
 
 // Names, labels and prices for the current presentation.
 // Preserve the seven original IDs in saves. Rivals follow in podium order.
@@ -34,12 +34,19 @@ export function setCharacters(pack){
     pos+=12;
     if(pos+length>pack.length)throw Error('Incomplete asset entry.');
     if(kind===6){
-      if(id!==heroes.length || id>=21 || length<2110)throw Error('Invalid driver entry.');
+      if(id!==heroes.length || id>=15+maxDrivers || length<2110)throw Error('Invalid driver entry.');
       heroes.push(new TextDecoder().decode(pack.subarray(pos,pos+15)).trimEnd());
       const rows=bonusNames.flatMap((_,j)=>{
         const n=pack[pos+26+j];
         return n?[bonusLabel(j,n)]:[];
       });
+      const ability=(pack[pos+25]&127)>>4;
+      if(ability>=talentNames.length)throw Error('Invalid driver ability.');
+      if(ability){
+        // A legacy garage card has room for four rows, including the ability.
+        if(rows.length===4)rows[0]+=' · '+rows.pop();
+        rows.push(talentNames[ability]);
+      }
       abilities.push(rows.length?rows:['No bonuses']);
       const hd=!!(pack[pos+25]&128);
       if(hd && length<2110+8192)throw Error('Incomplete HD portrait.');
@@ -107,7 +114,7 @@ export function partList(d,gameplay) {
   const items=[];
   for(let i=0;i<7;i++) {
     if(i===1 && d.model<2 || i===3 && d.model===1) continue;
-    const type=i<4?null:equipment[d.model][i-4];
+    const type=i<4?null:(d.equipment??equipment[d.model])[i-4];
     const level=d.levels[i], max=i<4?3:6;
     const price=level===max ? null : i<4 ? (gameplay?.costs??costs)[i][level]
       : (gameplay?.charges??charges)[type];

@@ -1,6 +1,7 @@
 // Scalar fields keep their original layout. Custom drivers are a separate,
 // bounded extension with their own validation and native pack entry.
-import {validateDrivers,driverBytes} from '../characters.js';
+import {validateFleet,validateTour,meetSummary,stats as carStats} from '../motorsport.js';
+import {validateDrivers,driverBytes,talentNames} from '../characters.js';
 import {extraCourses} from '../course-catalog.js';
 import {SERIES,validateSeries,trackName,worlds} from '../track-data.js';
 export const original=()=>({v:1,speed:100,circuit:0,settings:null,laps:[]});
@@ -31,7 +32,7 @@ export const validTrack=id=>integer(id,1,36)||extraTracks.has(id);
 export function validateRules(r) {
   if(!r || r.v!==1 || (!circuits.has(r.circuit) && r.circuit!==SERIES) ||
     Object.hasOwn(r,'series')!==(r.circuit===SERIES) || ![75,100,110].includes(r.speed) ||
-    !Array.isArray(r.laps) || r.laps.length>36+extraTracks.size || Object.keys(r).length!==5+Number(Object.hasOwn(r,'drivers'))+Number(r.circuit===SERIES))
+    !Array.isArray(r.laps) || r.laps.length>36+extraTracks.size || Object.keys(r).length!==5+Number(Object.hasOwn(r,'drivers'))+Number(r.circuit===SERIES)+Number(Object.hasOwn(r,'fleet'))+Number(Object.hasOwn(r,'tour')))
     throw Error('Unsupported race settings.');
   if(r.circuit===SERIES && r.laps.length)throw Error('Use the lap count for each round of the championship.');
   const s=r.settings;
@@ -50,9 +51,14 @@ export function validateRules(r) {
   });
   const drivers=Object.hasOwn(r,'drivers')?validateDrivers(r.drivers):[];
   const series=r.circuit===SERIES?validateSeries(r.series):null;
+  const fleet=Object.hasOwn(r,'fleet')?validateFleet(r.fleet):null;
+  const tour=Object.hasOwn(r,'tour')?validateTour(r.tour):null;
   const result={v:1,speed:r.speed,circuit:r.circuit,settings:s?.slice()??null,laps,
-    ...(drivers.length?{drivers}:{}),...(series?{series}:{})};
-  if(series && JSON.stringify(result).length>(drivers.length?123400:15700))
+    ...(drivers.length?{drivers}:{}),...(series?{series}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{})};
+  // Preview excludes driver media. It must validate under the smaller
+  // rules-only limit before a guest can claim the invitation.
+  if((series||fleet) && JSON.stringify({...result,drivers:undefined}).length>19800 ||
+     drivers.length && JSON.stringify(result).length>189400)
     throw Error('The invitation is too large. Remove unused tracks or shorten driver audio.');
   return result;
 }
@@ -65,22 +71,30 @@ export function fromPreset(preset){
     return value/unit;
   })});
 }
-export function describe(rules,previewNames){
-  const {settings:s,circuit,speed,laps,drivers,series}=validateRules(rules);
+export function describe(rules,previewNames,previewAbilities){
+  const {settings:s,circuit,speed,laps,drivers,series,fleet,tour}=validateRules(rules);
   const names=drivers?.map(d=>d.name)??previewNames;
-  const edited=s || speed!==100 || circuit || laps.length || names?.length;
+  const edited=s || fleet || tour || speed!==100 || circuit || laps.length || names?.length;
   const lines=[edited?'Edited rules':'Original rules',speed+'% speed',series?.name??circuits.get(circuit)];
+  lines.push(...meetSummary({tour,fleet}));
   series?.rounds.forEach(({track,laps,world},i)=>lines.push(
     (i+1)+'. '+trackName(series,track)+' · '+worlds[world]+' · '+laps+(laps===1?' lap':' laps')));
   if(s) lines.push('$'+(s[0]*1000).toLocaleString('en-US')+' starting cash',
     'Prizes '+s.slice(1,5).map(n=>'$'+(n*1000).toLocaleString('en-US')).join(' / '),
     'Opponents · '+['Match game difficulty','Rookie','Veteran','Warrior'][s[127]]);
   if(names?.length)lines.push('Custom drivers · '+names.join(', '));
+  names?.forEach((name,i)=>{
+    const ability=drivers?.[i].ability??previewAbilities?.[i];
+    if(ability)lines.push(name+' · '+talentNames[ability]);
+  });
   if(!series)for(const [track,n] of laps) lines.push('Track '+track+' · '+n+(n===1?' lap':' laps'));
   return lines;
 }
 export function details(rules) {
-  return rules.settings?fields.map(([key,,,unit],i)=>key+'  '+(rules.settings[i]*unit)).join('\n'):'';
+  const lines=rules.settings?fields.map(([key,,,unit],i)=>key+'  '+(rules.settings[i]*unit)):[];
+  for(const c of rules.fleet?.cars??[])lines.push(c.name+' · base / max gain',
+    ...carStats.map((s,i)=>s+'  '+c.stats[i]+' / +'+c.gains[i]));
+  return lines.join('\n');
 }
 export function rulePack(rules) {
   const {laps,settings,drivers}=validateRules(rules);

@@ -29,6 +29,8 @@ On a phone, rotate to landscape and tap **Fullscreen**. Touch controls overlay t
 
 ## Rules and careers
 
+Choose **Rules → Race → Game mode** to play **Career**, **Points Cup** or **Win Chase**. Assign vehicles in **Fleet**, then create or edit racers in **Drivers**. A preset can include all three together with the track schedule. See [race formats and the fleet editor](MOTORSPORT.md) for scoring, saving and a short first race.
+
 To race a custom cup, open **Rules → Race → Track editor** on the creator’s device. Choose **Load cup → Frontier Cup · example** for a ready-made tour or **New cup** to draw the first track. Select **Save cup** to keep a separate editable copy, then **Use championship → Use these rules** before starting a new career. Each guest sees the schedule in the invitation. Everyone receives the same routes and settings, including custom drivers. A saved career keeps its original cup even if you later edit or delete the library copy.
 
 The laptop game and the family site have separate libraries. To move a cup between them, use **Export cup** in one editor, then **Import cup** and **Save cup** in the other. Guests joining your career through an invitation need no separate cup file. [Track editor and championship guide](COURSES.md#visual-track-editor)
@@ -39,7 +41,7 @@ Use **Rules** before starting, or choose **Family site address** in the gameplay
 
 If a shared team is available, open the normal family address on an approved device. The drivers appear beside **Choose New Game**. Starting a new game keeps your tuning and adds the family drivers unless you already use another roster or opted out. **Rules → Presets → Family Team → Use these rules** selects the full family preset. **Original** removes the extra drivers for future games on that browser. Existing careers keep their own roster.
 
-Before starting a career, open **Rules → Drivers → Add driver** on the host. Add up to six family members. Give each one a name and home planet, choose a portrait, set bonuses and optionally upload a short recording of their name. A **Computer role** lets an unselected driver race as a boss or rival when that seat is free. It leaves the chosen computer difficulty alone. See the [character creator guide](ASSETS.md#create-a-driver) for cropping and recording tips.
+Before starting a career, open **Rules → Drivers → Add driver** on the host. Add up to eight family members. Give each one a name and home planet, choose a portrait, set bonuses and optionally upload a short recording of their name. A **Computer role** lets an unselected driver race as a boss or rival when that seat is free. It leaves the chosen computer difficulty alone. See the [character creator guide](ASSETS.md#create-a-driver) for cropping and recording tips.
 
 Choose **Use these rules** and start a **new game**. In **Select Hero**, move left from Snake Sanders to reach the last available custom driver. The same roster works with local seats, online seats and a mix of both. Guests see names in the invitation preview and automatically receive the converted portraits and recordings when they join. Keep exported presets private because they include that media. The source photo and original recording stay on the device where you edited them.
 

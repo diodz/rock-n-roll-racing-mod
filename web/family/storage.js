@@ -274,12 +274,14 @@ export const libraryBuild='e4d5002f86f31cc016a85f9e86ccfa61e045c1dbc153f0f64e551
 export const mobileBuild='f53c2e5ab15fcf1f83b2cfce336c4b6c5fe1b03329470a96456ea02a89363c9f';
 export const contentBuild='a4726095e857e6911a171082f0c3816a61db604e056cf764fad58d504971777b';
 export const seriesBuild='8d2b6d6a21f9ae78396ae298f05e70bff7f9e72d9f95db038f6f13b2b60113e6';
+export const modularBuild='de6a60549114e6bb68de968a4ef53ff363dd6df5a804da5b3e44acbccf805271';
+export const startupBuild='d96a35f529d29354b1ba459378fe0c1ca43212030e0720afbcba2156f38ea75a';
 // Only the two original engines included the JS career in their hash.
 // The new timeline leaves the native session checksum unchanged.
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild];
 export function canResume(save,build){
   if(!save?.rules || typeof build!=='string' || !/^[a-f0-9]{64}$/.test(build))return false;
   if(save.build===originalBuild && save.rules.drivers)return false;
@@ -287,10 +289,14 @@ export function canResume(save,build){
   // can only open saves of their own exact version.
   const source=releases.indexOf(save.build);
   if(save.rules.series && source>=0 && source<releases.indexOf(seriesBuild))return false;
+  if(source>=0 && source<releases.indexOf(modularBuild)){
+    const {fleet,tour,drivers}=save.rules;
+    if(fleet || tour || (drivers!==undefined && (!Array.isArray(drivers) || drivers.length>6 || drivers.some(d=>!d || d.ability))))return false;
+  }
   return save.build===build || (source>=0 && releases.indexOf(build)>source);
 }
 
-const magic=encoder.encode('RNRCARE1'), HEADER=36, MAX_META=131072;
+const magic=encoder.encode('RNRCARE1'), HEADER=36, MAX_META=196608;
 async function fileKey(passphrase,header) {
   if(typeof passphrase!=='string' || passphrase.length<8 || passphrase.length>1024)
     throw Error('Use a passphrase of 8–1024 characters.');

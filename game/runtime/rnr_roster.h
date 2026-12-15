@@ -15,6 +15,7 @@ enum { RNR_HERO_COLUMNS = 15 };
 unsigned rnr_hero_row(const JSV10_2Ppu *ppu, unsigned y, uint16_t tiles[RNR_HERO_COLUMNS]);
 unsigned rnr_ability(unsigned id);
 int rnr_roster_career(const uint8_t *r);
+void rnr_roster_pickup(const RnrMods *mods, JSV10_2Machine *m, unsigned car, unsigned tile);
 void rnr_roster_trophy(const RnrMods *mods, JSV10_2Machine *m);
 void rnr_roster_menu(const RnrMods *mods, JSV10_2Machine *m);
 void rnr_roster_grid(const RnrMods *mods, JSV10_2Machine *m);

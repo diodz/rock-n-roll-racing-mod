@@ -127,7 +127,8 @@ async function player(href,mobile=false){
   }
   if(custom && guest){
     const preview=(await login.json()).preview;
-    assert.ok(preview.names.includes('RIVER'));
+    assert.equal(preview.names[7],'RIVER');
+    assert.equal(preview.abilities[7],2);
     assert.ok(!JSON.stringify(preview).includes('portrait') && !preview.rules.rules.drivers);
   }
   if(autoGame){
@@ -166,14 +167,22 @@ try{
       await a.getByLabel('Laps',{exact:true}).selectOption('1');
       await a.getByRole('button',{name:'Use championship',exact:true}).click();
     }else await a.getByLabel('Track laps').fill('1=3');
+    if(championship && custom){
+      await a.getByLabel('Game mode',{exact:true}).selectOption('1');
+      assert.equal(await a.getByLabel('Number of races').inputValue(),'2');
+      await a.getByRole('button',{name:'Fleet',exact:true}).click();
+      for(const name of ['Kestrel','Atlas'])await a.getByRole('button',{name:'Add '+name}).click();
+      await shot(a,'fleet');
+    }
     await a.getByRole('button',{name:'Difficulty',exact:true}).click();
     assert.equal(await a.getByLabel('Computer drivers',{exact:true}).inputValue(),'0');
     if(custom){
       await a.getByRole('button',{name:'Drivers',exact:true}).click();
-      for(let i=0;i<6;i++){
+      for(let i=0;i<8;i++){
         await a.getByRole('button',{name:'Add driver',exact:true}).click();
-        await a.getByLabel('Driver name',{exact:true}).fill(i===5?'River':'Test '+(i+1));
+        await a.getByLabel('Driver name',{exact:true}).fill(i===7?'River':'Test '+(i+1));
         await a.getByLabel('Computer role',{exact:true}).selectOption(String(i+1));
+        if(i===7)await a.getByLabel('Driver ability',{exact:true}).selectOption('2');
         // Feed the hand-drawn helmet back through the photo workflow for a
         // full-size roster. This exercises >64 KiB room and backup transfers.
         const face=a.locator('.cc-portrait canvas');
@@ -208,8 +217,13 @@ try{
   assert.ok(await b.locator('#rules').isHidden());
   if(edited){
     const summary=await b.locator('#preview').innerText();
-    if(custom)assert.match(summary,/RIVER/);
+    if(custom)assert.match(summary,/RIVER · Reserve/);
     if(championship){
+      if(custom){
+        assert.match(summary,/P1 · Kestrel/);
+        assert.match(summary,/P2 · Atlas/);
+        assert.match(summary,/Points Cup · 2 races/);
+      }
       assert.ok(summary.includes(cup.name));
       assert.match(summary,/1\. High Ridge · Helion · 2 laps/);
       assert.match(summary,/2\. Switchback 37 · Vesper · 1 lap/);
@@ -250,7 +264,7 @@ try{
       assert.equal((await state(a))[5].mode,'24');
       await sleep(700);await tap(a,'ArrowLeft');await sleep(1500);
       await shot(a,'custom-selection');await shot(b,'custom-guest');
-      assert.equal((await state(b))[5].hero,'20');
+      assert.equal((await state(b))[5].hero,'22');
       await tap(a,'d');
     }
     for(let i=0;i<85;i++){

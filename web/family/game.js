@@ -1,4 +1,4 @@
-import {familyEngine} from '../engine.js';
+import {familyEngine,advanceToTitle} from '../engine.js';
 import {LIBRARY_SIZE} from '../library.js';
 import {rulePack} from './rules.js';
 
@@ -19,11 +19,21 @@ export function boot(m,data) {
   if(!(data instanceof Uint8Array) || data.length!==expected) throw Error('Expected a verified game library.');
   return bytes(m,data,m._rnr_boot_from_bytes);
 }
-export function prepare(m,library,rules) {
+// Created here from verified device data, before any rules or controls.
+// Never accept a title through a room, invitation, or portable career.
+export function captureTitle(m) {
+  return m._rnr_save()?m.FS.readFile('/race.scsnap'):null;
+}
+export function createTitle(m,library) {
+  boot(m,library);
+  advanceToTitle(m);
+  return captureTitle(m);
+}
+export function prepare(m,library,rules,title=null) {
   const base=boot(m,library), pack=rulePack(rules);
   if(pack) bytes(m,pack,m._rnr_assets);
   const game=familyEngine(m,base,rules,pack);
-  game.bootTitle();
+  game.bootTitle(title);
   return game;
 }
 const idle=[0,0,0,0];

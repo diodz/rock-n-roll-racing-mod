@@ -12,6 +12,10 @@ import {lightFlags} from './race-light.js';
 
 import {SERIES,exampleSeries} from './track-data.js';
 import {openTrackEditor,cupLabel} from './track-editor.js';
+import {drawStandings} from './standings.js';
+import {openEditor} from './family/editor.js';
+import {original,validateRules,rulePack,fingerprint} from './family/rules.js';
+import {tourTitle} from './motorsport.js';
 import {worldEffects} from './world-fx.js';
 const el = id => document.getElementById(id);
 const canvas=el('game'), stage=el('stage');
@@ -69,7 +73,8 @@ for(const [i,s] of screens.entries())s.rnrStreamSource=()=>{
 const venueEffects=worldEffects(stage);
 let showroom,career,racing=false,cupLocked=false;
 const useAssets=new URLSearchParams(location.search).get('mods')==='1';
-let saveKey='v1';
+let saveKey='v1',editorBytes,localRules,customKey,localEditor,localWarning;
+const localKey='rnr-local-rules-v1';
 const dialogs=[el('settings'),el('help'),el('drivers')];
 let machine, ctx, audio, speakers, stream, muted=false, loaded=false, paused=true;
 let pending, lastInput=[], continueAfterDialog=false;
@@ -192,7 +197,7 @@ function updateCareer(c) {
     if(c.menus) tell(c.menus.map((m,i)=>'P'+(i+3)+' · '+({hero:'Select driver',cars:'Buy car',parts:'Upgrades',garage:'Garage',ready:'Ready'})[m.page]).join('     /     '));
     else tell();
   }
-  if(c.champion!==undefined) tell('Hall of Heroes · '+(heroes[c.champion]||'Champion')+' won! Use Garage → Restart to play again.');
+  if(c.champion!==undefined) tell((localRules?.tour?tourTitle(localRules.tour):'Hall of Heroes')+' · '+(heroes[c.champion]||'Champion')+' won! Use Garage → Restart to play again.');
 }
 function resize(s,wide){
   const w=wide?342:256;
@@ -213,7 +218,8 @@ function paintFrame(data) {
     if(cameras) data.cameras.forEach((buffer,i)=>displays[i].putImageData(new ImageData(new Uint8ClampedArray(buffer),screens[i].width,224),0,0));
     else {
       displays[0].putImageData(new ImageData(new Uint8ClampedArray(data.pixels),256,224),0,0);
-      if(data.prize) {
+      drawStandings(displays[0],data.standings);
+      if(data.prize && !data.standings?.[3]) {
         const ctx=displays[0];
         ctx.save();
         ctx.fillStyle='#080f2d';
@@ -284,7 +290,18 @@ function dispatch({data:d}) {
     case 'ready':
       plugin.setPortraits(d.showroom.drivers.slice(15));
       showroom=createShowroom(d.showroom);
-      saveKey=d.packId?'v1:'+d.packId:'v1';
+      editorBytes=d.editorBytes;
+      saveKey=customKey??(d.packId?'v1:'+d.packId:'v1');
+      if(localRules){
+        if(localRules.series)registerSeries(localRules.series);
+        el('speed').value=localRules.speed;
+        el('track').value=localRules.circuit;
+        showCircuit();
+        const {tour,fleet,drivers}=localRules;
+        el('rulesInfo').textContent=[tour?tourTitle(tour):'Career',
+          ...[fleet?.cars.map(c=>c.name),drivers?.map(d=>d.name)].filter(Boolean).map(names=>names.join(', '))].join(' · ');
+      }
+      if(localWarning)tell(localWarning);
       loaded=true;fatal=false;canvas.hidden=false;
       graphicsKey=undefined;graphics.update();
       // A local test link selects only a registered bonus circuit. Loading
@@ -296,6 +313,10 @@ function dispatch({data:d}) {
       }
       if(el('help').open) continueAfterDialog=true;
       setPause(document.hidden || el('help').open);
+      if(params.get('editor')==='rules'){
+        el('garage').click();
+        el('editRules').click();
+      }
       if(params.get('editor')==='tracks'){
         el('garage').click();
         el('editTracks').click();
@@ -310,7 +331,15 @@ function dispatch({data:d}) {
       }
       if(!paused && ctx?.state==='running' && d.audio.byteLength) audio?.port.postMessage(d.audio,[d.audio]);
       break;
-    case 'error': fail(d.message);break;
+    case 'error':
+      // The engine checks geometry and asset bounds independently. A bad
+      // stored draft must not lock its owner out of the editor on reload.
+      if(!loaded && localRules){
+        machine.terminate();machine=null;
+        setCharacters(null);
+        load(true);
+      }else fail(d.message);
+      break;
     case 'modsFailed':
       if(d.series)registerSeries(d.series);
       el('track').value=d.circuit;el('speed').value=d.speed;
@@ -347,7 +376,7 @@ function dispatch({data:d}) {
 function localFile(path) {
   return fetch(path,{method:'POST',redirect:'error',cache:'no-store',headers:{'X-RNR-Command':'load'}});
 }
-async function load() {
+async function load(skipRules=false) {
   el('startupText').textContent='Starting game…';
   el('retry').hidden=true;
   tell();
@@ -365,12 +394,30 @@ async function load() {
       pack=await mods.arrayBuffer();
       setCharacters(new Uint8Array(pack));
     } else {
+      localRules=customKey=localWarning=undefined;
+      try{
+        if(skipRules)localWarning='The engine rejected your saved rules. Open the gameplay editor to replace them.';
+        const raw=!skipRules && localStorage.getItem(localKey);
+        if(raw)localRules=validateRules(JSON.parse(raw));
+      }catch{
+        localWarning='Could not read your saved rules. Started with the original settings.';
+      }
+      if(localRules){
+        const bytes=rulePack(localRules);
+        if(bytes){setCharacters(bytes);pack=bytes.buffer;}
+        // As with desktop packs, changing the active build never overwrites
+        // a stock quicksave. Speed and circuit live inside that save.
+        if(pack||localRules.tour||localRules.fleet)
+          customKey='rules:'+await fingerprint({...original(),settings:localRules.settings,laps:localRules.laps,
+            ...(localRules.drivers?{drivers:localRules.drivers}:{}),
+            ...(localRules.tour?{tour:localRules.tour}:{}),...(localRules.fleet?{fleet:localRules.fleet}:{})});
+      }
       title=await localFile('/local/title').then(r=>r.status===200?r.arrayBuffer():null).catch(()=>null);
     }
     machine=new Worker('./engine.js',{type:'module'});
     machine.onmessage=dispatch;
     machine.onerror=e=>fail(e.message || 'Cannot start the game engine. Check the browser build.');
-    machine.postMessage({type:'load',wasm,title,pack},[wasm,title,pack].filter(Boolean));
+    machine.postMessage({type:'load',wasm,title,pack,rules:localRules},[wasm,title,pack].filter(Boolean));
   } catch(e) {fail(e.message);}
 }
 function slot(data) {
@@ -411,7 +458,7 @@ for(const dialog of dialogs) dialog.onclose=()=>{
   else render();
   continueAfterDialog=false;
 };
-el('retry').onclick=load;
+el('retry').onclick=()=>load();
 el('controls').onclick=()=>modal('help');
 el('players').onclick=()=>showPlayers(false);
 function showRecords() {
@@ -419,7 +466,7 @@ function showRecords() {
   records.hidden=players.count<=2;
   records.replaceChildren(...career.drivers.slice(0,players.count-2).map((d,i)=>{
     const p=document.createElement('p');
-    const name=d.hero<0?'Waiting for driver selection':heroes[d.hero]+' · '+(models[d.model]||'Choose car');
+    const name=d.hero<0?'Waiting for driver selection':heroes[d.hero]+' · '+(d.design||models[d.model]||'Choose car');
     const record=d.wins+(d.wins===1?' win in ':' wins in ')+d.races+(d.races===1?' race':' races');
     p.textContent='P'+(i+3)+' · '+name+' · '+money(d.cash)+'\n'+record+' · '+d.points*100+' division pts · '+d.total*100+' career pts';
     return p;
@@ -429,7 +476,7 @@ el('garage').onclick=()=>{
   modal('settings');
   showRecords();
   el('saveInfo').textContent=saveKey==='v1'?'One quick save in this browser for all drivers.':
-    'This asset pack has its own save for all drivers.';
+    'These rules have their own quicksave. Use the same rules to load it.';
   el('save').disabled=fatal;
   el('restore').disabled=true;
   slot().then(v=>{el('restore').disabled=!v;}).catch(()=>{el('saveInfo').textContent='Browser storage is disabled.';});
@@ -447,11 +494,41 @@ function useSeries(series){
   el('track').value=SERIES;
   applyRaceOptions();
 }
+function returnToGame(){
+  const url=new URL(location.href);
+  for(const key of ['editor','cup','track','mods'])url.searchParams.delete(key);
+  location.replace(url);
+}
+el('editRules').onclick=()=>{
+  if(useAssets){
+    if(confirm('Open the browser editor without the desktop pack? Save first to keep progress. You can import your desktop preset in Presets.'))
+      location.assign('/?editor=rules');
+    return;
+  }
+  const panel=el('panel'),body=el('body'),circuit=+el('track').value;
+  const {series,...base}=localRules??original();
+  const rules={...base,speed:+el('speed').value,circuit,
+    ...(circuit===SERIES?{series:cup,laps:[]}: {})};
+  try{
+    localEditor=openEditor({panel,body,gameBytes:editorBytes,rules,apply(next){
+      if(!confirm('Restart with these rules? Unsaved progress will be lost and connected players will disconnect.'))return;
+      const clean=validateRules(next),encoded=JSON.stringify(clean);
+      if(encoded===JSON.stringify(original()))localStorage.removeItem(localKey);
+      else localStorage.setItem(localKey,encoded);
+      localEditor.dispose();localEditor=null;
+      returnToGame();
+    }});
+    panel.showModal();
+  }catch(e){el('saveInfo').textContent=e.message;}
+};
+el('panel').oncancel=e=>{if(!localEditor?.canClose())e.preventDefault();};
+el('close').onclick=()=>{if(localEditor?.canClose())el('panel').close();};
+el('panel').onclose=()=>{localEditor?.dispose();localEditor=null;};
 el('editTracks').onclick=()=>openTrackEditor({series:cup,onUse:useSeries,locked:racing||cupLocked});
 function showCircuit(){
   const circuit=+el('track').value;
   el('cupInfo').textContent=circuit===SERIES?cupLabel(cup):'Draw a track or load a saved cup';
-  route.update(circuit);
+  route.update(circuit,localRules?.laps);
 }
 showCircuit();
 const linkedCourse=extraCourses.find(c=>String(c.id)===requestedTrack);

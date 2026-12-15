@@ -35,6 +35,9 @@ uint32_t rnr_recomp_event(const RockNRollRacingRecomp *instance, unsigned event)
 unsigned rnr_recomp_roster(const RockNRollRacingRecomp *instance);
 unsigned rnr_recomp_settings(const RockNRollRacingRecomp *instance);
 #ifdef RNR_LIBRARY
+int rnr_recomp_title_load(RockNRollRacingRecomp *instance, const char *path,
+                          char *error, size_t error_capacity);
+int rnr_recomp_fleet(RockNRollRacingRecomp *instance, const uint8_t *data, size_t size);
 int rnr_recomp_series(RockNRollRacingRecomp *instance, const uint8_t *data, size_t size);
 int rnr_recomp_series_round(const RockNRollRacingRecomp *instance);
 int rnr_recomp_series_busy(const RockNRollRacingRecomp *instance);

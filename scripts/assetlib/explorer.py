@@ -67,7 +67,7 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS, graphics_root=None):
         return values,digest(gameplay.revision_bytes(values))
 
     def saved_presets():
-        # Up to 100 local presets, including six portraits and recordings apiece.
+        # Up to 100 local presets, including eight portraits and recordings apiece.
         saved = read_settings(preset_file,{},100*gameplay.PRESET_LIMIT)
         if not isinstance(saved,dict) or len(saved)>100:
             raise ValueError('Invalid preset library.')
@@ -290,7 +290,7 @@ def create(rom, manifest, port, library=LIBRARY, mods=MODS, graphics_root=None):
                                        graphics_pack.ID+r')',self.path)
                 limit = graphics_pack.LIMIT if graphic and graphic[1] in ('replace','paint','mask') else LIMIT
                 if self.path.startswith('/gameplay/') and size>gameplay.PRESET_LIMIT:
-                    raise ValueError('Gameplay presets must be at most 160 KiB.')
+                    raise ValueError(f'Gameplay presets must be at most {gameplay.PRESET_LIMIT//1024} KiB.')
                 if not 0<=size<=limit:
                     raise ValueError(f'File must be at most {limit//1048576} MiB.')
                 data = self.rfile.read(size)

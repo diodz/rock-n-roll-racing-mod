@@ -15,7 +15,7 @@ function label(code,value,d,gameplay) {
   if(code===6) return 'Installed '+partList(d,gameplay).find(item=>item.i===value)?.name;
   return messages[code] || '';
 }
-export function sessionView(m,gameplay) {
+export function sessionView(m,gameplay,fleet) {
   const w=new Uint32Array(m.HEAPU8.buffer,m._rnr_play_view(),86);
   const events=w.subarray(69,75);
   function driver(i) {
@@ -23,6 +23,8 @@ export function sessionView(m,gameplay) {
     const d={hero:w[p]|0,model:w[p+1]|0,cash:w[p+3],levels:Array.from(w.subarray(p+4,p+11)),
       wins:w[p+11],races:w[p+12],points:w[p+13],total:w[p+14],bonus:w[p+15],
       last:w[p+16]?{rank:w[p+17],prize:w[p+18],points:w[p+19],bonus:w[p+20]}:null};
+    const car=fleet?.cars[fleet.seats[i+2]-1];
+    if(car){d.equipment=car.equipment;d.design=car.name;}
     if((w[p+2]|0)>=0) d.paint=w[p+2];
     return d;
   }

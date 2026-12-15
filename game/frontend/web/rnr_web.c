@@ -7,6 +7,7 @@
 #include "rnr_rom_audit.h"
 #ifdef RNR_LIBRARY
 #include "rnr_series.h"
+#include "rnr_fleet.h"
 #endif
 
 #ifndef RNR_FAMILY
@@ -49,12 +50,17 @@ EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_boot_from_bytes(const uint8_t *bytes, si
     if (!rnr_session_init(game, 0)) return NULL;
     return rnr_recomp_rom(game);
 }
+EMSCRIPTEN_KEEPALIVE uint32_t rnr_legacy_hash(void) {
+    return rnr_recomp_state_hash(game);
+}
+#endif
 EMSCRIPTEN_KEEPALIVE int rnr_step_replay(uint16_t p1, uint16_t p2) {
     error[0] = 0;
     return rnr_recomp_replay(game, p1, p2);
 }
-EMSCRIPTEN_KEEPALIVE uint32_t rnr_legacy_hash(void) {
-    return rnr_recomp_state_hash(game);
+#ifdef RNR_LIBRARY
+EMSCRIPTEN_KEEPALIVE int rnr_title(void) {
+    return rnr_recomp_title_load(game, "/race.scsnap", error, sizeof(error));
 }
 #endif
 EMSCRIPTEN_KEEPALIVE size_t rnr_state_size(void) {
@@ -111,6 +117,20 @@ EMSCRIPTEN_KEEPALIVE int rnr_mods(int circuit, int speed_percent) {
     return rnr_recomp_set_mods(game, circuit, speed_percent);
 }
 #ifdef RNR_LIBRARY
+EMSCRIPTEN_KEEPALIVE int rnr_body(unsigned car, const uint32_t *data, size_t size) {
+    if (!data && !size) return rnr_view_sheet(car, NULL);
+    if (size != RNR_SHEET_WORDS * sizeof *data || ((uintptr_t)data & 3) || !in_memory(data, size)) return 0;
+    return rnr_view_sheet(car, data);
+}
+EMSCRIPTEN_KEEPALIVE int rnr_fleet(const uint8_t *data, size_t size) {
+    error[0] = 0;
+    if (((!data && !size) || in_memory(data, size)) && rnr_recomp_fleet(game, data, size)) {
+        for (unsigned i = 0; i < 4; ++i) rnr_view_sheet(i, NULL);
+        return 1;
+    }
+    strcpy(error, "Invalid vehicle designs or assignments.");
+    return 0;
+}
 EMSCRIPTEN_KEEPALIVE int rnr_series(const uint8_t *data, size_t size) {
     error[0] = 0;
     if (((!data && !size) || in_memory(data, size)) && rnr_recomp_series(game, data, size))
@@ -247,7 +267,14 @@ EMSCRIPTEN_KEEPALIVE const RnrView *rnr_camera_draw(unsigned car) {
 #ifdef RNR_ROM_AUDIT
     if (!settings && level < 4) rnr_rom_mark(RNR_CAMERA, 0x213a + level, 1);
 #endif
-    return rnr_view_draw((int)car, rnr_look_ahead(car), level < 4 ? armor[level] : -1,
+    int max_hp = level < 4 ? armor[level] : -1;
+#ifdef RNR_LIBRARY
+    if (level < 4 && car < rnr_render_count()) {
+        unsigned custom = rnr_fleet_hp(car, level);
+        if (custom) max_hp = (int)custom;
+    }
+#endif
+    return rnr_view_draw((int)car, rnr_look_ahead(car), max_hp,
                          (int)rnr_event(6 + car));
 }
 EMSCRIPTEN_KEEPALIVE double rnr_instructions(void) {

@@ -1,7 +1,7 @@
 # The second target must also build on machines without a cartridge. Keep the
 # dependency on the private source instead of sharing an object with #embed.
 function(rnr_browser target main)
-  add_executable(${target} ${main} rnr_session.c ../../runtime/rnr_career.c
+  add_executable(${target} ${main} rnr_session.c ../../runtime/rnr_career.c ../../runtime/rnr_tour.c
     rnr_views.c rnr_raster.c rnr_hud.c rnr_light.c
     ../windows/rnr_app_core.c ../../third_party/sha256/sha256.c)
   set_property(TARGET ${target} PROPERTY C_STANDARD 23)
@@ -41,7 +41,7 @@ else()
   target_sources(rnr_v10_2_scpu PRIVATE
     ../../runtime/rnr_library.c ../../runtime/rnr_track.c
     ../../runtime/rnr_track_roads.c ../../runtime/rnr_track_scenery.c
-    ../../runtime/rnr_track_pickups.c ../../runtime/rnr_content.c ../../runtime/rnr_series.c)
+    ../../runtime/rnr_track_pickups.c ../../runtime/rnr_content.c ../../runtime/rnr_series.c ../../runtime/rnr_fleet.c)
 endif()
 target_link_options(rnr_family PRIVATE -sABORTING_MALLOC=0)
 set_target_properties(rnr_family PROPERTIES

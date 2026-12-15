@@ -6,7 +6,8 @@ import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {original,validateRules,fromPreset,describe,details,rulePack,fingerprint} from '../web/family/rules.js';
 import {exampleSeries,validateSeries,seriesBytes,SERIES} from '../web/track-data.js';
-import {parsePreset,serializePreset} from '../web/family/editor-presets.js';
+import {designs,fleetBytes,limits} from '../web/motorsport.js';
+import {maxPresetBytes,parsePreset,serializePreset} from '../web/family/editor-presets.js';
 import {manifest,verify} from '../web/family/session.js';
 
 // Compare directly to the gameplay editor's synthetic fixture. The test never
@@ -35,25 +36,30 @@ const fixture=editorFixture();
 const canUseEditor={skip:fixture?false:'Python is required to test the editor preset ABI.'};
 const preset=values=>({version:1,values});
 
-test('six portraits and recordings fit the room and authenticate every byte',async()=>{
+function fullRoster(){
   const sample=Buffer.alloc(4095);
   sample[sample.length-9]=1;
   const driver={name:'RIVER',planet:'LUNA',role:1,bonus:[4,24,16,3],
     portrait:Buffer.alloc(2080,2).toString('base64'),voice:sample.toString('base64'),
     hd:Buffer.alloc(8192,33).toString('base64')};
-  const drivers=Array.from({length:6},(_,i)=>({...driver,name:'RIVER '+i,role:i+1}));
+  const drivers=Array.from({length:8},(_,i)=>({...driver,name:'RIVER '+i,role:i+1}));
+  return {drivers,driver,sample};
+}
+
+test('eight portraits and recordings fit the room and authenticate every byte',async()=>{
+  const {drivers,driver,sample}=fullRoster();
   const full={...original(),drivers},id=await fingerprint(full);
   assert.deepEqual(describe(original(),drivers.map(d=>d.name)),describe(full));
   assert.equal(describe(full)[0],'Edited rules');
   const m=manifest('a'.repeat(64),full,id);
-  assert.ok(JSON.stringify(m).length<124000);
+  assert.ok(JSON.stringify(m).length<190000);
   const tour={...full,circuit:SERIES,series:exampleSeries()};
   const shared=manifest('c'.repeat(64),tour,await fingerprint(tour));
-  assert.ok(JSON.stringify(shared).length<124000);
+  assert.ok(JSON.stringify(shared).length<190000);
   assert.deepEqual(await verify(shared),tour);
   assert.deepEqual(await verify(m),full);
   const data=Buffer.from(rulePack(full));
-  assert.equal(data.readUInt32LE(8),6);
+  assert.equal(data.readUInt32LE(8),8);
   assert.equal(data[24+25],129);
   assert.deepEqual(data.subarray(24+2110,24+2110+4095),sample);
   assert.equal(data.at(-1),33);
@@ -65,6 +71,128 @@ test('six portraits and recordings fit the room and authenticate every byte',asy
   }
   for(const bad of [[...drivers,driver],[driver,{...driver,name:'ASH'}],[driver,{...driver,role:0}]])
     assert.throws(()=>validateRules({...original(),drivers:bad}));
+});
+
+test('pre-expansion stock and custom driver fingerprints are unchanged without new options',async()=>{
+  // Hash the exact legacy wire format, including field order and omitted optional keys.
+  const driver={name:'RIVER',planet:'LUNA',role:1,bonus:[4,24,16,3],
+    portrait:Buffer.alloc(2080,2).toString('base64'),voice:''};
+  const rules={...original(),drivers:[driver]};
+  assert.equal(await fingerprint(original()),'7c354a6cbc6a83ad2f6a2dea7026abf442dcf338016f544279fa3bd4d11dfd98');
+  assert.equal(await fingerprint(rules),'1022fe896bc9abdabc145aa810ab08015eee1370b0c83993f11d00bffbdbd3cc');
+  assert.equal(await fingerprint({...rules,circuit:SERIES,series:exampleSeries()}),
+    '6c3117db7650bfbd318b0e255d4a07cbc65e6a459914f2498d8f430af59374f2');
+  assert.deepEqual(validateRules(rules),rules);
+  assert.equal(rulePack(rules)[24+25],1);
+});
+
+const fleetFixture=()=>({seats:[1,0,3,2],cars:structuredClone(designs)});
+
+test('fleet seat references, names, body, paint, tuning, armor and equipment are checked before packing',()=>{
+  function invalid(fleet){
+    assert.throws(()=>validateRules({...original(),fleet}));
+    assert.throws(()=>fleetBytes(fleet));
+  }
+  for(const bad of [null,{},[],{cars:[],seats:[0,0,0,0]},{...fleetFixture(),url:'unexpected'}])invalid(bad);
+  for(const seats of [[],[0,0,1],[0,0,0,0,1],[0,-1,0,0],[0,4,0,0],[0,1.5,0,0],[0,'1',0,0],new Array(4)])
+    invalid({...fleetFixture(),seats});
+  invalid({seats:[1,1,1,1],cars:Array.from({length:9},(_,i)=>({...designs[0],name:'CAR '+i}))});
+  const invalidCar=patch=>{
+    const fleet=fleetFixture();
+    Object.assign(fleet.cars[0],patch);
+    invalid(fleet);
+  };
+  for(const patch of [{name:'atlas'},{name:'Kestrel '},{name:''},{name:'A'.repeat(21)},{name:'<i>'},
+    {url:'unexpected'},{body:-1},{body:3},{color:6},{color:1.2},{stats:null},{stats:new Array(6)},
+    {gains:[1,2,3]},{equipment:[1,0,7,7]},{equipment:[2,0,7]},{equipment:[1,4,7]},{equipment:[1,0,5]},
+    {gains:[0,0,0,0,0,9]}])invalidCar(patch);
+  limits.forEach(([lo,hi,gain],i)=>{
+    for(const [field,values] of [['stats',[lo-1,hi+1,lo+.5,String(lo)]],['gains',[-1,gain+1,true]]])
+      for(const value of values){
+        const row=[...designs[0][field]];row[i]=value;
+        invalidCar({[field]:row});
+      }
+  });
+  const fleet=fleetFixture();
+  const bytes=fleetBytes(fleet);
+  assert.deepEqual([...bytes.slice(0,24)],[82,78,70,49,3,1,0,3,2,40,174,181,4,28,5,16,11,2,8,4,2,6,4,5]);
+  assert.equal(bytes.length,9+15*3);
+  assert.equal(rulePack({...original(),fleet}),null);
+});
+
+test('only supported tours, targets and driver abilities may enter a race or imported preset',canUseEditor,()=>{
+  const base=preset(fixture.presets.Original);
+  const race={speed:100,circuit:0,laps:[]};
+  for(const mode of [1,2])for(const target of [1,12]){
+    const tour={mode,target};
+    const rule={...original(),tour};
+    assert.deepEqual(validateRules(rule),rule);
+    assert.equal(rulePack(rule),null);
+    assert.equal(describe(rule)[3],(mode===1?'Points Cup · ':'Win Chase · ')+target+
+      (mode===1?' race':' win')+(target===1?'':'s'));
+  }
+  for(const tour of [null,[],{},1,{mode:1},{mode:1,target:2,extra:1},{mode:0,target:1},{mode:3,target:1},
+    {mode:'1',target:1},{mode:1,target:'1'},{mode:2,target:0},{mode:2,target:13},{mode:1,target:1.1}]){
+    assert.throws(()=>validateRules({...original(),tour}));
+    assert.throws(()=>parsePreset(JSON.stringify({...base,race:{...race,tour}})));
+  }
+  const {driver}=fullRoster();
+  for(const ability of [null,0,3,'2',1.5,-1,false,8]){
+    const drivers=[{...driver,ability}];
+    assert.throws(()=>validateRules({...original(),drivers}));
+    assert.throws(()=>parsePreset(JSON.stringify({...base,drivers})));
+  }
+  for(const fleet of [null,{...fleetFixture(),seats:[9,0,0,0]}, {seats:[0,0,0,0],cars:[designs[0],designs[0]]}])
+    assert.throws(()=>parsePreset(JSON.stringify({...base,race:{...race,fleet}})));
+});
+
+test('full championship, fleet, tour and eight voiced HD drivers share one authenticated portable preset',canUseEditor,async()=>{
+  const values=fixture.presets['Family night'],model={original:fixture.presets.Original};
+  const drivers=fullRoster().drivers.map((d,i)=>({...d,ability:i%2+1}));
+  const fleet={cars:Array.from({length:8},(_,i)=>({...structuredClone(designs[i%3]),name:'Car '+(i+1)})),
+    seats:[1,2,3,8]};
+  const series=exampleSeries();
+  series.tracks=Array.from({length:8},(_,i)=>({...structuredClone(series.tracks[i%2]),name:'Race '+(i+1)}));
+  series.rounds=Array.from({length:12},(_,i)=>({track:240+i%8,world:7+i%3,laps:i%9+1}));
+  const tour={mode:1,target:12};
+  const rules={...fromPreset(preset(values)),drivers,circuit:SERIES,series,fleet,tour};
+  const hash=await fingerprint(rules);
+  const claim=manifest('c'.repeat(64),rules,hash);
+  assert.ok(JSON.stringify(claim).length<190000);
+  assert.deepEqual(await verify(claim),rules);
+  const {drivers:media,...preview}=rules;
+  assert.deepEqual(describe(preview,media.map(d=>d.name),media.map(d=>d.ability)),describe(rules));
+  assert.ok(describe(rules).includes('RIVER 0 · Pit Crew'));
+  assert.ok(describe(rules).includes('RIVER 7 · Reserve'));
+  assert.ok(describe(rules).some(line=>line.startsWith('P4 · Car 8 · ')));
+  assert.match(details(rules),/Car 8 · base \/ max gain/);
+  const text=serializePreset(model,rules);
+  assert.ok(Buffer.byteLength(text)>128*1024 && Buffer.byteLength(text)<maxPresetBytes);
+  assert.deepEqual(parsePreset(text),rules);
+  assert.deepEqual(parsePreset(text.padEnd(maxPresetBytes)),rules);
+  assert.throws(()=>parsePreset(text.padEnd(maxPresetBytes+1)));
+  assert.equal(await fingerprint(parsePreset(text)),hash);
+  // Laptop presets omit the race section. Explicit race defaults clear the extensions.
+  assert.deepEqual(parsePreset(JSON.stringify({...preset(values),drivers}),rules),rules);
+  assert.deepEqual(parsePreset(serializePreset(model,fromPreset(preset(values))),rules),fromPreset(preset(values)));
+  const reordered=structuredClone(rules);
+  reordered.fleet.cars[0]=Object.fromEntries(Object.entries(reordered.fleet.cars[0]).reverse());
+  reordered.tour={target:12,mode:1};
+  assert.equal(await fingerprint(reordered),hash);
+  for(const change of [
+    r=>r.drivers[7].ability=1,r=>delete r.drivers[0].ability,r=>r.fleet.seats[3]=0,
+    r=>r.fleet.cars[0].stats[0]++,r=>r.fleet.cars[0].gains[1]--,r=>r.fleet.cars[0].equipment[0]=3,
+    r=>r.fleet.cars[0].name='Changed',r=>r.fleet.cars[0].body=2,r=>r.fleet.cars[0].color=4,
+    r=>r.tour.mode=2,r=>r.tour.target--,r=>r.series.rounds.reverse()
+  ]){
+    const copy=structuredClone(rules);change(copy);
+    assert.notEqual(await fingerprint(copy),hash,String(change));
+    await assert.rejects(verify({...claim,rules:copy}));
+  }
+  fleet.cars[0].stats[0]=41;
+  drivers[0].ability=2;
+  tour.target=5;
+  assert.equal(await fingerprint(claim.rules),hash,'Manifest retained mutable references');
 });
 
 test('rules reproduce both editor presets byte for byte and expose the exact prices to guests',canUseEditor,()=>{

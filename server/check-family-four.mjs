@@ -118,6 +118,18 @@ try{
     args:['--autoplay-policy=no-user-gesture-required','--disable-background-timer-throttling',
       '--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
   const host=await player(url+'#admin='+server.adminToken,1);
+  if(process.argv.includes('--tour')){
+    await host.locator('#rules').click();
+    await host.getByLabel('Game mode',{exact:true}).selectOption('2');
+    await host.getByLabel('Circuit',{exact:true}).selectOption('37');
+    const click=name=>host.getByRole('button',{name,exact:true}).click();
+    await click('Fleet');
+    for(const name of ['Kestrel','Atlas','Firefly'])await click('Add '+name);
+    await host.getByLabel('P4 vehicle',{exact:true}).selectOption('2');
+    await click('Use these rules');
+    await host.locator('#panel').waitFor({state:'hidden'});
+    await host.locator('#sound').waitFor();
+  }
   await wait(550);await tap(host,'g');await wait(1700);await tap(host,'d');
   await wait(1800);await tap(host,'ArrowUp');await wait(550);await tap(host,'d');
   await host.locator('#lobby').waitFor({timeout:9000});

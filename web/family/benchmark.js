@@ -21,7 +21,7 @@ const percentile = (values, fraction) =>
 // Each sample includes ring capture. Leave ~6ms of a 16.64ms ordinary tick
 // for JavaScript, cameras and presentation. Occasional four-tick corrections
 // can miss one presentation, but must leave room to advance the next tick.
-export async function qualify(m, progress = () => {}) {
+export async function qualify(m, progress = () => {}, captureTitle) {
   const size = m._rnr_state_size();
   const ring = size && m._malloc(size * slots);
   const fail = reason => ({pass:false, reason, attempts:0, normalMs:null,
@@ -51,7 +51,11 @@ export async function qualify(m, progress = () => {}) {
     progress(0);
     let start = performance.now(), previous = 0;
     for (let f=1; f<=grid; f++) {
-      step(gridInput(f), true);
+      // The race warmup already visits the unmodified title before any
+      // input. Render it once, well before the timed groups begin.
+      const atTitle = f===1044 && !!captureTitle;
+      step(gridInput(f), !atTitle);
+      if (atTitle) captureTitle();
       if (performance.now() - start < 40) continue;
       const percent = Math.floor(f * 90 / grid);
       if (percent > previous) progress(previous = percent);
