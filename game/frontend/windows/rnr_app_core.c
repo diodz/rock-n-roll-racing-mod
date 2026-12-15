@@ -619,6 +619,15 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
             if (instance->machine.cpu.pbr == 0x80u && !audio_progress && watchdog < 4999989u) {
                 switch (instance->machine.cpu.pc) {
 #ifdef RNR_PHYSICS_NATIVE
+                case 0x9d63: {
+                    unsigned advanced = js_v10_2_elevation_shift(&instance->machine);
+#ifdef RNR_PHYSICS_CHECK
+                    rnr_elevation_count_shift(advanced);
+#endif
+                    instance->instruction_count += advanced;
+                    watchdog += advanced;
+                    break;
+                }
                 case 0xe418: case 0xe441: {
                     unsigned advanced = js_v10_2_vehicle_shift(&instance->machine);
 #ifdef RNR_PHYSICS_CHECK

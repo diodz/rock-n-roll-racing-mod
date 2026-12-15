@@ -101,7 +101,7 @@ The [vehicle model](../game/runtime/rnr_vehicle.c) implements steering, grip, ac
 
 - `.local/family` **controls the cars**. The [handoff code](../game/frontend/web/rnr_physics_check.c) supplies steering, speed limits, handling and displacement before the game stores the results. The position step reads the latest velocity so impacts between steps survive. Both the world and follow camera consume the resulting displacement.
 - `.local/physics` observes the original instruction-driven simulation. It predicts each operation from the car's starting state and checks the resulting fields without changing them.
-- `.local/physics-native` enables the same controls as Family, adds comparisons with the displaced values and supports one-shot test inputs. Comparison results never select which model to run.
+- `.local/physics-native` enables the same controls as Family. It compares native decisions with the displaced values and supports one-shot test inputs. Comparison results never select which model to run.
 
 The [scheduler](../game/runtime/v10_2_machine.c) batches five instructions per eligible displacement shift when no hardware event can intervene. The new path still runs much of the older arithmetic for timing and comparison. This is a correctness experiment. It makes no performance guarantee.
 
@@ -113,11 +113,29 @@ Family covers three kinds of contact. The [contact code](../game/frontend/web/rn
 - [Road contact](../game/runtime/rnr_wall.c) covers straights, crossings, junctions, bends, clearance above a wall and falls. The model uses the direction of travel for the rebound and the car's heading for rotation. The installed game library supplies the orientation and reflection tables.
 - [Landing](../game/runtime/rnr_vehicle.c) uses the change in vertical speed and the previous road tile. A hard landing bounces the car and reduces each horizontal component by adding a half and a quarter of its value, rounding down separately.
 
-The existing instruction stream still supplies timing, road cell lookup, terrain height, opponent targets, fixed separation steps, individual damage stores, wreck cleanup and sound events. A collision can occur between steering and position integration. Each decision reads the current checkpoint data at the point of use, so rewinding across an impact requires no extra saved state.
+In the Family release, the existing instruction stream still supplies timing, fixed separation steps, individual damage stores, wreck cleanup and sound events. A collision can occur between steering and position integration. Each decision reads the current checkpoint data at the point of use, so rewinding across an impact requires no extra saved state.
 
 All persistent inputs come from the existing checkpoint. No diagnostic counters, pending calculations or test input flags enter a save. A restore clears pending test inputs. The Family release omits diagnostics and test overrides. The Family preflight rejects both diagnostic loaders. The separate embedded launcher retains the earlier movement path.
 
-### Verify vehicle movement and contacts
+## Phase 8C terrain and jumps
+
+In Family and `.local/physics-native`, [the elevation handoff](../game/frontend/web/rnr_elevation.c) supplies the road and flight results to the simulation. The read-only build checks those results independently.
+
+- [Terrain](../game/runtime/rnr_terrain.c) projects world coordinates onto the two road axes and samples the live course grid for cars and track objects. Each straight has six segments. The model interpolates the floor and projects the car's horizontal movement onto the slope, rounding each component separately. If the row or column falls outside the course, the model preserves the same partial coordinate updates as the reference.
+- [Air motion](../game/runtime/rnr_air.c) decides when a car loses contact, chooses its launch height, integrates the fractional and whole height, and applies gravity. The 8B landing decision sees the new speed before the final clamp. Every step reads current machine state, including after a rollback into a jump.
+- Both native builds batch four instructions per eligible vertical shift. The scheduler checks the time to the next hardware event first. Most of the timed instruction stream still runs, so this phase does not establish a speed improvement.
+
+## Phase 8D opponent driving and targeting
+
+In Family and `.local/physics-native` the C models control the following decisions. The read-only build checks these decisions against the original game. The embedded launcher retains its existing opponent logic.
+
+- [Navigation](../game/runtime/rnr_navigation.c) chooses the heading from the live course exits, respects delays and holds the approach direction across a crossing. After the road sample, it updates the previous, current and next cells. P3 and P4 keep their route history when a human takes over. Only computer-controlled cars receive automatic steering, pedals, target selection and boost decisions.
+- [Driving](../game/runtime/rnr_bot.c) sets the corner speed limit, applies throttle or brakes, handles the wait and recovery when moving backwards, and steers toward the lane or the next bend. At a junction it checks the intended exit.
+- [Targeting](../game/runtime/rnr_rival.c) checks other cars in the original order using their health, remaining laps, direction, lane, distance and cooldown. Boost decisions check the current tile and two cells ahead. The [handoff](../game/frontend/web/rnr_rival_check.c) reads each random draw when the game makes it, including a possible second draw after a missed opportunity.
+
+The original instruction stream still advances the clock, updates the random seed and applies action effects. The models use the existing checkpoint data. Restoring a slot discards pending predictions and test overrides. No extra data is sent to peers or stored in careers.
+
+### Verify vehicle movement, contacts, elevation and opponents
 
 With the private game library installed, run the following from the repository root.
 
@@ -126,19 +144,26 @@ python -B scripts/web.py family
 python -B scripts/web.py physics
 python -B scripts/web.py physics-native
 node scripts/physics-parity.mjs --tracks --long --races
+node scripts/physics-parity.mjs --bot-tracks
 node scripts/physics-parity.mjs --native --tracks --long --races
+node scripts/physics-parity.mjs --native --bot-tracks
 node scripts/auto-gas.mjs --physics-native
 node scripts/jet-shortcuts.mjs --physics-native
 python -B scripts/dev.py test
 ```
 
-[The comparison](../scripts/physics-parity.mjs) checks the Family release against the read-only reference by default. Use `--native` to compare the diagnostic native build with that reference and run eight deliberate input changes in an isolated module. Each change must alter the expected outcome and disappear on restore.
+[The comparison](../scripts/physics-parity.mjs) checks the Family release against the read-only reference by default. Use `--native` to compare the diagnostic native build with that reference and run seventeen deliberate input changes in an isolated module. Each change must alter the expected outcome and disappear on restore.
 
 Both comparisons check stereo samples and rollback state byte for byte at each tick. They cover speed settings, tuned extra seats, signed velocity boundaries, recovery and slopes. [Contact fixtures](../scripts/physics-contact-cases.mjs) include near misses, unequal masses, fatal hits, a four-car pileup, wall and jump thresholds, and the landing exception on tile 23. The harness discards a different input history and replays 12 ticks across a head-on collision, rebound, hard landing and fall.
 
+[Terrain fixtures](../scripts/physics-terrain-cases.mjs) sample all 192 positions along each diagonal, off-course coordinates, takeoff thresholds, gravity, fractional carries and borrows, and a flight through touchdown. Independent rewinds cover a slope, launch and midair checkpoint. Three native input changes move the road lookup back one segment, cancel the initial climb and suppress a natural takeoff.
+
+[Bot fixtures](../scripts/physics-bot-cases.mjs) cover all 32 headings, recovery timers, target order, random draws and boost lookahead. [Navigation fixtures](../scripts/physics-navigation-cases.mjs) switch between two, three and four human drivers, predict an incorrect seat assignment and replay the corrected inputs. Six native input changes exercise the pedals, target eligibility, boost path, steering, heading and crossing exit.
+
 - `--tracks` samples all 36 original layouts, Switchback 37 and Skyline. It also compares 2,178 one-tick cases across 18 road cell types using temporary in-memory changes.
+- `--bot-tracks` samples the same 38 layouts with two controller inputs and two bots for 420 ticks each, then replays a 12-tick window.
 - `--long` extends a two-player, two-bot race segment to 5,400 ticks.
-- `--races` uses [controller inputs](../scripts/fixtures/race-pads.mjs) to complete four races. It checks every car's lap transitions, gate counts, finish order and podium reload. It replays a 12-tick window across each lap transition and podium, including correction of a deliberately wrong input history.
+- `--races` uses [controller inputs](../scripts/fixtures/race-pads.mjs) to complete five multiplayer races. It checks lap transitions, gate counts, finish order and podium reload. In the two-player race on track 1 the podium appears with the last bot one gate short. The harness replays 12 ticks across each lap transition and podium, including correction of a deliberately wrong input history. A [solo replay](../scripts/fixtures/switchback-solo.mjs) then runs one lap of Switchback against three bots.
 
 The [jet shortcut test](../scripts/jet-shortcuts.mjs) checks landings, checkpoint limits and lap credit with two cars. It reloads a midair snapshot and repeats the landing from a rollback slot.
 

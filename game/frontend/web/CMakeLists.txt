@@ -40,8 +40,12 @@ else()
   if(RNR_PHYSICS_CHECK OR RNR_PHYSICS_NATIVE)
     if(RNR_PHYSICS_CHECK)
       target_compile_definitions(rnr_family PRIVATE RNR_PHYSICS_CHECK=1)
+      target_compile_definitions(rnr_v10_2_scpu PRIVATE RNR_PHYSICS_CHECK=1)
     endif()
     target_sources(rnr_family PRIVATE rnr_physics_check.c rnr_contact.c
+      rnr_elevation.c rnr_navigation_check.c rnr_bot_check.c rnr_rival_check.c
+      ../../runtime/rnr_terrain.c ../../runtime/rnr_air.c
+      ../../runtime/rnr_navigation.c ../../runtime/rnr_bot.c ../../runtime/rnr_rival.c
       ../../runtime/rnr_vehicle.c ../../runtime/rnr_pair.c ../../runtime/rnr_wall.c)
     if(RNR_PHYSICS_NATIVE)
       target_compile_definitions(rnr_family PRIVATE RNR_PHYSICS_NATIVE=1)

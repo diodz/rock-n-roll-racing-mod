@@ -486,6 +486,43 @@ unsigned js_v10_2_vehicle_shift(JSV10_2Machine *m) {
     sound_finish(&b, m, 0xf7);
     return 5;
 }
+/* One airborne height shift. These two absolute operands run low byte
+   first at descending addresses. Preserve the data bank in bus events.
+   Nine fetches and four data accesses take 8 clocks each, plus a 6-clock
+   idle for each RMW, the decrement and the branch when taken. */
+unsigned js_v10_2_elevation_shift(JSV10_2Machine *m) {
+    JSCPU *cpu = &m->cpu;
+    JSV10_2Scheduler *s = &m->scheduler;
+    if (!batch_bus || m->memsel || cpu->e || cpu->pbr != 0x80u ||
+        cpu->pc != 0x9d63u || (cpu->p & 0x30u) != 0x30u ||
+        cpu->x >= 4u || !cpu->y || cpu->y > 5u || m->wram[0x328] != 1 ||
+        m->pending_bus_stop || s->cpu_stop || s->irq_source || s->nmi_pending ||
+        s->nmi_signal) return 0;
+    uint32_t address = js_addr_abs(cpu, 0xbc4), offset;
+    if (!js_v10_2_wram_offset(address, &offset) || offset != 0xbc4 ||
+        !quiet_span(m, 13u*8u + (cpu->y == 1u ? 3u : 4u)*6u)) return 0;
+
+    SoundBus b = {.digest=s->event_digest};
+    unsigned carry = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        sound_fetch(&b, s, 0x9d63 + 3*i, 3);
+        sound_event(&b, s, address - i, 0);
+        unsigned shifted = 2u * m->wram[offset-i] + carry;
+        carry = shifted >> 8;
+        b.time += 6;
+        sound_event(&b, s, address - i, 1);
+        m->wram[offset-i] = (uint8_t)shifted;
+    }
+    cpu->p = (uint8_t)((cpu->p & ~JS_P_C) | (carry ? JS_P_C : 0));
+    sound_fetch(&b, s, 0x9d69, 1);
+    b.time += 6;
+    js_op_load_y(cpu, cpu->y - 1u, 8);
+    sound_fetch(&b, s, 0x9d6a, 2);
+    if (cpu->y) b.time += 6;
+    else cpu->pc = 0x9d6c;
+    sound_finish(&b, m, 0xf7);
+    return 4;
+}
 #endif
 #endif
 #endif

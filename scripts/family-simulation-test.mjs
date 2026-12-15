@@ -19,7 +19,7 @@ import createRacer from '../.local/family/rnr.js';
 const path=s=>new URL('../.local/'+s,import.meta.url);
 const gas=32768, left=512, right=256;
 // --physics-native puts only the measured worker on the experimental
-// engine. Both the unbatched reference and the remote peer stay on Family.
+// engine. Both the reference and the remote peer stay on released Family.
 const physicsNative=process.argv.includes('--physics-native');
 const fullRace=process.argv.includes('--full-race');
 const verifyAudio=physicsNative || process.argv.includes('--verify-audio');
@@ -246,7 +246,25 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
         assert.equal(hits,horizontal,'Missing horizontal collision response');
         assert.equal(hits,vertical,'Missing vertical collision response');
         if(fullRace)assert.ok(hits && rebounds,'No car or wall impacts during race');
-        physics={drive,position,restores,pairs,hits,walls,rebounds,falls,landings,hard};
+        const [terrain,,,,,takeoffs,flight,,updates,shifts]=
+          new Uint32Array(m.HEAPU8.buffer,m._rnr_physics_elevation(),10);
+        assert.ok(terrain && updates,'Missing native terrain checks');
+        if(fullRace)assert.ok(flight && shifts,'Missing in-flight integration');
+        const nav=new Uint32Array(m.HEAPU8.buffer,m._rnr_physics_navigation(),15);
+        const bots=new Uint32Array(m.HEAPU8.buffer,m._rnr_physics_bots(),10);
+        const rivals=new Uint32Array(m.HEAPU8.buffer,m._rnr_physics_rivals(),12);
+        assert.ok(nav[8] && nav[11] && nav[14],'Missing native route updates');
+        const automatic=[...nav.slice(4,8)];
+        for(let car=0;car<4;car++){
+          assert.ok(nav[car],'Missing driver dispatch');
+          assert.equal(automatic[car],car<seats?0:nav[car],'Wrong driver for P'+(car+1));
+        }
+        assert.equal(bots[0],automatic.reduce((sum,v)=>sum+v,0),'Missing bot input pass');
+        assert.equal(rivals[0]-rivals[1],3*rivals[8],'Incomplete rival scan');
+        assert.equal(rivals[8]>0,seats<4,'Unexpected bot item control');
+        if(seats===4)assert.ok(rivals.slice(2,11).every(n=>!n),'Bot actions in all-human race');
+        physics={drive,position,restores,pairs,hits,walls,rebounds,falls,landings,hard,
+          terrain,takeoffs,flight,shifts,automatic,opponents:rivals[2],botActions:rivals[6]+rivals[7]};
       }
       const {rows}=history;
       const timing=values=>{

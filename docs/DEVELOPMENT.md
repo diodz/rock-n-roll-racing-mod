@@ -16,6 +16,8 @@
 | `game/runtime/rnr_career.c` | Extra drivers, purchases, late-join shops, prizes and progression |
 | `game/runtime/rnr_vehicle.c`, `game/frontend/web/rnr_physics_check.c` | Vehicle motion and the [Phase 8A experimental builds](FAMILY-RUNTIME.md#phase-8a-vehicle-movement) |
 | `game/runtime/rnr_pair.c`, `game/runtime/rnr_wall.c`, `game/frontend/web/rnr_contact.c` | [Phase 8B contacts](FAMILY-RUNTIME.md#phase-8b-contacts), including vehicle impacts, track edges and hard landings |
+| `game/runtime/rnr_terrain.c`, `game/runtime/rnr_air.c`, `game/frontend/web/rnr_elevation.c` | [Phase 8C terrain and jumps](FAMILY-RUNTIME.md#phase-8c-terrain-and-jumps) in Family |
+| `game/runtime/rnr_navigation.c`, `game/runtime/rnr_bot.c`, `game/runtime/rnr_rival.c` | [Phase 8D opponent driving and targeting](FAMILY-RUNTIME.md#phase-8d-opponent-driving-and-targeting) in Family |
 | `game/runtime/rnr_timeline.c`, `game/frontend/web/rnr_rollback.c` | Family input history, prediction, corrections, pacing, state agreement and replay |
 | `web/family/timeline.js`, `web/family/worker.js` | WebRTC packet conversion, browser clock, sound and picture delivery, career journal and local checkpoints |
 | `game/frontend/web/rnr_session.c`, `web/new-game.js` | Native menu and session views, browser presentation and legacy save conversion |

@@ -233,7 +233,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     const histories=await page.evaluate(async()=>{
       const storage=await import('/family/storage.js');
       const {original}=await import('/family/rules.js');
-      if(build!==storage.nativePhysicsBuild)throw Error('Verify the built engine before pinning a migration target');
+      if(build!==storage.nativeOpponentsBuild)throw Error('Verify the built engine before pinning a migration target');
       // Old engine recordings. P3 chooses the first custom driver, slot 15.
       const idle=n=>[n,0,0,0,0,0,0,0,0];
       function press(i,button=32768){
@@ -269,7 +269,10 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
         {build:storage.nativeRaceBuild,hash:nativeHash,log:customLog,drivers:[driver]},
         {build:storage.jetBuild,hash:nativeHash,log:customLog,drivers:[driver]},
         {build:storage.autoGasBuild,hash:nativeHash,log:customLog,drivers:[driver]},
-        {build:storage.nativeMenuBuild,hash:2272710166,log:raceLog,drivers:[driver]}
+        {build:storage.nativeMenuBuild,hash:2272710166,log:raceLog,drivers:[driver]},
+        // Continue on 8A/B through another 600 ticks with P1 and P3 turning.
+        {build:storage.nativePhysicsBuild,hash:3910044792,drivers:[driver],
+          log:[...raceLog,[600,33280,32768,33024,32768,0,0,0,0]]}
       ];
       async function replay({drivers,...source}){
         const rules={...original(),laps:[[1,2]],...(drivers?{drivers}:{})};
@@ -329,7 +332,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       for(const save of saves)ticks.push(await replay(save));
       return ticks;
     });
-    assert.deepEqual(histories,[180,...Array(14).fill(1260),4800]);
+    assert.deepEqual(histories,[180,...Array(14).fill(1260),4800,5400]);
   });
   if (process.env.RNR_RACE_PROBE === '1') {
     const report = await page.evaluate(async () => {

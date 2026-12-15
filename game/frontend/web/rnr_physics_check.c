@@ -4,6 +4,8 @@
 #include <emscripten/emscripten.h>
 #include <string.h>
 #include "rnr_physics_check.h"
+#include "rnr_bot_check.h"
+#include "rnr_rival_check.h"
 #include "rnr_contact.h"
 #include "rnr_library.h"
 #include "rnr_vehicle.h"
@@ -39,7 +41,7 @@ void rnr_physics_count_shift(unsigned instructions) { stats.shifts += instructio
    only, never the machine or its saved state. */
 static unsigned test_input;
 EMSCRIPTEN_KEEPALIVE int rnr_physics_test_input(unsigned operation) {
-    if (test_input || operation < DRIVE || operation > TEST_CLEAR) return 0;
+    if (test_input || operation < DRIVE || operation > TEST_CROSSING) return 0;
     test_input = operation;
     return 1;
 }
@@ -53,6 +55,7 @@ int rnr_physics_test_consume(unsigned operation) {
 void rnr_physics_restored(void) {
     /* Never carry a test input or prediction from a discarded future. */
     rnr_contact_restored();
+    rnr_bot_restored();
 #ifdef RNR_PHYSICS_NATIVE
     test_input = 0;
 #else
@@ -64,6 +67,10 @@ void rnr_physics_restored(void) {
 void rnr_physics_reset(void) {
     rnr_physics_restored();
     rnr_contact_reset();
+    rnr_elevation_reset();
+    rnr_bot_reset();
+    rnr_rival_reset();
+    rnr_navigation_reset();
     memset(&stats, 0, sizeof stats);
 }
 #endif
@@ -307,6 +314,12 @@ void rnr_physics_before_step(JSV10_2Machine *m, const RnrMods *mods) {
     unsigned pc = m->cpu.pc;
     if ((pc >= 0xfd22 && pc <= 0xfe4a) || (pc >= 0x9b5c && pc <= 0x9bb5) ||
         (pc >= 0xa457 && pc <= 0xabc4)) rnr_contact_before_step(m);
+    if (pc == 0x9339 || (pc >= 0x9ae6 && pc <= 0x9b50) || pc == 0x9bd0 ||
+        (pc >= 0x9d6c && pc <= 0x9d7c)) rnr_elevation_before_step(m);
+    if (pc >= 0xb115 && pc <= 0xb34d) rnr_bot_before_step(m);
+    else if (pc >= 0xb3b8 && pc <= 0xb559) rnr_rival_before_step(m,mods);
+    else if (pc == 0xaf63 || pc == 0x9083 || (pc >= 0xb65a && pc <= 0xb694) ||
+             (pc >= 0xf8b0 && pc <= 0xf8ce)) rnr_navigation_before_step(m,mods);
 #ifdef RNR_PHYSICS_CHECK
     /* Count branches actually reached, including fractional no-op ticks.
        Some of these execute with a temporary X register. */
