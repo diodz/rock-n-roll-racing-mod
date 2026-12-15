@@ -30,7 +30,7 @@ const contentExports=['_rnr_title','_rnr_save','_rnr_series','_rnr_series_round'
 const cameraExports=['_rnr_camera_reset','_rnr_camera_begin','_rnr_camera_draw'];
 const menuExports=['_rnr_menu_view','_rnr_menu_pixels','_rnr_count_gold','_rnr_play_status','_rnr_play_milestone'];
 export function checkLoader(text) {
-  if(/\b_rnr_(boot|rom_audit|rom_readers|track_audit|track_window)\b/.test(text) || !['_rnr_boot_from_bytes','_rnr_step_replay','_rnr_state_write','_rnr_state_read','_rnr_state_hash',
+  if(/\b_rnr_(boot|rom_audit|rom_readers|track_audit|track_window|physics_\w+)\b/.test(text) || !['_rnr_boot_from_bytes','_rnr_step_replay','_rnr_state_write','_rnr_state_read','_rnr_state_hash',
     '_rnr_play_step','_rnr_play_view','_rnr_play_select','_rnr_legacy_hash',...timelineExports,...cameraExports,...contentExports,...menuExports]
      .every(key=>text.includes(key)))throw Error('Wrong game engine. Rebuild the family target.');
 }
@@ -69,6 +69,7 @@ export async function preflight(){
   assert.equal(m._rnr_rom_readers,undefined);
   assert.equal(m._rnr_track_audit,undefined);
   assert.equal(m._rnr_track_window,undefined);
+  assert.ok(!Object.keys(m).some(key=>key.startsWith('_rnr_physics_')),'Experimental physics build');
   assert.equal(typeof m._rnr_boot_from_bytes,'function');
   for(const name of [...timelineExports,...cameraExports,...contentExports,...menuExports])assert.equal(typeof m[name],'function',name);
   assert.ok(m._rnr_state_size()>0);

@@ -10,7 +10,8 @@ const {chromium}=createRequire(import.meta.url)('playwright');
 const local=file=>readFile(new URL('../../.local/'+file,import.meta.url));
 const build=createHash('sha256').update(await local('family/rnr.wasm')).digest('hex');
 const game=await local('build/game.rnrlib');
-const {site,token,emulator}=await familyEmulator(undefined,{FAMILY_AUTO_GAME:'library'},{game});
+const {site,token,emulator}=await familyEmulator(undefined,
+  {FAMILY_AUTO_GAME:'library',FAMILY_ENGINE_SHA256:build},{game});
 const errors=[];
 let browser;
 try{

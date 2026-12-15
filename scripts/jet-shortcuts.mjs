@@ -1,19 +1,26 @@
-// Run after scripts/web.py family. Position the car at the approach and
-// after landing. Use controller input alone from takeoff through touchdown.
+// Defaults to Family. Use --physics-native after scripts/web.py physics-native.
+// Place the car at the approach and after landing. Use only controller
+// input from takeoff through touchdown.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import create from '../.local/family/rnr.js';
 import {boot} from '../web/family/game.js';
 import {gridInput} from '../web/family/benchmark.js';
 
 const read=file=>readFileSync(new URL('../.local/'+file,import.meta.url));
-const m=await create({wasmBinary:read('family/rnr.wasm')});
+const native=process.argv.includes('--physics-native');
+const folder=native?'physics-native':'family';
+const {default:create}=await import('../.local/'+folder+'/rnr.js');
+const m=await create({wasmBinary:read(folder+'/rnr.wasm')});
+if(native)assert.equal(m._rnr_physics_native?.(),1,'Build the native physics target');
 boot(m,read('build/game.rnrlib'));
+const stats=native && new Uint32Array(m.HEAPU8.buffer,m._rnr_physics_stats(),29);
+const contacts=native && new Uint32Array(m.HEAPU8.buffer,m._rnr_physics_contacts(),10);
 const base=m._rnr_career_ram(), ram=m.HEAPU8.subarray(base,base+0x20000);
 const size=m._rnr_state_size(), grid=m._malloc(size), flight=m._malloc(size);
 assert.ok(base && grid && flight);
 function frame(p1,p2){
   assert.ok(m._rnr_step_replay(p1,p2));
+  if(native)assert.equal(stats[8]+stats[9],0,'Vehicle mismatch '+stats.slice(8,16).join('/'));
   m._rnr_read_audio();
 }
 for(let i=1;i<=4669;i++)frame(...gridInput(i));
@@ -47,7 +54,9 @@ for(const car of [0,1]){
     for(let i=0;i<5;i++)tick();
   }
   function land(expected){
+    const before=native && contacts[7];
     for(let i=13;i<=32;i++)tick(0x8000);
+    if(native)assert.ok(contacts[7]>before,'Expected a native landing check');
     assert.equal(ram[0xc31+car],marker(10));
     assert.equal(ram[0xc7e+car],0);
     assert.equal(ram[0xc39+car],expected);

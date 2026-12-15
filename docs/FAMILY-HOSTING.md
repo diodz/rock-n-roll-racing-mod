@@ -142,6 +142,10 @@ These steps provision external services and can incur charges. Use an authorized
 
 5. Check the public root and verify that anonymous requests for `/family/build/rnr.js` and `/family/build/rnr.wasm` return 403. Check that `/local/engine`, `/build/rnr.js` and `/.local/rom/` return 404. Open the private administrator link once on your own device. Confirm a second profile cannot reuse it. Approve a trusted sibling through a single-use device link and confirm that they can host with the first browser closed.
 
+### Updating a private engine
+
+For an existing site, stage the public files and run `node server/cloudflare/family-preflight.mjs`. Use the reported lowercase Wasm SHA-256 for the release folder. Upload only the Family loader and Wasm to `engines/<sha256>/rnr.js` and `engines/<sha256>/rnr.wasm` in the private bucket. Download both objects and verify their hashes against preflight. Set `FAMILY_ENGINE_SHA256` under `[vars]` in the private site configuration and deploy that Worker with the matching public shell. This keeps the two files and career migration rules together across releases. Leave earlier objects available for rollback. A site with no version configured continues to read the original two keys at the bucket root.
+
 ### Optional automatic first load
 
 By default, each browser imports a private library or a verified USA copy. Existing devices automatically convert their cached game. A private installation can serve one fixed object to authorized devices. Keep this object outside the public shell and separate from the two engine files. The setting belongs under `[vars]` in the ignored `family-site.toml`.

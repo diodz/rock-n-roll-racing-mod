@@ -36,7 +36,8 @@ export async function familyEmulator(token=secret(),bindings={},{game,team,portr
     assert.ok(key);
     await bucket.put(key,bytes);
   }
-  for (const file of builds) await bucket.put(file,await readFile(new URL('../../.local/family/'+file,import.meta.url)));
+  const prefix=bindings.FAMILY_ENGINE_SHA256?'engines/'+bindings.FAMILY_ENGINE_SHA256+'/':'';
+  for (const file of builds) await bucket.put(prefix+file,await readFile(new URL('../../.local/family/'+file,import.meta.url)));
   const site = (await emulator.ready).origin;
   return {site,token,emulator};
 }

@@ -66,6 +66,9 @@ test('family release refuses a private loader, a missing rollback ABI and embedd
   assert.throws(()=>checkLoader(current+' _rnr_rom_audit'),/Wrong game engine/);
   assert.throws(()=>checkLoader(current+' _rnr_track_audit'),/Wrong game engine/);
   assert.throws(()=>checkLoader(current+' _rnr_track_window'),/Wrong game engine/);
+  assert.throws(()=>checkLoader(current+' _rnr_physics_stats'),/Wrong game engine/);
+  assert.throws(()=>checkLoader(current+' _rnr_physics_native'),/Wrong game engine/);
+  assert.throws(()=>checkLoader(current+' _rnr_physics_test_input'),/Wrong game engine/);
   assert.throws(()=>checkLoader(current.replace('_rnr_camera_draw','')),/Wrong game engine/);
   assert.throws(()=>checkLoader(current.replace('_rnr_timeline_accept','')),/Wrong game engine/);
   const bytes=Buffer.from('synthetic cartridge');

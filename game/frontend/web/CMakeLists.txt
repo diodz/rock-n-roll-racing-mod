@@ -24,14 +24,30 @@ rnr_browser(rnr_family rnr_family.c)
 target_sources(rnr_family PRIVATE rnr_rollback.c ../../runtime/rnr_timeline.c)
 target_compile_definitions(rnr_family PRIVATE RNR_FAMILY=1)
 
-# scripts/web.py audit configures a separate, local build directory. Never
-# stage this diagnostic target as a private or family release.
+# scripts/web.py keeps each diagnostic in its own local build directory.
+# Never stage an experimental build as a private or family release.
 option(RNR_ROM_AUDIT "Record cartridge access masks in an offline family build" OFF)
+option(RNR_PHYSICS_CHECK "Compare native vehicle motion in an offline family build" OFF)
+option(RNR_PHYSICS_NATIVE "Use native vehicle movement and contacts in Family" ON)
+if(RNR_PHYSICS_CHECK AND RNR_ROM_AUDIT)
+  message(FATAL_ERROR "The physics check requires the library engine")
+endif()
 if(RNR_ROM_AUDIT)
   target_compile_definitions(rnr_v10_2_scpu PRIVATE RNR_ROM_AUDIT=1)
   target_compile_definitions(rnr_family PRIVATE RNR_ROM_AUDIT=1)
   target_sources(rnr_family PRIVATE rnr_rom_audit.c)
 else()
+  if(RNR_PHYSICS_CHECK OR RNR_PHYSICS_NATIVE)
+    if(RNR_PHYSICS_CHECK)
+      target_compile_definitions(rnr_family PRIVATE RNR_PHYSICS_CHECK=1)
+    endif()
+    target_sources(rnr_family PRIVATE rnr_physics_check.c rnr_contact.c
+      ../../runtime/rnr_vehicle.c ../../runtime/rnr_pair.c ../../runtime/rnr_wall.c)
+    if(RNR_PHYSICS_NATIVE)
+      target_compile_definitions(rnr_family PRIVATE RNR_PHYSICS_NATIVE=1)
+      target_compile_definitions(rnr_v10_2_scpu PRIVATE RNR_PHYSICS_NATIVE=1)
+    endif()
+  endif()
   target_compile_options(rnr_v10_2_scpu PRIVATE -flto)
   foreach(target rnr rnr_family)
     target_compile_options(${target} PRIVATE -flto)

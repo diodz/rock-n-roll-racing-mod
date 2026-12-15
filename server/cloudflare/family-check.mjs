@@ -8,13 +8,14 @@ import assert from 'node:assert/strict';
 
 const {Miniflare, convertV4MiniflareOptions} = createRequire(import.meta.url)('miniflare');
 const bootstrap = secret();
+const engine = 'a'.repeat(64);
 let issued = 0;
 const worker = new Miniflare(convertV4MiniflareOptions({
   cf:false, ...familyModules(),
   compatibilityDate:'2026-10-01',
   durableObjects:{FAMILY:{className:'Family',useSQLite:true}},
   bindings:{FAMILY_ADMIN_HASH:await digest(bootstrap), FAMILY_TURN_KEY_ID:'test-key', FAMILY_TURN_API_TOKEN:'test-token',
-    FAMILY_AUTO_GAME:'1'},
+    FAMILY_AUTO_GAME:'1', FAMILY_ENGINE_SHA256:engine},
   // Exercise the Worker runtime's fetch options without contacting Cloudflare.
   outboundService:async request => {
     assert.equal(request.url,'https://rtc.live.cloudflare.com/v1/turn/keys/test-key/credentials/generate-ice-servers');
@@ -32,7 +33,9 @@ const sockets = [];
 const request = (path, options) => worker.dispatchFetch(url + path, options);
 try {
   const bucket = await worker.getR2Bucket('FAMILY_BUILD');
-  await bucket.put('rnr.wasm','toy');
+  await bucket.put('rnr.wasm','old');
+  await bucket.put('engines/'+engine+'/rnr.wasm','toy');
+  assert.equal((await request('/engines/'+engine+'/rnr.wasm')).status,404);
   const connect = async cookie => {
     const response = await request('/family/rooms', {headers:{Cookie:cookie, Origin:url,
       Upgrade:'websocket', 'Sec-WebSocket-Protocol':'rnr-family-v1'}});

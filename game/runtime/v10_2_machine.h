@@ -165,6 +165,9 @@ unsigned js_v10_2_repeat_wait(JSV10_2Machine *m, unsigned budget);
 unsigned js_v10_2_wait_instructions(void);
 unsigned js_v10_2_sound_poll(JSV10_2Machine *m);
 unsigned js_v10_2_sound_poll_instructions(void);
+#ifdef RNR_PHYSICS_NATIVE
+unsigned js_v10_2_vehicle_shift(JSV10_2Machine *m);
+#endif
 #endif
 #endif
 void js_v10_2_scheduler_reset_cpu_side(JSV10_2Scheduler *s);

@@ -1,5 +1,5 @@
 import {DurableObject} from 'cloudflare:workers';
-import {asset, fileHeaders, headers, downloadError, validGameSize, teamKey, maxTeamBytes,
+import {asset, builds, fileHeaders, headers, downloadError, validGameSize, teamKey, maxTeamBytes,
   maxPortraitBytes, validPortrait} from '../family/assets.mjs';
 import {FamilyCoordinator} from '../family/coordinator.mjs';
 import {readShared, saveShared, sharedKey, SharedError} from '../family/shared-settings.mjs';
@@ -23,8 +23,15 @@ export default {
       const response = await lobby.fetch(request);
       if (api || response.status !== 204) return response;
     }
+    // Pin both private artifacts to one Worker version so a deploy or rollback
+    // switches the pair together. Existing unversioned installations still work.
+    let key = entry.file;
+    if (entry.private && builds.includes(key) && env.FAMILY_ENGINE_SHA256) {
+      if (!/^[a-f0-9]{64}$/.test(env.FAMILY_ENGINE_SHA256)) return refuse(503);
+      key = 'engines/' + env.FAMILY_ENGINE_SHA256 + '/' + key;
+    }
     const source = entry.private
-      ? await env.FAMILY_BUILD.get(entry.file)
+      ? await env.FAMILY_BUILD.get(key)
       : await env.ASSETS.fetch(new URL('/' + entry.file, origin));
     if (entry.portrait) {
       if (!source) return refuse(204);

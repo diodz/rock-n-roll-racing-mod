@@ -129,9 +129,12 @@ def open_game(port, online=False, mods=False, launch=True):
         sys.exit("Open the game address shown above in Chrome.")
 
 
-def build(jobs, family=False, audit=False):
-    if audit and not family:
-        raise ValueError('Audits require a separate family build')
+def build(jobs, family=False, audit=False, physics=False, native_physics=False):
+    physics = physics or native_physics
+    if (audit or physics) and not family:
+        raise ValueError('Diagnostics require a separate family build')
+    if audit and physics:
+        raise ValueError('The physics check requires the library engine')
     if not audit:
         subprocess.run([sys.executable, "-B", "scripts/course_catalog.py", "--check"],
                        cwd=ROOT, check=True)
@@ -155,6 +158,8 @@ def build(jobs, family=False, audit=False):
             sys.exit("Install CMake and Ninja and add them to PATH.")
     if audit:
         out = out.with_name(out.name + '-audit')
+    elif physics:
+        out = out.with_name(out.name + ('-physics-native' if native_physics else '-physics'))
     sdk = Path(os.environ.get("EMSDK", sdk_default))
     compiler = sdk / "upstream/emscripten"
     tool = compiler / "cmake/Modules/Platform/Emscripten.cmake"
@@ -168,7 +173,10 @@ def build(jobs, family=False, audit=False):
     subprocess.run([cmake, "-S", src / "game", "-B", out, "-G", "Ninja",
                     f"-DCMAKE_TOOLCHAIN_FILE={tool.as_posix()}", "-DCMAKE_BUILD_TYPE=Release",
                     f"-DCMAKE_MAKE_PROGRAM={Path(ninja).as_posix()}",
-                    "-DRNR_ROM_AUDIT=" + ("ON" if audit else "OFF")],
+                    "-DRNR_ROM_AUDIT=" + ("ON" if audit else "OFF"),
+                    "-DRNR_PHYSICS_CHECK=" + ("ON" if physics else "OFF"),
+                    "-DRNR_PHYSICS_NATIVE=" + ("ON" if family and not audit and
+                                              (native_physics or not physics) else "OFF")],
                    env=env, cwd=out, check=True)
     target = "rnr_family" if family else "rnr"
     subprocess.run([cmake, "--build", out, "--target", target, "-j", str(jobs)],
@@ -177,12 +185,19 @@ def build(jobs, family=False, audit=False):
         # Never pull from the private output directory, even if a previous
         # embedded build exists. No title snapshot, ROM import or public copy.
         engine = out / "frontend/web/family"
-        dest = ROOT / (".local/rom-audit" if audit else ".local/family")
+        if audit:
+            folder, label = "rom-audit", "offline trace"
+        elif native_physics:
+            folder, label = "physics-native", "experimental native physics"
+        elif physics:
+            folder, label = "physics", "offline physics check"
+        else:
+            folder, label = "family", "cartridge-free family"
+        dest = ROOT / ".local" / folder
         dest.mkdir(parents=True, exist_ok=True)
         for name in ("rnr.wasm", "rnr.js"):
             shutil.copyfile(engine / name, dest / name)
-        print("Built the offline trace engine in .local/rom-audit." if audit else
-              "Built the cartridge-free family engine in .local/family.")
+        print(f"Built the {label} engine in .local/{folder}.")
         return
     dest = ROOT / "web/build"
     dest.mkdir(parents=True, exist_ok=True)
@@ -197,7 +212,7 @@ def build(jobs, family=False, audit=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("build", "family", "audit", "run", "serve", "test", "open", "online"))
+    parser.add_argument("command", choices=("build", "family", "audit", "physics", "physics-native", "run", "serve", "test", "open", "online"))
     parser.add_argument("--jobs", type=int, default=6)
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
@@ -210,7 +225,9 @@ if __name__ == "__main__":
     if args.command in ("open", "online"):
         open_game(args.port, online=args.command=="online")
     elif args.command != "serve":
-        build(args.jobs, family=args.command in ("family", "audit"), audit=args.command == "audit")
+        build(args.jobs, family=args.command in ("family", "audit", "physics", "physics-native"),
+              audit=args.command == "audit", physics=args.command == "physics",
+              native_physics=args.command == "physics-native")
     if args.command in ("serve", "run"):
         subprocess.run(["node", "server/server.mjs", "--port", str(args.port)], cwd=ROOT, check=True)
     if args.command == "test":

@@ -448,6 +448,45 @@ unsigned js_v10_2_sound_poll(JSV10_2Machine *m) {
     sound_polls += steps;
     return steps;
 }
+#ifdef RNR_PHYSICS_NATIVE
+/* One iteration of the X or Y displacement loop. As for the sound spans,
+   take an ordinary step afterwards to refresh the instruction timing record.
+   Each iteration has 15 bus accesses, three RMW idles, a decrement idle
+   and one more idle when the branch is taken. */
+unsigned js_v10_2_vehicle_shift(JSV10_2Machine *m) {
+    JSCPU *cpu = &m->cpu;
+    JSV10_2Scheduler *s = &m->scheduler;
+    unsigned pc = cpu->pc;
+    if (!batch_bus || m->memsel || cpu->e || cpu->pbr != 0x80u || cpu->d ||
+        (pc != 0xe418u && pc != 0xe441u) || (cpu->p & 0x30u) != 0x30u ||
+        cpu->x >= 4u || !cpu->y || cpu->y > (pc == 0xe418u ? 6u : 5u) ||
+        m->pending_bus_stop || s->cpu_stop || s->irq_source || s->nmi_pending ||
+        s->nmi_signal || !quiet_span(m, 15u*8u + (cpu->y == 1u ? 4u : 5u)*6u))
+        return 0;
+
+    SoundBus b = {.digest=s->event_digest};
+    unsigned base = pc == 0xe418u ? 0x50u : 0x53u;
+    unsigned carry = 0;
+    for (unsigned i = 0; i < 3; ++i) {
+        sound_fetch(&b, s, pc + 2*i, 2);
+        sound_event(&b, s, base + i, 0);
+        unsigned shifted = 2u * m->wram[base+i] + carry;
+        carry = shifted >> 8;
+        b.time += 6;
+        sound_event(&b, s, base + i, 1);
+        m->wram[base+i] = (uint8_t)shifted;
+    }
+    cpu->p = (uint8_t)((cpu->p & ~JS_P_C) | (carry ? JS_P_C : 0));
+    sound_fetch(&b, s, pc + 6, 1);
+    b.time += 6;
+    js_op_load_y(cpu, cpu->y - 1u, 8);
+    sound_fetch(&b, s, pc + 7, 2);
+    if (cpu->y) b.time += 6;
+    else cpu->pc += 9;
+    sound_finish(&b, m, 0xf7);
+    return 5;
+}
+#endif
 #endif
 #endif
 void js_v10_2_scheduler_advance_wall(JSV10_2Scheduler *s,uint32_t clocks) {

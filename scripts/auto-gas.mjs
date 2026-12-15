@@ -1,4 +1,4 @@
-// node scripts/auto-gas.mjs [--local | --family]
+// node scripts/auto-gas.mjs [--local | --family | --physics | --physics-native]
 // Two independent instances per target. Compare the assisted controls with
 // explicit gas and coast inputs at every tick, including after a restore.
 import assert from 'node:assert/strict';
@@ -10,10 +10,11 @@ import {raceInput} from '../web/family/benchmark.js';
 const gas=0x8000, assist=8, idle=[0,0,0,0];
 const read=f=>readFileSync(new URL('../.local/'+f,import.meta.url));
 
-async function check(local,seats){
-  const {default:create}=await import(local?'../web/build/rnr.js':'../.local/family/rnr.js');
-  const wasmBinary=read((local?'build':'family')+'/rnr.wasm');
-  async function engine(){
+async function check(local,seats,physics){
+  async function engine(probe){
+    const target=local?'build':probe||'family';
+    const {default:create}=await import(local?'../web/build/rnr.js':'../.local/'+target+'/rnr.js');
+    const wasmBinary=read(target+'/rnr.wasm');
     const m=await create({wasmBinary});
     if(local) assert(m._rnr_boot());
     else boot(m,read('build/game.rnrlib'));
@@ -38,12 +39,15 @@ async function check(local,seats){
         return m.HEAPU8.subarray(pcm,pcm+4*n);
       }};
   }
-  const manual=await engine(),auto=await engine(),pair=[manual,auto];
+  const manual=await engine(),auto=await engine(physics),pair=[manual,auto];
+  if(physics==='physics-native')assert.equal(auto.m._rnr_physics_native?.(),1);
+  const stats=physics?new Uint32Array(auto.m.HEAPU8.buffer,auto.m._rnr_physics_stats(),24):null;
   const {m,ram,menu}=manual;
   let frame=0;
   function compare(buttons,assisted,edges=idle,replay=false){
     const at=' at tick '+(++frame);
     const expected=manual.step(buttons,idle,replay),actual=auto.step(assisted,edges,replay);
+    if(stats)assert.ok(!stats[8]&&!stats[9],'Vehicle mismatch'+at+' '+stats.slice(8,16).join('/'));
     assert.ok(Buffer.from(expected).equals(actual),'PCM mismatch'+at);
     assert.equal(auto.hash(),manual.hash(),'Session mismatch'+at);
   }
@@ -146,9 +150,12 @@ async function check(local,seats){
       compare([coast?0:gas,0,0,0],[assist|(coast?gas:0),0,0,0]);
     }
   }
-  console.log('PASS',local?'Local Classic':'Family',seats+'P,',frame,'ticks matched manual controls and audio.');
+  if(stats)assert.ok(stats.slice(0,8).every(n=>n>0),'Missing vehicle checks');
+  console.log('PASS',local?'Local Classic':physics||'Family',seats+'P,',frame,'ticks matched manual controls and audio.');
 }
 
-const local=process.argv.includes('--local'),family=process.argv.includes('--family');
-if(!local || family)await check(false,4);
+const physics=process.argv.includes('--physics-native')?'physics-native':
+  process.argv.includes('--physics')?'physics':undefined;
+const local=process.argv.includes('--local'),family=physics||process.argv.includes('--family');
+if(!local || family)await check(false,4,physics);
 if(!family || local)await check(true,1);

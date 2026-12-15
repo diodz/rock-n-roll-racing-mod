@@ -5,6 +5,9 @@
 #include "rnr_fleet.h"
 #endif
 #include "v10_2_machine.h"
+#if defined(RNR_PHYSICS_NATIVE) || defined(RNR_PHYSICS_CHECK)
+#include "../web/rnr_physics_check.h"
+#endif
 
 #ifdef __EMSCRIPTEN__
 #include "sha256.h"
@@ -294,6 +297,9 @@ static void begin_video_frame(RockNRollRacingRecomp *instance, int defer) {
 #endif
 
 static int cold_power_on(RockNRollRacingRecomp *instance) {
+#ifdef RNR_PHYSICS_CHECK
+    rnr_physics_reset();
+#endif
 #ifdef __EMSCRIPTEN__
     begin_video_frame(instance, 0);
 #endif
@@ -612,6 +618,17 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
                room for the longest span (11 instructions) and that step. */
             if (instance->machine.cpu.pbr == 0x80u && !audio_progress && watchdog < 4999989u) {
                 switch (instance->machine.cpu.pc) {
+#ifdef RNR_PHYSICS_NATIVE
+                case 0xe418: case 0xe441: {
+                    unsigned advanced = js_v10_2_vehicle_shift(&instance->machine);
+#ifdef RNR_PHYSICS_CHECK
+                    rnr_physics_count_shift(advanced);
+#endif
+                    instance->instruction_count += advanced;
+                    watchdog += advanced;
+                    break;
+                }
+#endif
                 case 0xbd06: case 0xf9f6: case 0xfa00: case 0xfa31: {
                     unsigned advanced = js_v10_2_sound_poll(&instance->machine);
                     instance->instruction_count += advanced;
@@ -622,6 +639,9 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
             }
 #endif
             rnr_mods_before_step(&instance->mods, &instance->machine);
+#if defined(RNR_PHYSICS_NATIVE) || defined(RNR_PHYSICS_CHECK)
+            rnr_physics_before_step(&instance->machine, &instance->mods);
+#endif
             JSExecResult execution =
                 js_v10_2_step(&instance->machine, &instance->stop);
             if (execution == JS_EXEC_STOP) {
@@ -864,6 +884,9 @@ int rnr_recomp_state_read(RockNRollRacingRecomp *instance, const void *data, siz
     instance->mods = slot->mods;
     instance->mods.assets = assets;
     instance->instruction_count = slot->instructions;
+#ifdef RNR_PHYSICS_CHECK
+    rnr_physics_restored();
+#endif
     machine = (uint8_t *)&instance->machine;
     begin_video_frame(instance, 0);
     memcpy(machine, prefix, PPU_PIXELS);
@@ -1178,6 +1201,9 @@ static int load_snapshot(RockNRollRacingRecomp *instance, const char *path,
     }
     js_v10_2_apu_set_sink(audio_sink, instance);
     instance->instruction_count = header.instruction_count;
+#ifdef RNR_PHYSICS_CHECK
+    rnr_physics_restored();
+#endif
     memset(instance->mods.pickup, 0, sizeof(instance->mods.pickup));
     instance->mods.jet_active = instance->mods.jet_skips ? jet_active : 0;
 #ifdef RNR_LIBRARY

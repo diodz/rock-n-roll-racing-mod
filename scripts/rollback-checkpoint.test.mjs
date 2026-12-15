@@ -233,7 +233,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     const histories=await page.evaluate(async()=>{
       const storage=await import('/family/storage.js');
       const {original}=await import('/family/rules.js');
-      if(build!==storage.nativeMenuBuild)throw Error('Verify the built engine before pinning a migration target');
+      if(build!==storage.nativePhysicsBuild)throw Error('Verify the built engine before pinning a migration target');
       // Old engine recordings. P3 chooses the first custom driver, slot 15.
       const idle=n=>[n,0,0,0,0,0,0,0,0];
       function press(i,button=32768){
@@ -246,6 +246,11 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
         idle(285),press(3,512),idle(69),press(3),idle(118)];
       // Recorded independently against the last JS and first native builds.
       const nativeHash=1525589678, jsHash=2251792515;
+      // Recorded on the Phase 7 engine with all four cars moving.
+      const raceLog=[...customLog.slice(0,-1),idle(355),press(4),idle(280),press(1),
+        idle(440),press(2),idle(411),press(3),idle(341),press(4,512),idle(69),press(4),
+        idle(435),press(1),idle(268),press(2),idle(268),press(3),idle(268),press(4),
+        idle(306),[207,32768,32768,32768,32768,0,0,0,0]];
       const saves=[
         {build:'9d9c49032af332e4754fdf92e831f111023703337701677a2c92634aa07edb52',
           hash:3400967282,log:[idle(180)]},
@@ -263,7 +268,8 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
         {build:storage.startupBuild,hash:nativeHash,log:customLog,drivers:[driver]},
         {build:storage.nativeRaceBuild,hash:nativeHash,log:customLog,drivers:[driver]},
         {build:storage.jetBuild,hash:nativeHash,log:customLog,drivers:[driver]},
-        {build:storage.autoGasBuild,hash:nativeHash,log:customLog,drivers:[driver]}
+        {build:storage.autoGasBuild,hash:nativeHash,log:customLog,drivers:[driver]},
+        {build:storage.nativeMenuBuild,hash:2272710166,log:raceLog,drivers:[driver]}
       ];
       async function replay({drivers,...source}){
         const rules={...original(),laps:[[1,2]],...(drivers?{drivers}:{})};
@@ -288,7 +294,8 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
           }
           const vote=await align(old);
           const next=await exchange({type:'checkpoint'},'checkpoint');
-          if(vote.hash!==next.hash || vote.hash!==(drivers?nativeHash:1004246068) || next.build!==build ||
+          const expected=storage.usesLegacyHash(source.build)?(drivers?nativeHash:1004246068):source.hash;
+          if(vote.hash!==next.hash || vote.hash!==expected || next.build!==build ||
              next.ticks!==old.ticks || JSON.stringify(next.log)!==JSON.stringify(old.log))
             throw Error('Migrated checkpoint changed the input history or native hash');
           if(!drivers){
@@ -322,7 +329,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       for(const save of saves)ticks.push(await replay(save));
       return ticks;
     });
-    assert.deepEqual(histories,[180,...Array(14).fill(1260)]);
+    assert.deepEqual(histories,[180,...Array(14).fill(1260),4800]);
   });
   if (process.env.RNR_RACE_PROBE === '1') {
     const report = await page.evaluate(async () => {
@@ -356,6 +363,11 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
         states:await digest(new TextEncoder().encode(JSON.stringify(hashes))),end:hashes.at(-1)};
     });
     console.log(useWebKit ? 'WebKit' : 'Chromium', '5400-frame race probe', report);
+    assert.deepEqual(report,{
+      audio:'e44dcc283399aa70325df20421afbc31de1746d5ca75db2215d22a72d62dec44',
+      states:'081c55d84ffcc9a26372db642026869534cf9ad98a9be06137150c1dc09494f8',
+      end:3975068594
+    });
   }
   assert.deepEqual(denied,[]);
 });

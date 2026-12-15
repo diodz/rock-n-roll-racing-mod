@@ -13,24 +13,43 @@ import {SERIES,exampleSeries} from '../web/track-data.js';
 import {designs} from '../web/motorsport.js';
 import {original,rulePack} from '../web/family/rules.js';
 import {raceInput} from '../web/family/benchmark.js';
+import {racePads} from './fixtures/race-pads.mjs';
 import createRacer from '../.local/family/rnr.js';
 
 const path=s=>new URL('../.local/'+s,import.meta.url);
 const gas=32768, left=512, right=256;
-const verifyAudio=process.argv.includes('--verify-audio');
+// --physics-native puts only the measured worker on the experimental
+// engine. Both the unbatched reference and the remote peer stay on Family.
+const physicsNative=process.argv.includes('--physics-native');
+const fullRace=process.argv.includes('--full-race');
+const verifyAudio=physicsNative || process.argv.includes('--verify-audio');
 const autoGas=process.argv.includes('--auto-gas');
 const singleView=verifyAudio || process.argv.includes('--single-view');
 
-async function device({id,mask,seats,rules,measure,verifyAudio}) {
-  const m=await createRacer({wasmBinary:readFileSync(path('family/rnr.wasm'))});
+function snapshotReader(game){
+  // Keep the timeline ring, both anchors, title and count slots untouched.
+  const {module:m,localSize:size}=game, ptr=m._malloc(size);
+  assert.ok(ptr);
+  return ()=>{
+    assert.ok(m._rnr_state_write(ptr,size));
+    return Buffer.from(m.HEAPU8.buffer,ptr,size);
+  };
+}
+
+async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNative,fullRace}) {
+  const native=physicsNative && measure;
+  const create=native?(await import(path('physics-native/rnr.js'))).default:createRacer;
+  const m=await create({wasmBinary:readFileSync(path(native?'physics-native/rnr.wasm':'family/rnr.wasm'))});
+  if(native)assert.equal(m._rnr_physics_native?.(),1,'Build the native physics target');
+  const stats=native?new Uint32Array(m.HEAPU8.buffer,m._rnr_physics_stats(),29):null;
   if(id) assert.ok(m._malloc(96*id)); // Require different heap addresses.
-  const rom=readFileSync(path("rom/Rock n' Roll Racing (USA).sfc"));
-  const library=packLibrary(rom);
+  const library=physicsNative ? readFileSync(path('build/game.rnrlib')) :
+    packLibrary(readFileSync(path("rom/Rock n' Roll Racing (USA).sfc")));
   const game=prepare(m,library,rules);
   atCount(game,seats);
   const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
   const turns=[], history=new InputLog(), packets=[], confirmedHashes=new Map();
-  let previous,started,raceTick,resumed=false;
+  let previous,started,raceTick,resumed=false,finish;
   const normal=[], corrected=[];
   let images=0, replacements=0, batches=0, replayed=0, audioChecks=0;
   const actual=[], expected=[], prior=new Map();
@@ -52,7 +71,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio}) {
   }
   // Optionally run the very same packet deliveries in a second module with
   // unfiltered callbacks and compare every PCM record before and after rewind.
-  let mirror,reference;
+  let mirror,reference,compareState,actualState,expectedState,restored,restores=0;
   if(measure && verifyAudio){
     // engine.js owns one module per worker. Isolate the reference engine
     // so preparing it cannot redirect the measured engine's reads.
@@ -70,7 +89,24 @@ async function device({id,mask,seats,rules,measure,verifyAudio}) {
     mirror.bootTitle(null);
     atCount(mirror,seats);
     assert.equal(mirror.hash(),game.hash());
+    if(native){
+      assert.equal(typeof core._rnr_physics_stats,'undefined','Rebuild the stock Family reference');
+      actualState=snapshotReader(game);
+      expectedState=snapshotReader(mirror);
+      compareState=tick=>{
+        assert.equal(restored,undefined,'Missing restore on the stock engine');
+        assert.equal(stats[8]+stats[9],0,'Vehicle mismatch at tick '+tick+' '+stats.slice(8,16).join('/'));
+        assert.ok(actualState().equals(expectedState()),'Rollback state differs at tick '+tick);
+      };
+      compareState(0);
+    }
     reference=new RollbackTimeline({module:core,pool:mirror.pool,seats,localSeatMask:mask,
+      onRewind:native?tick=>{
+        assert.equal(tick,restored?.tick,'Rollback restore target differs');
+        assert.ok(restored.state.equals(expectedState()),'Restored bytes differ at tick '+tick);
+        restores++;
+        restored=undefined;
+      }:undefined,
       epoch:1,retainLog:false,frame(tick,replay,n){
         const p=core._rnr_pcm(), pcm=Buffer.from(core.HEAPU8.slice(p,p+4*n));
         if(!replay || !pcm.equals(prior.get(tick)??Buffer.alloc(0)))expected.push([tick,replay,pcm]);
@@ -95,6 +131,8 @@ async function device({id,mask,seats,rules,measure,verifyAudio}) {
     };
   }
   const tl=new RollbackTimeline({
+    // Observe the restore before either engine starts to replay delayed inputs.
+    onRewind:native?tick=>{restored={tick,state:actualState()};}:undefined,
     frame:(tick,replay,n)=>{
       if(measure && game.racing())game.frame(tick,replay,n);
       else if(reference && n)capture({tick,replace:replay,audio:m.HEAPU8.slice(m._rnr_pcm(),m._rnr_pcm()+n*4).buffer});
@@ -147,7 +185,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio}) {
         assert.deepEqual([...ram.slice(0xdf2,0xdf2+seats)],[3,2,2,3].slice(0,seats));
         assert.deepEqual([...ram.slice(0x2a2,0x2a2+seats)],[4,0,5,3].slice(0,seats));
       }
-      return raceInput(tl.tick-raceTick);
+      return fullRace?racePads(ram):raceInput(tl.tick-raceTick);
     }
     const local=[0,0,0,0];
     if(mode===12 && age%100===70) local[0]=gas;
@@ -178,6 +216,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio}) {
         mirror.restore(17);
         await catchUp(mirror,history.rows,0);
         assert.equal(mirror.hash(),game.hash());
+        compareState?.(tick);
         reference.reset({epoch:2,startTick:tick,localSeatMask:mask});
         prior.clear();
       }
@@ -188,14 +227,38 @@ async function device({id,mask,seats,rules,measure,verifyAudio}) {
     if(msg.kind==='close') {
       tl.rewindToConfirmed();
       assert.equal(tl.tick,history.ticks);
+      if(fullRace)assert.ok(finish && finish.tick<=msg.agreed,'Unconfirmed podium');
+      let physics;
+      if(native){
+        assert.equal(reference.rewindToConfirmed(),tl.tick);
+        compareState(tl.tick);
+        const sum=(a,b)=>stats.slice(a,b).reduce((s,n)=>s+n,0);
+        const drive=stats[24],position=stats[25];
+        assert.ok(stats.slice(0,8).every(n=>n>0),'Missing car movement');
+        assert.equal(drive,sum(0,4),'Skipped native drive commit');
+        assert.equal(position,sum(4,8),'Skipped native position commit');
+        assert.equal(stats[27],drive,'Skipped native steering commit');
+        assert.equal(stats[28],drive,'Skipped native speed limit commit');
+        assert.ok(restores>0,'No rollback restores observed');
+        const [pairs,hits,horizontal,vertical,walls,rebounds,falls,landings,hard,writes]=
+          new Uint32Array(m.HEAPU8.buffer,m._rnr_physics_contacts(),10);
+        assert.ok(writes && pairs && walls,'Missing native contact checks');
+        assert.equal(hits,horizontal,'Missing horizontal collision response');
+        assert.equal(hits,vertical,'Missing vertical collision response');
+        if(fullRace)assert.ok(hits && rebounds,'No car or wall impacts during race');
+        physics={drive,position,restores,pairs,hits,walls,rebounds,falls,landings,hard};
+      }
       const {rows}=history;
       const timing=values=>{
         values.sort((a,b)=>a-b);
         const ms=p=>+values[Math.ceil(p*values.length)-1].toFixed(2);
         return {count:values.length,medianMs:ms(.5),p95Ms:ms(.95)};
       };
-      const view=measure ? {images,replayed,replacements,batches,audioChecks,normal:timing(normal),corrected:timing(corrected)} : undefined;
-      parentPort.postMessage({tick:tl.tick,rows,hash:game.hash(),stats:tl.stats,view});
+      const view=measure ? {images,replayed,replacements,batches,audioChecks} : undefined;
+      // Native rewind callbacks take extra snapshots inside the timed step.
+      if(measure && !native)Object.assign(view,{normal:timing(normal),corrected:timing(corrected)});
+      parentPort.postMessage({tick:tl.tick,rows,hash:game.hash(),stats:tl.stats,view,physics,
+        agreedHash:confirmedHashes.get(msg.agreed),finish});
       game.dispose();
       mirror?.dispose();
       return;
@@ -208,7 +271,10 @@ async function device({id,mask,seats,rules,measure,verifyAudio}) {
     const input=drive();
     if(autoGas)for(let i=0;i<seats;i++){
       // Mix manual and assisted drivers, including changes during prediction.
-      if((i+Math.floor(tl.tick/120))%3!==0)input[i]|=8;
+      if((i+Math.floor(tl.tick/120))%3!==0){
+        if(fullRace && game.racing())input[i]^=gas;
+        input[i]|=8;
+      }
     }
     const start=measure && performance.now();
     const result=tl.step(input);
@@ -217,12 +283,21 @@ async function device({id,mask,seats,rules,measure,verifyAudio}) {
     replayed+=result.replayed;
     if(reference){
       assert.deepEqual(reference.step(input),result);
+      compareState?.(tl.tick);
       assert.deepEqual(actual,expected,'Changed PCM at tick '+tl.tick);
       actual.length=expected.length=0;
     }
     assert.ok(history.ticks>=tl.agreed && history.ticks<=tl.confirmed);
     if(confirmedHashes.has(tl.agreed))assert.equal(tl.agreedHash,confirmedHashes.get(tl.agreed));
-    parentPort.postMessage({tick:tl.tick,raceTick,agreed:tl.agreed,
+    if(fullRace && !finish && ram[0x355]===18 && ram[0x356]===6){
+      const ranks=[...ram.slice(0xc39,0xc3d)],laps=ram[0x1f40];
+      assert.deepEqual([...ranks].sort(),[0,1,2,3]);
+      assert.deepEqual([...ram.slice(0xef1,0xef5)],[0,0,0,0],'Unfinished car');
+      assert.ok(laps>0);
+      assert.deepEqual([...ram.slice(0xc41,0xc45)],Array(4).fill(15*laps),'Missing gates');
+      finish={tick:tl.tick,ranks,laps};
+    }
+    parentPort.postMessage({tick:tl.tick,raceTick,agreed:tl.agreed,finish,
       confirmed:tl.confirmed,stats:tl.stats,packets});
   });
   parentPort.postMessage({hash:game.hash()});
@@ -241,7 +316,7 @@ async function main() {
       bonus:[0,0,0,0],ability:1+i%2,portrait:Buffer.alloc(2080,2).toString('base64'),voice:''}));
   }
   const workers=masks.map((mask,id)=>new Worker(new URL(import.meta.url),{
-    workerData:{id,mask,seats,rules,measure:singleView && !id,verifyAudio}
+    workerData:{id,mask,seats,rules,measure:singleView && !id,verifyAudio,autoGas,physicsNative,fullRace}
   }));
   const exchange=async next=>Promise.all(workers.map(async (w,i)=>{
     const received=once(w,'message');
@@ -268,7 +343,7 @@ async function main() {
     assert.equal(initial[0].hash,initial[1].hash);
     console.log('Independent WASM workers matched the initial '+seats+'-seat checkpoint.');
     let originalRace,atPause;
-    for(let t=0;t<6300;t++) {
+    for(let t=0;t<(fullRace?20000:6300);t++) {
       const inbox=queue.get(t);
       queue.delete(t);
       const peers=await exchange(i=>({batch:inbox?.[i]||[]}));
@@ -291,8 +366,15 @@ async function main() {
         assert.deepEqual(restored[0],restored[1]);
         console.log('Confirmed controller journal replay and reassignment matched at tick '+atPause+'.');
       }
-      if(atPause && agreed>atPause+160) {
-        const final=await exchange(()=>({kind:'close'}));
+      if(atPause && agreed>atPause+160 && (!fullRace || peers.every(p=>p.finish && agreed>=p.finish.tick))) {
+        const final=await exchange(()=>({kind:'close',agreed}));
+        assert.ok(Number.isInteger(final[0].agreedHash));
+        assert.equal(final[0].agreedHash,final[1].agreedHash,'Final agreed checkpoint');
+        if(fullRace){
+          assert.deepEqual(final[0].finish,final[1].finish,'Peers disagree on the podium');
+          console.log('Confirmed network finish',final[0].finish);
+        }
+        if(physicsNative)console.log('Native commits through confirmed tick '+final[0].tick,final[0].physics);
         if(singleView){
           const {view}=final[0];
           assert(view.images>350 && view.replayed>0);

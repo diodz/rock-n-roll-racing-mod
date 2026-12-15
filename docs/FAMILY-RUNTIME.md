@@ -93,7 +93,63 @@ Both browser builds now use [the native session](../game/frontend/web/rnr_sessio
 
 [The scheduler](../game/runtime/v10_2_machine.c) batches recognized polling loops and short race sound queue paths within the time remaining before the next hardware event. It preserves the original cycle accounting, bus state and instruction history. Intervening events, real sound port accesses and unrecognized states use the ordinary timing path. The engine still uses compatible machine timing and a private game library. JavaScript handles input devices, browser storage, network transport and final presentation.
 
-Before rebuilding, keep the previous `rnr.js` and `rnr.wasm` pairs under `.cache/phase7/base/family` and `.cache/phase7/base/build`. The two parity commands below compare every saved state and stereo block over 5,300 ticks per build, sample 101 Classic frames and cross-load three checkpoints. The reference files stay local.
+Before rebuilding, keep the previous `rnr.js` and `rnr.wasm` pairs under `.cache/phase7/base/family` and `.cache/phase7/base/build`. The two `wait-parity.mjs` commands in [Reproduce locally](#reproduce-locally) compare every saved state and stereo block over 5,300 ticks per build, sample 101 Classic frames and cross-load three checkpoints. The reference files stay local.
+
+## Phase 8A vehicle movement
+
+The [vehicle model](../game/runtime/rnr_vehicle.c) implements steering, grip, acceleration, braking, drag, slope response, boost, speed limits, position updates and return-to-track movement in fixed-point C. The Family release and two private diagnostic builds use this model.
+
+- `.local/family` **controls the cars**. The [handoff code](../game/frontend/web/rnr_physics_check.c) supplies steering, speed limits, handling and displacement before the game stores the results. The position step reads the latest velocity so impacts between steps survive. Both the world and follow camera consume the resulting displacement.
+- `.local/physics` observes the original instruction-driven simulation. It predicts each operation from the car's starting state and checks the resulting fields without changing them.
+- `.local/physics-native` enables the same controls as Family, adds comparisons with the displaced values and supports one-shot test inputs. Comparison results never select which model to run.
+
+The [scheduler](../game/runtime/v10_2_machine.c) batches five instructions per eligible displacement shift when no hardware event can intervene. The new path still runs much of the older arithmetic for timing and comparison. This is a correctness experiment. It makes no performance guarantee.
+
+## Phase 8B contacts
+
+Family covers three kinds of contact. The [contact code](../game/frontend/web/rnr_contact.c) supplies branch decisions and values at the instructions that consume them. The observer checks those same decisions without writing to the game.
+
+- [Car collisions](../game/runtime/rnr_pair.c) use whole pixels, relative height, remaining laps, health and cooldown. The model determines which driver is protected, exchanges velocity on each axis using both car masses, and selects damage severity or a heading change. The next pair sees the cooldown immediately. A separate prediction checks the final health, headings, velocities and timers of both cars after separation.
+- [Road contact](../game/runtime/rnr_wall.c) covers straights, crossings, junctions, bends, clearance above a wall and falls. The model uses the direction of travel for the rebound and the car's heading for rotation. The installed game library supplies the orientation and reflection tables.
+- [Landing](../game/runtime/rnr_vehicle.c) uses the change in vertical speed and the previous road tile. A hard landing bounces the car and reduces each horizontal component by adding a half and a quarter of its value, rounding down separately.
+
+The existing instruction stream still supplies timing, road cell lookup, terrain height, opponent targets, fixed separation steps, individual damage stores, wreck cleanup and sound events. A collision can occur between steering and position integration. Each decision reads the current checkpoint data at the point of use, so rewinding across an impact requires no extra saved state.
+
+All persistent inputs come from the existing checkpoint. No diagnostic counters, pending calculations or test input flags enter a save. A restore clears pending test inputs. The Family release omits diagnostics and test overrides. The Family preflight rejects both diagnostic loaders. The separate embedded launcher retains the earlier movement path.
+
+### Verify vehicle movement and contacts
+
+With the private game library installed, run the following from the repository root.
+
+```powershell
+python -B scripts/web.py family
+python -B scripts/web.py physics
+python -B scripts/web.py physics-native
+node scripts/physics-parity.mjs --tracks --long --races
+node scripts/physics-parity.mjs --native --tracks --long --races
+node scripts/auto-gas.mjs --physics-native
+node scripts/jet-shortcuts.mjs --physics-native
+python -B scripts/dev.py test
+```
+
+[The comparison](../scripts/physics-parity.mjs) checks the Family release against the read-only reference by default. Use `--native` to compare the diagnostic native build with that reference and run eight deliberate input changes in an isolated module. Each change must alter the expected outcome and disappear on restore.
+
+Both comparisons check stereo samples and rollback state byte for byte at each tick. They cover speed settings, tuned extra seats, signed velocity boundaries, recovery and slopes. [Contact fixtures](../scripts/physics-contact-cases.mjs) include near misses, unequal masses, fatal hits, a four-car pileup, wall and jump thresholds, and the landing exception on tile 23. The harness discards a different input history and replays 12 ticks across a head-on collision, rebound, hard landing and fall.
+
+- `--tracks` samples all 36 original layouts, Switchback 37 and Skyline. It also compares 2,178 one-tick cases across 18 road cell types using temporary in-memory changes.
+- `--long` extends a two-player, two-bot race segment to 5,400 ticks.
+- `--races` uses [controller inputs](../scripts/fixtures/race-pads.mjs) to complete four races. It checks every car's lap transitions, gate counts, finish order and podium reload. It replays a 12-tick window across each lap transition and podium, including correction of a deliberately wrong input history.
+
+The [jet shortcut test](../scripts/jet-shortcuts.mjs) checks landings, checkpoint limits and lap credit with two cars. It reloads a midair snapshot and repeats the landing from a rollback slot.
+
+Run the [network simulation](../scripts/family-simulation-test.mjs) to exercise the browser rollback timeline with delayed, dropped and duplicated packets, a pause, a journal replay and a change of seats. One worker runs native movement, another plays remotely on the regular Family engine and an additional Family instance verifies the native worker's restored bytes and corrected audio. The full-race test waits for both peers to confirm a shared checkpoint after the podium. Network delivery is simulated locally.
+
+```powershell
+node scripts/family-simulation-test.mjs --physics-native --full-race --auto-gas
+node scripts/family-simulation-test.mjs --physics-native --full-race --two --switchback --auto-gas
+node scripts/family-simulation-test.mjs --physics-native --full-race --three --championship
+node scripts/family-simulation-test.mjs --physics-native --full-race --tour --auto-gas
+```
 
 ## Resuming a career
 

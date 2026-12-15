@@ -280,12 +280,13 @@ export const nativeRaceBuild='21a6a5bbccd8f4b6ad2ef10718ac7df3612dd6a5da45386f64
 export const jetBuild='7ae29ccf97cebcd3d9889bd6dc2e8ee4a0f850cf1060ac87aa765230898ddc17';
 export const autoGasBuild='7c466c6684586a23619d5507bafdd3a51e871db05d2dd62c24ff877fe05b0759';
 export const nativeMenuBuild='758694b7909b10c937a12448b5b170df9289ed931a4d7a436fc598d0eb03d808';
+export const nativePhysicsBuild='a65ff57cfb2315246a057eedba64b80d6234265a511862fa1da478cad8e69975';
 // Only the two original engines included the JS career in their hash.
 // The new timeline leaves the native session checksum unchanged.
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild];
 export function canResume(save,build){
   if(!save?.rules || typeof build!=='string' || !/^[a-f0-9]{64}$/.test(build))return false;
   if(save.build===originalBuild && save.rules.drivers)return false;

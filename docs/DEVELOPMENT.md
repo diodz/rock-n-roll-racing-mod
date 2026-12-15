@@ -14,6 +14,8 @@
 | `web/race-views.js`, `web/remaster.js` | Transfer the selected views to the browser and composite the HD artwork on the GPU |
 | `game/frontend/web/rnr_session.c`, `game/runtime/rnr_mods.c` | Shared local and family ticks, seat selection, original menu turns, profile switching, race hooks and checkpoints |
 | `game/runtime/rnr_career.c` | Extra drivers, purchases, late-join shops, prizes and progression |
+| `game/runtime/rnr_vehicle.c`, `game/frontend/web/rnr_physics_check.c` | Vehicle motion and the [Phase 8A experimental builds](FAMILY-RUNTIME.md#phase-8a-vehicle-movement) |
+| `game/runtime/rnr_pair.c`, `game/runtime/rnr_wall.c`, `game/frontend/web/rnr_contact.c` | [Phase 8B contacts](FAMILY-RUNTIME.md#phase-8b-contacts), including vehicle impacts, track edges and hard landings |
 | `game/runtime/rnr_timeline.c`, `game/frontend/web/rnr_rollback.c` | Family input history, prediction, corrections, pacing, state agreement and replay |
 | `web/family/timeline.js`, `web/family/worker.js` | WebRTC packet conversion, browser clock, sound and picture delivery, career journal and local checkpoints |
 | `game/frontend/web/rnr_session.c`, `web/new-game.js` | Native menu and session views, browser presentation and legacy save conversion |
@@ -103,7 +105,7 @@ node server/check-setup.mjs
 node server/check-multiplayer.mjs
 ```
 
-With no ROM, CTest checks 11 targets and skips the two-player scenario. With an imported ROM, all 12 run. Set `RNR_ROM` to an unheadered cartridge to override the CTest input. The verifier checks upstream evidence, and smoke runs 600 headless frames.
+The standalone vehicle tests run without game data. The two-player scenario requires an imported ROM. Set `RNR_ROM` to an unheadered cartridge to override the CTest input. The verifier checks upstream evidence, and smoke runs 600 headless frames.
 
 `python scripts/web.py test` rebuilds the private engine from the library or the verified import. To run the standard replay against an existing build, use `node scripts/web-test.mjs`. It compares 21 reference pictures, audio and a replay, then checks both players. The `--mods` variant tests the modified race and rejection of invalid settings. Both verify the starting grid, the picture while racing and the instruction count.
 
