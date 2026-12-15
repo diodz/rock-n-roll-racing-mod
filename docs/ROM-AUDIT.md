@@ -27,7 +27,7 @@ The family command supplies the production WebAssembly target. The audit command
 
 The third command writes `.local/rom-audit/report.json` once the checks succeed. It scans the current cartridge against the production instruction manifest and the [asset catalog](../scripts/assetlib/catalog.py), avoiding stale indexes. It leaves `.local/assets`, overrides and saves untouched. The trace contains offset masks and instruction addresses. No game bytes, frames, audio, saves or invitations go into the report.
 
-- The default run checks the editor defaults, title, menus, first starting grid, 600 driving ticks with four cameras, showroom previews, and a Family night grid with two extra driver profiles.
+- The default run checks the editor defaults, title, menus, first starting grid, 600 driving ticks with four cameras, showroom previews, and a Family grid with two extra driver profiles.
 - `--tracks` adds a repeatable visit to every starting grid using an in-memory checkpoint immediately before the last car confirmation. Each course gets 256 further driving ticks and a 16-tick rewind and replay. Schedule lookups in the harness are excluded. A separate two-player run compares independently decoded maps with fresh engine data. The extra run is excluded from the read counts and simulation timings.
 - `--compare` repeats the simulation on the ordinary family engine. It requires equal checkpoint hashes and matching digests for the audio, camera pixels and HD buffers produced by these scenarios. It does not measure speed. Instrumentation adds overhead.
 

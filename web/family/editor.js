@@ -8,8 +8,8 @@ import {openTrackEditor,cupLabel} from '../track-editor.js';
 import {SERIES} from '../track-data.js';
 import {coursePreview} from '../courses.js';
 import {circuits,original,validTrack,validateRules} from './rules.js';
-import {createEditorModel,presetRules,toRules,valuesFor} from './editor-model.js';
-import {listPresets,savePreset,deletePreset,parsePreset,serializePreset,maxPresetBytes,withFamilyDrivers} from './editor-presets.js';
+import {createEditorModel,familyRules,presetRules,toRules,valuesFor} from './editor-model.js';
+import {listPresets,savePreset,deletePreset,savedLabel,parsePreset,parseTeam,serializePreset,maxPresetBytes} from './editor-presets.js';
 import {editorArt} from './editor-art.js';
 
 import {fleetEditor} from './fleet-editor.js';
@@ -75,7 +75,7 @@ function readLaps(text){
   return rows;
 }
 
-export function openEditor({panel,body,gameBytes,rules,team,apply}){
+export function openEditor({panel,body,gameBytes,rules,loadTeam,apply}){
   gameBytes=libraryView(gameBytes);
   const model=createEditorModel(gameBytes),art=editorArt(gameBytes);
   const {bounds,planets,availability}=model,keys=Object.keys(bounds);
@@ -85,6 +85,7 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
   let values={...initial},speed=applied.speed,circuit=applied.circuit,lapText=formatLaps(applied.laps);
   let series=applied.series, fleet=structuredClone(applied.fleet),tour=applied.tour;
   let custom=structuredClone(applied.drivers??[]);
+  let team,teamRequest,navigation=0,selectedPreset;
   let car=2,driver=0,group='Engine',page='Race',live=true;
   const fields=new Map(),validOnly=[],updates=[];
   const nav=el('nav','ed-nav'),content=el('div','ed-content'),status=el('span','ed-status');
@@ -111,17 +112,18 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     try{total+=Number(!same(circuit===SERIES?[]:readLaps(lapText),applied.laps));}catch{total++;}
     return total+Number(!same(fleet,applied.fleet))+Number(!same(tour,applied.tour))+Number(circuit===SERIES && !same(series,applied.series))+Number(!same(custom,applied.drivers??[]));
   }
-  function load(next){
+  function load(next,selection){
+    selectedPreset=selection;
     values=valuesFor(model,next);
     custom=structuredClone(next.drivers??[]);
     series=next.series;fleet=structuredClone(next.fleet);tour=next.tour;
     speed=next.speed;circuit=next.circuit;lapText=formatLaps(next.laps);render();
   }
-  function replace(next){
+  function replace(next,selection){
     if(custom.length && !same(custom,next.drivers??[])){
       if(!confirm('Replace your custom drivers and settings? Save a preset first to keep this roster.'))return;
     }else if(changes() && !confirm('Replace your pending changes with this preset?'))return;
-    load(next);
+    load(next,selection);
   }
   function fieldName(key){
     const [kind,i,stat]=key.split('.');
@@ -158,13 +160,14 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
   const use=button('Use these rules',()=>apply(current()),'primary');
   function refresh(){
     const problem=validate(),count=changes();
-    const builtin=Object.entries(model.presets).find(([name,preset])=>
-      keys.every(k=>values[k]===preset[k] || (name!=='Original' && k==='difficulty')))?.[0];
     const next=problem?null:current();
-    const matched=next && saved.find(p=>same(presetRules(model,p.rules,values.difficulty),next));
-    const shared=team && next && same(next,presetRules(model,team,values.difficulty));
-    const base=builtin && !fleet && !tour && !custom.length && speed===100 && !circuit && !lapText.trim();
-    badge.textContent=matched?.name||(shared?'Family Team':base?builtin:'Custom');
+    const matches=next ? saved.filter(p=>same(presetRules(model,p.rules,values.difficulty),next))
+      .map(p=>savedLabel(p.name,saved)) : [];
+    if(same(next,original()))matches.unshift('Original');
+    if(next && keys.every(k=>k==='difficulty'||values[k]===model.presets.Family[k]) &&
+        (!team || same(next.drivers,team.drivers)))matches.push('Family');
+    const active=matches.includes(selectedPreset)?selectedPreset:matches[0];
+    badge.textContent=active||'Custom';
     badge.title=badge.textContent;
     status.textContent=problem||(count?count+' pending change'+(count===1?'':'s'):'No pending changes');
     status.classList.toggle('ed-invalid',!!problem);
@@ -177,7 +180,7 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
       if(range)range.value=input.value||range.min;
       if(amount)amount.textContent=cash(values[key]);
     }
-    for(const update of updates)update(next);
+    for(const update of updates)update(active);
   }
   function field(key,name,{short=name,slider=false}={}){
     const unit=fieldUnit(key),[lo,hi,step]=bounds[key].map(n=>n/unit),currency=step===1000;
@@ -310,13 +313,6 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     content.append(block('ed-split',left,right));
   }
   function drivers(){
-    if(team){
-      const addTeam=block('ed-row',button('Add family drivers',()=>{
-        if(!custom.length){custom=structuredClone(team.drivers);render();}
-      }),hint(team.drivers.map(d=>d.name).join(', ')));
-      content.append(addTeam);
-      updates.push(()=>{addTeam.hidden=!!custom.length;});
-    }
     content.append(createCreator({drivers:custom,planets,changed:refresh}));
     const help=hint('New Game → Select Hero · Move left from the first driver to reach your custom drivers.');
     content.append(help);
@@ -406,39 +402,29 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     validOnly.push(add,download);
     tools.append(add,button('Import',()=>file.click()),download,file);
     try{saved=listPresets();}catch(e){warn(e);}
-    const originalRules=original();
-    const family=toRules(model,{...model.presets['Family night'],difficulty:values.difficulty});
-    const shared=team && presetRules(model,team,values.difficulty);
-    function entry(name,settings,description,builtin){
-      const effective=builtin?settings:presetRules(model,settings,values.difficulty);
-      const pick=button(name,()=>{
-        if(name==='Family night')replace(withFamilyDrivers({...draftRace(),settings:effective.settings},team));
-        else replace(effective);
-      },'ed-load');
+    function entry(name,preview,description,personal){
+      const pick=button(name,()=>replace(preview(),name),'ed-load');
       const row=block('ed-entry',pick,hint(description));
-      if(!builtin){
+      if(personal){
         const del=button('',()=>{
-          const confirm=button('Delete preset',()=>{deletePreset(name,settings);render();},'danger');
+          const confirm=button('Delete preset',()=>{deletePreset(personal.name,personal.rules);render();},'danger');
           form.replaceChildren(el('span','','Remove “'+name+'” from this browser?'),confirm,button('Cancel',()=>form.replaceChildren()));
           confirm.focus();
         },'ed-trash');
         del.setAttribute('aria-label','Delete '+name);del.append(icon('trash'));row.append(del);
       }
-      updates.push(next=>pick.setAttribute('aria-pressed',String(name==='Family night'
-        ? same(next?.settings,effective.settings) && (!team || (!!next?.drivers && !same(next,shared))) : same(next,effective))));
+      updates.push(active=>pick.setAttribute('aria-pressed',String(active===name)));
       list.append(row);
     }
-    entry('Original',originalRules,'Reset all gameplay and race settings.',true);
-    entry('Family night',family,'$50,000 to start and a prize for every finisher.',true);
-    if(team){
-      const label=saved.some(s=>s.name.toLowerCase()==='family team')?'Family Team (shared)':'Family Team';
-      entry(label,shared,
-        team.drivers.map(d=>d.name).join(', ')+' · '+cash(valuesFor(model,team).startingCash)+' to start',true);
-    }
-    for(const {name,rules:r} of saved){
+    entry('Original',original,'Restore the 15 built-in drivers and reset all race settings.');
+    entry('Family',()=>familyRules(model,draftRace(),values.difficulty,team),
+      (team ? team.drivers.map(d=>d.name).join(', ')+' · ' : '')+
+      '$50,000 to start and a prize for every finisher. Keep your race setup.');
+    for(const personal of saved){
+      const {name,rules:r}=personal;
       const s=valuesFor(model,r);
-      entry(name,r,cash(s.startingCash)+' to start · '+r.speed+'% speed'+
-        (r.drivers?' · '+r.drivers.map(d=>d.name).join(', '):''));
+      entry(savedLabel(name,saved),()=>presetRules(model,r,values.difficulty),cash(s.startingCash)+' to start · '+r.speed+'% speed'+
+        (r.drivers?' · '+r.drivers.map(d=>d.name).join(', '):''),personal);
     }
     content.append(block('ed-row',title('Presets'),tools),form,list,
       hint('All presets except Original keep your Computer drivers setting. Original resets everything. Choose “Use these rules” to apply a preview.'));
@@ -458,8 +444,18 @@ export function openEditor({panel,body,gameBytes,rules,team,apply}){
     sections[page]();refresh();content.scrollTop=top;
   }
   for(const [name,symbol] of Object.entries(pages)){
-    const b=button(name,()=>{
+    const b=button(name,async()=>{
+      // Stock play and the driver editor never need the private roster.
+      const visit=++navigation;
+      let failed=false;
+      if(loadTeam && team===undefined && name==='Presets'){
+        status.textContent='Loading family preset…';
+        teamRequest??=loadTeam().then(parseTeam);
+        try{team=await teamRequest;}catch{teamRequest=undefined;failed=true;}
+        if(!live || visit!==navigation)return;
+      }
       page=name;render(true);
+      if(failed)warn('Family drivers are unavailable. Reopen Presets to retry.');
       b.scrollIntoView({block:'nearest',inline:'nearest'});
     });
     b.prepend(icon(symbol));b.dataset.page=name;nav.append(b);

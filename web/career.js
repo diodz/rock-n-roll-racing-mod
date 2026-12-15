@@ -50,7 +50,8 @@ export function setCharacters(pack){
       abilities.push(rows.length?rows:['No bonuses']);
       const hd=!!(pack[pos+25]&128);
       if(hd && length<2110+8192)throw Error('Incomplete HD portrait.');
-      portraits.push({face:pack.slice(pos+30,pos+2110),
+      portraits.push({planet:new TextDecoder().decode(pack.subarray(pos+15,pos+25)).trimEnd(),
+        face:pack.slice(pos+30,pos+2110),
         hd:hd?pack.slice(pos+length-8192,pos+length):null});
     }
     pos+=length;

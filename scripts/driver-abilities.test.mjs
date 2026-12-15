@@ -35,6 +35,7 @@ test('eight driver packs retain legacy bytes, role IDs, HD layers and new abilit
     assert.equal(heroes.length,23);
     for(const [i,d] of drivers.entries()){
       assert.equal(heroes[15+i],d.name);
+      assert.equal(portraits[i].planet,d.planet);
       assert.deepEqual(Buffer.from(portraits[i].face),Buffer.from(d.portrait,'base64'));
       if(d.hd)assert.deepEqual(Buffer.from(portraits[i].hd),Buffer.from(d.hd,'base64'));
       else assert.equal(portraits[i].hd,null);

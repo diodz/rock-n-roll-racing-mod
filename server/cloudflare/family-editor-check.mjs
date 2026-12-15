@@ -6,6 +6,8 @@ import {mkdir,readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {familyEmulator} from './family-emulator.mjs';
+import {teamKey} from '../family/assets.mjs';
+import {createEditorModel} from '../../web/family/editor-model.js';
 import {fields,fingerprint,fromPreset,original} from '../../web/family/rules.js';
 
 const {chromium}=createRequire(import.meta.url)('playwright');
@@ -147,13 +149,13 @@ try {
   assert.ok(await button(p,'Use these rules').isDisabled(),'Duplicate track IDs must be blocked');
   await input(p,'Track laps').fill('1=3, 36=5');
   await click(p,'Presets');
-  await click(p,'Family night');
-  assert.equal(await button(p,'Family night').getAttribute('aria-pressed'),'true');
+  await click(p,'Family');
+  assert.equal(await button(p,'Family').getAttribute('aria-pressed'),'true');
   await click(p,'Difficulty');
   assert.equal(await input(p,'Computer drivers').inputValue(),'0');
   await input(p,'Computer drivers').selectOption('3');
   await click(p,'Presets');
-  await click(p,'Family night');
+  await click(p,'Family');
   await click(p,'Difficulty');
   assert.equal(await input(p,'Computer drivers').inputValue(),'3');
   await input(p,'Computer drivers').selectOption('0');
@@ -423,6 +425,62 @@ try {
   await fill(phone,'points.multi.5',1400);
   await click(phone,'Discard');
   await phone.locator('#close').click();
+
+  // Install a synthetic shared team on this disposable Worker. A fresh
+  // browser must still start without the names or the private media.
+  const shared={version:1,values:createEditorModel(game).presets.Family,
+    drivers:Array.from({length:6},(_,i)=>({...first,role:0,name:'PILOT '+(i+1)}))};
+  const bucket=await emulator.getR2Bucket('FAMILY_BUILD');
+  await bucket.put(teamKey,JSON.stringify(shared));
+  let requests=0;
+  phone.on('websocket',ws=>ws.on('framesent',({payload})=>{
+    if(JSON.parse(payload).type==='team')requests++;
+  }));
+  await phone.evaluate(()=>localStorage.removeItem('family-applied-rules-v2'));
+  await phone.reload();
+  await ready(phone,original());
+  await open(phone);
+  await click(phone,'Drivers');
+  await button(phone,'Add driver').waitFor();
+  assert.equal(requests,0);
+  await click(phone,'Presets');
+  await button(phone,'Family').waitFor();
+  assert.equal(requests,1);
+  assert.deepEqual(await phone.locator('#panel .ed-load').allTextContents(),['Original','Family']);
+  assert.equal(await button(phone,'Original').getAttribute('aria-pressed'),'true');
+  await shot(phone,'phone-shared-presets');
+  await click(phone,'Family');
+  assert.equal(await button(phone,'Family').getAttribute('aria-pressed'),'true');
+  await click(phone,'Discard');
+  const trio={...shared,drivers:shared.drivers.slice(0,3)};
+  await importPreset(phone,Buffer.from(JSON.stringify(trio)));
+  await click(phone,'Race');
+  await input(phone,'Speed').selectOption('75');
+  await click(phone,'Difficulty');
+  await input(phone,'Computer drivers').selectOption('2');
+  await click(phone,'Presets');
+  assert.equal(await button(phone,'Family').getAttribute('aria-pressed'),'false');
+  await click(phone,'Family');
+  assert.equal(await button(phone,'Family').getAttribute('aria-pressed'),'true');
+  const teamRules={...fromPreset({...shared,values:{...shared.values,difficulty:2}}),speed:75};
+  await apply(phone,teamRules);
+  await phone.evaluate(rules=>localStorage.setItem('family-gameplay-presets-v1',
+    JSON.stringify([{name:'Family',rules}])),fromPreset(trio));
+  await phone.reload();
+  await ready(phone,teamRules);
+  await open(phone);
+  await click(phone,'Presets');
+  await button(phone,'Family (saved)').waitFor();
+  assert.equal(await button(phone,'Family').getAttribute('aria-pressed'),'true');
+  await click(phone,'Family (saved)');
+  assert.equal(await button(phone,'Family (saved)').getAttribute('aria-pressed'),'true');
+  assert.equal(await button(phone,'Family').getAttribute('aria-pressed'),'false');
+  await click(phone,'Original');
+  await apply(phone,original());
+  await phone.reload();
+  await ready(phone,original());
+  assert.equal(requests,2);
+  console.log('PASS stock startup, Family preset, saved rosters, difficulty, Original reset and reload');
   await phone.close();
   assert.deepEqual(errors,[]);
   console.log('PASS isolated Worker, invitation gate, all editable fields, creator, limits, presets, export/import, game reload and phone layouts');

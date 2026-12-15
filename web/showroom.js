@@ -345,3 +345,176 @@ export function createMenuScenes({drivers,models,paints},rom) {
     return {mode,player,hero,model,paint,planet:r[0x299],background,scrollX:0,scrollY:0,art};
   };
 }
+
+// Select Hero uses a rotating globe and a 16-colour ramp. Custom heroes
+// share Olaf's ramp in the core. Replace only those pixels in the display
+// copy, so snapshots, career hashes and replay keep their native contents.
+export function createHomeGlobes(drivers) {
+  if(!drivers.length)return null;
+  const scenes=new Map(), shades=new Map();
+  let displayed;
+  return (r,rgba)=>{
+    if(r[0x355]!==24 || word(r,0x2d4)!==0){
+      displayed=undefined;
+      return;
+    }
+    // $81:AB1E slides the old globe offscreen (1/4), waits (2/5),
+    // then slides in the new one (3/6). The cursor leads the picture.
+    const phase=r[0x298];
+    if(phase===0 || phase===3 || phase===6)displayed=r[0x13b8];
+    const home=drivers[displayed-15]?.planet;
+    if(!home || phase===2 || phase===5)return;
+    for(let i=4;i<32;i++)if(r[0x2000+i]!==r[0x35c0+i])return;
+    // The left frame rivet fades with the same brightness as the globe.
+    const red=rgba[105*256]&255;
+    if(!red)return;
+    const light=Math.ceil((red>>3)*15/18);
+    if(light>15)return;
+    const shade=(c,n)=>expand(Math.floor(((c>>n)&31)*light/15));
+    const rgb=c=>(0xff000000|shade(c,10)<<16|shade(c,5)<<8|shade(c,0))>>>0;
+    const scenic=home==='CALIFORNIA'||home==='CARIBBEAN';
+    if(scenic && !scenes.has(home))scenes.set(home,coastalGlobe(home));
+    const art=scenes.get(home);
+    shades.clear();
+    for(let i=2;i<16;i++){
+      const src=rgb(word(r,0x35c0+2*i));
+      if(src!==0xff000000)shades.set(src,art?i:rgb(word(r,0x3500+2*i)));
+    }
+    // The displayed BG scroll lags the next 4-pixel step by one tick.
+    const scroll=(word(r,0x2c4)<<16)>>16;
+    const left=25-scroll+(phase===0?0:phase<=3?-4:4);
+    const start=Math.max(14,left-4),end=Math.min(240,left+100);
+    for(let y=7;y<104;y++)for(let x=start;x<end;x++){
+      const p=y*256+x, value=shades.get(rgba[p]);
+      if(value===undefined)continue; // stars, lettering and black space
+      if(!art){rgba[p]=value;continue;}
+      const u=Math.max(0,Math.min(95,x-left)),v=Math.max(0,y-8);
+      const c=art[(v*96+u)*16+value];
+      rgba[p]=light===15?c:rgb((c>>3&31)|(c>>6&992)|(c>>9&31744));
+    }
+  };
+}
+
+// Two miniature landscapes on a 96 px grid. Bake the rim light and all
+// 14 native surface shades once per destination. The original scrolling
+// texture moves through the sky and the sea underneath the landmarks.
+function coastalGlobe(home) {
+  const west=home==='CALIFORNIA';
+  const surface=new Uint32Array(96*96);
+  const dot=(x,y,c)=>{if(x>=0&&x<96&&y>=0&&y<96)surface[96*y+x]=c;};
+  function box(x,y,w,h,c) {
+    for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)dot(i,j,c);
+  }
+  function line(x,y,X,Y,c) {
+    const steps=Math.max(1,Math.abs(X-x),Math.abs(Y-y));
+    for(let i=0;i<=steps;i++)dot(Math.round(x+(X-x)*i/steps),Math.round(y+(Y-y)*i/steps),c);
+  }
+  function oval(x,y,w,h,c) {
+    for(let j=-h;j<=h;j++){
+      const r=Math.round(w*Math.sqrt(1-j*j/(h*h)));
+      box(x-r,y+j,2*r+1,1,c);
+    }
+  }
+  const bands=west?
+    [[0,0x34215e],[11,0x773979],[20,0xd64d7a],[28,0xff755f],[38,0xffab52],[46,0xffdf79],
+     [53,0xb84e83],[57,0x694297],[67,0x343c85],[76,0x172b66],[85,0x111747]]:
+    [[0,0x123677],[10,0x145baa],[21,0x008bce],[33,0x18c1e2],[44,0x80ecf0],[50,0xffefaf],
+     [52,0x1468ae],[55,0x008fcc],[60,0x06c5cc],[68,0x23ded3],[75,0x00a6bd],[84,0x005794]];
+  for(const [y,c] of bands)surface.fill(c,96*y);
+  const sun=west?56:61;
+  oval(sun,west?36:30,west?15:10,west?15:10,0xffcf52);
+  oval(sun,west?36:30,west?13:8,west?13:8,0xfffba0);
+  if(west){
+    for(const y of [39,43,47,50])box(42,y,28,1,0xff9a46);
+    for(const [x,y,w] of [[5,30,32],[22,29,18],[62,22,17],[67,21,18],[57,32,21],[71,31,16]])
+      box(x,y,w,1,0xffad76);
+  }else{
+    for(const [x,y] of [[12,31],[42,39],[76,27],[79,44]]){
+      oval(x,y,11,2,0xc2ffff);oval(x+1,y-2,5,3,0xffffee);
+      box(x-14,y+1,28,2,0x84e8fc);
+    }
+  }
+  // Sun path and broken wave crests.
+  for(let i=0;i<95;i++){
+    const y=54+(i*13)%41, x=(i*37+y*17)%96;
+    box(x,y,2+(i%6),1,Math.abs(x-sun)<9?
+      (west?0xffae51:0xd2ffff):(west?0x7861b5:0x47eee3));
+  }
+  for(let i=0;i<12;i++)box(sun-8+(i*7)%11,54+i*2,10-i%5,1,west?0xffda61:0xfaffd9);
+  function palm(x,y,lean,size) {
+    const green=west?0x201537:0x064139;
+    for(let i=0;i<size;i++){
+      const k=x+Math.round(lean*(i/size)**2);
+      box(k-2,y-i,i<size/2?5:3,1,west?0x1e1532:0x642d36);
+      if(!west)dot(k-1,y-i,i%4?0xd87935:0xffb648);
+    }
+    x+=lean;y-=size;
+    for(const [w,h] of [[-15,-1],[-10,10],[3,9],[15,4],[14,-5],[6,-8],[-8,-8]]){
+      for(let i=0;i<=10;i++){
+        const a=x+Math.round(w*i/10),b=y+Math.round(h*i/10-5*Math.sin(i*Math.PI/10));
+        const d=i<8?3:1;
+        box(a-1,b,d,d+(i%2)*2,green);
+        if(!west)box(a-1,b-1,d,1,i<5?0x20a044:0x99e434);
+      }
+    }
+  }
+  if(west){
+    // Distant headlands, city and the two terraced bridge towers.
+    for(let x=0;x<96;x++){
+      const rise=Math.max(0,17-Math.abs(x-8)*0.5,14-Math.abs(x-87)*0.55,6-Math.abs(x-73));
+      box(x,53-Math.ceil(rise),1,Math.ceil(rise),0x78406a);
+    }
+    for(const [x,h] of [[33,6],[37,9],[42,5],[47,7],[51,4],[67,8],[71,10],[76,6]]){
+      box(x,53-h,4,h,0x442d63);box(x+1,54-h,1,1,0xffb361);
+    }
+    const dark=0x381332,red=0xde3229,lit=0xff8350;
+    for(let x=0;x<96;x++){
+      const y=Math.round(43-22*((x-48)/23)**2);
+      const cable=x<25?21+Math.round((25-x)*1.15):x>71?21+Math.round((x-71)*1.15):y;
+      if(x%4===0)box(x,cable,1,48-cable,0x802343);
+      box(x,cable,1,2,dark);dot(x,cable,red);
+    }
+    for(const x of [25,71]){
+      box(x-6,56,13,4,dark);
+      for(const dx of [-4,2]){
+        box(x+dx-1,19,5,38,dark);box(x+dx,17,3,39,red);
+        box(x+dx,17,1,39,lit);box(x+dx,16,2,1,0xffef9b);
+      }
+      for(const y of [20,28,37,45]){
+        box(x-3,y,7,4,dark);box(x-3,y,7,2,red);box(x-3,y,7,1,lit);
+      }
+    }
+    box(0,48,96,5,dark);box(0,48,96,3,red);box(0,48,96,1,0xffab5b);
+    for(let x=1;x<95;x+=6)dot(x,47,0xfff5a9);
+    oval(5,72,22,14,0x241736);oval(18,87,24,12,0x151738);
+    oval(91,66,15,11,0x201a44);palm(21,79,-7,26);
+  }else{
+    // Coral reef, sandbar, coconut palms and a lateen sail.
+    oval(34,72,30,6,0x9bffea);oval(33,70,28,5,0xfefff0);
+    oval(33,69,26,5,0xf69739);oval(34,68,25,4,0xffdf67);
+    oval(31,66,19,3,0xfff8a1);
+    palm(26,66,-6,21);palm(33,66,8,32);
+    for(const [x,y] of [[19,64],[24,65],[30,63],[34,65],[39,65]]){
+      oval(x,y,5,3,0x09644a);oval(x,y-1,4,2,0x54bf31);box(x-3,y-2,3,1,0xd5f04d);
+    }
+    box(72,39,1,24,0x483152);
+    for(let i=0;i<18;i++){
+      const w=Math.floor(i*0.54);
+      box(71-w,41+i,w,1,0xfffcde);box(74,43+i,Math.floor(i*0.4),1,0xff5e46);
+    }
+    box(73,39,5,2,0xff4938);box(62,61,21,2,0xffed95);
+    box(64,63,17,2,0x4b2650);box(67,65,11,1,0x094878);box(63,66,19,1,0xcaffea);
+  }
+  const baked=new Uint32Array(96*96*16);
+  for(let p=0;p<surface.length;p++){
+    const x=p%96-47.5,y=Math.floor(p/96)-47.5;
+    const z=Math.sqrt(Math.max(0,1-(x*x+y*y)/2304));
+    const rim=Math.max(0,1-z*4);
+    for(let i=2;i<16;i++){
+      const light=0.45+0.51*z-0.003*(x+y)+(i-6)*0.016;
+      const channel=(n,edge)=>Math.min(255,Math.round((surface[p]>>n&255)*light+rim*edge));
+      baked[p*16+i]=0xff000000|channel(0,90)<<16|channel(8,55)<<8|channel(16,35);
+    }
+  }
+  return baked;
+}

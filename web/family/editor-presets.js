@@ -21,21 +21,13 @@ export function parseTeam(text) {
   return team;
 }
 
-export function withFamilyDrivers(rules,team) {
-  return team?.drivers && !rules.drivers?.length ? validateRules({...rules,drivers:team.drivers}) : rules;
-}
-
-export function readApplied(gameBytes,team) {
+// Only an explicit editor action can add drivers. A shared preset is never
+// part of the fallback for a new browser, older settings or damaged storage.
+export function readApplied(gameBytes) {
   try {
     const raw=localStorage.getItem(appliedKey);
-    if(raw!==null){
-      const saved=JSON.parse(raw),rules=validateRules(saved);
-      // An explicit empty roster means the host chose to play without the team.
-      if(Object.hasOwn(saved,'drivers'))return rules;
-      return withFamilyDrivers(rules,team);
-    }
-  }catch{return withFamilyDrivers(original(),team);}
-  return withFamilyDrivers(readLegacy(gameBytes),team);
+    return raw===null ? readLegacy(gameBytes) : validateRules(JSON.parse(raw));
+  }catch{return original();}
 }
 
 function readLegacy(gameBytes) {
@@ -46,7 +38,7 @@ function readLegacy(gameBytes) {
     // Old Family night silently forced Rookie. Correct only that exact
     // combination for future games. A new explicit choice always wins.
     if(gameBytes && rules.settings){
-      const model=createEditorModel(gameBytes),family=model.presets['Family night'];
+      const model=createEditorModel(gameBytes),family=model.presets.Family;
       const old=valuesFor(model,rules);
       if(old.difficulty===1 && Object.keys(family).every(k=>k==='difficulty'||old[k]===family[k]))
         return toRules(model,family,rules);
@@ -55,10 +47,8 @@ function readLegacy(gameBytes) {
   } catch { return original(); }
 }
 
-export function setApplied(rules,team) {
-  const saved=validateRules(rules);
-  if(team && !saved.drivers)saved.drivers=[];
-  write(appliedKey,saved);
+export function setApplied(rules) {
+  write(appliedKey,validateRules(rules));
 }
 
 export function listPresets() {
@@ -70,7 +60,7 @@ export function listPresets() {
     const entries = JSON.parse(raw), seen = new Set();
     if (!Array.isArray(entries) || entries.length > maxPresets) throw Error();
     return entries.map(entry => {
-      const name = presetName(entry.name), id = folded(name);
+      const name = presetName(entry.name,{stored:true}), id = folded(name);
       if (seen.has(id)) throw Error();
       seen.add(id);
       return {name,rules:validateRules(entry.rules)};
@@ -79,6 +69,16 @@ export function listPresets() {
     // Do not silently overwrite the user's library on a subsequent save.
     throw Error('Could not read saved presets. You can still export the current settings.');
   }
+}
+
+// "Family" was once available for personal presets. Keep its storage name
+// intact for deletion and disambiguate it only in the editor.
+export function savedLabel(name,entries) {
+  if (folded(name)!=='family') return name;
+  const used = new Set(entries.map(entry=>folded(entry.name)));
+  let label = name+' (saved)';
+  for (let i=2;used.has(folded(label));i++) label = name+' (saved '+i+')';
+  return label;
 }
 
 export function savePreset(name,rules) {

@@ -191,7 +191,7 @@ def serialize(data):
 def presets(original):
     family = {**original,'startingCash':50000,'prize.1':15000,'prize.2':10000,
               'prize.3':7000,'prize.4':4000}
-    return {'Original':original, 'Family night':family}
+    return {'Original':original, 'Family':family}
 
 
 def preset_name(name):

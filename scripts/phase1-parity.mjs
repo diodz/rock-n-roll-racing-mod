@@ -55,7 +55,7 @@ async function run(dir,seats){
   const custom=seats===4, model=createEditorModel(rom);
   const driver={name:'NOVA',planet:'EARTH',role:0,bonus:[1,16,0,0],
     portrait:Buffer.alloc(2080,2).toString('base64'),voice:''};
-  const rules=custom?toRules(model,{...model.presets['Family night'],'price.jets':5000},
+  const rules=custom?toRules(model,{...model.presets.Family,'price.jets':5000},
     {...original(),drivers:[driver]}):original();
   const m=await createRacer({wasmBinary:readFileSync(resolve(dir,'.local/family/rnr.wasm'))});
   // Older comparison checkouts predate the resource library.

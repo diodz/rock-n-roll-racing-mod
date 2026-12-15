@@ -151,7 +151,7 @@ try{
   if(edited){
     await a.locator('#rules').click();
     await a.getByRole('button',{name:'Presets',exact:true}).click();
-    await a.getByRole('button',{name:'Family night',exact:true}).click();
+    await a.getByRole('button',{name:'Family',exact:true}).click();
     await a.getByRole('button',{name:'Race',exact:true}).click();
     if(championship){
       await a.getByRole('button',{name:'Track editor',exact:true}).click();

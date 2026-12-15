@@ -160,8 +160,9 @@ class GameplayExplorer(unittest.TestCase):
         self.assertEqual(self.revision,catalog.digest(gameplay.encode(self.original)))
         self.assertEqual(self.view['bounds']['prize.4'],[0,99000,1000])
         self.assertEqual(self.view['availability'][2],self.view['planets'][:2])
+        self.assertEqual(set(self.view['presets']),{'Original','Family'})
         self.assertEqual(self.view['presets']['Original'],self.original)
-        self.assertEqual(self.view['presets']['Family night'],{
+        self.assertEqual(self.view['presets']['Family'],{
             **self.original,'startingCash':50000,'prize.1':15000,'prize.2':10000,
             'prize.3':7000,'prize.4':4000})
         body = dict(values=self.original,revision=self.revision)
@@ -204,7 +205,7 @@ class GameplayExplorer(unittest.TestCase):
         values = self.edited
         saved = {'Race night':values}
         self.assertEqual(self.request(save,dict(name='  Race night ',values=values))['saved'],saved)
-        for name in ('ORIGINAL',' Family Night ','race NIGHT','',None,'!!','x'*41,'a\nb'):
+        for name in ('ORIGINAL',' FaMiLy ','race NIGHT','',None,'!!','x'*41,'a\nb'):
             with self.subTest(name=name):
                 self.request(save,dict(name=name,values=values),400)
         self.request(save,dict(name='Invalid',values={'extra':1}),400)
@@ -215,6 +216,21 @@ class GameplayExplorer(unittest.TestCase):
         self.assertEqual(self.request('/gameplay')['revision'],self.revision)
         self.assertFalse(self.settings.exists())
         self.assertFalse(self.active.exists())
+
+    def test_saved_family_preset_is_separate_from_builtin(self):
+        path = self.mods/'presets.json'
+        saved = {'Family':self.edited,'Family Team':dict(values=self.view['presets']['Family'],
+                                                       drivers=[driver()])}
+        catalog.write(path,saved)
+        self.request('/gameplay/save',dict(name='Family',values=self.original),400)
+        result = self.request('/gameplay')
+        self.assertEqual(result['presets'],self.view['presets'])
+        self.assertEqual(result['saved'],saved)
+        self.assertEqual(result['drivers'],[])
+        self.assertEqual(gameplay.parse(path.read_bytes()),saved)
+        self.request('/gameplay/delete',dict(name='Family',values=self.edited))
+        self.assertEqual(self.request('/gameplay')['presets'],self.view['presets'])
+        self.assertEqual(gameplay.parse(path.read_bytes()),{'Family Team':saved['Family Team']})
 
     def test_character_only_pack_presets_and_conflicts(self):
         voice = bytes(4086)+bytes([1])+bytes(8)

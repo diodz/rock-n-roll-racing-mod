@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {createEditorModel, exportPreset, presetName, presetRules, toRules, valuesFor} from '../web/family/editor-model.js';
-import {readApplied, setApplied, listPresets, savePreset, deletePreset,
-  parseTeam, withFamilyDrivers, parsePreset, serializePreset} from '../web/family/editor-presets.js';
+import {createEditorModel, exportPreset, familyRules, presetName, presetRules, toRules, valuesFor} from '../web/family/editor-model.js';
+import {readApplied, setApplied, listPresets, savePreset, deletePreset, savedLabel,
+  parseTeam, parsePreset, serializePreset} from '../web/family/editor-presets.js';
 import {fromPreset, original, rulePack} from '../web/family/rules.js';
+import {exampleSeries,SERIES} from '../web/track-data.js';
+import {designs} from '../web/motorsport.js';
 
 // Compare against the independent desktop reader. By default no private game
 // file is read. The synthetic fixture is sparse, so transmit only nonzero rows.
@@ -46,6 +48,7 @@ const synthetic = {skip:fixture ? false : 'The desktop fixture requires Python.'
 function compare({bytes,model,encoded}) {
   const editor = createEditorModel(bytes);
   assert.deepEqual(editor,model);
+  assert.deepEqual(Object.keys(editor.presets),['Original','Family']);
   assert.deepEqual(Object.keys(editor.original),Object.keys(model.bounds));
   assert.equal(Object.keys(editor.bounds).length,152);
   for (const [name,values] of Object.entries(editor.presets)) {
@@ -97,7 +100,7 @@ test('editor requires imported game data and rejects invalid or reserved names',
   assert.equal(presetName('  Copa del sábado 2  '),'Copa del sábado 2');
   assert.equal(presetName('A'.repeat(40)).length,40);
   for (const name of ['',' --- ','a'.repeat(41),'abc\n','x\u202ey','__proto__','constructor',
-    'ORIGINAL','  Family Night  ',null,42]) assert.throws(()=>presetName(name));
+    'ORIGINAL',' Family ', 'FAMILY','  Family Night  ',null,42]) assert.throws(()=>presetName(name));
 });
 
 function storage(t) {
@@ -117,7 +120,7 @@ function storage(t) {
 
 test('named presets keep the selected opponent setting without modifying the saved rules',synthetic,()=>{
   const model=createEditorModel(fixture.bytes);
-  const family=model.presets['Family night'];
+  const family=model.presets.Family;
   assert.equal(family.difficulty,0);
   for(const difficulty of [0,1,2,3]){
     for(const stored of [0,1,2,3]){
@@ -138,7 +141,7 @@ test('previous Family night host defaults follow the game, custom rules and subs
   const {data}=storage(t);
   const model=createEditorModel(fixture.bytes);
   const options={...original(),speed:110,circuit:3,laps:[[4,2]]};
-  const family=model.presets['Family night'];
+  const family=model.presets.Family;
   const legacy=toRules(model,{...family,difficulty:1},options);
   const key='family-applied-rules-v1';
   for(const change of [{startingCash:60000},{difficulty:2},{'driver.0.topSpeed':2}]){
@@ -153,31 +156,64 @@ test('previous Family night host defaults follow the game, custom rules and subs
   assert.deepEqual(readApplied(fixture.bytes),legacy);
 });
 
-test('private team adds only drivers, preserving tuning, explicit opt-out and custom rosters',synthetic,t=>{
+test('shared drivers require an explicit choice and Original restores a stock game',synthetic,t=>{
   const {data}=storage(t);
   const model=createEditorModel(fixture.bytes);
   const driver={name:'NOVA',planet:'EARTH',role:0,bonus:[1,16,0,0],
     portrait:Buffer.alloc(2080,2).toString('base64'),voice:''};
-  const file={version:1,values:model.presets['Family night'],drivers:[driver]};
+  const drivers=Array.from({length:6},(_,i)=>({...driver,name:'PILOT '+i}));
+  const file={version:1,values:model.presets.Family,drivers};
   const team=parseTeam(JSON.stringify(file));
-  const read=()=>readApplied(fixture.bytes,team);
-  assert.deepEqual(read(),{...original(),drivers:[driver]});
+  const read=()=>readApplied(fixture.bytes);
+  assert.deepEqual(read(),original());
+  assert.equal(rulePack(read()),null);
   assert.equal(data.size,0);
   const custom=toRules(model,{...model.original,difficulty:3,startingCash:71000},
     {...original(),speed:75,circuit:3,laps:[[4,2]]});
+  data.set('family-applied-rules-v1',JSON.stringify(custom));
+  assert.deepEqual(read(),custom);
   setApplied(custom);
-  assert.deepEqual(read(),{...custom,drivers:[driver]});
-  const personal={...custom,drivers:[{...driver,name:'STORM'}]};
-  setApplied(personal,team);
+  assert.deepEqual(read(),custom);
+  const personal={...custom,drivers:drivers.slice(0,3)};
+  setApplied(personal);
   assert.deepEqual(read(),personal);
-  assert.deepEqual(withFamilyDrivers(personal,team),personal);
-  setApplied(original(),team);
+  setApplied(familyRules(model,personal,3,team));
+  assert.deepEqual(read().drivers,drivers);
+  assert.equal(valuesFor(model,read()).difficulty,3);
+  assert.equal(valuesFor(model,read()).startingCash,50000);
+  assert.equal(read().speed,75);
+  assert.equal(read().circuit,3);
+  assert.deepEqual(read().laps,[[4,2]]);
+  const cup={...personal,circuit:SERIES,laps:[],series:exampleSeries(),
+    fleet:{cars:[designs[0]],seats:[1,0,0,0]},tour:{mode:1,target:3}};
+  const expected={...cup,settings:read().settings};
+  assert.deepEqual(familyRules(model,cup,3,null),expected);
+  assert.deepEqual(familyRules(model,cup,3,team),{...expected,drivers});
+  assert.equal(cup.drivers.length,3);
+  setApplied(original());
   assert.deepEqual(read(),original());
-  setApplied(withFamilyDrivers(custom,team),team);
-  assert.deepEqual(read(),{...custom,drivers:[driver]});
+  assert.equal(rulePack(read()),null);
+  data.set('family-applied-rules-v2',JSON.stringify({...original(),drivers:[]}));
+  assert.deepEqual(read(),original());
+  data.set('family-applied-rules-v2','{');
+  assert.deepEqual(read(),original());
   assert.equal(parseTeam(null),null);
   assert.throws(()=>parseTeam(JSON.stringify({...file,drivers:[{...driver,portrait:''}]})),/portrait/);
   assert.throws(()=>parseTeam(JSON.stringify({...file,drivers:[]})),/Missing family drivers/);
+});
+
+test('a previous personal Family preset remains accessible and distinct from the built-in choice',t=>{
+  const {data}=storage(t),key='family-gameplay-presets-v1';
+  const personal={name:'Family',rules:{...original(),speed:75}};
+  const other={name:'FAMILY (SAVED)',rules:original()};
+  const previous=JSON.stringify([personal,other]);
+  data.set(key,previous);
+  const presets=listPresets();
+  assert.deepEqual(presets,[personal,other]);
+  assert.deepEqual(presets.map(p=>savedLabel(p.name,presets)),['Family (saved 2)',other.name]);
+  assert.throws(()=>savePreset('Family',original()),/reserved/);
+  assert.equal(data.get(key),previous);
+  assert.deepEqual(deletePreset(personal.name,personal.rules),[other]);
 });
 
 test('applied rules stay separate from named presets and stale deletes preserve newer edits',t=>{
@@ -227,7 +263,7 @@ test('Switchback 37 survives applied settings, named presets, file export and im
   storage(t);
   const model=createEditorModel(fixture.bytes);
   const options={...original(),circuit:37,laps:[[36,3],[37,4]]};
-  const edited=toRules(model,model.presets['Family night'],options);
+  const edited=toRules(model,model.presets.Family,options);
   setApplied(edited);
   assert.deepEqual(readApplied(fixture.bytes),edited);
   savePreset('Extra race',edited);
@@ -240,14 +276,14 @@ test('Switchback 37 survives applied settings, named presets, file export and im
 test('desktop imports preserve race options, online exports restore them and exclude unrelated data',synthetic,()=>{
   const model = createEditorModel(fixture.bytes);
   const options = {...original(),speed:75,circuit:4,laps:[[2,6],[34,3]]};
-  const values = model.presets['Family night'];
+  const values = model.presets.Family;
   const edited = toRules(model,values,options);
   const legacy = JSON.stringify(exportPreset(values));
   assert.deepEqual(parsePreset('\uFEFF'+legacy,options),edited);
   const text = serializePreset(model,edited);
   assert.deepEqual(parsePreset(text,original()),edited);
   assert.deepEqual(JSON.parse(text),{version:1,values,race:{speed:75,circuit:4,laps:[[2,6],[34,3]]}});
-  assert.deepEqual(fromPreset(JSON.parse(text)).settings,fixture.encoded['Family night']);
+  assert.deepEqual(fromPreset(JSON.parse(text)).settings,fixture.encoded.Family);
   const reset = parsePreset(serializePreset(model,original()),edited);
   assert.deepEqual(toRules(model,valuesFor(model,reset),reset),original());
 });

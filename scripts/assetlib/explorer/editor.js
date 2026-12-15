@@ -28,16 +28,30 @@ const pending=()=>differences(draft,applied,roster,appliedRoster);
 const dirty=()=>draft && pending()>0;
 const payload=(values,drivers)=>drivers.length?{values,drivers}:{values};
 const preset=()=>({version:1,...payload(draft,roster)});
-// Existing presets store just the scalar settings. New presets also carry the
-// complete roster, keeping a backup independent of future character edits.
-const presets=()=>Object.entries({...schema.presets,...schema.saved}).map(([name,item])=>
-  [name,item.values??item,item.drivers??[]]);
-const presetRoster=(name,drivers)=>name==='Family night'?roster:drivers;
+// Older libraries can contain a personal preset called Family. Keep the
+// stored key for deletion and distinguish it from the new built-in button.
+function* presets(){
+  const team=schema.saved['Family Team'];
+  yield ['Original',schema.presets.Original,[]];
+  yield ['Family',schema.presets.Family,team?.drivers];
+  for(const [name,item] of Object.entries(schema.saved)){
+    if(name==='Family Team' && item.drivers?.length &&
+       keys.every(k=>k==='difficulty'||item.values[k]===schema.presets.Family[k]))continue;
+    let label=name;
+    if(name.toLowerCase()==='family'){
+      label=name+' (saved)';
+      for(let i=2;Object.hasOwn(schema.saved,label);i++)label=name+' (saved '+i+')';
+    }
+    yield [label,item.values??item,item.drivers??[],name];
+  }
+}
 // Original is the full reset. Named presets, including older saved ones,
 // leave the current computer driver setting alone.
 const presetValues=(name,values,current)=>name==='Original'?values:{...values,difficulty:current.difficulty};
-const matched=values=>presets().find(([name,v,drivers])=>
-  !differences(values,presetValues(name,v,values),roster,presetRoster(name,drivers)))?.[0];
+function matched(values){
+  for(const [label,v,drivers] of presets())
+    if(!differences(values,presetValues(label,v,values),roster,drivers??roster))return label;
+}
 const hint=s=>el('p',s,'hint');
 const title=s=>el('h2',s);
 const dollars=n=>n==null?'—':'$'+fmt(n);
@@ -308,19 +322,25 @@ function loadPreset(values,name,drivers){
 }
 function listPresets(){
   $('presets').replaceChildren();
-  for(const [name,values,drivers] of presets()){
+  const earlier=el('details');
+  earlier.append(el('summary','Earlier teams'));
+  for(const [label,values,drivers,name] of presets()){
     const row=el('div',undefined,'preset');
-    const b=button('',()=>loadPreset(presetValues(name,values,draft),name,presetRoster(name,drivers)),'bookmark');
-    b.dataset.preset=name;b.append(el('strong',name));b.title=name;row.append(b);
-    if(Object.hasOwn(schema.saved,name)){
-      const del=button('',()=>dialog('Delete preset?','Remove “'+name+'” from this laptop? Applied settings and game saves will stay in place.','Delete',async()=>{
+    // Without an installed team, Family changes only tuning and keeps
+    // custom drivers created since this list was drawn.
+    const b=button('',()=>loadPreset(presetValues(label,values,draft),label,drivers??roster),'bookmark');
+    b.dataset.preset=label;b.append(el('strong',label));b.title=label;row.append(b);
+    if(name){
+      const del=button('',()=>dialog('Delete preset?','Remove “'+label+'” from this laptop? Applied settings and game saves will stay in place.','Delete',async()=>{
         const res=await request('/gameplay/delete',JSON.stringify({name,...payload(values,drivers)}));
         schema.saved=res.saved;listPresets();refresh();
       }),'trash','icon');
-      del.setAttribute('aria-label','Delete '+name);row.append(del);
+      del.setAttribute('aria-label','Delete '+label);row.append(del);
     }
-    $('presets').append(row);
+    if(name?.startsWith('Family Team - '))earlier.append(row);
+    else $('presets').append(row);
   }
+  if(earlier.childElementCount>1)$('presets').append(earlier);
 }
 async function apply(){
   if(!dirty()||saving||validation(draft))return;
@@ -337,6 +357,8 @@ async function apply(){
 async function init(){
   const [settings,library]=await Promise.all([request('/gameplay'),request('/catalog')]);
   schema=settings;token=settings.token;keys=Object.keys(schema.bounds);
+  // An explorer already running during the update can still serve the old key.
+  schema.presets.Family??=schema.presets['Family night'];
   revision=schema.revision;original=schema.presets.Original;draft=copy(schema.values);applied=copy(draft);
   appliedRoster=validateDrivers(schema.drivers??[]);roster=structuredClone(appliedRoster);
   for(const a of library.items)data.set(a.id,{...a,edited:library.modified.includes(a.id)});

@@ -8,10 +8,12 @@ import { parseArgs } from 'node:util';
 import { attachRooms } from './signal.mjs';
 import { createOnline } from './online.mjs';
 import { graphicsLoader } from './graphics.mjs';
+import { maxTeamBytes, teamKey, validTeam } from './family/assets.mjs';
 
 const webRoot = fileURLToPath(new URL('../web', import.meta.url));
 const engine = fileURLToPath(new URL('../.local/build/rnr.wasm', import.meta.url));
 const pack = fileURLToPath(new URL('../.local/mods/active.rnrpack', import.meta.url));
+const teamFile = fileURLToPath(new URL('../.local/family/'+teamKey, import.meta.url));
 const privateHeaders = {
   'Cache-Control':'no-store', 'Cross-Origin-Resource-Policy':'same-origin',
   'X-Content-Type-Options':'nosniff', 'X-Frame-Options':'DENY',
@@ -82,14 +84,21 @@ async function loadTitle(res,wasm) {
 
 async function loadLocalFile(res,reply,route) {
   // No URL, request body or environment value can select another file.
-  const mods=route==='/local/mods', path=mods?pack:engine;
-  const label=mods?'asset pack':'game build';
+  const mods=route==='/local/mods',team=route==='/local/team';
+  const path=team?teamFile:mods?pack:engine;
+  const label=team?'family preset':mods?'asset pack':'game build';
   try {
     const invalid=()=>reply(422,{error:'The local '+label+' is invalid. Rebuild it and try again.'});
     const info=await fs.lstat(path);
     if(!info.isFile() || await fs.realpath(path)!==path) return invalid();
     if(mods && (info.size<12 || info.size>2*1024*1024)) return invalid();
+    if(team && (!info.size || info.size>maxTeamBytes)) return invalid();
     const data=await fs.readFile(path);
+    if(team) {
+      if(data.length!==info.size || !validTeam(data)) return invalid();
+      return res.writeHead(200,{...privateHeaders,'Content-Type':'application/json',
+        'Content-Length':data.length}).end(data);
+    }
     if(mods) {
       if(data.length!==info.size || data.toString('latin1',0,8)!=='RNRPACK1') return invalid();
     } else if(!WebAssembly.validate(data)) return invalid();
@@ -97,6 +106,7 @@ async function loadLocalFile(res,reply,route) {
     res.writeHead(200,{...privateHeaders,'Content-Type':mods?'application/octet-stream':'application/wasm',
       'Content-Length':data.length}).end(data);
   } catch(error) {
+    if(team && error.code==='ENOENT') return res.writeHead(204,privateHeaders).end();
     if(error.code==='ENOENT') return reply(404,{error:'The local '+label+' is missing.'});
     return reply(503,{error:'Could not read the local '+label+'.'});
   }
@@ -184,7 +194,8 @@ export async function makeServer({ root = webRoot, publicOrigin, iceServers = []
   };
   const server = createServer((req, res) => {
     const graphics=/^\/local\/graphics(?:\/([0-9a-f]{64}))?$/.exec(req.url);
-    const localFile=graphics || req.url==='/local/engine' || req.url==='/local/title' || req.url==='/local/mods';
+    const localFile=graphics || req.url==='/local/engine' || req.url==='/local/title' ||
+      req.url==='/local/mods' || req.url==='/local/team';
     if(req.url==='/online/start' || localFile) {
       const reply=(status,body)=>res.writeHead(status,{...privateHeaders,
         'Content-Type':'application/json'}).end(JSON.stringify(body));

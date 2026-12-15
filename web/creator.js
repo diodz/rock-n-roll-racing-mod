@@ -445,6 +445,7 @@ export function createCreator({drivers,planets,changed}){
       role.onchange=()=>{d.role=+role.value;caption();explain();changed();};
       const form=row('fields',text('name','Driver name',15),text('planet','Home planet',10),
         label('Computer role',role));
+      const planetHint=node('span','cc-hint','Select Hero shows Earth by default. Enter California or Caribbean for a different view.');
       const ability=node('select'),effect=node('span','cc-hint');
       talentNames.forEach((name,id)=>ability.add(new Option(name,id)));
       ability.value=d.ability??0;
@@ -466,7 +467,7 @@ export function createCreator({drivers,planets,changed}){
         drivers.splice(i,1);render();changed();add.focus({preventScroll:true});
       },'cc-remove');
       const done=button('Done',()=>{render();picks.children[i].focus({preventScroll:true});});
-      body.append(row('profile',photo,row('details',form,hint,row('ability',label('Driver ability',ability),effect),
+      body.append(row('profile',photo,row('details',form,planetHint,hint,row('ability',label('Driver ability',ability),effect),
           bonuses,node('span','cc-hint',bonusHint))),
         voiceTools(d,changed),
         row('actions',node('span','cc-hint','Shared with invited players and included in exported presets.'),remove,done));

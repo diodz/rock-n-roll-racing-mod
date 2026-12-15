@@ -20,6 +20,8 @@ header .right>*{padding:0 1em}
 .preset{display:flex;align-items:center}
 .preset button{min-width:0;flex:1}
 .preset strong{font-weight:500;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#presets summary{cursor:pointer;color:var(--soft);padding:10px 12px;font-size:.9em}
+#presets summary:hover,#presets summary:focus-visible{color:var(--type)}
 #tuning .preset .icon{color:var(--soft);flex:0 0 36px;padding:3px;font-size:.76em;justify-content:center}
 #tuning .icon:hover{color:#ff926d}
 main{padding:0}

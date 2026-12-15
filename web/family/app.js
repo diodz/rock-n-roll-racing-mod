@@ -6,7 +6,7 @@ import {Diagnostics} from './diagnostics.js';
 import {readGame,importGame,downloadGame,removeGame,persistentStorage,careers,saveCareer,readCareer,
         deleteCareer,exportCareer,importCareer,canResume} from './storage.js';
 import {fromPreset,validateRules,describe,details} from './rules.js';
-import {parseTeam,readApplied,setApplied} from './editor-presets.js';
+import {readApplied,setApplied} from './editor-presets.js';
 import {openEditor} from './editor.js';
 import * as input from '../input.js';
 import {presenter,preferences} from '../display.js';
@@ -258,18 +258,10 @@ function welcome(title,message,action){
   if(net.preview)summary($('preview'),net.preview.rules.rules,net.preview.names,net.preview.abilities);
   status(title);controls();
 }
-let fetchingGame=false,team,teamRequest;
-async function prepareHost(){
+let fetchingGame=false;
+function prepareHost(){
   if(!net.device?.approved || net.room || net.preview)return false;
-  // Only the host's new-game defaults use the shared roster. Invitations
-  // and resumed careers always use the exact rules they started with.
-  teamRequest??=net.request('team').then(parseTeam).catch(e=>{
-    error('Couldn’t load Family Team. '+e.message+' Refresh to retry.');
-    return null;
-  });
-  team=await teamRequest;
-  if(!net.device?.approved || net.room || net.preview)return false;
-  hostRules??=readApplied(gameBytes,team);
+  hostRules??=readApplied(gameBytes);
   rules=hostRules;
   return true;
 }
@@ -324,7 +316,7 @@ async function enter(){
     welcome('Join '+net.preview.leader+'’s race',seatList(net.preview.mask)+' · '+net.preview.seats+' drivers. Check the rules before joining.','join');
     return;
   }
-  if(!net.room && !await prepareHost())return;
+  if(!net.room && !prepareHost())return;
   if(room!==net.room?.id || loading)return;
   if(!loaded)launch();
   else if(net.room)roomView();
@@ -501,7 +493,7 @@ async function onEvent(e){
         // A guest invitation or an older career must never overwrite the
         // host's chosen settings for the next new career.
         if(!gameBytes)return enter();
-        if(!await prepareHost())return;
+        if(!prepareHost())return;
         if(loaded && JSON.stringify(currentRules)===JSON.stringify(rules))localPlay();
         else if(gameBytes)launch();
         return;
@@ -651,10 +643,10 @@ $('options').onclick=()=>{
 $('rules').onclick=safe(()=>{
   if(!canEdit())return;
   dialog('Gameplay editor');
-  editor=openEditor({panel,body,gameBytes,rules,team,apply(next){
+  editor=openEditor({panel,body,gameBytes,rules,loadTeam:()=>net.request('team'),apply(next){
     if(!canEdit())throw Error('Return to the game menu on an approved device to change rules.');
     const validated=validateRules(next);
-    setApplied(validated,team);
+    setApplied(validated);
     rules=hostRules=validated;
     panel.close();
     launch();

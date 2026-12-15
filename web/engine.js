@@ -4,7 +4,7 @@ import {createRaceViews} from './race-views.js';
 import {readGameplay,fourthPrize,setCharacters} from './career.js';
 import {sessionView,menuMemory,restoreLegacy} from './new-game.js';
 import {drawPlayerCount} from './count-menu.js';
-import {decodeShowroom,createMenuScenes} from './showroom.js';
+import {decodeShowroom,createMenuScenes,createHomeGlobes} from './showroom.js';
 import {LIBRARY_SIZE,libraryView} from './library.js';
 
 const rate = 39375000 / 655171;
@@ -29,7 +29,12 @@ function schedule(delay) {
   if(delay<1) clock.port2.postMessage(id);
   else timer=setTimeout(()=>clock.port2.postMessage(id),delay);
 }
-let views,graphics={wide:false,hd:false}, menuScene;
+let views,graphics={wide:false,hd:false}, menuScene,drawGlobe;
+function loadDrivers(pack){
+  const drivers=setCharacters(pack);
+  drawGlobe=createHomeGlobes(drivers);
+  return drivers;
+}
 let gameplay, session, individual=false, localMask=15, stamp=0;
 const ram=()=>m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
 // Project the asset tables once at boot. The editor and menu decoders use
@@ -92,6 +97,7 @@ function paint(audio, force=false) {
       // same unshaded gold sample from PLAYER as drawPlayerCount.
       const fullGold=counting && rgba[121*256+101]===0xff00e7ef;
       if(counting) drawPlayerCount(rgba,choice,locked);
+      if(drawGlobe) drawGlobe(ram(),rgba);
       pixels=rgba.buffer.slice(0);
       if(enhanced) {
         scene=menuScene(ram(),rgba,menuMemory(m)[1]);
@@ -201,7 +207,7 @@ async function offlineMessage({data}) {
         const showroom=decodeShowroom(rom,(id,size)=>{
           const p=packId && m._rnr_resource(id);
           return p?m.HEAPU8.slice(p,p+size):null;
-        },setCharacters(data.pack?new Uint8Array(data.pack):null));
+        },loadDrivers(data.pack?new Uint8Array(data.pack):null));
         menuScene=createMenuScenes(showroom,rom);
         views=createRaceViews(m);
         outstanding=0;
@@ -329,7 +335,7 @@ export function familyEngine(module,base,config,assetPack) {
   graphics={wide:true,hd:true};
   const rom=assets(base);
   gameplay=readGameplay(m,rom);
-  menuScene=createMenuScenes(decodeShowroom(rom,()=>null,setCharacters(assetPack)),rom);
+  menuScene=createMenuScenes(decodeShowroom(rom,()=>null,loadDrivers(assetPack)),rom);
   views=createRaceViews(m);
   installExtras(config);
   series=installSeries(m,config.series);

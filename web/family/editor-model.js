@@ -63,7 +63,7 @@ export function createEditorModel(gameBytes) {
   const family = {...base, startingCash:50000, 'prize.1':15000, 'prize.2':10000,
     'prize.3':7000, 'prize.4':4000};
   const bounds = Object.fromEntries(fields.map(([key,lo,hi,unit]) => [key,[lo*unit,hi*unit,unit]]));
-  return {original:base, presets:{Original:base,'Family night':family}, bounds, planets, availability};
+  return {original:base, presets:{Original:base,Family:family}, bounds, planets, availability};
 }
 
 function humanValues(settings) {
@@ -87,6 +87,13 @@ export function presetRules(model, rules, difficulty) {
   return toRules(model,{...valuesFor(model,rules),difficulty},rules);
 }
 
+// Family is an explicit choice. Only the shared drivers come from the
+// private file. Keep the current track, fleet, mode and computer difficulty.
+export function familyRules(model, race, difficulty, team) {
+  return toRules(model,{...model.presets.Family,difficulty},
+    team ? {...race,drivers:team.drivers} : race);
+}
+
 // Desktop v1 files only carry tuning values. Keep track-specific overrides,
 // room details and local preset names out of exported JSON.
 export function exportPreset(values) {
@@ -94,12 +101,13 @@ export function exportPreset(values) {
   return {version:1, values:humanValues(settings)};
 }
 
-export function presetName(name) {
+export function presetName(name,{stored=false}={}) {
   if (typeof name !== 'string' || [...name.trim()].length > 40 ||
       !/[\p{L}\p{N}]/u.test(name) || /[\p{C}\p{Z}]/u.test(name.replaceAll(' ','')))
     throw Error('Use 1–40 printable characters and include a letter or number.');
   const clean = name.trim();
-  if (['original','family night'].includes(clean.toLowerCase()) || Object.hasOwn(Object.prototype,clean))
+  const lower = clean.toLowerCase();
+  if (['original','family night'].includes(lower) || (!stored && lower==='family') || Object.hasOwn(Object.prototype,clean))
     throw Error('This preset name is reserved. Choose another name.');
   return clean;
 }

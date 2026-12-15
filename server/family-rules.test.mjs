@@ -147,7 +147,7 @@ test('only supported tours, targets and driver abilities may enter a race or imp
 });
 
 test('full championship, fleet, tour and eight voiced HD drivers share one authenticated portable preset',canUseEditor,async()=>{
-  const values=fixture.presets['Family night'],model={original:fixture.presets.Original};
+  const values=fixture.presets.Family,model={original:fixture.presets.Original};
   const drivers=fullRoster().drivers.map((d,i)=>({...d,ability:i%2+1}));
   const fleet={cars:Array.from({length:8},(_,i)=>({...structuredClone(designs[i%3]),name:'Car '+(i+1)})),
     seats:[1,2,3,8]};
@@ -206,11 +206,11 @@ test('rules reproduce both editor presets byte for byte and expose the exact pri
     });
     assert.deepEqual(Object.fromEntries(rows),values);
   }
-  const summary=describe(fromPreset(preset(fixture.presets['Family night'])));
+  const summary=describe(fromPreset(preset(fixture.presets.Family)));
   assert.ok(summary.includes('$50,000 starting cash'));
   assert.ok(summary.includes('Prizes $15,000 / $10,000 / $7,000 / $4,000'));
   assert.ok(summary.includes('Opponents · Match game difficulty'));
-  assert.equal(fixture.encoded['Family night'][127],0);
+  assert.equal(fixture.encoded.Family[127],0);
 });
 
 test('all 152 field limits, unit restrictions, missing keys and cross-field rules match the editor',canUseEditor,()=>{
@@ -387,7 +387,7 @@ test('Play online carries only the current valid draft in a private fragment, wi
     page.setDefaultTimeout(6000);
     page.on('pageerror',e=>errors.push(e.message));
     await page.goto(origin+'/editor.html');
-    await page.locator('[data-preset="Family night"]').click();
+    await page.locator('[data-preset="Family"]').click();
     await page.locator('[data-page="economy"]').click();
     const start=page.getByLabel('Starting cash');
     await start.fill('1000');
@@ -399,7 +399,7 @@ test('Play online carries only the current valid draft in a private fragment, wi
     await guest.waitForLoadState();
     const hash=new URL(guest.url()).hash;
     assert.ok(hash.startsWith('#preset='));
-    const values={...fixture.presets['Family night'],startingCash:78000};
+    const values={...fixture.presets.Family,startingCash:78000};
     const payload=JSON.parse(decodeURIComponent(hash.slice(8)));
     assert.deepEqual(payload,preset(values));
     assert.equal(fromPreset(payload).settings[0],78);

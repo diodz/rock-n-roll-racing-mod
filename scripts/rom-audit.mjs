@@ -51,7 +51,7 @@ const editorMask=new Uint8Array(rom.length);
 const model=createEditorModel(observe(rom,editorMask));
 assert.deepEqual(model,createEditorModel(rom));
 record('editor-defaults',editorMask);
-const pack=rulePack(toRules(model,model.presets['Family night']));
+const pack=rulePack(toRules(model,model.presets.Family));
 
 function presentation(bytes,m){
   const mask=new Uint8Array(rom.length),source=observe(bytes,mask);

@@ -42,11 +42,11 @@ Open [Garage → Gameplay editor](http://127.0.0.1:8080/?editor=rules) in the lo
 
 ## Explore and change the game assets
 
-On the [family website](docs/FAMILY-HOSTING.md#edit-a-new-online-career), open **Rules** from the game menu on an approved device. Try **Presets → Family night → Use these rules** and start a new game. The editor runs in the browser even when the laptop is off.
+On the [family website](docs/FAMILY-HOSTING.md#edit-a-new-online-career), open **Rules** from the game menu on an approved device. Try **Presets → Family → Use these rules** and start a new game. The editor runs in the browser even when the laptop is off.
 
 Double-click **Open asset explorer.cmd** on the host or open the [running explorer](http://127.0.0.1:8095/). Try **Tracks → Chem VI · Track 1 → 2 laps → Save laps → Play with mods**. Visit **Modified** and choose **Restore** to remove a change. **Play in browser.cmd** uses the last rules applied in the browser and your saved display preferences. **Garage → Gameplay editor → Presets → Original → Use these rules** restores the default rules.
 
-To change a desktop asset pack, open the [asset explorer’s gameplay editor](http://127.0.0.1:8095/editor). Try **Family night → Apply changes → Play with mods** and start a new game. Each driver gets $50,000 to start and even fourth place earns $4,000. **Original → Apply changes** restores the usual gameplay while keeping other asset edits. Each distinct pack has its own saves. See [presets and settings](docs/ASSETS.md#tune-a-career).
+To change a desktop asset pack, open the [asset explorer’s gameplay editor](http://127.0.0.1:8095/editor). Try **Family → Apply changes → Play with mods** and start a new game. Each driver gets $50,000 to start and even fourth place earns $4,000. **Original → Apply changes** restores the usual gameplay while keeping other asset edits. Each distinct pack has its own saves. See [presets and settings](docs/ASSETS.md#tune-a-career).
 
 The [asset guide](docs/ASSETS.md) covers first-time setup, replacing portraits, car frames and voice clips, inspecting track layers, and keeping modded saves separate. The explorer needs your imported cartridge and Pillow. The generated library and your edits stay under `.local/`.
 

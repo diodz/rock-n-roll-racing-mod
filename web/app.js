@@ -376,6 +376,12 @@ function dispatch({data:d}) {
 function localFile(path) {
   return fetch(path,{method:'POST',redirect:'error',cache:'no-store',headers:{'X-RNR-Command':'load'}});
 }
+async function localTeam() {
+  const response=await localFile('/local/team');
+  if(response.status===204)return null;
+  if(!response.ok)throw Error('Could not read the local family preset.');
+  return response.text();
+}
 async function load(skipRules=false) {
   el('startupText').textContent='Starting game…';
   el('retry').hidden=true;
@@ -510,7 +516,7 @@ el('editRules').onclick=()=>{
   const rules={...base,speed:+el('speed').value,circuit,
     ...(circuit===SERIES?{series:cup,laps:[]}: {})};
   try{
-    localEditor=openEditor({panel,body,gameBytes:editorBytes,rules,apply(next){
+    localEditor=openEditor({panel,body,gameBytes:editorBytes,rules,loadTeam:localTeam,apply(next){
       if(!confirm('Restart with these rules? Unsaved progress will be lost and connected players will disconnect.'))return;
       const clean=validateRules(next),encoded=JSON.stringify(clean);
       if(encoded===JSON.stringify(original()))localStorage.removeItem(localKey);

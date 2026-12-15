@@ -9,11 +9,13 @@ import {request} from 'node:http';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {makeServer} from './server.mjs';
+import {maxTeamBytes} from './family/assets.mjs';
 
 const file=fileURLToPath(new URL('../.local/build/rnr.wasm',import.meta.url));
 const route='/local/engine';
 const title='/local/title';
 const mods='/local/mods';
+const team='/local/team';
 const graphics='/local/graphics';
 const hash=data=>createHash('sha256').update(data).digest('hex');
 
@@ -37,7 +39,7 @@ async function fixture(t,options) {
             digest.update(chunk);
             if(length<=1024 && res.statusCode!==200) error+=chunk;
           }
-          if(path===route || path===title || path===mods || path===graphics || /^\/local\/graphics\/[0-9a-f]{64}$/.test(path)) {
+          if(path===route || path===title || path===mods || path===team || path===graphics || /^\/local\/graphics\/[0-9a-f]{64}$/.test(path)) {
             assert.equal(res.headers['cache-control'],'no-store');
             assert.equal(res.headers['cross-origin-resource-policy'],'same-origin');
             assert.equal(res.headers['x-content-type-options'],'nosniff');
@@ -103,7 +105,7 @@ test('no forwarded, public, cross-site, or file-selecting request reaches the pr
   assert.equal((await send({},'POST','other.rnrpack',mods)).code,400);
   assert.equal((await send({},'GET','',mods)).code,405);
   assert.equal((await send({},'POST','',mods+'?name=other.rnrpack')).code,405);
-  for(const path of [graphics,graphics+'/'+hash('asset')]) {
+  for(const path of [team,graphics,graphics+'/'+hash('asset')]) {
     assert.equal((await proxy.send({},'POST','',path)).code,403);
     assert.equal((await custom.send({},'POST','',path)).code,403);
     assert.equal((await send({origin:null},'POST','',path)).code,403);
@@ -111,9 +113,49 @@ test('no forwarded, public, cross-site, or file-selecting request reaches the pr
     assert.equal((await send({},'POST','content',path)).code,400);
     assert.equal((await send({},'GET','',path)).code,405);
   }
-  for(const path of [graphics+'?name=x',graphics+'/../manifest.json',graphics+'/%2e%2e',graphics+'/file.png'])
+  for(const path of [team+'?name=x',team+'/other.json',graphics+'?name=x',graphics+'/../manifest.json',graphics+'/%2e%2e',graphics+'/file.png'])
     assert.equal((await send({},'POST','',path)).code,405);
   assert.equal(stat.mock.callCount(),0);
+});
+
+test('the optional family preset only serves its fixed, bounded and valid export',async t=>{
+  const {send}=await fixture(t);
+  const path=fileURLToPath(new URL('../.local/family/presets/family-team-v1.json',import.meta.url));
+  const load=()=>send({},'POST','',team);
+  const preset=Buffer.from(JSON.stringify({version:1,values:{},drivers:[{name:'NOVA'}]}));
+  let data=preset,size=preset.length,canonical=path,regular=true,code='ENOENT';
+  t.mock.method(fs,'lstat',async name=>{
+    assert.equal(name,path);
+    if(code) throw Object.assign(Error('private details'),{code});
+    return {size,isFile:()=>regular};
+  });
+  t.mock.method(fs,'realpath',async()=>canonical);
+  const read=t.mock.method(fs,'readFile',async name=>{assert.equal(name,path);return data;});
+  const missing=await load();
+  assert.equal(missing.code,204);
+  assert.equal(missing.length,0);
+  code='EACCES';
+  assert.equal((await load()).code,503);
+  code=null;
+  regular=false;
+  assert.equal((await load()).code,422);
+  regular=true;
+  canonical='elsewhere';
+  assert.equal((await load()).code,422);
+  canonical=path;
+  for(size of [0,maxTeamBytes+1]) assert.equal((await load()).code,422);
+  assert.equal(read.mock.callCount(),0);
+  for(const invalid of ['{','{}','{"version":1,"values":{},"drivers":[]}']){
+    data=Buffer.from(invalid);size=data.length;
+    assert.equal((await load()).code,422);
+  }
+  data=preset;size=data.length+1;
+  assert.equal((await load()).code,422);
+  size=data.length;
+  const result=await load();
+  assert.equal(result.code,200);
+  assert.equal(result.headers['content-type'],'application/json');
+  assert.equal(result.hash,hash(preset));
 });
 
 test('graphics loads only current hashed PNGs with the extracted library present',async t=>{
@@ -197,6 +239,7 @@ test('static requests cannot expose a private or stale build, even from a public
   t.mock.method(fs,'realpath',async path=>path);
   const read=t.mock.method(fs,'readFile',async()=>Buffer.alloc(0));
   for(const path of ['/build/rnr.wasm','/build/RNR.wasm?v=1','/.local/build/rnr.wasm',
+    '/.local/family/presets/family-team-v1.json','/presets/family-team-v1.json',
     '/%2e%2e%2f.local%2fbuild%2frnr.wasm','/local/cartridge','/.cache/title.scsnap']) {
     assert.equal((await send({},'GET','',path)).code,404);
     assert.equal((await proxy.send({host:'example.org'},'GET','',path)).code,404);

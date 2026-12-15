@@ -25,7 +25,7 @@ test('guest access is limited to the viewer, with host controls on another liste
   const index=await fetch(g);
   assert.match(await index.text(),/guest\.js/);
   assert.match(index.headers.get('content-security-policy'),/frame-ancestors 'none'/);
-  for (const path of ['/status','/stop','/host','/rooms','/local/engine','/local/cartridge','/local/title',
+  for (const path of ['/status','/stop','/host','/rooms','/local/engine','/local/cartridge','/local/title','/local/team',
     '/index.html','/app.js','/engine.js','/build/rnr.js','/build/rnr.wasm','/.local/build/rnr.wasm',
     '/.local/rom/cartridge.sfc','/save.scsnap','/server/online.mjs',
     '/%2e%2e%2fweb%2fapp.js','/net/rooms.js','//guest.js','/assets/unknown.png']) {
@@ -36,6 +36,7 @@ test('guest access is limited to the viewer, with host controls on another liste
     assert.equal((await fetch(origin+'/local/engine',{method:'POST',headers})).status,code);
     assert.equal((await fetch(origin+'/local/cartridge',{method:'POST',headers})).status,code);
     assert.equal((await fetch(origin+'/local/title',{method:'POST',headers})).status,code);
+    assert.equal((await fetch(origin+'/local/team',{method:'POST',headers})).status,code);
   }
   assert.equal((await fetch(g+'/stop',{method:'POST',headers:{'X-RNR-Command':'stop'}})).status,405);
   assert.equal((await fetch(c+'/stop',{method:'POST',headers:{Origin:g,'X-RNR-Command':'stop'}})).status,403);

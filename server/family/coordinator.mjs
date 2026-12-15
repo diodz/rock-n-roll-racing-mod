@@ -331,7 +331,7 @@ export class FamilyCoordinator {
       valid(approved());
       let bytes;
       try { bytes = await this.readTeam(); }
-      catch { throw Error('Family Team unavailable.'); }
+      catch { throw Error('Family drivers unavailable.'); }
       valid(approved());
       if (bytes == null) return null;
       valid(validTeam(bytes), 'Invalid family preset.');
