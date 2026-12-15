@@ -7,31 +7,81 @@ import {isMainThread,parentPort,Worker,workerData} from 'node:worker_threads';
 import {once} from 'node:events';
 import {RollbackTimeline} from '../web/family/timeline.js';
 import {InputLog} from '../web/family/storage.js';
-import {prepare,atCount,catchUp} from '../web/family/game.js';
+import {boot,prepare,atCount,catchUp} from '../web/family/game.js';
 import {packLibrary} from '../web/library.js';
 import {SERIES,exampleSeries} from '../web/track-data.js';
 import {designs} from '../web/motorsport.js';
-import {original} from '../web/family/rules.js';
+import {original,rulePack} from '../web/family/rules.js';
 import {raceInput} from '../web/family/benchmark.js';
 import createRacer from '../.local/family/rnr.js';
 
 const path=s=>new URL('../.local/'+s,import.meta.url);
 const gas=32768, left=512, right=256;
-const singleView=process.argv.includes('--single-view');
+const verifyAudio=process.argv.includes('--verify-audio');
+const autoGas=process.argv.includes('--auto-gas');
+const singleView=verifyAudio || process.argv.includes('--single-view');
 
-async function device({id,mask,seats,rules,measure}) {
+async function device({id,mask,seats,rules,measure,verifyAudio}) {
   const m=await createRacer({wasmBinary:readFileSync(path('family/rnr.wasm'))});
   if(id) assert.ok(m._malloc(96*id)); // Require different heap addresses.
   const rom=readFileSync(path("rom/Rock n' Roll Racing (USA).sfc"));
-  const game=prepare(m,packLibrary(rom),rules);
+  const library=packLibrary(rom);
+  const game=prepare(m,library,rules);
   atCount(game,seats);
   const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
   const turns=[], history=new InputLog(), packets=[], confirmedHashes=new Map();
   let previous,started,raceTick,resumed=false;
   const normal=[], corrected=[];
-  let images=0, replacements=0;
+  let images=0, replacements=0, batches=0, replayed=0, audioChecks=0;
+  const actual=[], expected=[], prior=new Map();
+  function capture({audio,tick,replace,corrections}){
+    if(corrections){
+      batches++;
+      const words=new Uint32Array(corrections);
+      for(let i=0;i<words.length;){
+        const at=words[i++], frames=words[i++];
+        assert(frames>0 && i+frames<=words.length);
+        replacements++;
+        if(verifyAudio)actual.push([at,true,Buffer.from(corrections,i*4,frames*4)]);
+        i+=frames;
+      }
+    }else{
+      assert(!replace,'Unexpected unbatched correction');
+      if(verifyAudio)actual.push([tick,false,Buffer.from(audio)]);
+    }
+  }
+  // Optionally run the very same packet deliveries in a second module with
+  // unfiltered callbacks and compare every PCM record before and after rewind.
+  let mirror,reference;
+  if(measure && verifyAudio){
+    // engine.js owns one module per worker. Isolate the reference engine
+    // so preparing it cannot redirect the measured engine's reads.
+    const {familyEngine}=await import('../web/engine.js?mirror');
+    const core=await createRacer({wasmBinary:readFileSync(path('family/rnr.wasm'))});
+    const base=boot(core,library),pack=rulePack(rules);
+    if(pack){
+      const p=core._malloc(pack.length);
+      assert(p);
+      core.HEAPU8.set(pack,p);
+      assert(core._rnr_assets(p,pack.length));
+      core._free(p);
+    }
+    mirror=familyEngine(core,base,rules,pack);
+    mirror.bootTitle(null);
+    atCount(mirror,seats);
+    assert.equal(mirror.hash(),game.hash());
+    reference=new RollbackTimeline({module:core,pool:mirror.pool,seats,localSeatMask:mask,
+      epoch:1,retainLog:false,frame(tick,replay,n){
+        const p=core._rnr_pcm(), pcm=Buffer.from(core.HEAPU8.slice(p,p+4*n));
+        if(!replay || !pcm.equals(prior.get(tick)??Buffer.alloc(0)))expected.push([tick,replay,pcm]);
+        prior.set(tick,pcm);
+        prior.delete(tick-16);
+        if(replay)audioChecks++;
+      }});
+  }
   if(measure) {
     game.display(mask,true,5);
+    game.setSound(capture);
     // Consume the worker's actual HD camera and replacement audio messages.
     // The other worker simulates remote seats without drawing a second view.
     globalThis.postMessage=msg=>{
@@ -41,11 +91,19 @@ async function device({id,mask,seats,rules,measure}) {
           images++;
         }
         game.ack();
-      } else if(msg.type==='replace') replacements++;
+      } else assert.fail('Unexpected presentation message '+msg.type);
     };
   }
   const tl=new RollbackTimeline({
-    frame:(tick,replay,n)=>{if(measure && game.racing())game.frame(tick,replay,n);},
+    frame:(tick,replay,n)=>{
+      if(measure && game.racing())game.frame(tick,replay,n);
+      else if(reference && n)capture({tick,replace:replay,audio:m.HEAPU8.slice(m._rnr_pcm(),m._rnr_pcm()+n*4).buffer});
+    },
+    corrections:measure?game.corrections:undefined,
+    onAnchor:(tick,slot,hash)=>{
+      assert.equal(hash,game.hash(),'Anchor checksum disagrees at '+tick);
+      assert.equal(slot,18+((tick/60)&1));
+    },
     seats,localSeatMask:mask,epoch:1,retainLog:false,
     module:m,pool:game.pool,resetViews:game.resetViews,
     send:(packet,reliable)=>{
@@ -115,6 +173,14 @@ async function device({id,mask,seats,rules,measure}) {
       mask=msg.mask;
       if(measure)game.display(mask,true,5);
       tl.reset({epoch:2,startTick:tick,localSeatMask:mask});
+      if(reference){
+        reference.rewindToConfirmed();
+        mirror.restore(17);
+        await catchUp(mirror,history.rows,0);
+        assert.equal(mirror.hash(),game.hash());
+        reference.reset({epoch:2,startTick:tick,localSeatMask:mask});
+        prior.clear();
+      }
       confirmedHashes.clear();
       parentPort.postMessage({hash:game.hash(),tick});
       return;
@@ -128,17 +194,32 @@ async function device({id,mask,seats,rules,measure}) {
         const ms=p=>+values[Math.ceil(p*values.length)-1].toFixed(2);
         return {count:values.length,medianMs:ms(.5),p95Ms:ms(.95)};
       };
-      const view=measure ? {images,replacements,normal:timing(normal),corrected:timing(corrected)} : undefined;
+      const view=measure ? {images,replayed,replacements,batches,audioChecks,normal:timing(normal),corrected:timing(corrected)} : undefined;
       parentPort.postMessage({tick:tl.tick,rows,hash:game.hash(),stats:tl.stats,view});
       game.dispose();
+      mirror?.dispose();
       return;
     }
     packets.length=0;
-    for(const {packet,from} of msg.batch) tl.receive(packet,from);
-    const input=drive(), start=measure && performance.now();
+    for(const {packet,from} of msg.batch){
+      const accepted=tl.receive(packet,from);
+      if(reference)assert.equal(reference.receive(packet,from),accepted);
+    }
+    const input=drive();
+    if(autoGas)for(let i=0;i<seats;i++){
+      // Mix manual and assisted drivers, including changes during prediction.
+      if((i+Math.floor(tl.tick/120))%3!==0)input[i]|=8;
+    }
+    const start=measure && performance.now();
     const result=tl.step(input);
     if(measure && game.racing() && result.advanced)
       (result.replayed ? corrected : normal).push(performance.now()-start);
+    replayed+=result.replayed;
+    if(reference){
+      assert.deepEqual(reference.step(input),result);
+      assert.deepEqual(actual,expected,'Changed PCM at tick '+tl.tick);
+      actual.length=expected.length=0;
+    }
     assert.ok(history.ticks>=tl.agreed && history.ticks<=tl.confirmed);
     if(confirmedHashes.has(tl.agreed))assert.equal(tl.agreedHash,confirmedHashes.get(tl.agreed));
     parentPort.postMessage({tick:tl.tick,raceTick,agreed:tl.agreed,
@@ -160,7 +241,7 @@ async function main() {
       bonus:[0,0,0,0],ability:1+i%2,portrait:Buffer.alloc(2080,2).toString('base64'),voice:''}));
   }
   const workers=masks.map((mask,id)=>new Worker(new URL(import.meta.url),{
-    workerData:{id,mask,seats,rules,measure:singleView && !id}
+    workerData:{id,mask,seats,rules,measure:singleView && !id,verifyAudio}
   }));
   const exchange=async next=>Promise.all(workers.map(async (w,i)=>{
     const received=once(w,'message');
@@ -214,7 +295,11 @@ async function main() {
         const final=await exchange(()=>({kind:'close'}));
         if(singleView){
           const {view}=final[0];
-          assert(view.images>350 && view.replacements>0);
+          assert(view.images>350 && view.replayed>0);
+          assert(view.batches<=view.replacements && view.replacements<view.replayed);
+          if(seats===4 && !rules.circuit && !rules.tour)
+            assert(view.batches>0 && view.batches<view.replacements,'Expected multiple changed ticks in a correction batch');
+          if(verifyAudio)assert.equal(view.audioChecks,view.replayed);
           console.log('One camera, simulated packet delivery, including presentation work',JSON.stringify(view));
         }
         assert.ok(final.every(p=>p.stats.rollbacks>0 && p.stats.mismatches===0));

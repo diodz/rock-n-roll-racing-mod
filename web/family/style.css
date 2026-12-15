@@ -82,6 +82,10 @@ summary{cursor:pointer}
 .cross :first-child{grid-area:1/2}.cross :nth-child(2){grid-area:2/1}.cross :nth-child(3){grid-area:2/3}.cross :last-child{grid-area:3/2}
 .actions .cross button{border-radius:50%}
 #touch [data-bit="32768"]{background:#d73923ad}
+.gas-controls{display:flex;flex-wrap:wrap;gap:8px}
+#touch #gasTouch{position:absolute;bottom:max(3cqh,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:auto;height:clamp(36px,10cqh,46px);padding:0 8px;background:#0b102ec9;font-size:clamp(12px,3.8cqw,14px);white-space:nowrap}
+#touch #gasTouch[aria-pressed=true]{color:#b9fb4d;border-color:currentColor}
+#gasStatus{position:absolute;top:5%;left:50%;transform:translateX(-50%);z-index:3;background:#090e21ed;color:white;border-radius:8px;padding:8px 12px;white-space:nowrap;pointer-events:none}
 @media(max-width:720px){
   body{font-size:16px}main{width:96%}header{padding:12px 0}.logo em{display:none}.logo{font-size:28px;gap:9px}.logo i{width:24px;height:20px;background-size:13px 13px}
   nav,header,footer{gap:6px}button,select,input{font-size:14px;min-height:39px;padding:7px 10px}

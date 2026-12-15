@@ -18,11 +18,13 @@ The native C/C++ core, launcher, source generators, research notes, and tests ar
 | Action | Player 1 | Player 2 on the same keyboard |
 | --- | --- | --- |
 | Start / Select | G / T | Enter / Space |
-| Confirm / accelerate | D | Z |
+| Confirm / throttle | D | Z |
 | Steer left / right | Left / Right | J / L |
 | Move up / down | Up / Down | I / K |
 | A / Y / X | F / A / S | X / C / V |
 | L / R | E / R | U / O |
+
+**Auto gas starts on for each driver.** Hold the bottom button (Xbox **A**) or your throttle key to coast. Release it to accelerate again. Click the left stick (**L3**) to switch to manual gas, where holding the button accelerates. The same button confirms menu choices in either mode. You can also change this in **Controls** in the local browser, **Settings** on the family site, or **F5 → Controls** in Windows.
 
 In Chrome, press **Esc** to pause. Open **Garage** to save or load one slot in this browser, choose a circuit on your current planet, or adjust human drivers' speed limits. Select **Original** and **Original order** for the standard speeds and schedule. Keep the same browser profile and address to access your save. Press a button on each standard gamepad to enable it.
 

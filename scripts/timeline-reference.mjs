@@ -63,7 +63,7 @@ export class RollbackTimeline {
   writeLocal(held,tapped) {
     const row=this.row(this.nextSample++);
     for(const i of this.local) {
-      row.held[i]=held[i]&0xfff0;
+      row.held[i]=held[i]&0xfff8;
       row.tapped[i]=tapped[i]&0xfff0;
     }
     row.known|=this.localSeatMask;
@@ -71,7 +71,7 @@ export class RollbackTimeline {
 
   sample(held,tapped) {
     for(const i of this.local) {
-      const h=held[i]&0xfff0;
+      const h=held[i]&0xfff8;
       this.pending[i]|=(tapped ? tapped[i] : h&~this.sampled[i])&0xfff0;
       this.sampled[i]=h;
     }
@@ -160,7 +160,7 @@ export class RollbackTimeline {
       if(!Array.isArray(data) || data.length!==owners.length) return false;
       for(let k=0;k<owners.length;k++) {
         const i=owners[k], n=data[k];
-        if(!uint(n) || (n&0x000f000f)) return false;
+        if(!uint(n) || (n&0x000f0007)) return false;
         if(old && (old.known&(1<<i)) && n!==old.held[i]+65536*old.tapped[i]) return false;
       }
     }
@@ -249,7 +249,7 @@ export class RollbackTimeline {
       for(let i=0;i<this.seats;i++) if(!(row.known&(1<<i))) {
         // Continue steering, gas, braking and shoulder turns. A tap never
         // becomes a second press, a menu confirmation or a new action.
-        row.held[i]=(prior?.held[i]??0)&0x8f30;
+        row.held[i]=(prior?.held[i]??0)&0x8f38;
         row.tapped[i]=0;
       }
       if(!replay) this.stats.predicted++;

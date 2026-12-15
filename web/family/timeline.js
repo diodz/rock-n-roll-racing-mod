@@ -10,13 +10,13 @@ const INPUT=1, REPAIR=2, HASH=3, UNKNOWN_LAG=99;
 export class RollbackTimeline {
   constructor({module:m,pool=0,seats,localSeatMask,startTick=0,delay=2,window=10,menuDelay=16,
     epoch=0,observer=false,adaptive=true,send=noop,onMismatch=noop,onRewind=noop,onSample=noop,
-    onRuns=noop,onAnchor=noop,frame=noop,resetViews=noop,
+    onRuns=noop,onAnchor=noop,frame=noop,corrections,resetViews=noop,
     // Regression tests can supply a synthetic machine without a game or slot pool.
     retainLog=true,save,restore,advance,racing,hash,onConfirm=noop}) {
     if(!Number.isInteger(seats) || seats<2 || seats>4) throw Error('Invalid player count.');
     if(!m?._rnr_timeline_open) throw Error('Rebuild the family engine with rollback support.');
     Object.assign(this,{m,pool,seats,adaptive,send,onMismatch,onRewind,onSample,onRuns,onAnchor,
-      frame,resetViews,retainLog,save,restore,advance,racing,hash,onConfirm});
+      frame,corrections,resetViews,retainLog,save,restore,advance,racing,hash,onConfirm});
     this.initialDelay=clamp(delay,1,3);
     this.window=clamp(window,1,12);
     this.menuDelay=clamp(menuDelay,this.initialDelay,16);
@@ -31,7 +31,7 @@ export class RollbackTimeline {
       throw Error('Invalid timeline checkpoint or seat assignment.');
     this.observer=observer || !localSeatMask;
     const ptr=this.m._rnr_timeline_open(this.pool,this.seats,localSeatMask,startTick,
-      this.delay,this.window,this.menuDelay,this.observer,this.adaptive);
+      this.delay,this.window,this.menuDelay,this.observer,this.adaptive,typeof this.corrections==='function');
     if(!ptr) throw Error('Could not initialize the rollback timeline.');
     this.status=this.words(ptr,16);
     this.localSeatMask=localSeatMask;

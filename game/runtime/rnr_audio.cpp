@@ -1,4 +1,5 @@
 #include "rnr_audio.h"
+#include "rnr_timeline.h"
 #include "v10_2_audio/sc_static_apu.h"
 #include <cstring>
 
@@ -18,7 +19,8 @@ struct State {
     uint8_t core[120 * 1024];
 };
 struct Frame {
-    State before, after;
+    State before;
+    uint64_t sequence;
     Event events[4096];
     int16_t pcm[640][2];
     unsigned count, samples;
@@ -26,16 +28,30 @@ struct Frame {
 };
 // Bounded, worker-private scratch. A longer rewind, busy upload, oversized
 // snapshot or overflowing log always takes the ordinary emulation path.
-constexpr unsigned window = 8;
-Frame history[window];
+// Consecutive frames share one boundary. The extra slot stores the end
+// of the newest frame, leaving the entire rollback window available.
+constexpr unsigned capacity = RNR_MAX_WINDOW + 1;
+Frame history[capacity];
 State scratch;
 Frame *recording, *candidate;
 unsigned cursor;
+
+Frame &following(const Frame &frame) {
+    return history[(&frame - history + 1) % capacity];
+}
 
 bool capture(State &state, const JSV10_2Apu *apu) {
     std::memcpy(&state.status, apu, sizeof(*apu));
     return sc_static_apu_rollback_save(state.core, sizeof(state.core));
 }
+
+bool matches(const State &state, const JSV10_2Apu *apu) {
+    return !std::memcmp(&state.status, apu, sizeof(*apu)) && capture(scratch, apu) &&
+           !std::memcmp(state.core, scratch.core, sc_static_apu_snapshot_size());
+}
+
+static_assert(sizeof(history) + sizeof(scratch) < 2200 * 1024,
+              "Check the audio history budget for the live rollback window");
 
 JSV10_2ApuResult run(JSV10_2Apu *apu, Kind kind, uint64_t clock, uint8_t port, uint8_t *value) {
     switch (kind) {
@@ -97,15 +113,23 @@ void rnr_audio_reset(void) {
 }
 
 void rnr_audio_begin(JSV10_2Apu *apu, uint64_t sequence, int replay) {
-    Frame &frame = history[sequence % window];
+    unsigned index = sequence % capacity;
+    Frame &frame = history[index];
     recording = candidate = nullptr;
     if (!replay) {
         frame.valid = false;
+        frame.sequence = sequence;
         frame.count = frame.samples = 0;
-        if (capture(frame.before, apu)) recording = &frame;
-    } else if (frame.valid && !std::memcmp(&frame.before.status, apu, sizeof(*apu)) &&
-               capture(scratch, apu) &&
-               !std::memcmp(frame.before.core, scratch.core, sc_static_apu_snapshot_size())) {
+        // A restore may have forked the timeline. Never replace the
+        // preceding frame's end while it could still be used for replay.
+        Frame &previous = history[(index + capacity - 1) % capacity];
+        if (previous.valid && matches(frame.before, apu)) {
+            recording = &frame;
+        } else {
+            previous.valid = false;
+            if (capture(frame.before, apu)) recording = &frame;
+        }
+    } else if (frame.valid && frame.sequence == sequence && matches(frame.before, apu)) {
         candidate = &frame;
         cursor = 0;
     }
@@ -124,16 +148,19 @@ void rnr_audio_sample(int16_t left, int16_t right) {
 
 int rnr_audio_end(JSV10_2Apu *apu, JSV10_2AudioSink sink, void *context) {
     if (recording) {
-        recording->valid = capture(recording->after, apu);
+        Frame &next = following(*recording);
+        next.valid = false;
+        recording->valid = capture(next.before, apu);
         recording = nullptr;
     }
     if (!candidate) return 1;
     const Frame &frame = *candidate;
+    const State &after = following(frame).before;
     if (cursor != frame.count ||
-        !sc_static_apu_rollback_load(frame.after.core, sc_static_apu_snapshot_size(), apu->last_master_clock))
+        !sc_static_apu_rollback_load(after.core, sc_static_apu_snapshot_size(), apu->last_master_clock))
         return catch_up(apu) == JSV10_2_APU_OK;
     candidate = nullptr;
-    std::memcpy(apu, &frame.after.status, sizeof(*apu));
+    std::memcpy(apu, &after.status, sizeof(*apu));
     for (unsigned i = 0; i < frame.samples; ++i)
         sink(context, frame.pcm[i][0], frame.pcm[i][1]);
     return 1;

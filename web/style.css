@@ -70,6 +70,8 @@ dialog h2{font-size:38px;margin:0}
 dialog p{color:var(--muted)}
 dialog form,.tools{gap:12px;justify-content:flex-end;flex-wrap:wrap}
 dialog label{display:flex;align-items:center;justify-content:space-between;margin-top:18px}
+#settings label:has(#shortcuts){flex-wrap:wrap;gap:8px}
+#shortcuts{max-width:100%}
 dialog form{margin-top:22px}
 dialog button{font-size:16px}
 dialog form button:last-child{background:var(--red);border-color:var(--red)}
@@ -206,6 +208,9 @@ th,a{color:#ff957f}
   position:absolute;max-width:none;pointer-events:none;z-index:0;image-rendering:auto;
 }
 #stage #resume{z-index:2}
+#autoGas{display:flex;flex-wrap:wrap;gap:8px}
+button.auto-gas[aria-pressed=true]{background:#e7eeff;color:#080d29;border-color:#e7eeff}
+#gasStatus{position:absolute;top:5%;left:50%;transform:translateX(-50%);z-index:3;background:#090e21ed;color:white;border-radius:8px;padding:8px 12px;white-space:nowrap;pointer-events:none}
 #visuals {margin:18px 0 10px;border-block:1px solid #576082;padding:12px 0}
 #visuals summary {font-weight:700;cursor:pointer;letter-spacing:.04em;text-transform:uppercase}
 .display-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin-top:14px}

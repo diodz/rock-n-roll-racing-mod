@@ -1362,8 +1362,9 @@ static const wchar_t g_welcome_text[] =
     L"Welcome to Rock n' Roll Racing (SNES) Static Recompilation\r\n\r\n"
     L"Two players on this computer\r\n"
     L"Choose New Game, then two players. F5 lets each player choose a keyboard or gamepad.\r\n"
-    L"Player 1 defaults: arrows, D to accelerate, G to start.\r\n"
-    L"Player 2 defaults: I J K L, Z to accelerate, Enter to start.\r\n\r\n"
+    L"Player 1 defaults: arrows, D for throttle, G to start.\r\n"
+    L"Player 2 defaults: I J K L, Z for throttle, Enter to start.\r\n"
+    L"Auto gas starts on. Hold Xbox A or throttle to coast. Click the left stick or use F5 to switch.\r\n\r\n"
     L"Frontend shortcuts\r\n"
     L"Escape - Switch between the game and Launcher\r\n"
     L"1 - Save the current snapshot slot\r\n"
@@ -1371,7 +1372,7 @@ static const wchar_t g_welcome_text[] =
     L"F1 - Welcome and shortcut guide\r\n"
     L"F2 - Open the Save Snapshot window\r\n"
     L"F3 - Open the Load Snapshot window\r\n"
-    L"F4 - Display, career circuit and speed settings\r\n"
+    L"F4 - Display, career circuit, speed and shortcuts\r\n"
     L"F5 - Controls\r\n"
     L"F6 - Audio settings\r\n"
     L"F7 - Run the selected ROM\r\n"
@@ -1383,8 +1384,8 @@ static const wchar_t g_welcome_text[] =
 
 static void apply_career_settings(void) {
     if (g_game)
-        (void)rnr_recomp_set_mods(g_game, g_frontend_settings.career_circuit,
-                                  g_frontend_settings.speed_percent);
+        (void)rnr_recomp_set_race(g_game, g_frontend_settings.career_circuit,
+                                  g_frontend_settings.speed_percent, g_frontend_settings.jet_skips);
 }
 
 static void show_frontend_settings(void) {
@@ -2297,20 +2298,30 @@ static void pump_audio_during_render(RockNRollRacingRecomp *game,
 static int advance_one_frame(void) {
     RockNRollRacingRecompFrameResult result;
     wchar_t message[512];
-    uint16_t player1, player2;
+    static int stick_down[RNR_LOCAL_PLAYERS];
+    uint16_t physical[RNR_LOCAL_PLAYERS], pads[RNR_LOCAL_PLAYERS];
+    unsigned automatic = 0;
     if (!g_game) return 1;
     memset(&result, 0, sizeof(result));
     (void)rnr_gamepad_win32_refresh(&g_gamepads, 0);
-    player1 = current_gameplay_input(0);
-    player2 = current_gameplay_input(1);
+    for (int i = 0; i < RNR_LOCAL_PLAYERS; ++i) {
+        RockNRollRacingPlayerInputWin32 *player = &g_frontend_settings.players[i];
+        if (rnr_frontend_toggle_gas(player, player_gamepad(i), &stick_down[i])) {
+            swprintf_s(message, 512, L"Player %d auto gas %ls", i + 1, player->auto_gas ? L"on" : L"off");
+            set_status(message);
+        }
+        if (player->auto_gas) automatic |= 1u << i;
+        physical[i] = pads[i] = current_gameplay_input(i);
+    }
+    rnr_recomp_auto_gas(g_game, automatic, pads, RNR_LOCAL_PLAYERS);
     if (!rnr_recomp_advance_two_player_streamed(
-            g_game, player1, player2, 1u, pump_audio_during_render,
+            g_game, pads[0], pads[1], 1u, pump_audio_during_render,
             &g_audio_output, &result)) {
         stop_game_on_core_failure();
         return 0;
     }
-    rnr_input_latch_consume(&g_keyboard_input[0], player1);
-    rnr_input_latch_consume(&g_keyboard_input[1], player2);
+    for (int i = 0; i < RNR_LOCAL_PLAYERS; ++i)
+        rnr_input_latch_consume(&g_keyboard_input[i], physical[i]);
     rnr_audio_output_pump(&g_audio_output, g_game);
     report_audio_diagnostic_events();
     maybe_flush_battery_sram_win32();

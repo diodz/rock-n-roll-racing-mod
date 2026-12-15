@@ -132,6 +132,17 @@ export function preferences(raw={},guest=false){
   if(guest){prefs.wide=false;if(prefs.mode==='remastered')prefs.mode='enhanced';}
   return prefs;
 }
+
+// A high pixel ratio can turn a small phone into a 6× render target.
+// Use the short screen edge so rotation, fullscreen and a paired controller
+// don't change the budget. Leave menus and explicit resolutions alone.
+const phone=globalThis.navigator?.maxTouchPoints>0 &&
+  Math.min(globalThis.screen?.width,globalThis.screen?.height)<=600;
+export function racePreferences(prefs){
+  if(!phone || prefs.performance!=='auto' || prefs.scale || prefs.mode==='original')return prefs;
+  return {...prefs,scale:2,effects:prefs.effects==='off'?'off':'low'};
+}
+
 export function displaySettings(panel,{guest=false,hd=false,change}={}){
   const key='rnr.visuals.v1.'+(guest?'guest':'host');
   let value;

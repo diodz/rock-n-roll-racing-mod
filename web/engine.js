@@ -1,9 +1,8 @@
 import {SERIES,installSeries,trackName} from './track-data.js';
 import {installMotorsport} from './coachwork.js';
 import {createRaceViews} from './race-views.js';
-import {readGameplay,fourthPrize,setCharacters} from './career.js';
-import {sessionView,menuMemory,restoreLegacy} from './new-game.js';
-import {drawPlayerCount} from './count-menu.js';
+import {readGameplay,money,setCharacters} from './career.js';
+import {sessionView,menuView,restoreLegacy} from './new-game.js';
 import {decodeShowroom,createMenuScenes,createHomeGlobes,maskResultLabels} from './showroom.js';
 import {LIBRARY_SIZE,libraryView} from './library.js';
 
@@ -36,11 +35,10 @@ function loadDrivers(pack){
   return drivers;
 }
 let gameplay, session, individual=false, localMask=15, stamp=0;
-const ram=()=>m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
 // Project the asset tables once at boot. The editor and menu decoders use
 // logical resource offsets, while the engine retains the compact archive.
 const assets=base=>libraryView(m.HEAPU8.subarray(base,base+LIBRARY_SIZE));
-const rgba = new Uint32Array(256*224);
+const frameBytes=256*224*4;
 function check(value) {
   if (!value) throw Error(m.UTF8ToString(m._rnr_error()) || 'Game operation failed.');
 }
@@ -77,8 +75,8 @@ function paint(audio, force=false) {
   // A second buffer lets us produce the next frame while Chrome displays
   // the first. If both are busy, slow compositing never
   // blocks sound generation, input sampling or the game's simulation.
-  const {seats,choice,locked}=session;
-  let pixels, cameras, metadata, scene;
+  const {choice,locked}=session;
+  let pixels, cameras, metadata, scene, prize;
   const extras=[];
   if (outstanding < 2 || force) {
     const enhanced=graphics.wide || graphics.hd;
@@ -90,27 +88,23 @@ function paint(audio, force=false) {
       metadata=race.views;
     } else {
       views.reset();
-      const bgra=new Uint32Array(m.HEAPU8.buffer,m._rnr_pixels(),rgba.length);
-      for(let i=0;i<rgba.length;i++) {
-        const c=bgra[i];
-        rgba[i]=(c & 0xff00ff00) | ((c>>16)&255) | ((c&255)<<16);
-      }
       const counting=choice && m._rnr_play_count_screen();
-      // Never draw full-bright lettering over a native fade. Test the
-      // same unshaded gold sample from PLAYER as drawPlayerCount.
-      const fullGold=counting && rgba[121*256+101]===0xff00e7ef;
-      if(counting) drawPlayerCount(rgba,choice,locked);
-      if(drawGlobe) drawGlobe(ram(),rgba);
-      pixels=rgba.buffer.slice(0);
+      const start=m._rnr_menu_pixels(counting?choice:0,locked);
+      check(start);
+      const fullGold=counting && m._rnr_count_gold();
+      const rgba=new Uint32Array(m.HEAPU8.buffer,start,frameBytes/4);
+      const menu=menuView(m);
+      if(drawGlobe) drawGlobe(menu,rgba);
+      if(menu.fourth && gameplay?.prizes[3])prize='P'+menu.fourth+'   4TH   +'+money(gameplay.prizes[3]);
+      pixels=m.HEAPU8.slice(start,start+frameBytes).buffer;
       if(enhanced) {
-        scene=menuScene(ram(),rgba,menuMemory(m)[1]);
+        scene=menuScene(menu,rgba);
         if(fullGold) scene.count={choice,locked};
         for(const art of scene.art) extras.push(art.mask.buffer);
       }
     }
     outstanding++;
   }
-  const prize=pixels && gameplay?.prizes[3] ? fourthPrize(ram(),seats,gameplay) : undefined;
   const index=series && cameras?m._rnr_series_round():-1;
   const round=series?.rounds[index];
   const venue=round?{number:index+1,total:series.rounds.length,cup:series.name,
@@ -176,6 +170,13 @@ function play() {
   next=performance.now();
   step();
 }
+function raceOptions() {
+  const bits=m._rnr_play_settings();
+  return {circuit:bits&255,speed:(bits>>>8)&255,jetSkips:bits>>>16};
+}
+function setRace({circuit,speed,jetSkips=0}) {
+  return m._rnr_mods(circuit,speed,jetSkips);
+}
 async function offlineMessage({data}) {
   try {
     switch(data.type) {
@@ -206,7 +207,7 @@ async function offlineMessage({data}) {
         const rules=data.rules??{};
         installExtras(rules);
         series=installSeries(m,rules.series);
-        if(data.rules)check(m._rnr_mods(rules.circuit,rules.speed));
+        if(data.rules)check(setRace(rules));
         const rom=packId?assets(base):editorBytes;
         gameplay=readGameplay(m,rom);
         const showroom=decodeShowroom(rom,(id,size)=>{
@@ -252,21 +253,21 @@ async function offlineMessage({data}) {
       case 'pause': stop(); break;
       case 'play': play(); break;
       case 'mods': {
-        const previous=m._rnr_play_settings();
+        const previous=raceOptions();
         try {
           if((data.circuit===SERIES)!==!!data.series)throw Error('Choose a championship.');
           const changed=JSON.stringify(series)!==JSON.stringify(data.series??null);
           if(changed && (m._rnr_series_busy?.() || m._rnr_render_count()))throw Error('Finish this race before changing championships.');
           const next=changed?installSeries(m,data.series):series;
-          if(!m._rnr_mods(data.circuit,data.speed)) {
+          if(!setRace(data)) {
             if(changed)installSeries(m,series);
-            m._rnr_mods(previous&255,previous>>>8);
-            throw Error('Unable to select this circuit.');
+            setRace(previous);
+            throw Error('Unable to apply these race settings.');
           }
           if(changed)m._rnr_series_restart?.();
           series=next;
         } catch(e) {
-          postMessage({type:'modsFailed',circuit:previous&255,speed:previous>>>8,series,message:e.message});
+          postMessage({type:'modsFailed',...previous,series,message:e.message});
         }
         break;
       }
@@ -284,20 +285,20 @@ async function offlineMessage({data}) {
         try {
           check(m._rnr_state_write(ptr,size));
           const bytes=m.HEAPU8.slice(ptr,ptr+size), start=m._rnr_pixels();
-          const pixels=m.HEAPU8.slice(start,start+rgba.byteLength);
+          const pixels=m.HEAPU8.slice(start,start+frameBytes);
           postMessage({type:'saved',version:2,bytes,pixels,seats:session.seats,series},
             [bytes.buffer,pixels.buffer]);
         } finally { m._free(ptr); }
         break;
       }
       case 'restore': {
-        const previous=m._rnr_play_settings();
+        const previous=raceOptions();
         const next=installSeries(m,data.version===2?data.series:null);
         try {
           if(data.version===2) {
             const size=m._rnr_state_size();
             if(!(data.bytes instanceof Uint8Array) || data.bytes.length!==size ||
-               !(data.pixels instanceof Uint8Array) || data.pixels.length!==rgba.byteLength)
+               !(data.pixels instanceof Uint8Array) || data.pixels.length!==frameBytes)
               throw Error('Invalid local save.');
             const ptr=m._malloc(size);
             check(ptr);
@@ -311,7 +312,7 @@ async function offlineMessage({data}) {
           } else throw Error('Unsupported save version.');
         } catch(error) {
           installSeries(m,series);
-          m._rnr_mods(previous&255,previous>>>8);
+          setRace(previous);
           throw error;
         }
         series=(m._rnr_play_settings()&255)===SERIES?next:null;
@@ -319,10 +320,10 @@ async function offlineMessage({data}) {
         postMessage({type:'restoredSeats',seats:session.seats});
         views.reset();
         publishCareer();
-        const settings=m._rnr_play_settings(), speed=settings>>>8, circuit=settings&255;
+        const settings=raceOptions();
         paint(new ArrayBuffer(0),true);
         const multiplayer=!!m._rnr_play_multiplayer();
-        postMessage({type:'restored',speed,circuit,multiplayer,series});
+        postMessage({type:'restored',...settings,multiplayer,series});
         break;
       }
     }
@@ -346,7 +347,7 @@ export function familyEngine(module,base,config,assetPack) {
   views=createRaceViews(m);
   installExtras(config);
   series=installSeries(m,config.series);
-  check(m._rnr_mods(config.circuit,config.speed));
+  check(setRace(config));
   individual=true;
   m._rnr_native_race?.(1);
   outstanding=0;
@@ -373,15 +374,28 @@ export function familyEngine(module,base,config,assetPack) {
     const n=(flags&ADVANCED)?m._rnr_read_audio():0;
     if(!mute && n)frame(tick,replay,n);
   }
+  let sound;
+  function corrections(ptr,bytes) {
+    // One transferable copy of changed stereo records. The native buffer
+    // belongs to this worker and is reused on the next correction.
+    const corrections=m.HEAPU8.slice(ptr,ptr+bytes).buffer;
+    if(sound)sound({corrections});
+    else postMessage({type:'replace',corrections},[corrections]);
+  }
   function frame(tick,replay,n) {
     stamp=tick;
-    const pcm=samples(n);
-    if(replay) postMessage({type:'replace',tick,audio:pcm},[pcm]);
-    else paint(pcm,session.champion!==undefined);
+    if(n){
+      const pcm=samples(n);
+      if(sound)sound({audio:pcm,tick,replace:replay});
+      else if(replay)postMessage({type:'replace',tick,audio:pcm},[pcm]);
+      if(!replay)paint(sound?undefined:pcm,session.champion!==undefined);
+    }
+    // A rewind can reach the final standings with no changed audio.
     if(replay && tourView?.[3])paint(new ArrayBuffer(0),true);
   }
   return {
-    save,restore,advance,module:m,pool,frame,resetViews:()=>views.reset(),
+    save,restore,advance,module:m,pool,frame,corrections,resetViews:()=>views.reset(),
+    setSound(output){sound=output;},
     replayRun(bits,count){
       const pads=new Uint32Array(m.HEAPU8.buffer,m._rnr_timeline_controls(),8);
       pads.set(bits);
@@ -412,14 +426,12 @@ export function familyEngine(module,base,config,assetPack) {
     // Commit only after a subsequent all-peer hash. No display or audio
     // fields are needed to detect a post-shop or post-race boundary.
     milestone(){
-      const r=ram(), {events}=session;
-      return [events[0],events[1],events[4],events[5],menuMemory(m)[3],
-        +session.results, ...r.subarray(0xe06,0xe0e)].join('/');
+      return new Uint32Array(m.HEAPU8.buffer,m._rnr_play_milestone(),14).join('/');
     },
     get status(){
-      const r=ram(), u=menuMemory(m);
+      const status=m._rnr_play_status();
       const {choice,setup,seats,results,champion}=session;
-      return {choice,setup,seats,turn:u[1]||r[0x33c],mode:r[0x355],hero:r[0x2b0],phase:u[2],results,
+      return {choice,setup,seats,turn:status&255,mode:status>>>8&255,hero:status>>>16&255,phase:status>>>24,results,
         champion,round:session.round(),driving:!!m._rnr_render_count()};
     },
     // All peers start at the same count screen, regardless of how long the

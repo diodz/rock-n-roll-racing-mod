@@ -10,10 +10,8 @@ const {chromium}=createRequire(import.meta.url)('playwright');
 const browser=await chromium.launch(process.env.CHROME_CHANNEL?
   {channel:process.env.CHROME_CHANNEL,args:['--enable-gpu']}:{args:['--enable-unsafe-swiftshader']});
 try{
-  const page=await browser.newPage();
   const errors=[];
-  page.on('pageerror',error=>errors.push(error.message));
-  await page.route('**/*',async route=>{
+  const serve=async route=>{
     const url=new URL(route.request().url()),item=asset(url.pathname);
     if(url.origin!=='http://127.0.0.1'||!item||item.private)return route.abort();
     const path=fileURLToPath(new URL('../'+sourceFile(item.file),import.meta.url));
@@ -26,8 +24,15 @@ try{
     if(item.file==='family/net.js')return route.fulfill({contentType:'text/javascript',
       body:'export class FamilyNet {connect(){return new Promise(()=>{});}}'});
     return route.fulfill({path});
-  });
-  await page.goto('http://127.0.0.1/');
+  };
+  async function open(options){
+    const page=await browser.newPage(options);
+    page.on('pageerror',error=>errors.push(error.message));
+    await page.route('**/*',serve);
+    await page.goto('http://127.0.0.1/');
+    return page;
+  }
+  const page=await open();
   const cache=await page.evaluate(async()=>{
     const {createPortraits}=await import('/portraits.js');
     function surface(w,h){
@@ -117,6 +122,38 @@ try{
     podium:stripes,stillLimited:true,speed:[2,255,0,0,255],original:true,error:0});
   assert.deepEqual(errors,[]);
   console.log('PASS: slow races retain their limits while menu portraits retain HD, explicit Speed and Original.');
+  const phone=await open({viewport:{width:844,height:390},deviceScaleFactor:3,hasTouch:true,isMobile:true});
+  const mobile=await phone.evaluate(async()=>{
+    const {paint,prefs,light}=await import('/family/app.js');
+    const {racePreferences}=await import('/display.js');
+    document.body.classList.add('playing');
+    const race={wide:true,cameras:[new ArrayBuffer(342*224*4)],
+      venue:{number:1,total:2,world:7,title:'Test'}};
+    const layer=()=>document.querySelector('#screens .presentation');
+    function frame(){
+      paint(race);
+      return [layer().width,layer().height,light(),document.querySelector('.world-fx').dataset.weather];
+    }
+    const auto=frame();
+    paint({pixels:new ArrayBuffer(256*224*4),scene:{mode:18,art:[]}});
+    const menu=layer().height/224;
+    const unchanged=[prefs.scale,prefs.performance,prefs.effects];
+    prefs.performance='quality';
+    const quality=frame();
+    prefs.performance='auto';prefs.scale=4;
+    const manual=frame();
+    prefs.scale=0;prefs.effects='off';prefs.reducedFlash=true;
+    const quiet=frame();
+    prefs.effects='medium';
+    const reduced=light();
+    const enhanced=racePreferences({...prefs,mode:'enhanced'}).scale;
+    return {auto,menu,unchanged,quality,manual,quiet,reduced,enhanced,error:layer().getContext('webgl2').getError()};
+  });
+  assert.deepEqual(mobile,{auto:[683,448,3,'still'],menu:6,unchanged:[0,'auto','medium'],
+    quality:[2048,1344,1,'on'],manual:[1365,896,1,'on'],quiet:[683,448,0,'off'],
+    reduced:19,enhanced:2,error:0});
+  assert.deepEqual(errors,[]);
+  console.log('PASS: phone Automatic draws a 2× race, keeps 6× menus and respects manual settings.');
 }finally{
   await browser.close();
 }

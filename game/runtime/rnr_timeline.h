@@ -8,6 +8,9 @@
 enum { RNR_PAD_COUNT=4, RNR_RING=16, RNR_HISTORY=9, RNR_PERIOD=60,
        RNR_LEAD=16, RNR_MAX_WINDOW=12, RNR_UNKNOWN_LAG=99 };
 enum { RNR_INPUT=1, RNR_REPAIR, RNR_HASH };
+/* Auto gas is a per-seat preference. It can be held and predicted but
+   never tapped or mistaken for a physical button. */
+enum { RNR_PAD_BUTTONS=0xfff0, RNR_PAD_AUTO_GAS=8, RNR_PAD_HELD=RNR_PAD_BUTTONS|RNR_PAD_AUTO_GAS };
 typedef struct {
     uint32_t type, mask, tick, ack, start, count, seq;
     int32_t lag;

@@ -9,7 +9,16 @@
 #include "rnr_fleet.h"
 #include "rnr_tour.h"
 _Static_assert(offsetof(RnrMods, career_requests) == 112, "Keep existing rollback slot layout");
+_Static_assert(offsetof(RnrMods, bonus) == 132, "Keep existing rollback bonus offset");
 #endif
+
+int rnr_mods_set_race(RnrMods *mods, int circuit, int speed_percent, int jet_skips) {
+    if ((jet_skips && (jet_skips < 2 || jet_skips > 6)) ||
+        !rnr_mods_set(mods, circuit, speed_percent)) return 0;
+    if (mods->jet_skips != jet_skips) mods->jet_active = 0;
+    mods->jet_skips = (uint8_t)jet_skips;
+    return 1;
+}
 
 int rnr_mods_set(RnrMods *mods, int circuit, int speed_percent) {
     int allowed = circuit >= 0 && circuit <= 4;
@@ -39,7 +48,10 @@ int rnr_mods_set_drivers(RnrMods *mods, int seats, uint16_t p3, uint16_t p4) {
     mods->seats = (uint8_t)(seats == 2 ? 0 : seats);
     for (i = 0; i < 2; ++i) {
         uint16_t next = i + 2u < mods->seats ? driver_mask(i ? p4 : p3) : 0;
-        if (i + 2u >= mods->seats) mods->pickup[i + 2u].ticks = 0;
+        if (i + 2u >= mods->seats) {
+            mods->pickup[i + 2u].ticks = 0;
+            mods->jet_active &= (uint8_t)~(1u << (i + 2u));
+        }
         /* A race tick spans several video frames. Keep taps until the game
            consumes them, just like the SNES edge accumulators at $034D. */
         if (i + 2u < mods->seats)
@@ -510,6 +522,49 @@ void rnr_series_step(RnrMods *mods, JSV10_2Machine *m) {
 }
 #endif
 
+static void jet_shortcut(RnrMods *mods, JSV10_2Machine *m) {
+    uint8_t *r = m->wram;
+    /* On return from the lap routine X can belong to the AI. */
+    unsigned car = m->cpu.pc == 0x92bd ? r[0xbd0] : m->cpu.x;
+    if (car >= 4) return;
+    uint8_t bit = (uint8_t)(1u << car);
+    unsigned model = r[0xdf2 + car];
+    if ((model != 2 && model != 3) || r[0x328] != 1 || !rnr_roster_career(r) ||
+        !(car < r[0xbff] || (r[0xbff] == 2 && car < mods->driving)) ||
+        !r[0xedf + car] || r[0xc82 + car]) {
+        mods->jet_active &= (uint8_t)~bit;
+        return;
+    }
+    if (m->cpu.pc == 0x9917) {
+        /* DEC $0EAD,X runs only on a successful Jump Jets activation. */
+        if (r[0xead + car] && r[0xef1 + car]) mods->jet_active |= bit;
+        return;
+    }
+    if (!(mods->jet_active & bit)) return;
+    if (m->cpu.pc == 0x92bd) {
+        /* $0BC2 is this tick's air flag. Keep the landing check, then
+           expire before a bounce, a new lap or the next grounded step. */
+        if (!r[0xbc2] || r[0xbe1] != r[0xef1 + car])
+            mods->jet_active &= (uint8_t)~bit;
+        return;
+    }
+    unsigned next = r[0xc55], cell = r[0xb9f];
+    if (cell == r[0xc31 + car] || (!r[0xbc2] && !r[0xc7e + car])) return;
+    for (unsigned skip = 0; skip <= mods->jet_skips && next + skip < 15; ++skip) {
+        unsigned gate = r[0xdb5 + next + skip];
+        if (gate == 0xff) break;
+        if (gate != cell) continue;
+        if (skip < 2) return;
+        /* Pre-credit only the bypassed gates. The original $80:B767
+           awards the visited gate and updates timing and wrong-way state.
+           One extended gap per charge, never wrap across the finish. */
+        r[0xc55] = (uint8_t)(next + skip);
+        r[0xc41 + car] += (uint8_t)skip;
+        mods->jet_active &= (uint8_t)~bit;
+        return;
+    }
+}
+
 void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
     uint8_t *ram = m->wram;
     unsigned players = ram[0x0bff];
@@ -564,6 +619,10 @@ void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
         return;
     }
     if (m->cpu.pbr != 0x80u || width != (JS_P_M | JS_P_X)) return;
+    if (mods->jet_skips && (m->cpu.pc == 0x9917u || m->cpu.pc == 0xb767u || m->cpu.pc == 0x92bdu)) {
+        jet_shortcut(mods, m);
+        return;
+    }
     if (m->cpu.pc == 0x80b7u) {
         /* Finish the timed load with a valid stock index. Only now can an
            extra course take over, before the grid, scenery and HUD read it. */
@@ -583,6 +642,7 @@ void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
             mods->series_busy = (uint8_t)rnr_roster_career(ram);
 #endif
             memset(mods->pickup, 0, sizeof(mods->pickup));
+            mods->jet_active = 0;
             if (two_player_career(ram)) ++mods->race_requests;
 #ifdef RNR_LIBRARY
         } else if (m->cpu.pc == 0x80c4u && mods->series_busy) {

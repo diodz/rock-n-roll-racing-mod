@@ -70,8 +70,8 @@ static void write_local(const uint32_t *held, const uint32_t *tapped) {
     RnrFrameInput *frame = &row(state->next_sample++)->input;
     for (unsigned i = 0; i < 4; ++i) {
         if (!(net.local & (1u << i))) continue;
-        frame->held[i] = held[i] & 0xfff0;
-        frame->tapped[i] = tapped ? tapped[i] & 0xfff0 : 0;
+        frame->held[i] = held[i] & RNR_PAD_HELD;
+        frame->tapped[i] = tapped ? tapped[i] & RNR_PAD_BUTTONS : 0;
     }
     frame->known |= net.local;
 }
@@ -156,8 +156,8 @@ static void sample(const uint32_t held[4], const uint32_t tapped[4]) {
     unsigned edges = 0;
     for (unsigned i = 0; i < 4; ++i) {
         if (!(net.local & (1u << i))) continue;
-        uint32_t h = held[i] & 0xfff0;
-        net.pending[i] |= (tapped ? tapped[i] : h & ~net.sampled[i]) & 0xfff0;
+        uint32_t h = held[i] & RNR_PAD_HELD;
+        net.pending[i] |= (tapped ? tapped[i] : h & ~net.sampled[i]) & RNR_PAD_BUTTONS;
         edges |= net.pending[i];
         net.sampled[i] = h;
     }
@@ -260,7 +260,7 @@ int rnr_timeline_receive(const RnrPacket *p, unsigned mask) {
                 if (n) return 0;
                 continue;
             }
-            if ((n & 0x000f000f) ||
+            if ((n & 0x000f0007) ||
                 (old && (old->known & (1u << i)) && n != packed(old,i))) return 0;
         }
     }
@@ -317,7 +317,7 @@ static int run(int replay) {
         const RnrFrameInput *previous = t ? rnr_timeline_row(t-1) : NULL;
         for (unsigned i = 0; i < 4; ++i) {
             if (!(net.all & (1u << i)) || (r->input.known & (1u << i))) continue;
-            r->input.held[i] = previous ? previous->held[i] & 0x8f30 : 0;
+            r->input.held[i] = previous ? previous->held[i] & (0x8f30|RNR_PAD_AUTO_GAS) : 0;
             r->input.tapped[i] = 0;
         }
         if (!replay) ++state->predicted;

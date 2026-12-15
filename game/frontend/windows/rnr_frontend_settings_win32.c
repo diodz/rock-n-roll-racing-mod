@@ -19,6 +19,7 @@
 #define ID_NTSC_FRAME_LOCK 3112
 #define ID_CAREER_CIRCUIT 3113
 #define ID_HUMAN_SPEED 3114
+#define ID_JET_SKIPS 3115
 #define ID_CONTROL_BASE 3200
 #define ID_INPUT_SOURCE 3300
 #define ID_CONTROLS_ACCESSIBLE 3301
@@ -28,6 +29,7 @@
 #define ID_CONTROLS_CANCEL 3305
 #define ID_CONTROLLER_STATUS 3306
 #define ID_PLAYER 3307
+#define ID_AUTO_GAS 3308
 #define ID_GAMEPAD_CHANGE_BASE 3400
 #define ID_GAMEPAD_CAPTURE_TIMER 1
 #define ID_GAMEPAD_REFRESH_TIMER 2
@@ -46,6 +48,7 @@ typedef struct DialogContext {
     HWND player_selector;
     int player;
     HWND source;
+    HWND auto_gas;
     HWND controller_status;
     HWND assigned_header;
     HWND change_header;
@@ -63,6 +66,8 @@ typedef struct DialogContext {
 } DialogContext;
 
 static const int speed_options[] = { 75, 100, 110 };
+static const int shortcut_options[] = { 0, 6, 5, 4, 3, 2 };
+enum { SHORTCUT_COUNT = sizeof(shortcut_options) / sizeof(shortcut_options[0]) };
 
 static int speed_index(int percent) {
     int i;
@@ -160,6 +165,7 @@ void rnr_frontend_settings_win32_defaults(RockNRollRacingFrontendSettingsWin32 *
     s->snapshot_slot = 1;
     for(player=0; player<RNR_LOCAL_PLAYERS; ++player) {
         s->players[player].input_source = RNR_INPUT_SOURCE_KEYBOARD;
+        s->players[player].auto_gas = 1;
         copy_keyboard_defaults(s->players[player].bindings,player,0);
         rnr_gamepad_win32_default_bindings(s->players[player].gamepad_bindings);
     }
@@ -183,6 +189,7 @@ static void load_player(RockNRollRacingPlayerInputWin32 *p,int player,const wcha
     int source=GetPrivateProfileIntW(section,L"Source",-1,path);
     if(source>=RNR_INPUT_SOURCE_KEYBOARD && source<=RNR_INPUT_SOURCE_GAMEPAD_2)
         p->input_source=source;
+    p->auto_gas=GetPrivateProfileIntW(section,L"AutoGas",1,path)!=0;
     for(i=0;i<RNR_WIN_BINDING_COUNT;i++){
         _snwprintf_s(key,32,_TRUNCATE,L"Action%d",i);
         p->bindings[i]=(UINT)GetPrivateProfileIntW(section,key,(int)p->bindings[i],path);
@@ -218,6 +225,8 @@ void rnr_frontend_settings_win32_load(RockNRollRacingFrontendSettingsWin32 *s,
     if(s->career_circuit<0 || s->career_circuit>4)s->career_circuit=0;
     s->speed_percent=speed_options[speed_index(
         GetPrivateProfileIntW(L"Career",L"HumanSpeedPercent",100,path))];
+    s->jet_skips=GetPrivateProfileIntW(L"Career",L"JetSkips",0,path);
+    if(s->jet_skips<2 || s->jet_skips>6)s->jet_skips=0;
     s->widescreen=0;
     s->snapshot_slot=GetPrivateProfileIntW(
         L"General",L"SnapshotSlot",1,path);
@@ -250,6 +259,7 @@ int rnr_frontend_settings_win32_save(const RockNRollRacingFrontendSettingsWin32 
     ok&=write_int(L"General",L"NtscFrameLock",s->ntsc_frame_lock,path);
     ok&=write_int(L"Career",L"Circuit",s->career_circuit,path);
     ok&=write_int(L"Career",L"HumanSpeedPercent",s->speed_percent,path);
+    ok&=write_int(L"Career",L"JetSkips",s->jet_skips,path);
     ok&=WritePrivateProfileStringW(L"Display",L"Widescreen",NULL,path)!=0;
     ok&=write_int(L"General",L"SnapshotSlot",s->snapshot_slot,path);
     ok&=write_int(L"General",L"WelcomeShown",s->welcome_shown,path);
@@ -259,6 +269,7 @@ int rnr_frontend_settings_win32_save(const RockNRollRacingFrontendSettingsWin32 
         const wchar_t *section=input_section(player);
         const RockNRollRacingPlayerInputWin32 *p=&s->players[player];
         ok&=write_int(section,L"Source",p->input_source,path);
+        ok&=write_int(section,L"AutoGas",p->auto_gas,path);
         for(i=0;i<RNR_WIN_BINDING_COUNT;i++){
             _snwprintf_s(key,32,_TRUNCATE,L"Action%d",i);
             ok&=write_int(section,key,(int)p->bindings[i],path);
@@ -292,6 +303,20 @@ void rnr_frontend_settings_win32_key_name(UINT key,wchar_t *text,size_t cap){
     if(key==VK_LEFT||key==VK_RIGHT||key==VK_UP||key==VK_DOWN)param|=1L<<24;
     if(!GetKeyNameTextW(param,text,(int)cap))_snwprintf(text,cap,L"VK %u",key);
     text[cap-1]=0;
+}
+
+int rnr_frontend_toggle_gas(RockNRollRacingPlayerInputWin32 *player,
+                            const RockNRollRacingGamepadInputWin32 *pad, int *previous) {
+    int down = pad && rnr_gamepad_win32_connected(pad) &&
+        SDL_GetGamepadButton(pad->handle, SDL_GAMEPAD_BUTTON_LEFT_STICK);
+    int click = down && !*previous;
+    *previous = down;
+    if (!click) return 0;
+    /* An explicitly remapped L3 always wins over the shortcut. */
+    for (int i = 0; i < RNR_WIN_BINDING_COUNT; i++)
+        if (player->gamepad_bindings[i] == RNR_GAMEPAD_LEFT_STICK_BUTTON) return 0;
+    player->auto_gas = !player->auto_gas;
+    return 1;
 }
 
 static RockNRollRacingGamepadInputWin32 *selected_pad(DialogContext *c){
@@ -363,6 +388,7 @@ static void refresh_control_bindings(DialogContext *c){
     EnableWindow(c->gamepad_defaults,source!=RNR_INPUT_SOURCE_KEYBOARD&&c->capture_action<0);
     EnableWindow(c->source,c->capture_action<0&&c->keyboard_capture_action<0);
     EnableWindow(c->player_selector,c->capture_action<0&&c->keyboard_capture_action<0);
+    EnableWindow(c->auto_gas,c->capture_action<0&&c->keyboard_capture_action<0);
     if(c->capture_action<0&&c->keyboard_capture_action<0)update_controls_status(c);
 }
 
@@ -370,6 +396,8 @@ static void select_player(DialogContext *c,int player){
     c->player=player;
     SendMessageW(c->player_selector,CB_SETCURSEL,player,0);
     SendMessageW(c->source,CB_SETCURSEL,c->value.players[player].input_source,0);
+    SetWindowTextW(c->auto_gas,player==0?L"Auto gas for Player 1":L"Auto gas for Player 2");
+    SendMessageW(c->auto_gas,BM_SETCHECK,c->value.players[player].auto_gas?BST_CHECKED:BST_UNCHECKED,0);
     refresh_control_bindings(c);
 }
 
@@ -428,6 +456,7 @@ static void start_gamepad_capture(HWND window,DialogContext *c,int action){
     c->capture_action=action;c->capture_wait_for_neutral=1;
     for(i=0;i<RNR_WIN_BINDING_COUNT;i++)EnableWindow(c->gamepad_changes[i],FALSE);
     EnableWindow(c->player_selector,FALSE);
+    EnableWindow(c->auto_gas,FALSE);
     EnableWindow(c->source,FALSE);EnableWindow(c->gamepad_defaults,FALSE);
     EnableWindow(GetDlgItem(window,ID_CONTROLS_APPLY),FALSE);
     _snwprintf(message,256,L"Release all gamepad controls, then press the control for %s. Escape cancels.",
@@ -455,6 +484,7 @@ static void start_keyboard_capture(HWND window,DialogContext *c,int action){
     EnableWindow(c->controls[action],TRUE);
     SetWindowTextW(c->controls[action],L"Press a key...");
     EnableWindow(c->player_selector,FALSE);
+    EnableWindow(c->auto_gas,FALSE);
     EnableWindow(c->source,FALSE);EnableWindow(c->accessible_defaults,FALSE);
     EnableWindow(c->classic_defaults,FALSE);
     EnableWindow(GetDlgItem(window,ID_CONTROLS_APPLY),FALSE);
@@ -471,7 +501,7 @@ static LRESULT CALLBACK settings_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         SetWindowLongPtrW(w,GWLP_USERDATA,(LONG_PTR)((CREATESTRUCTW*)lp)->lpCreateParams);
         return TRUE;
     case WM_CREATE:{
-        int i; wchar_t t[32]; HWND scale,circuit,speed;
+        int i; wchar_t t[48]; HWND scale,circuit,speed,shortcuts;
         c=(DialogContext*)GetWindowLongPtrW(w,GWLP_USERDATA);
         SetWindowTextW(w,L"Rock n' Roll Racing Settings");
         set_font(CreateWindowW(L"BUTTON",L"General",WS_CHILD|WS_VISIBLE|BS_GROUPBOX,14,12,512,112,w,NULL,NULL,NULL));
@@ -513,8 +543,15 @@ static LRESULT CALLBACK settings_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
             SendMessageW(speed,CB_ADDSTRING,0,(LPARAM)t);
         }
         SendMessageW(speed,CB_SETCURSEL,speed_index(c->value.speed_percent),0);
-        set_font(CreateWindowW(L"STATIC",L"Your choices stay active in career mode until you change them.",
-                               WS_CHILD|WS_VISIBLE,32,412,472,22,w,NULL,NULL,NULL));
+        set_font(CreateWindowW(L"STATIC",L"Shortcuts",WS_CHILD|WS_VISIBLE,32,414,155,22,w,NULL,NULL,NULL));
+        shortcuts=CreateWindowExW(0,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST,
+                                  190,410,306,190,w,(HMENU)ID_JET_SKIPS,NULL,NULL);
+        set_font(shortcuts);
+        for(i=0;i<SHORTCUT_COUNT;++i){
+            _snwprintf_s(t,48,_TRUNCATE,L"Jet-assisted (skip up to %d checkpoints)",shortcut_options[i]);
+            SendMessageW(shortcuts,CB_ADDSTRING,0,(LPARAM)(i?t:L"Original"));
+            if(c->value.jet_skips==shortcut_options[i])SendMessageW(shortcuts,CB_SETCURSEL,i,0);
+        }
         set_font(CreateWindowW(L"BUTTON",L"Apply",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_DEFPUSHBUTTON,350,460,80,30,w,(HMENU)ID_APPLY,NULL,NULL));
         set_font(CreateWindowW(L"BUTTON",L"Close",WS_CHILD|WS_VISIBLE|WS_TABSTOP,440,460,80,30,w,(HMENU)ID_CANCEL,NULL,NULL));
         SendDlgItemMessageW(w,ID_PAUSE_FOCUS,BM_SETCHECK,c->value.pause_on_focus_loss?BST_CHECKED:BST_UNCHECKED,0);
@@ -532,10 +569,12 @@ static LRESULT CALLBACK settings_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         case ID_APPLY: {
             int circuit=(int)SendDlgItemMessageW(w,ID_CAREER_CIRCUIT,CB_GETCURSEL,0,0);
             int limit=(int)SendDlgItemMessageW(w,ID_HUMAN_SPEED,CB_GETCURSEL,0,0);
-            if(circuit<0 || circuit>4 || limit<0 ||
+            int shortcut=(int)SendDlgItemMessageW(w,ID_JET_SKIPS,CB_GETCURSEL,0,0);
+            if(circuit<0 || circuit>4 || limit<0 || shortcut<0 || shortcut>=SHORTCUT_COUNT ||
                limit>=(int)(sizeof(speed_options)/sizeof(speed_options[0])))return 0;
             c->value.career_circuit=circuit;
             c->value.speed_percent=speed_options[limit];
+            c->value.jet_skips=shortcut_options[shortcut];
             c->value.integer_scale=(int)SendDlgItemMessageW(w,ID_SCALE,CB_GETCURSEL,0,0);
             c->value.pause_on_focus_loss=SendDlgItemMessageW(w,ID_PAUSE_FOCUS,BM_GETCHECK,0,0)==BST_CHECKED;
             c->value.auto_run_on_load=SendDlgItemMessageW(w,ID_AUTO_RUN,BM_GETCHECK,0,0)==BST_CHECKED;
@@ -620,6 +659,10 @@ static LRESULT CALLBACK controls_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
                                             380,472,346,72,w,NULL,NULL,NULL);set_font(c->gamepad_help_group);
         c->gamepad_help_text=CreateWindowW(L"STATIC",L"Choose Change, release held controls, then press the new button or direction. Escape cancels capture. Keyboard resumes if the gamepad disconnects.",
                                            WS_CHILD,396,492,312,40,w,NULL,NULL,NULL);set_font(c->gamepad_help_text);
+        c->auto_gas=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_AUTOCHECKBOX,
+                                  30,562,165,24,w,(HMENU)ID_AUTO_GAS,NULL,NULL);set_font(c->auto_gas);
+        set_font(CreateWindowW(L"STATIC",L"Hold throttle to coast.",WS_CHILD|WS_VISIBLE|SS_CENTERIMAGE,
+                               202,562,300,24,w,NULL,NULL,NULL));
         set_font(CreateWindowW(L"BUTTON",L"Apply",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_DEFPUSHBUTTON,
                                552,558,82,32,w,(HMENU)ID_CONTROLS_APPLY,NULL,NULL));
         set_font(CreateWindowW(L"BUTTON",L"Cancel",WS_CHILD|WS_VISIBLE|WS_TABSTOP,
@@ -638,6 +681,10 @@ static LRESULT CALLBACK controls_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
                 c->value.players[c->player].input_source=(int)SendMessageW(c->source,CB_GETCURSEL,0,0);
                 refresh_control_bindings(c);
             }return 0;
+        case ID_AUTO_GAS:
+            if(HIWORD(wp)==BN_CLICKED)
+                c->value.players[c->player].auto_gas=SendMessageW(c->auto_gas,BM_GETCHECK,0,0)==BST_CHECKED;
+            return 0;
         case ID_CONTROLS_ACCESSIBLE:
         case ID_CONTROLS_CLASSIC:
             copy_keyboard_defaults(c->value.players[c->player].bindings,c->player,

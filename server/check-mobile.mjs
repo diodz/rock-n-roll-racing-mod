@@ -26,7 +26,7 @@ async function fixture() {
     origin: 'http://127.0.0.1:' + port, stop() {}, closed: new Promise(() => {}),
   }) });
   const ws = service.controlOrigin.replace(/^http/, 'ws') + '/host';
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({headless:true,executablePath:process.env.RNR_TEST_CHROME});
   host = await browser.newPage({ serviceWorkers: 'block' });
   if (iphone) {
     step = 'launching WebKit';
@@ -113,7 +113,8 @@ async function connect(seat = 2) {
           window.qa.status = status;
           if (invite) window.qa.invite = invite;
         },
-        onInput(mask) {
+        onInput(mask,auto) {
+          window.qa.auto=auto;
           if (window.qa.mask !== mask) window.qa.changes.push(mask);
           window.qa.mask = mask;
         },
@@ -263,15 +264,29 @@ async function testPad(mapping) {
   await expectTouch(false, label + ' hides touch when connected and idle');
   await expectMask(0, label + ' remains idle');
   await set([0]);
-  await expectMask(0x8000, label + ' accelerator');
-  await guest.waitForFunction(()=>document.querySelector('#padState').textContent==='A / Gas');
+  await expectMask(0x8000, label + ' coast');
+  await host.waitForFunction(()=>window.qa.auto===true);
+  await guest.waitForFunction(()=>document.querySelector('#padState').textContent==='A / Coast');
   await expectTouch(false, label + ' hides touch while driving');
   await guest.locator('#controls').tap();
   await expectMask(0, 'help releases controller');
-  await guest.waitForFunction(()=>document.querySelector('#padTest').textContent==='A / Gas');
+  await host.waitForFunction(()=>window.qa.auto===false);
+  await guest.waitForFunction(()=>document.querySelector('#padTest').textContent==='A / Coast');
+  assert.equal(await guest.locator('#autoGas').isChecked(),true);
+  if(mapping)await guest.locator('#autoGas').uncheck();
   await set([]);
   await guest.getByRole('button',{name:'Close',exact:true}).tap();
   await expectTouch(false, label + ' stays hidden when idle after help');
+  if(mapping){
+    await set([0]);
+    await expectMask(0x8000,'manual throttle');
+    assert.equal(await host.evaluate(()=>window.qa.auto),false);
+    await set([10]);
+    await host.waitForFunction(()=>window.qa.auto===true && !window.qa.mask);
+    await guest.waitForTimeout(150);
+    assert.equal(await host.evaluate(()=>window.qa.auto),true);
+    await set([]);
+  }
   await guest.locator('#toggleTouch').tap();
   await expectTouch(true, label + ' manual touch override');
   await set([0], 0.95);
@@ -288,6 +303,7 @@ async function testPad(mapping) {
   await expectMask(0x0100, label + ' D-pad right');
   await set(null);
   await expectMask(0, label + ' disconnect release');
+  await host.waitForFunction(()=>window.qa.auto===false);
   await expectTouch(true, label + ' automatically restores touch after disconnect');
   console.log('PASS: ' + label + ' controls, automatic hiding, override and disconnect.');
 }

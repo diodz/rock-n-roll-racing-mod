@@ -53,27 +53,39 @@ The host laptop manages setup, invitations, browser pause and saves, even when a
 
 | Local keyboard | P1 | P2 | P3 (number row) | P4 (number pad) |
 | --- | --- | --- | --- | --- |
-| Accelerate | D | Z | 1 | 1 |
+| Throttle / confirm | D | Z | 1 | 1 |
 | Steer left / right | ← / → | J / L | 4 / 6 | 4 / 6 |
 | Brake while steering straight | ↓ | K | 5 | 5 |
 | Equipment A / Y / X | F / A / S | X / C / V | 2 / 3 / 0 | 2 / 3 / 0 |
 | Shoulder L / R | E / R | U / O | 7 / 9 | 7 / 9 |
 
-On a standard gamepad the bottom face button accelerates. Press the shoulder button and steer in the same direction for a sharper turn. Online guests use their own P1 controls for their assigned seat.
+Auto gas starts on. Hold the bottom face button (Xbox **A**) or your throttle key to coast. Release to accelerate. Click the left stick (**L3**) or use **Controls** to switch to manual gas. Windows keeps any custom L3 binding, so use **F5** if you assigned L3 to another action. Press the shoulder button and steer in the same direction for a sharper turn. Online guests use their own P1 controls for their assigned seat.
 
 The race waits for every human driver to finish. If a guest disconnects, the game pauses and prompts the host. Choose **Retry** to send a new link, or switch the seat to **Local** so another person can drive the same car and continue that driver's career. **Players** below the game lets the host manage connections and assign local controllers. **Garage → Restart** ends invitations. See [reconnecting](NETPLAY.md#changing-seats-and-reconnecting) for help.
 
 ## Career options
 
-Open **Garage** in the browser or press **F4** in the Windows launcher to adjust the following settings. Both versions use the same C code. Browser saves also remember the selected circuit and speed.
+Open **Garage** in the browser or press **F4** in the Windows launcher to adjust the following settings. Both versions use the same C code. Browser saves remember the selected circuit, speed and shortcut rule.
 
 | Setting | Effect |
 | --- | --- |
 | Original order | The career schedule selects each course. |
 | Circuit 1–4 | Each subsequent race uses the selected course number on the current planet. Choose Original order to resume the schedule. The career race counter continues to advance. |
 | Speed limit 75%, Original or 110% | The next vehicle update adjusts the normal speed limit of human drivers, rounded to whole game units and capped at 48. Boosts, collisions, surface conditions and upgrades can affect actual speed. CPU drivers retain their own limits. |
+| Shortcuts · Original | The default. You can miss one checkpoint and regain credit at the next one. |
+| Shortcuts · Jet-assisted | Select a limit from 2 to 6. A human driving a Marauder or Dirt Devil can spend a Jump Jets charge to skip that many consecutive checkpoints once during the jump. |
+
+### Jet-assisted shortcuts
+
+Choose **Garage → Shortcuts → Jet-assisted · 6 checkpoints** for the current game. To remember it for new games, choose **Garage → Gameplay editor → Race → Shortcuts → Use these rules**. In Family play, the host uses **Rules → Race → Shortcuts**. The invitation shows the limit for everyone.
+
+Press **X** to fire Jump Jets. On Chem VI's third track, jumping from checkpoint 3 to 10 skips checkpoints 4 through 9. At the six-checkpoint setting you get credit for all seven steps, including checkpoint 10. At five, the game keeps waiting for an earlier checkpoint. Checkpoints are invisible track cells, so crossing one in flight counts too.
+
+Enter the destination checkpoint by touchdown. Landing, a wreck, recovery or crossing into a new lap ends any unused allowance. Ramps, bounces, Nitro and computer drivers follow the original rules. You still need to cross the finish line after completing the checkpoint sequence.
 
 These options use existing circuits and vehicles. They leave the ROM and generated instructions unchanged. They skip recorded demos and VS mode. The C API `rnr_recomp_set_mods(game, circuit, speed_percent)` accepts circuit values 0–4 and speed values 75, 100 or 110. The default is `(0, 100)`. Invalid choices return zero and leave both settings unchanged. The settings belong to the session, survive a core reset, and are separate from native machine snapshots. Use the same settings when replaying a snapshot.
+
+`rnr_recomp_set_race(game, circuit, speed_percent, jet_skips)` sets all three options together. Use 0 for Original or 2–6 for Jet-assisted. The runtime tracks the charge at `$80:9917`, credits skipped checkpoints before `$80:B767` and clears unused jumps after the landing check at `$80:92BD`. Browser rollback uses two previously unused bytes. Only native snapshots taken during an active assisted jump use the extended version 3 header. Run `node scripts/jet-shortcuts.mjs` after building the Family engine to replay the Chem VI jump with both cars.
 
 ## How the changes work
 

@@ -41,9 +41,11 @@ void rnr_views_prepare(const uint8_t *ram, const uint8_t *video, const uint16_t 
     int length = view.width * HEIGHT;
     raster.output = view.pixels = pixels;
     raster.tiles = view.maps = hd ? maps : NULL;
-    raster.effects = hd ? maps + length : NULL;
-    raster.owners = hd ? (uint8_t *)(maps + 2 * length) : NULL;
-    view.visible = hd ? raster.visible : NULL;
+    /* 0 = pixels, 1 = replacement pack, 2 = one packed Family texture.
+       A non-null map with no visibility table signals packed output. */
+    raster.effects = hd == 1 ? maps + length : NULL;
+    raster.owners = hd == 1 ? (uint8_t *)(maps + 2 * length) : NULL;
+    view.visible = hd == 1 ? raster.visible : NULL;
     view.light = commands;
     view.planet = (int)planet;
     view.track = ram[0x13bf];
@@ -91,10 +93,7 @@ static void body(int id, int x, int y, int heading) {
             if (!color || raster.depth[k] > 10) continue;
             raster.output[k] = color;
             raster.depth[k] = 10;
-            if (raster.tiles) {
-                raster.tiles[k] = raster.effects[k] = UINT16_MAX;
-                raster.owners[k] = (uint8_t)(id + 1);
-            }
+            rnr_overlay_cell(&raster,k,id+1,UINT16_MAX);
         }
     }
 }

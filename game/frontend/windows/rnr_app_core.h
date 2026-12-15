@@ -15,6 +15,11 @@ extern "C" {
 int rnr_recomp_assets(RockNRollRacingRecomp *instance, const uint8_t *pack,
                       size_t size, char *error, size_t error_capacity);
 const char *rnr_recomp_asset_id(const RockNRollRacingRecomp *instance);
+/* Each bit selects one local or network pad. Physical inputs remain unchanged
+   in menus, demos and pause. Supply one word per seat. */
+void rnr_recomp_auto_gas(const RockNRollRacingRecomp *instance,
+                         unsigned enabled, uint16_t *pads, unsigned seats);
+unsigned rnr_recomp_render_count(const RockNRollRacingRecomp *instance);
 
 #ifdef __EMSCRIPTEN__
 const uint8_t *rnr_recomp_rom(const RockNRollRacingRecomp *instance);
@@ -36,6 +41,7 @@ int rnr_recomp_profile(RockNRollRacingRecomp *instance, int car, int hero,
 int rnr_recomp_points(RockNRollRacingRecomp *instance, int p3, int p4);
 uint32_t rnr_recomp_event(const RockNRollRacingRecomp *instance, unsigned event);
 unsigned rnr_recomp_roster(const RockNRollRacingRecomp *instance);
+int rnr_recomp_voice_driver(const RockNRollRacingRecomp *instance, uint8_t voice);
 unsigned rnr_recomp_settings(const RockNRollRacingRecomp *instance);
 #ifdef RNR_LIBRARY
 int rnr_recomp_title_load(RockNRollRacingRecomp *instance, const char *path,
@@ -51,7 +57,6 @@ uint8_t *rnr_recomp_menu(RockNRollRacingRecomp *instance);
 const JSV10_2Machine *rnr_recomp_race(const RockNRollRacingRecomp *instance);
 /* Read-only camera access also covers solo careers, without enabling any
    multiplayer input, scoring or profile hooks. Zero when no race is drawable. */
-unsigned rnr_recomp_render_count(const RockNRollRacingRecomp *instance);
 const JSV10_2Machine *rnr_recomp_render_state(const RockNRollRacingRecomp *instance);
 #endif
 

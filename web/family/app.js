@@ -9,7 +9,8 @@ import {fromPreset,validateRules,describe,details} from './rules.js';
 import {readChoice,refreshChoice,setApplied} from './editor-presets.js';
 import {openEditor} from './editor.js';
 import * as input from '../input.js';
-import {presenter,preferences} from '../display.js';
+import {frameLoop,idleAudio} from '../lifecycle.js';
+import {presenter,preferences,racePreferences} from '../display.js';
 import {remaster} from '../remaster.js';
 import {familyPortrait} from '../portraits.js';
 import {lightFlags} from '../race-light.js';
@@ -44,12 +45,14 @@ function dialog(name){
   $('heading').textContent=name;body.replaceChildren();info('');
   if(!panel.open)panel.showModal();
   clearInput();
+  localVisibility();
 }
 $('close').onclick=()=>{if(!editor || editor.canClose())panel.close();};
 panel.oncancel=e=>{if(editor && !editor.canClose())e.preventDefault();};
 panel.onclose=()=>{
   if(editor){editor.dispose();editor=null;}
   clearInput();$('close').hidden=false;
+  localVisibility();
 };
 function label(name,field){
   const l=make('label',name);l.append(field);return l;
@@ -75,9 +78,16 @@ let hostChoice,rules,prefs=preferences(JSON.parse(localStorage.getItem('family-g
   {mode:'remastered',wide:true,performance:'auto'});
 let shown=0,measureStart=0,slow=0,fast=0,limited=0;
 const hd=()=>prefs.mode==='remastered' && limited<2;
-const light=()=>!limited && hd()?lightFlags(prefs):0;
+const light=()=>!limited && hd()?lightFlags(racePreferences(prefs)):0;
 const updateDisplay=()=>post('display',{mask:local?15:session.me?.mask??1,hd:hd(),light:light()});
-const post=(type,fields={})=>worker?.postMessage({type,...fields});
+function post(type,fields={}){
+  if(type==='hold'||type==='align')routeSound(false);
+  if(type==='run'||type==='local'){
+    previous=[];
+    routeSound(!fields.sleep);
+  }
+  worker?.postMessage({type,...fields});
+}
 const net=new FamilyNet({relayOnly:query.get('relay')==='1',onEvent:event=>safe(onEvent)(event),
   onData:(id,bytes,reliable)=>{
     try{
@@ -100,29 +110,56 @@ const screens2d=screens.map(s=>s.getContext('2d',{alpha:false}));
 const plugin=remaster({get:()=>null,entry:()=>null,count:0},{load:familyPortrait});
 const filters=screens.map(s=>presenter(s,{plugin,onFailure:()=>status('Original picture · GPU unavailable')}));
 let audio,ctx,gain,muted=false,autoTouch=null,controller=false;
+let soundWanted=false,soundEpoch=0,soundClock;
+// The audio and video queues must be independent. Rotate both ends on
+// pause, room changes and worker replacement so stale ticks cannot play.
+function routeSound(active){
+  soundWanted=active;
+  soundClock?.update();
+  const epoch=++soundEpoch;
+  if(!audio)return;
+  audio.port.postMessage(null);
+  if(!worker)return;
+  if(!active || ctx.state!=='running'){
+    worker.postMessage({type:'audio',epoch:null});
+    return;
+  }
+  const {port1,port2}=new MessageChannel();
+  try{
+    audio.port.postMessage({source:port1},[port1]);
+    worker.postMessage({type:'audio',epoch,source:port2},[port2]);
+  }catch{
+    // Some browsers cannot transfer a port into an AudioWorklet.
+    port1.close();port2.close();
+    audio.port.postMessage(null);
+    worker.postMessage({type:'audio',epoch});
+  }
+}
 function unlock(){
-  if(ctx){if(ctx.state==='suspended')ctx.resume().catch(()=>{});return;}
+  if(ctx){soundClock.unlock();return;}
   if(!window.AudioContext)return;
   ctx=new AudioContext({latencyHint:'interactive'});
+  soundClock=idleAudio(ctx,()=>soundWanted);
+  ctx.onstatechange=()=>routeSound(soundWanted);
   gain=ctx.createGain();gain.gain.value=muted?0:1;gain.connect(ctx.destination);
   ctx.audioWorklet.addModule('/audio.js').then(()=>{
     audio=new AudioWorkletNode(ctx,'race-audio',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2]});
     audio.port.onmessage=e=>{if(e.data==='underrun')diagnostics.underrun();};
     audio.connect(gain);
+    routeSound(soundWanted);
   }).catch(()=>error('Audio unavailable in this browser.'));
 }
 for(const name of ['pointerdown','keydown'])addEventListener(name,unlock,true);
-function audioFrame(d){
-  if(!audio||!d.audio?.byteLength||ctx.state!=='running')return;
-  if(net.room)audio.port.postMessage({audio:d.audio,tick:d.tick,replace:d.type==='replace'},[d.audio]);
-  else audio.port.postMessage(d.audio,[d.audio]);
+function forwardSound({epoch,packet}){
+  if(!audio||!soundWanted||epoch!==soundEpoch||ctx.state!=='running')return;
+  audio.port.postMessage(packet,[packet.corrections??packet.audio??packet]);
 }
 const venueEffects=worldEffects(stage);
 function paint(d){
   // The worker always sends wide-mode menu scenes, even when we turn off
   // HD race maps. Keep those portraits at the player's chosen quality.
   const quality=!d.cameras?prefs:limited>=2?{...prefs,mode:'original'}:
-    limited?{...prefs,performance:'speed',effects:'off',reducedMotion:true}:prefs;
+    limited?{...prefs,performance:'speed',effects:'off',reducedMotion:true}:racePreferences(prefs);
   venueEffects(d,quality);
   const count=d.cameras?.length||1,w=d.wide?342:256;
   const grid=$('screens');
@@ -173,7 +210,19 @@ function setTouch(){
   const active=local||session.phase==='playing';
   show('touch',active && !!lastMask && (autoTouch??(matchMedia('(pointer: coarse)').matches&&!controller)));
   $('touchToggle').setAttribute('aria-pressed',String(!$('touch').hidden));
+  updateGasTouch();
 }
+function updateGasTouch(){
+  $('gasTouch').textContent=input.gasLabel(0);
+  $('gasTouch').setAttribute('aria-pressed',String(input.autoGas(0)));
+  document.querySelector('#touch [data-bit="32768"]').setAttribute('aria-label',
+    input.autoGas(0)?'Hold to coast or press to confirm':'Hold to accelerate or press to confirm');
+}
+$('gasTouch').onclick=()=>{
+  input.setAutoGas(0,!input.autoGas(0));
+  updateGasTouch();
+  sample();
+};
 function route(mask){
   lastMask=mask;clearInput();
   const n=seats(mask).length;
@@ -181,28 +230,51 @@ function route(mask){
   setTouch();
 }
 function sample(){
-  if(!loaded || panel.open)return;
+  if(!loaded || panel.open || document.hidden || blurred)return;
   if(!local && session.phase!=='playing')return;
   const indexes=seats(lastMask);
-  const connected=indexes.length===1?input.pollGuest().connected:!!input.poll();
+  const toggle=i=>{
+    if(indexes[i]===undefined)return;
+    input.toggleGas(i,indexes[i]+1);
+    if(i===0)updateGasTouch();
+  };
+  let connected;
+  if(indexes.length===1){
+    const pad=input.pollGuest();
+    if(pad.autoToggle)toggle(0);
+    connected=pad.connected;
+  }else connected=!!input.poll(toggle);
   if(controller!==connected){controller=connected;touch=0;autoTouch=null;setTouch();}
   const masks=[0,0,0,0];
-  indexes.forEach((seat,i)=>masks[seat]=input.player(i)|(i===0?touch:0));
+  indexes.forEach((seat,i)=>masks[seat]=input.driver(i,input.player(i)|(i===0?touch:0)));
   if(masks.some((v,i)=>v!==previous[i])){
-    diagnostics.input(masks);previous=masks;
+    diagnostics.input(masks.map(m=>m&~input.AUTO_GAS));previous=masks;
     post('input',{masks,time:performance.now()});
   }
 }
+// Lobby Start belongs to controller zero. A phone with only touch controls
+// can remain completely idle here until it gets a tap or a gamepad event.
+let lobbyPad=false;
+function refreshLobbyPad(){
+  lobbyPad=false;
+  if(!$('lobby').hidden && session.leader){
+    try {lobbyPad=!!navigator.getGamepads?.()[0]?.connected;}
+    catch { /* Browser blocks gamepads. Keyboard and touch still work. */ }
+  }
+  if(!lobbyPad)lastPad=0;
+  queueDraw();
+}
+for(const name of ['gamepadconnected','gamepaddisconnected'])addEventListener(name,refreshLobbyPad);
+const queueDraw=frameLoop(draw,()=>pending || (!panel.open && !blurred &&
+  (local || session.phase==='playing' || lobbyPad)));
 function draw(){
   if(pending){paint(pending);pending=null;post('ack');}
-  if(!panel.open && !$('lobby').hidden && session.leader){
+  if(!panel.open && !blurred && !$('lobby').hidden && session.leader){
     const pad=input.menuPad(0), edge=pad&~lastPad;lastPad=pad;
     if(edge&4096 && !$('start').disabled)$('start').click();
   }
   sample();
-  requestAnimationFrame(draw);
 }
-requestAnimationFrame(draw);
 function key(e){
   if(panel.open||/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName))return;
   if(e.type==='keydown' && e.code==='Escape' && !e.repeat && net.room){
@@ -214,10 +286,34 @@ function key(e){
   if((local||session.phase==='playing') && input.key(e)){e.preventDefault();sample();}
 }
 addEventListener('keydown',key);addEventListener('keyup',key);
-addEventListener('blur',clearInput);
+let blurred=false;
+addEventListener('blur',()=>{blurred=true;clearInput();queueDraw();});
+function focusInput(){blurred=false;refreshLobbyPad();}
+addEventListener('focus',focusInput);
+addEventListener('pointerdown',focusInput,true);
+let sleeping=false;
+function localVisibility(){
+  // Rooms use the existing all-player pause handshake. Solo can freeze in
+  // place, including while a host edits a preset or selects a career.
+  const sleep=document.hidden || panel.open;
+  if(local && sleep!==sleeping){
+    sleeping=sleep;
+    measureStart=shown=0;
+    previous=[];
+    routeSound(!sleep);
+    post('localVisibility',{sleep});
+  }
+  queueDraw();
+}
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){clearInput();if(net.room?.started)session.pause('Game paused while a player is away.');}
-  else session.poll();
+  else {
+    blurred=false;session.poll();
+    // canStart includes tab visibility. With every seat on this device no
+    // incoming readiness packet will refresh the Resume button on return.
+    if(net.room)roomView();
+  }
+  localVisibility();
 });
 for(const b of document.querySelectorAll('[data-bit]')){
   const bit=Number(b.dataset.bit);
@@ -243,6 +339,7 @@ document.addEventListener('fullscreenchange',()=>show('unfull',!!document.fullsc
 
 const canEdit=()=>net.device?.approved && !net.room && !net.preview && !!gameBytes && loaded && local;
 function controls(){
+  refreshLobbyPad();
   const active=local||session.phase==='playing',owner=net.device?.approved;
   show('rules',canEdit());
   if(editor && !canEdit() && panel.open)panel.close();
@@ -349,6 +446,7 @@ function launch(){
     const face=bytes(d.portrait);
     return {hd:bytes(d.hd),face,colors:palette(face.subarray(2048))};
   }));
+  routeSound(false);
   venueEffects(null);worker?.terminate();pending=null;session.loaded=null;loading=true;local=loaded=false;
   welcome('Preparing the game','Checking this browser and game version…','progress');
   $('progress').value=0;
@@ -360,7 +458,7 @@ function launch(){
 function failure(message){
   loading=loaded=local=false;
   session.loaded=null;session.pendingSave=null;session.id=null;
-  worker?.terminate();worker=null;
+  routeSound(false);worker?.terminate();worker=null;
   if(net.room?.started)session.pause('A device needs attention.');
   welcome('Unable to start',message,'retry');
   $('progress').hidden=true;
@@ -374,7 +472,8 @@ function playStatus(){
 }
 function localPlay(){
   show('lobby',false);show('welcome',false);local=true;
-  route(15);post('local',{hd:hd(),light:light()});
+  sleeping=document.hidden || panel.open;
+  route(15);post('local',{hd:hd(),light:light(),sleep:sleeping});
   playStatus();
   $('tip').textContent='G or Start to begin   ·   Arrows to move   ·   D or Xbox A to confirm   ·   F to go back';
   controls();
@@ -382,13 +481,13 @@ function localPlay(){
 async function onWorker(d){
   switch(d.type){
     case 'frame':
-      audioFrame(d);
       if(d.cameras||d.pixels){
         if(pending)post('ack');
         pending=d;
+        queueDraw();
       }
       return;
-    case 'replace':audioFrame(d);return;
+    case 'sound':forwardSound(d);return;
     case 'rewind':
       if(pending && pending.tick>=d.tick){pending=null;post('ack');}return;
     case 'sample':diagnostics.sample(d.tick,d.time);return;
@@ -426,6 +525,7 @@ async function onWorker(d){
       else localPlay();
       return;
     case 'setup':
+      routeSound(false);
       local=false;controls();
       if(!net.device?.approved)throw Error('Only approved devices can create a career.');
       // Resolve the preset once more at New Game. Never change the rules
@@ -552,7 +652,7 @@ function roomView(message){
   const playing=session.phase==='playing',paused=session.phase==='paused',busy=session.phase==='restoring';
   if(message!=null)entryMessage=message;
   if(previousPhase!==session.phase){
-    previousPhase=session.phase;audio?.port.postMessage(null);
+    previousPhase=session.phase;
     if(playing){diagnostics.reset();entryMessage='';measureStart=shown=0;}
     if(paused && document.fullscreenElement)document.exitFullscreen().catch(()=>{});
   }
@@ -560,7 +660,7 @@ function roomView(message){
     if(lastMask!==me.mask || !$('lobby').hidden)route(me.mask);
     show('lobby',false);show('welcome',false);
     playStatus();
-    $('tip').textContent='D or Xbox A to confirm and accelerate   ·   Esc to pause   ·   Network for race diagnostics';
+    $('tip').textContent='D or Xbox A to confirm or control gas   ·   Click left stick to toggle auto gas   ·   Esc to pause';
     controls();return;
   }
   show('lobby',true);show('welcome',false);
@@ -658,6 +758,12 @@ $('devices').onclick=()=>{
 };
 $('options').onclick=()=>{
   dialog('Settings');
+  const mine=net.room?seats(session.me?.mask||0):matchMedia('(pointer: coarse)').matches?[0]:[0,1,2,3];
+  if(mine.length){
+    const row=make('div',null,'gas-controls');
+    mine.forEach((seat,i)=>row.append(input.gasButton(i,seat+1,updateGasTouch)));
+    body.append(row,make('p','With auto gas on, hold A to coast and release to accelerate. With it off, hold A to accelerate. Click the left stick (L3) to switch. This device remembers each choice.'));
+  }
   function display(){
     limited=0;slow=fast=0;
     localStorage.setItem('family-graphics',JSON.stringify(prefs));

@@ -233,7 +233,6 @@ export function createMenuScenes({drivers,models,paints},rom) {
   let displayedHero;
   let previousFaces=[];
   let sprites;
-  const voices=drivers.map((_,i)=>i<7?rom[0xaf28+i]:i<13?rom[0x4356+i-7]:i<15?25+i-13:40+i-15);
   function visible(art,rgba,id,paint,x,y) {
     if(x<0 || y<0 || x>=256 || y>=224) return false;
     const src=paint==null?drivers[id]:models[id];
@@ -296,9 +295,9 @@ export function createMenuScenes({drivers,models,paints},rom) {
   // object. Live rotation and the upload do not always advance together.
   // Match the completed frame instead of predicting it from a timer.
   function dealer(r,rgba,art,slot) {
-    const model=r[0xdf2+slot], paint=r[0xe2d+slot];
+    const model=r.models[slot], paint=r.paints[slot];
     if(model>=5 || paint>=9) return;
-    const p=0x1402+slot*4,x=r[p]+8,y=r[p+1]+8,flip=!!(r[p+3]&64);
+    const p=(2+slot)*4,x=r.sprites[p]+8,y=r.sprites[p+1]+8,flip=!!(r.sprites[p+3]&64);
     if(x>208 || y>176) return;
     const key=model*9+paint;
     if(!showroomFrames.has(key)) {
@@ -326,31 +325,24 @@ export function createMenuScenes({drivers,models,paints},rom) {
     }
     if(best>=0) match(art,rgba,'frame-'+String(45*model+best).padStart(3,'0'),frames[best],x,y,paint,flip);
   }
-  return (r,rgba,turn=0)=>{
-    const mode=r[0x355], slot=r[0x33c]&1;
-    const player=turn || (r[0xbff]===1 && r[0x33b] ? 1 : slot);
-    // Both selectors install the same NMI. $81:A562 clears this word
-    // before loading Select Hero and $81:A672 sets it before Select Planet.
-    const selectingPlanet=mode===24 && word(r,0x2d4)===1;
-    const hero=mode===24 ? r[0x13b8]+(selectingPlanet?7:0) : r[0x29c+slot];
-    const model=mode===4 ? r[0xdf5] : mode===6 ? r[0xdf2+r[0x2c8]] : r[0x2a0+slot];
-    const paint=mode===4 ? r[0xe30] : mode===6 ? r[0xe2d] : r[0x2a2+slot];
+  return (r,rgba)=>{
+    const {mode,player,hero,model,paint,planet,sprites:objects}=r;
     const art=[];
     const faces=[];
     function custom(id,x,y,flip) {
       if(!drivers[id])return false;
       // The brightness register in work RAM can lead the displayed image
       // by one step during fade-out. Verify both against the finished pixels.
-      const level=r[0x35f]&15;
+      const level=r.brightness;
       const at=b=>match(art,rgba,'hero-'+id,faceAt(id,b),x,y,undefined,flip,b);
       if(!(level && at(level)) && !(level<15 && at(level+1)))return false;
       faces.push({id,x,y,flip});
       return true;
     }
-    function portrait(id,p,rank){
-      const x=r[p],y=r[p+1];
+    function portrait(id,slot,rank){
+      const p=slot*4,x=objects[p],y=objects[p+1];
       if(id<15)return visible(art,rgba,id,undefined,x,y);
-      const flip=!!(r[p+3]&64);
+      const flip=!!(objects[p+3]&64);
       if(rank===undefined)return custom(id,x,y,flip);
       // Podium motion runs one 8-pixel step ahead of the rendered sprite.
       // Second place enters from the left with a wrapped negative X.
@@ -370,34 +362,34 @@ export function createMenuScenes({drivers,models,paints},rom) {
       case 12:
         // The menu uses the title mode and clears the illustrated
         // backdrop. OAM entries 18–35 select either numerals or labels.
-        if(r[0x1501]===0x55 && r[0x14fe]) background='scene-7b';
-        if(!r[0x1501]) {
+        if(r.title) background='scene-7b';
+        if(r.labels) {
           sprites??=menuSprites(rom);
           for(const {id,ref,x,y} of sprites.labels) match(art,rgba,id,ref,x,y);
         }
         break;
       case 24:
-        background=selectingPlanet?'scene-33':'scene-32';
+        background=r.selector===1?'scene-33':'scene-32';
         // The cursor can change seven frames before the portrait upload.
         // Retain the previous art only while the visible pixels still match.
-        if(portrait(hero,0x13fe)) displayedHero=hero;
-        else if(displayedHero!==undefined && displayedHero!==hero) portrait(displayedHero,0x13fe);
+        if(portrait(hero,1)) displayedHero=hero;
+        else if(displayedHero!==undefined && displayedHero!==hero) portrait(displayedHero,1);
         break;
       case 22: background='scene-63'; break; // Options, $81:B71C
       case 8: background='scene-64'; break;  // Password, $81:BA54
       case 6:
         background='scene-1a';
         sprites??=menuSprites(rom);
-        match(art,rgba,'tiles-1c',sprites.merchant,r[0x1422],r[0x1423]);
+        match(art,rgba,'tiles-1c',sprites.merchant,objects[40],objects[41]);
         for(let i=0;i<3;i++) dealer(r,rgba,art,i);
         break;
       case 10:
         background='scene-3b';
-        portrait(hero,0x1402);
+        portrait(hero,2);
         // A human can displace the planet boss. Check the native picture
         // for the replacement instead of recreating the roster selection.
-        if(!portrait(7+r[0x299],0x13fe))
-          for(let i=0;i<drivers.length;i++) if((i<7||i>=15)&&portrait(i,0x13fe)) break;
+        if(!portrait(7+planet,1))
+          for(let i=0;i<drivers.length;i++) if((i<7||i>=15)&&portrait(i,1)) break;
         break;
       case 4:
         if(model<5) {
@@ -405,26 +397,26 @@ export function createMenuScenes({drivers,models,paints},rom) {
           visible(art,rgba,model,paint,16,88);
           sprites??=menuSprites(rom);
           for(let i=14;i<=20;i++) {
-            const p=0x13fa+4*i;
-            const part=sprites.parts.get((r[p+3]&15)*256+r[p+2]);
-            if(part) match(art,rgba,part.id,part.ref,r[p],r[p+1]);
+            const p=4*i;
+            const part=sprites.parts.get((objects[p+3]&15)*256+objects[p+2]);
+            if(part) match(art,rgba,part.id,part.ref,objects[p],objects[p+1]);
           }
         }
         break;
       case 18:
         background='scene-84';
         for(let i=0;i<4;i++) {
-          const rank=r[0xc39+i];
-          if(rank<3) portrait(voices.indexOf(r[0x20c+i]),0x13fa+4*rank,rank);
+          const rank=r.ranks[i];
+          if(rank<3) portrait(r.drivers[i],rank,rank);
         }
         break;
       case 34:
         // The Hall of Heroes loads the winner in the first sprite slot.
-        if(r[0x299]===6 && r[0x26f]>=15)portrait(r[0x26f],0x13fa);
+        if(planet===6 && r.winner>=15)portrait(r.winner,0);
         break;
     }
     previousFaces=faces;
-    return {mode,player,hero,model,paint,planet:r[0x299],background,scrollX:0,scrollY:0,art};
+    return {mode,player,hero,model,paint,planet,background,scrollX:0,scrollY:0,art};
   };
 }
 
@@ -436,17 +428,16 @@ export function createHomeGlobes(drivers) {
   const scenes=new Map(), shades=new Map();
   let displayed;
   return (r,rgba)=>{
-    if(r[0x355]!==24 || word(r,0x2d4)!==0){
+    if(r.mode!==24 || r.selector!==0){
       displayed=undefined;
       return;
     }
     // $81:AB1E slides the old globe offscreen (1/4), waits (2/5),
     // then slides in the new one (3/6). The cursor leads the picture.
-    const phase=r[0x298];
-    if(phase===0 || phase===3 || phase===6)displayed=r[0x13b8];
+    const phase=r.globePhase;
+    if(phase===0 || phase===3 || phase===6)displayed=r.hero;
     const home=drivers[displayed-15]?.planet;
-    if(!home || phase===2 || phase===5)return;
-    for(let i=4;i<32;i++)if(r[0x2000+i]!==r[0x35c0+i])return;
+    if(!home || phase===2 || phase===5 || !r.paletteReady)return;
     // The left frame rivet fades with the same brightness as the globe.
     const red=rgba[105*256]&255;
     if(!red)return;
@@ -459,12 +450,10 @@ export function createHomeGlobes(drivers) {
     const art=scenes.get(home);
     shades.clear();
     for(let i=2;i<16;i++){
-      const src=rgb(word(r,0x35c0+2*i));
-      if(src!==0xff000000)shades.set(src,art?i:rgb(word(r,0x3500+2*i)));
+      const src=rgb(word(r.globe,2*i));
+      if(src!==0xff000000)shades.set(src,art?i:rgb(word(r.earth,2*i)));
     }
-    // The displayed BG scroll lags the next 4-pixel step by one tick.
-    const scroll=(word(r,0x2c4)<<16)>>16;
-    const left=25-scroll+(phase===0?0:phase<=3?-4:4);
+    const left=r.globeLeft;
     const start=Math.max(14,left-4),end=Math.min(240,left+100);
     for(let y=7;y<104;y++)for(let x=start;x<end;x++){
       const p=y*256+x, value=shades.get(rgba[p]);

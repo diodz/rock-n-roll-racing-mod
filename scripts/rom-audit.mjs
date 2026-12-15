@@ -60,11 +60,11 @@ function presentation(bytes,m){
   assert.equal(showroom.models.length,5);
   menuSprites(source);
   // Explicitly exercise lazy dealer decoders for every model and paint.
-  const ram=new Uint8Array(0x20000),rgba=new Uint32Array(256*224);
-  ram[0x355]=6;
+  const menu={mode:6,models:[0,0,0],paints:[0,0,0],sprites:new Uint8Array(84)};
+  const rgba=new Uint32Array(256*224);
   for(let car=0;car<5;car++)for(let paint=0;paint<9;paint++){
-    ram[0xdf2]=car;ram[0xe2d]=paint;
-    scene(ram,rgba);
+    menu.models[0]=car;menu.paints[0]=paint;
+    scene(menu,rgba);
   }
   assert.ok(readGameplay(m,source));
   record('showroom-and-bonuses',mask);

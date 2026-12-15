@@ -1,19 +1,29 @@
 // Local, offline rollback regression and timing probe. No camera, network,
 // physical controller, user saves or cached title frame are involved.
+// To time a previous local pair, pass --reference=.cache/phase6d/base/family.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
 import {performance} from 'node:perf_hooks';
-import createRacer from '../.local/family/rnr.js';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {parseArgs} from 'node:util';
 import {gridInput, raceInput} from '../web/family/benchmark.js';
 import {LIBRARY_SIZE,packLibrary} from '../web/library.js';
 
+const {values}=parseArgs({options:{
+  reference:{type:'string',default:fileURLToPath(new URL('../.local/family/',import.meta.url))},
+  frames:{type:'string',default:'300'},'compare-private':{type:'boolean'}
+}});
+const frames = Number(values.frames);
+assert(Number.isInteger(frames) && frames >= 60 && frames <= 3600, '--frames must be 60–3600');
+assert(values.reference && !/^[\\/]{2}/.test(values.reference), '--reference must be a local directory');
+const dir = resolve(values.reference);
+const {default:createRacer} = await import(pathToFileURL(resolve(dir,'rnr.js')).href);
+const wasmBinary = readFileSync(resolve(dir,'rnr.wasm'));
 const read = path => readFileSync(new URL('../' + path, import.meta.url));
-const wasmBinary = read('.local/family/rnr.wasm');
 const rom = read(".local/rom/Rock n' Roll Racing (USA).sfc");
 const library = Buffer.from(packLibrary(rom));
 assert.equal(library.length,LIBRARY_SIZE);
-const frames = Number(process.argv.find(s => s.startsWith('--frames='))?.slice(9) ?? 300);
-assert(Number.isInteger(frames) && frames >= 60 && frames <= 3600, '--frames must be 60–3600');
 assert.equal(wasmBinary.includes(rom), false, 'Embedded image in family build');
 assert.equal(wasmBinary.includes(library), false, 'Embedded library in family build');
 const slots = 16;
@@ -105,7 +115,7 @@ function step(m, seats, [a,b,c,d], replay) {
 const pixels = m => Buffer.from(m.HEAPU8.buffer, m._rnr_pixels(), 256 * 224 * 4);
 const ram = m => Buffer.from(m.HEAPU8.buffer, m._rnr_career_ram(), 0x20000);
 const a = await engine(0), b = await engine(81920);
-const embedded = process.argv.includes('--compare-private')
+const embedded = values['compare-private']
   ? await (await import('../web/build/rnr.js')).default({wasmBinary:read('.local/build/rnr.wasm')})
   : undefined;
 if (embedded) assert(embedded._rnr_boot());
@@ -171,19 +181,37 @@ for (const seats of [4,3,2]) {
   console.log(`${seats} seats, ${frames} live ticks, identical state after every correction.`);
 }
 if (embedded) console.log('Private build and family RAM, pixels and PCM matched at every tested 4P tick.');
-// Run a clean reference against real rendered predictions. Unlike the cold
-// qualification, these corrections can change both the sound commands and
-// their timestamps. Verify every stereo sample, including the first mismatch
-// after a shared prefix and corrections longer than the audio history.
+// Start each correction from a real rendered prediction. Compare identical
+// inputs (audio history reuse) with changes that can alter sound bus timing
+// or commands. Depth 13 deliberately exceeds the live 12-tick window.
 for (const e of [a,b]) e.restore(14);
 let changedAudio = 0, divergent = 0;
+const depths = [4,4,4,12,8,10,13];
 for (let f=0, group=0; f<frames; group++) {
-  const depth = Math.min([4,4,4,12][group % 4], frames-f);
+  const depth = Math.min(depths[group % depths.length], frames-f);
+  // Reserve slot 13 for the baseline. Replays refresh only slots 0–12.
   b.write(13);
   const expected = [];
   for (let j=0; j<depth; j++) {
     const pads = raceInput(f+j);
     expected.push(Buffer.from(step(a.m,4,pads,false)));
+    assert(step(b.m,4,pads,false).equals(expected[j]), 'Prediction PCM mismatch at ' + (f+j));
+  }
+  const correct = label => {
+    timed(label + ' inputs ' + depth, () => {
+      b.restore(13);
+      for (let j=0; j<depth; j++) {
+        b.write(j);
+        assert(step(b.m,4,raceInput(f+j),true).equals(expected[j]),
+          'Wrong audio replaying ' + label + ' inputs at ' + (f+j));
+      }
+    });
+    compare(label + ' inputs ' + (f+depth));
+  };
+  correct('same');
+  b.restore(13);
+  for (let j=0; j<depth; j++) {
+    const pads = raceInput(f+j);
     pads[1] = (pads[1] & ~0x300) | (pads[1] & 0x100 ? 0x200 : 0x100);
     if (group % 3 === 0) pads[1] |= 0x4000;
     if (group % 2 === 0) pads[3] = 0;
@@ -191,16 +219,8 @@ for (let f=0, group=0; f<frames; group++) {
   }
   // The game can ignore a changed button during a transition.
   if (a.hash() !== b.hash()) divergent++;
-  timed('changed inputs ' + depth, () => {
-    b.restore(13);
-    for (let j=0; j<depth; j++) {
-      b.write(j);
-      assert(step(b.m,4,raceInput(f+j),true).equals(expected[j]),
-        'Wrong audio after changing remote inputs at ' + (f+j));
-    }
-  });
+  correct('changed');
   f += depth;
-  compare('changed inputs ' + f);
 }
 assert(divergent > 0, 'Remote input changes never affected the race');
 console.log(`Corrected ${frames} frames, including ${divergent} divergent predictions and ${changedAudio} frames of changed audio.`);

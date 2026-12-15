@@ -21,6 +21,7 @@ typedef enum RockNRollRacingWinBindingAction {
 
 typedef struct RockNRollRacingPlayerInputWin32 {
     int input_source;
+    int auto_gas;
     UINT bindings[RNR_WIN_BINDING_COUNT];
     int gamepad_bindings[RNR_WIN_BINDING_COUNT];
 } RockNRollRacingPlayerInputWin32;
@@ -34,6 +35,7 @@ typedef struct RockNRollRacingFrontendSettingsWin32 {
     int ntsc_frame_lock;
     int career_circuit;
     int speed_percent;
+    int jet_skips;
     int widescreen;
     int snapshot_slot;
     int welcome_shown;
@@ -48,6 +50,8 @@ int rnr_frontend_settings_win32_save(const RockNRollRacingFrontendSettingsWin32 
                                          const wchar_t *path);
 uint16_t rnr_frontend_settings_win32_input(
     const RockNRollRacingPlayerInputWin32 *player, UINT virtual_key);
+int rnr_frontend_toggle_gas(RockNRollRacingPlayerInputWin32 *player,
+                            const RockNRollRacingGamepadInputWin32 *pad, int *previous);
 const wchar_t *rnr_frontend_settings_win32_action_name(int action);
 void rnr_frontend_settings_win32_key_name(UINT virtual_key,
                                                wchar_t *text, size_t capacity);

@@ -7,7 +7,7 @@ import {fieldUnit} from '../characters.js';
 import {openTrackEditor,cupLabel} from '../track-editor.js';
 import {SERIES} from '../track-data.js';
 import {coursePreview} from '../courses.js';
-import {circuits,original,validTrack,validateRules} from './rules.js';
+import {circuits,original,shortcutOptions,validTrack,validateRules} from './rules.js';
 import {createEditorModel,familySettings,useFamily,presetRules,toRules,valuesFor} from './editor-model.js';
 import {listPresets,savePreset,deletePreset,savedLabel,parsePreset,familySnapshot,serializePreset,maxPresetBytes} from './editor-presets.js';
 import {editorArt} from './editor-art.js';
@@ -83,6 +83,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   let saved=[];
   try{saved=listPresets();}catch{/* Show the storage error in Presets. */}
   let values={...initial},speed=applied.speed,circuit=applied.circuit,lapText=formatLaps(applied.laps);
+  let jetSkips=applied.jetSkips??0;
   let series=applied.series, fleet=structuredClone(applied.fleet),tour=applied.tour;
   let custom=structuredClone(applied.drivers??[]);
   let family,reading,navigation=0,selectedPreset=revision?'Family':undefined;
@@ -105,7 +106,8 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     return b;
   }
   function draftRace(){
-    return {...original(),speed,circuit,laps:circuit===SERIES?[]:readLaps(lapText),...(circuit===SERIES?{series}:{}),...(custom.length?{drivers:custom}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{})};
+    return {...original(),speed,circuit,laps:circuit===SERIES?[]:readLaps(lapText),...(jetSkips?{jetSkips}:{}),
+      ...(circuit===SERIES?{series}:{}),...(custom.length?{drivers:custom}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{})};
   }
   const current=()=>toRules(model,values,draftRace());
   const familyDraft=()=>useFamily(model,draftRace(),values.difficulty,family);
@@ -118,6 +120,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   }
   function changes(){
     let total=keys.filter(k=>initial[k]!==values[k]).length+Number(speed!==applied.speed)+Number(circuit!==applied.circuit);
+    total+=Number(jetSkips!==(applied.jetSkips??0));
     try{total+=Number(!same(circuit===SERIES?[]:readLaps(lapText),applied.laps));}catch{total++;}
     return total+Number(!same(fleet,applied.fleet))+Number(!same(tour,applied.tour))+Number(circuit===SERIES && !same(series,applied.series))+Number(!same(custom,applied.drivers??[]));
   }
@@ -127,7 +130,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     values=valuesFor(model,next);
     custom=structuredClone(next.drivers??[]);
     series=next.series;fleet=structuredClone(next.fleet);tour=next.tour;
-    speed=next.speed;circuit=next.circuit;lapText=formatLaps(next.laps);render();
+    speed=next.speed;jetSkips=next.jetSkips??0;circuit=next.circuit;lapText=formatLaps(next.laps);render();
   }
   function replace(next,selection){
     if(custom.length && !same(custom,next.drivers??[])){
@@ -235,7 +238,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const route=coursePreview();
     const laps=el('input');laps.value=lapText;laps.placeholder='1=3, 37=4';laps.maxLength=7*255;
     laps.oninput=()=>{lapText=laps.value;notice.textContent='';refresh();};
-    const reset=button('Reset',()=>{speed=100;circuit=0;lapText='';tour=undefined;render();},'ed-reset');
+    const reset=button('Reset',()=>{speed=100;jetSkips=0;circuit=0;lapText='';tour=undefined;render();},'ed-reset');
     reset.setAttribute('aria-label','Reset race options');
     const tracks=button('Track editor',()=>openTrackEditor({series,onUse:next=>{
       series=next;circuit=SERIES;render();
@@ -244,6 +247,8 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     if(series)choicesList.push([SERIES,series.name]);
     const options=block('ed-stack',block('ed-row',title('Race options'),reset),
       labeled('Speed',choices('Speed',[75,100,110].map(n=>[n,n+'%']),speed,n=>{speed=n;refresh();})),
+      labeled('Shortcuts',choices('Shortcuts',shortcutOptions,jetSkips,n=>{jetSkips=n;refresh();})),
+      hint('Spend a Jump Jets charge on the Marauder or Dirt Devil to take a longer shortcut. Ordinary jumps keep the original limit of one checkpoint.'),
       labeled('Circuit',choices('Circuit',choicesList,circuit,n=>{circuit=n;render();})),
       block('te-launch',tracks,hint(circuit===SERIES?cupLabel(series):'Draw tracks and schedule a championship.')),
       route.element);
@@ -496,6 +501,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       const {name,rules:r}=personal;
       const s=valuesFor(model,r);
       entry(savedLabel(name,saved),()=>presetRules(model,r,values.difficulty),cash(s.startingCash)+' to start · '+r.speed+'% speed'+
+        (r.jetSkips?' · Jet-assisted ('+r.jetSkips+')':'')+
         (r.drivers?' · '+r.drivers.map(d=>d.name).join(', '):''),personal);
     }
     content.append(block('ed-row',title('Presets'),tools),form,list,

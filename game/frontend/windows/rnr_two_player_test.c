@@ -1,6 +1,6 @@
 /* Deterministic two-player route, run with RNR_ROM or pass the ROM path.
    Append --mods after the path to verify circuit 2 at 75% speed. */
-#include "rnr_static_recomp.h"
+#include "rnr_app_core.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,7 +28,7 @@ static int run_race(RockNRollRacingRecomp *game, int mods) {
         {3500, 0, RNR_INPUT_B}, {4280, RNR_INPUT_B, 0},
         {4670, 0, RNR_INPUT_B}
     };
-    unsigned f;
+    unsigned f, assisted = 0;
     uint32_t grid = 0, race;
     if (mods && !rnr_recomp_set_mods(game, 2, 75)) return 1;
     for (f = 1; f <= 5500; ++f) {
@@ -50,13 +50,23 @@ static int run_race(RockNRollRacingRecomp *game, int mods) {
             p1 |= RNR_INPUT_LEFT | RNR_INPUT_RIGHT;
             p2 |= RNR_INPUT_UP | RNR_INPUT_DOWN;
         }
-        if (!rnr_recomp_advance_two_player(game, p1, p2, 1, NULL)) {
+        /* Drive P1 automatically throughout the race, leave P2 manual.
+           Before the grid the same preference must leave every tap intact. */
+        uint16_t pads[2] = {p1, p2};
+        if (rnr_recomp_render_count(game)) {
+            pads[0] ^= RNR_INPUT_B;
+            ++assisted;
+        }
+        rnr_recomp_auto_gas(game, 1, pads, 2);
+        if (pads[0] != p1 || pads[1] != p2) return 1;
+        if (!rnr_recomp_advance_two_player(game, pads[0], pads[1], 1, NULL)) {
             fprintf(stderr, "FAIL frame %u: %s\n", f, rnr_recomp_last_error(game));
             return 1;
         }
         (void)rnr_recomp_audio_discard(game);
         if (f == 5000) grid = frame_digest(game);
     }
+    if (assisted < 400) return 1;
     race = frame_digest(game);
     printf("2P grid=%08X race=%08X instructions=%llu\n", grid, race,
            (unsigned long long)rnr_recomp_instruction_count(game));

@@ -148,12 +148,12 @@ try{
       await Promise.all(pages.map(page=>tap(page,'d')));await wait(720);
     }
     for(const s of await states())assert.equal(s.racing,'true');
-    await Promise.all(pages.map(page=>page.keyboard.down('d')));
+    for(const page of pages)assert.equal(await page.locator('#gasTouch').getAttribute('aria-pressed'),'true');
     await wait(3500);
     await tap(pages[3],'ArrowRight');
     await tap(pages[2],'ArrowLeft');
     await wait(1900);
-    await Promise.all(pages.map(page=>page.keyboard.up('d')));
+    await tap(pages[2],'d'); // Coast briefly, then accelerate again.
     last=Math.max(...(await states()).map(s=>Number(s.agreed)));
     console.log('All drivers racing at',last,'ticks');
     await inspectCameras();

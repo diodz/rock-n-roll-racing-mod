@@ -39,6 +39,11 @@ vec4 compose(vec4 c,vec2 p){
     return c;
   }
   int word=int(texelFetch(cells,ivec2(p),0).r);
+  // Family needs only the terrain ID and flips. The top five reserved
+  // words encode the four car numbers and the non-vehicle sentinel.
+  bool compact=(layers&32)!=0;
+  int owner=65535-word;
+  if(compact&&owner<=4)word=65535;
   if(word!=65535){
     int id=word&1023;
     vec2 local=mod(p+scroll,8.);
@@ -52,7 +57,7 @@ vec4 compose(vec4 c,vec2 p){
       c.rgb=c.rgb*(1.-light.a)+light.rgb;
     }
   }else{
-    int car=int(texelFetch(owners,ivec2(p),0).r)-1;
+    int car=(compact?owner:int(texelFetch(owners,ivec2(p),0).r))-1;
     if(car>=0 && car<4 && positions[car].w>.5){
       vec2 q=clamp((p-positions[car].xy)/48.,0.,.99999);
       if(positions[car].z>.5)q.x=1.-q.x;
@@ -252,7 +257,7 @@ export function remaster(base,portraitOptions){
       // Prefer visible terrain, leave the rest of the planet demand-loaded.
       const visible=view.visible;
       remaining=remaining.filter(([n,id])=>{
-        if(!visible[n])return true;
+        if(visible && !visible[n])return true;
         const pic=pack.get(id,scale);
         if(!pic)return true;
         upload((n%32)*size,(n>>5)*size,pic);
@@ -295,12 +300,12 @@ export function remaster(base,portraitOptions){
     return (source,frame,opt,scale)=>{
       const {view,scene,pit}=frame??{};
       let bits=0;
-      if(view?.tiles && view.owners){
-        bits=1;
+      if(view?.tiles && (view.owners || view.packed)){
+        bits=view.packed?33:1;
         const {width,left,top}=view;
         gl.uniform2f(scroll,left&7,top&7);
         plane('cells',view,view.tiles);
-        plane('owners',view,view.owners);
+        if(!view.packed)plane('owners',view,view.owners);
         vehicles(view,scale);terrain(view,scale);lastScale=scale;
         if(illuminate(view,opt))bits|=8;
         if(effectArt(view,scale))bits|=16;

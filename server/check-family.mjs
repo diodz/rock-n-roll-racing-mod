@@ -276,14 +276,22 @@ try{
     }
     assert.equal((await state(a))[5].racing,'true');
     if(championship)await Promise.all([checkVenue(a),checkVenue(b)]);
-    await a.keyboard.down('d');await b.keyboard.down('d');await sleep(1500);
+    // The host drives hands-free. The guest switches to manual gas mid-race.
+    const guestGas=b.locator('#gasTouch');
+    assert.equal(await guestGas.getAttribute('aria-pressed'),'true');
+    await guestGas.tap();
+    assert.equal(await guestGas.getAttribute('aria-pressed'),'false');
+    assert.equal(await a.locator('#gasTouch').getAttribute('aria-pressed'),'true');
+    await b.keyboard.down('d');await sleep(1500);
     await b.keyboard.down('ArrowRight');await sleep(300);await b.keyboard.up('ArrowRight');
     for(let n=0;n<32;n++){
       if(n%8===0)assert.ok(await a.locator('#pause').isVisible(),'Interrupted during steering');
       await Promise.all([tap(a,n%2?'ArrowLeft':'ArrowRight'),tap(b,n%2?'ArrowRight':'ArrowLeft')]);
       await sleep(305);
     }
-    await sleep(2000);await a.keyboard.up('d');await b.keyboard.up('d');
+    await sleep(2000);await b.keyboard.up('d');
+    await guestGas.tap();
+    assert.equal(await guestGas.getAttribute('aria-pressed'),'true');
     await shot(a,'race');await shot(b,'guest-race');
   }
   await a.locator('#network').click();

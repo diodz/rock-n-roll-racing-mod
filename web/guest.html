@@ -32,6 +32,7 @@
   <section id="stage" hidden aria-label="Game screen">
     <div class="picture">
       <canvas width="256" height="224" id="game" aria-label="Host's race" tabindex="0"></canvas>
+      <div id="gasStatus" role="status" hidden></div>
       <div id="paused" role="status" hidden>Paused by host</div>
       <div id="gridWait" role="status" hidden></div>
     </div>
@@ -52,7 +53,7 @@
           <button data-key="y">Y</button>
           <button data-key="x">X</button>
           <button data-key="b">B</button>
-          <button data-key="gas" aria-label="A, accelerate or confirm">A <small>Gas</small></button>
+          <button data-key="gas" aria-label="A, coast or confirm">A <small>Coast</small></button>
         </div>
         <button data-key="start">Start</button>
       </div>
@@ -68,12 +69,14 @@
   </section>
   <div class="notice" id="notice" role="status" hidden></div>
   <footer>
-    <span><kbd>G</kbd> Start</span><span><kbd>D</kbd> Accelerate</span>
+    <span><kbd>G</kbd> Start</span><span><kbd>D</kbd><span id="gasKey">Coast / confirm</span></span>
     <span><kbd aria-label="Left"><svg><use href="#arrow"/></svg></kbd><kbd aria-label="Right"><svg class="right"><use href="#arrow"/></svg></kbd> Steer</span>
   </footer>
 </main>
 <dialog id="help">
   <h2>Controls</h2>
+  <label class="autoGas">Auto gas <input type="checkbox" id="autoGas" aria-describedby="gasHelp"></label>
+  <p id="gasHelp">Click the left stick (L3) to switch while racing. With Auto gas on, hold Xbox A or D to coast. With it off, hold to accelerate. A or D always confirms in menus.</p>
   <details id="visuals"><summary>Graphics</summary>
     <div id="displaySettings"></div>
   </details>
@@ -89,12 +92,12 @@
     <tbody>
       <tr><td>Steer / navigate</td><td>Arrow keys</td><td>D-pad or left stick</td></tr>
       <tr><td>Start / Select</td><td>G / T</td><td>Start / Back</td></tr>
-      <tr><td>Accelerate / confirm</td><td>D</td><td>Xbox A / Gas</td></tr>
+      <tr><td id="gasAction">Coast / confirm</td><td>D</td><td>Xbox A</td></tr>
       <tr><td>A / Y / X</td><td>F / A / S</td><td>Right / left / top</td></tr>
       <tr><td>L / R</td><td>E / R</td><td>Bumpers</td></tr>
     </tbody>
   </table>
-  <p>On a phone, the touch buttons hide when a controller is detected and return when it disconnects. Tap <b>Touch</b> to switch them on or off yourself. Hold <b>A / Gas</b> with one thumb and steer with the other.</p>
+  <p>On a phone, the touch buttons hide when a controller is detected and return when it disconnects. Tap <b>Touch</b> to switch them on or off yourself. The on-screen <b>A</b> works just like Xbox A.</p>
   <form method="dialog"><button>Close</button></form>
 </dialog>
 </body>

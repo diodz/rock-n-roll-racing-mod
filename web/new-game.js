@@ -4,10 +4,17 @@ import {money,partList} from './career.js';
 // size. Build JS objects only for rendering, diagnostics and old journals.
 const pages=['hero','cars','garage','parts','ready'];
 const messages=['','Already in your garage','Fully upgraded','','Replace car and lose parts?'];
-const menuSize=4+3*26;
-export function menuMemory(m) {
-  const start=m._rnr_menu();
-  return m.HEAPU8.subarray(start,start+menuSize);
+// Borrowed until the next projection. No live machine addresses cross
+// into the browser's art matcher. See MenuView in rnr_session.c.
+export function menuView(m) {
+  const start=m._rnr_menu_view(), bytes=m.HEAPU8.subarray(start,start+178);
+  const [mode,player,hero,model,paint,planet,brightness,selector,title,labels,
+    winner,fourth,globePhase,paletteReady]=bytes;
+  return {mode,player,hero,model,paint,planet,brightness,selector,title,labels,
+    winner,fourth,globePhase,paletteReady,globeLeft:m.HEAP16[(start+14)/2],
+    models:bytes.subarray(16,19),paints:bytes.subarray(19,22),ranks:bytes.subarray(22,26),
+    drivers:new Int8Array(bytes.buffer,start+26,4),sprites:bytes.subarray(30,114),
+    globe:bytes.subarray(114,146),earth:bytes.subarray(146)};
 }
 function label(code,value,d,gameplay) {
   if(code===3) return 'Need '+money(value)+' more';
@@ -98,7 +105,8 @@ export function restoreLegacy(m,{bytes,career:c,choice=0,bank,seats=2,circuit=0,
       c.turn,c.phase,c.results??-1,c.champion??-1],54);
   }
   if(bank) {
-    if(bank.length!==menuSize) return false;
+    // Legacy saves contain a four-byte header and three 26-byte menu records.
+    if(bank.length!==4+3*26) return false;
     m.HEAPU8.set(bank,start+w.byteLength);
   }
   m.FS.writeFile('/race.scsnap',bytes);

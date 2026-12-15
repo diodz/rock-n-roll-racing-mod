@@ -128,10 +128,23 @@ static void overlays(void) {
         CHECK(!owners[i] && effects[i] == UINT16_MAX && tiles[i] == UINT16_MAX);
         CHECK(pixels[i] == 0xff000000u && !r.depth[i]);
     }
-    /* Malformed references at both indirections must stay inside WRAM. */
-    r.tiles = NULL;
+    /* One packed map. Even the highest ID with both flips cannot collide
+       with a driver. The HUD and other effects overwrite car identity. */
     r.effects = NULL;
     r.owners = NULL;
+    layers(0,OVERLAY);
+    rnr_terrain(&r,0,0);
+    CHECK(tiles[1] == 0xc002 && tiles[0] == UINT16_MAX);
+    for (int car = 1; car <= 4; ++car) {
+        rnr_sprite(&r,0,0,8,0x40,0x31,car,0);
+        CHECK(tiles[0] == UINT16_MAX - car);
+    }
+    rnr_hud_tile(&r,0,0,0x2001);
+    CHECK(tiles[0] == UINT16_MAX && tiles[1] == UINT16_MAX - 4);
+    rnr_sprite(&r,0,0,8,0x40,0x31,0,1);
+    CHECK(tiles[1] == UINT16_MAX);
+    /* Malformed references at both indirections must stay inside WRAM. */
+    r.tiles = NULL;
     word(0x10000,0xffff);
     word(0x15dc0,0xffff);
     rnr_terrain(&r,0,0);

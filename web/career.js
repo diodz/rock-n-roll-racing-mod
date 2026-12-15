@@ -90,20 +90,6 @@ export function readGameplay(m,rom) {
   };
 }
 
-// Only the first three places get a native podium card. A fourth-place
-// payout also applies in solo mode, unless the original driver quit.
-export function fourthPrize(ram,seats,gameplay) {
-  const amount=gameplay?.prizes[3];
-  if(!amount || ram[0x355]!==0x12 || ram[0x356]!==6) return;
-  // Match rnr_roster_career. A solo continuation can use P2's controls.
-  const count=ram[0xbff];
-  if((count!==1 && count!==2) || ram[0x255] || ram[0x31c] || ram[0xf0e] || (count===2 && ram[0x33b])) return;
-  const ranks=ram.subarray(0xc39,0xc3d), car=ranks.indexOf(3);
-  if(car<0 || car>=(count===1?1:seats) || ranks.some(v=>v>3) || new Set(ranks).size!==4) return;
-  if(car<2 && ram[0xe1c+car]) return;
-  return 'P'+(ram[0x33b]?2:car+1)+'   4TH   +'+money(amount);
-}
-
 export const money=n=>'$'+n.toLocaleString('en-US');
 
 export function inventory(round,driver) {

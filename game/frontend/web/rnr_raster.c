@@ -85,7 +85,13 @@ static unsigned word(const uint8_t *ram, unsigned addr) {
 
 static int valid_target(const RnrRaster *r) {
     return r->width > 0 && r->width <= 342 && r->height > 0 && r->height <= 224 &&
-           r->output && (!r->tiles || (r->owners && r->effects));
+           r->output && (!r->tiles || (!!r->owners == !!r->effects));
+}
+
+/* See rnr_overlay_cell and the packed branch of remaster.js. Preserve
+   the original empty sentinel even for a cell with every bit set. */
+static inline uint16_t terrain_word(const RnrRaster *r, unsigned cell) {
+    return (uint16_t)(r->owners || cell == UINT16_MAX ? cell : cell & 0xc3ff);
 }
 
 static const uint32_t *pattern(const RnrRaster *r, unsigned cell) {
@@ -101,7 +107,7 @@ static const uint32_t *colors_for(const RnrRaster *r, unsigned cell) {
    Resolve those once per cell instead of testing two layers per pixel. */
 static void solid(RnrRaster *r, int pos, unsigned cell, int depth, int first, int last) {
     const uint32_t *rows = pattern(r,cell), *palette = colors_for(r,cell);
-    const uint64_t pair = (uint64_t)cell * UINT64_C(0x0001000100010001);
+    const uint64_t pair = (uint64_t)terrain_word(r,cell) * UINT64_C(0x0001000100010001);
     for (int j = first; j < last; ++j, pos += r->width) {
         uint32_t row = rows[cell & 0x8000 ? 7-j : j];
         for (unsigned i = 0; i < 8; ++i, row >>= 4)
@@ -122,7 +128,7 @@ static int tile_origin(int n) {
 void rnr_terrain(RnrRaster *r, int left, int top) {
     if (!valid_target(r)) return;
     const uint8_t *ram = r->ram;
-    if (r->tiles) {
+    if (r->tiles && r->owners) {
         size_t count = (size_t)r->width * r->height;
         memset(r->owners,0,count);
         memset(r->effects,0xff,count*sizeof(*r->effects));
@@ -146,7 +152,7 @@ void rnr_terrain(RnrRaster *r, int left, int top) {
             unsigned front = db > df ? bg : fg, back = db > df ? fg : bg;
             int high = db > df ? db : df, low = db > df ? df : db;
             int a = r->coverage[front & 1023], b = r->coverage[back & 1023];
-            if (r->tiles) {
+            if (r->tiles && r->owners) {
                 if (a != EMPTY) r->visible[front & 1023] = 1;
                 if (a != SOLID && b != EMPTY) r->visible[back & 1023] = 1;
             }
@@ -166,11 +172,11 @@ void rnr_terrain(RnrRaster *r, int left, int top) {
                     if (u & 15) {
                         r->output[k] = fp[u & 15];
                         r->depth[k] = (uint8_t)high;
-                        if (r->tiles) r->tiles[k] = (uint16_t)front;
+                        if (r->tiles) r->tiles[k] = terrain_word(r,front);
                     } else if (v & 15) {
                         r->output[k] = bp[v & 15];
                         r->depth[k] = (uint8_t)low;
-                        if (r->tiles) r->tiles[k] = (uint16_t)back;
+                        if (r->tiles) r->tiles[k] = terrain_word(r,back);
                     } else {
                         r->output[k] = r->palette[0];
                         r->depth[k] = 0;
@@ -213,12 +219,8 @@ static void blit(RnrRaster *r, int x, int y, unsigned addr, unsigned pal,
             r->depth[k] = (uint8_t)priority;
             /* Only the winning opaque source is eligible for replacement.
                The HUD writes no terrain, vehicle or effect identity. */
-            if (r->tiles) {
-                r->tiles[k] = UINT16_MAX;
-                r->owners[k] = (uint8_t)owner;
-                r->effects[k] = (uint16_t)(effect | (flip_x ? 0x4000 + 7-i : i) |
-                                           (flip_y ? 0x8000 : 0) | (sy << 7));
-            }
+            rnr_overlay_cell(r,k,owner,effect | (flip_x ? 0x4000 + 7-i : i) |
+                             (flip_y ? 0x8000 : 0) | (sy << 7));
         }
     }
 }
@@ -242,7 +244,7 @@ void rnr_sprite(RnrRaster *r, int x, int y, int size, unsigned tile,
             unsigned addr = base + n*32;
             blit(r,x+(flip_x ? size-8-i : i),y+(flip_y ? size-8-j : j),
                  addr,pal,flip_x,flip_y,priority,0,owner,
-                 fx && r->tiles ? effect_cell(addr) : UINT16_MAX);
+                 fx && r->effects ? effect_cell(addr) : UINT16_MAX);
         }
     }
 }

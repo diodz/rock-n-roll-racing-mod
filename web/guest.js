@@ -20,13 +20,14 @@ graphics.update();
 let session, secret, frame, connected = false, muted = false;
 const mobile = navigator.maxTouchPoints > 0 || matchMedia('(any-pointer:coarse)').matches;
 let hasPad=false, showTouch=mobile, hostPaused=false, waiting=false, blurred=false, wasDriving=false, lastBits=-1;
+let padLost=false, gasTimer;
 const held=new Map();
 const padKeys={up:2048,down:1024,left:512,right:256,gas:32768,b:128,x:16384,y:64,
   lb:32,rb:16,start:4096,select:8192};
 const targets=Array.from($('touch').querySelectorAll('[data-key]'));
 const buttons=targets.map(node=>[node,padKeys[node.dataset.key]]);
 const describe=bits=>Object.entries(padKeys).filter(([,bit])=>bits&bit)
-  .map(([name])=>name==='gas'?'A / Gas':name.toUpperCase()).join(' + ');
+  .map(([name])=>name==='gas'?(input.autoGas(0)?'A / Coast':'A / Gas'):name.toUpperCase()).join(' + ');
 document.body.classList.toggle('compact',mobile);
 if(typeof AudioContext!=='function') {
   $('volume').disabled=true;
@@ -68,6 +69,34 @@ function notice(message) {
   $('notice').hidden = !message;
 }
 
+function showGasStatus(text) {
+  clearTimeout(gasTimer);
+  $('gasStatus').textContent=text;
+  $('gasStatus').hidden=false;
+  gasTimer=setTimeout(()=>$('gasStatus').hidden=true,2400);
+}
+function gasLabels() {
+  const auto=input.autoGas(0);
+  $('autoGas').checked=auto;
+  const label=auto?'Coast / confirm':'Accelerate / confirm';
+  $('gasKey').textContent=label;
+  $('gasAction').textContent=label;
+  const button=document.querySelector('[data-key=gas]');
+  const shopping=document.body.classList.contains('shopping');
+  button.querySelector('small').textContent=shopping?'Select':auto?'Coast':'Gas';
+  button.setAttribute('aria-label',shopping?'A, select':auto?'A, coast or confirm':'A, accelerate or confirm');
+}
+function setAuto(enabled) {
+  input.setAutoGas(0,enabled);
+  gasLabels();
+  if(canDrive()) {
+    showGasStatus(enabled?'Auto gas on · Hold A to coast':'Auto gas off · Hold A to accelerate');
+    sample();
+  }
+}
+$('autoGas').onchange=event=>setAuto(event.target.checked);
+gasLabels();
+
 function highlight(bits) {
   if(bits===lastBits) return;
   lastBits=bits;
@@ -77,7 +106,7 @@ function release() {
   input.clear();
   held.clear();
   highlight(0);
-  if (connected) session?.sendInput(0);
+  if (connected) session?.sendInput(0,false);
 }
 
 function canDrive() {
@@ -88,7 +117,15 @@ function sample() {
   let bits=input.player(0);
   for(const bit of held.values()) bits|=bit;
   highlight(bits);
-  session?.sendInput(hostPaused || waiting?0:bits);
+  if(hostPaused || waiting || (padLost && !bits)) {
+    session?.sendInput(0,false);
+    return;
+  }
+  if(padLost) {
+    padLost=false;
+    $('gasStatus').hidden=true;
+  }
+  session?.sendInput(bits,input.autoGas(0));
 }
 function updateText(id,value) {
   if($(id).textContent!==value) $(id).textContent=value;
@@ -110,8 +147,15 @@ function checkPad() {
   if(pad.connected!==hasPad) {
     hasPad=pad.connected;
     showTouch=mobile && !hasPad;
+    if(!hasPad && connected) {
+      // A dropped Bluetooth controller must not leave the car accelerating.
+      padLost=true;
+      release();
+      showGasStatus('Controller lost · Press a control to resume');
+    }
     layout();
   }
+  if(pad.autoToggle && !blurred) setAuto(!input.autoGas(0));
   const xbox=/xbox|045e|xinput/i.test(pad.name);
   const title=xbox?'Xbox':'Controller';
   const label=pad.connected ? (pad.bits?describe(pad.bits):title+' connected')
@@ -142,7 +186,7 @@ function onPause(value) {
 
 function onGridWait(value,shopping=false) {
   document.body.classList.toggle('shopping',shopping);
-  document.querySelector('[data-key=gas] small').textContent=shopping?'Select':'Gas';
+  gasLabels();
   waiting=value;
   $('gridWait').hidden=hostPaused || !value;
   if(value) release();
@@ -161,8 +205,8 @@ function onState({ status, message, seat=2, seats=2 }) {
   $('mode').textContent = connected ? 'Player '+seat : joining ? 'Connecting…' :
     status === 'error' ? 'Connection failed' : 'Disconnected';
   if(connected) {
-    const help=seat===1?'You drive P1. After the host continues, choose the difficulty. Pick a driver, buy a car and select Start Race on your turns. Use A / Gas or D to confirm.':
-      seats>2?'Choose a driver, buy a car and select Start Race on your turns. Steer with the arrows. Use A / Gas or D to confirm, B or F to go back.':
+    const help=seat===1?'You drive P1. After the host continues, choose the difficulty. Pick a driver, buy a car and select Start Race on your turns. Use A or D to confirm.':
+      seats>2?'Choose a driver, buy a car and select Start Race on your turns. Steer with the arrows. Use A or D to confirm, B or F to go back.':
       'Choose your driver and car in turn with P1. Select Start Race. Your own view appears at the grid.';
     $('seatHelp').textContent=help;
     canvas.setAttribute('aria-label','Player '+seat+' race view');
@@ -171,12 +215,14 @@ function onState({ status, message, seat=2, seats=2 }) {
     }
   }
   hostPaused=false;
+  padLost=false;
+  $('gasStatus').hidden=true;
   $('paused').hidden=true;
   $('gridWait').textContent='P'+seat+' · Waiting for your turn';
   onGridWait(false);
   if(connected) checkPad();
   layout();
-  notice(connected && mobile && seats===2 && seat===2?'Xbox A or Gas to confirm and accelerate. Steer with the left stick or arrows.':message);
+  notice(connected && mobile && seats===2 && seat===2?'Press A to confirm. Steer with the left stick or arrows. Toggle Auto gas in Controls or with L3.':message);
   cancelAnimationFrame(frame);
   if (connected || $('help').open) frame = requestAnimationFrame(poll);
   if (finished) {

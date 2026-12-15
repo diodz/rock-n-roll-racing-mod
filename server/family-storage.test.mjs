@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {InputLog,validateRows,importGame,importCareer,saveCareer,canResume,unifiedBuild,
-  rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,usesLegacyHash} from '../web/family/storage.js';
+  rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,usesLegacyHash} from '../web/family/storage.js';
 import {original} from '../web/family/rules.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256} from '../web/library.js';
 
@@ -17,7 +17,7 @@ test('cross-build replay is restricted to verified releases and their original r
   const roster='7ca5c05724a5c0792d7d497964f29eb0fab9db931596d5aa51c018a60be2cff5';
   const custom={...record,rules:{...rules,drivers:[{}]}};
   assert.ok(canResume(record,build));
-  const releases=[previous,roster,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild];
+  const releases=[previous,roster,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild];
   assert.equal(new Set(releases).size,releases.length);
   for(const [index,source] of releases.entries()){
     assert.equal(usesLegacyHash(source),index<2);
@@ -29,6 +29,11 @@ test('cross-build replay is restricted to verified releases and their original r
     }
   }
   const cup={...record,rules:{...rules,series:{}}};
+  const jets={...record,rules:{...rules,jetSkips:6}};
+  assert.equal(canResume({...jets,build:nativeRaceBuild},jetBuild),false);
+  assert.equal(canResume({...jets,build:jetBuild},jetBuild),true);
+  assert.equal(canResume({...jets,build:jetBuild},autoGasBuild),true);
+  assert.equal(canResume({...jets,build:jetBuild},nativeRaceBuild),false);
   assert.equal(canResume({...cup,build:contentBuild},seriesBuild),false);
   assert.equal(canResume({...cup,build:seriesBuild},seriesBuild),true);
   for(const extension of [{tour:{}},{fleet:{}},{drivers:[{ability:1}]},{drivers:Array(7).fill({})}]){
@@ -92,6 +97,9 @@ test('input records are strictly bounded eight-mask runs, with neutral unassigne
     [[1,64.1,...a.slice(2)]],[[NaN,...h,...taps]],[[0,...h,...taps]],
     [[2000000,...h,...idle],b]]) assert.throws(()=>validateRows(value),/input history/);
   assert.equal(validateRows([[2000000,...h,...idle]]),2000000);
+  assert.equal(validateRows([[2,8,0x8008,0,0,...taps]],2),2);
+  assert.throws(()=>validateRows([[2,...idle,8,0,0,0]],2));
+  assert.throws(()=>validateRows([[2,0,0,8,0,...idle]],2));
   assert.throws(()=>validateRows([[1,0,0,0,32768,...idle]],3));
   assert.throws(()=>validateRows([[1,...idle,...h,0,64]],3));
   const q=new InputLog([b]);

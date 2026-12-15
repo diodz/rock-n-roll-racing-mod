@@ -236,6 +236,219 @@ void js_v10_2_batch_bus(int enabled) {
 #endif
     batch_bus = enabled;
 }
+#ifdef RNR_LIBRARY
+/* Per-worker diagnostic only. Never included in checkpoints or hashes. */
+static unsigned wait_instructions;
+unsigned js_v10_2_wait_instructions(void) { return wait_instructions; }
+
+/* At the end of a taken five-byte polling loop, the CPU, open bus and
+   branch timing record are already at a fixed point. Repeat whole pairs
+   only until the next scheduler event. The body is limited to audited
+   locations with no hooks and a single ordinary byte of work RAM. */
+unsigned js_v10_2_repeat_wait(JSV10_2Machine *m, unsigned budget) {
+    const JSCPU *cpu = &m->cpu;
+    JSV10_2Scheduler *s = &m->scheduler;
+    const JSV10_2TimingPlan *branch = m->timing.plan;
+    if (!batch_bus || budget < 2 || !branch || branch->bytes[1] != 0xfbu ||
+        cpu->e || !(cpu->p & JS_P_M) ||
+        ((cpu->p & JS_P_X) && ((cpu->x | cpu->y) & 0xff00u)) ||
+        m->pending_bus_stop || s->cpu_stop || s->irq_source || s->nmi_pending ||
+        s->cpu_cycle_count - m->timing.start_cpu_cycles != 3u) return 0;
+    uint32_t key = js_cpu_context_key(cpu), address = key >> 3;
+    if (branch->key != key + 3u * 8u) return 0;
+    switch (address) {
+    case 0x80bcda: case 0x80bd1b:
+    case 0x818de1: case 0x8194ac: case 0x81a62f: case 0x81a6eb: case 0x81b00e:
+    case 0x81b7cd: case 0x81bb17: case 0x81c678: case 0x81cb4c: case 0x81d0cb:
+    case 0x81f568: case 0x81f58f: case 0x81f5ad: case 0x81f614: case 0x81f663:
+    case 0x81f69e: case 0x81f75b: case 0x81f7c5: case 0x81f96c: case 0x81f97e:
+    case 0x81fd80: break;
+    default: return 0;
+    }
+    const JSV10_2TimingPlan *read = rnr_instruction_plan(key);
+    if (!read || !read->executable || read->length != 3u) return 0;
+    uint32_t data = js_addr_abs(cpu,(uint16_t)read->operand), offset;
+    if (!js_v10_2_wram_offset(data,&offset)) return 0;
+    uint8_t value = m->wram[offset];
+    if ((uint8_t)cpu->a != value) return 0;
+    if (read->opcode == 0xadu && branch->opcode == 0xd0u) { /* LDA / BNE */
+        if (!value || (cpu->p & (JS_P_N | JS_P_Z)) != (value & JS_P_N)) return 0;
+    } else if (read->opcode == 0xcdu && branch->opcode == 0xf0u) { /* CMP / BEQ */
+        if ((cpu->p & (JS_P_N | JS_P_Z | JS_P_C)) != (JS_P_Z | JS_P_C)) return 0;
+    } else return 0;
+
+    unsigned speed = js_v10_2_access_clocks(address,m->memsel);
+    unsigned clocks = 5u * speed + 8u + 6u; /* five fetches, WRAM, branch idle */
+    if (!quiet_span(m,clocks)) return 0;
+    unsigned pairs = quiet_clocks / clocks;
+    if (pairs > budget / 2u) pairs = budget / 2u;
+    const uint32_t reads[] = {address,address+1,address+2,data,address+3,address+4};
+    const unsigned times[] = {speed-4,2*speed-4,3*speed-4,3*speed+4,4*speed+4,5*speed+4};
+    const uint64_t base = (UINT64_C(23) << 48) ^ ((uint64_t)s->scanline << 32);
+    uint64_t digest = s->event_digest;
+    for (unsigned i = 0; i < pairs; ++i) {
+        for (unsigned j = 0; j < 6; ++j) {
+            unsigned t = i * clocks + times[j];
+            digest = event_digest(digest, base ^ ((uint64_t)(s->hclock+t) << 16) ^
+                                  reads[j] ^ (s->master_clock+t));
+        }
+    }
+    s->event_digest = digest;
+    s->event_count += 6u * pairs;
+    advance_quiet(s,clocks * pairs,7u * pairs);
+    m->timing.start_cpu_cycles += 7u * pairs;
+    wait_instructions += 2u * pairs;
+    return 2u * pairs;
+}
+
+/* Native spans around the race sound queue. Only the normal 8-clock
+   bank and low-RAM stack are admitted. Interrupts, DMA, scanline events,
+   sound-port traffic, sending a command and checking the dynamic return
+   address all stay on the ordinary instruction path. The caller takes
+   one ordinary step immediately afterwards, so the timing record at a
+   frame or checkpoint boundary always belongs to a real instruction. */
+static unsigned sound_polls;
+unsigned js_v10_2_sound_poll_instructions(void) { return sound_polls; }
+
+/* Every admitted access is 8 clocks. Reads are logged four clocks
+   before cycle completion and writes at completion. Internal idles
+   cost 6 clocks and have no bus event. */
+typedef struct {
+    uint64_t digest;
+    unsigned time, accesses;
+} SoundBus;
+
+static inline void sound_event(SoundBus *b, const JSV10_2Scheduler *s,
+                               unsigned address, int write) {
+    b->time += 8u;
+    unsigned t = b->time - (write ? 0u : 4u);
+    uint64_t x = ((uint64_t)(write ? 24u : 23u) << 48) ^ ((uint64_t)s->scanline << 32) ^
+                 ((uint64_t)(s->hclock+t) << 16) ^ address ^ (s->master_clock+t);
+    b->digest = event_digest(b->digest,x);
+    b->accesses++;
+}
+static inline void sound_fetch(SoundBus *b, const JSV10_2Scheduler *s,
+                               unsigned pc, unsigned bytes) {
+    for (unsigned i = 0; i < bytes; ++i) sound_event(b,s,0x800000u + pc + i,0);
+}
+static inline void sound_push(SoundBus *b, JSV10_2Machine *m, uint8_t value) {
+    sound_event(b,&m->scheduler,m->cpu.s,1);
+    m->wram[m->cpu.s--] = value;
+}
+static inline uint8_t sound_pop(SoundBus *b, JSV10_2Machine *m) {
+    sound_event(b,&m->scheduler,++m->cpu.s,0);
+    return m->wram[m->cpu.s];
+}
+static inline void sound_finish(SoundBus *b, JSV10_2Machine *m, uint8_t last) {
+    m->scheduler.event_digest = b->digest;
+    m->scheduler.event_count += b->accesses;
+    m->open_bus = last;
+    unsigned idles = (b->time - 8u * b->accesses) / 6u;
+    advance_quiet(&m->scheduler,b->time,b->accesses+idles);
+    *b = (SoundBus){.digest=b->digest};
+}
+
+unsigned js_v10_2_sound_poll(JSV10_2Machine *m) {
+    JSCPU *cpu = &m->cpu;
+    JSV10_2Scheduler *s = &m->scheduler;
+    if (!batch_bus || m->memsel || cpu->e || cpu->pbr != 0x80u || cpu->dbr != 0x80u ||
+        (cpu->p & 0x30u) != 0x30u || ((cpu->x | cpu->y) & 0xff00u) ||
+        cpu->s < 0x107u || cpu->s > 0x1f9u ||
+        m->pending_bus_stop || s->cpu_stop || s->irq_source || s->nmi_pending) return 0;
+    SoundBus b = {.digest=s->event_digest};
+    unsigned steps = 0;
+    if (cpu->pc == 0xbd06u && m->wram[0x355] != 2u && quiet_span(m,13*8+6)) {
+        /* Poll the race state, then call the queue handler. */
+        sound_fetch(&b,s,0xbd06,3);
+        sound_event(&b,s,0x800355,0);
+        js_op_load_a(cpu,m->wram[0x355],8);
+        sound_fetch(&b,s,0xbd09,2);
+        js_op_compare(cpu,cpu->a,2,8);
+        sound_fetch(&b,s,0xbd0b,2);
+        sound_fetch(&b,s,0xbd0d,3);
+        b.time += 6;
+        sound_push(&b,m,0xbd);
+        sound_push(&b,m,0x0f);
+        sound_finish(&b,m,0x0f);
+        cpu->pc = 0xf9f6;
+        steps += 4;
+    }
+    if (cpu->pc == 0xf9f6u && quiet_span(m,12*8+5*6)) {
+        /* Save status and both indices. REP and SEP cancel each other
+           because the incoming context has both short-width flags set. */
+        sound_fetch(&b,s,0xf9f6,1);
+        b.time += 6;
+        sound_push(&b,m,cpu->p);
+        sound_fetch(&b,s,0xf9f7,2);
+        b.time += 6;
+        sound_fetch(&b,s,0xf9f9,1);
+        b.time += 6;
+        sound_push(&b,m,0);
+        sound_push(&b,m,(uint8_t)cpu->x);
+        sound_fetch(&b,s,0xf9fa,1);
+        b.time += 6;
+        sound_push(&b,m,0);
+        sound_push(&b,m,(uint8_t)cpu->y);
+        sound_fetch(&b,s,0xf9fb,2);
+        b.time += 6;
+        sound_finish(&b,m,0x30);
+        cpu->pc = 0xf9fd; /* The regular bus must read APUIO at $2142. */
+        steps += 5;
+    }
+    if (cpu->pc == 0xfa00u) {
+        int ack = (uint8_t)cpu->a == m->wram[0x1a60];
+        if ((!ack || m->wram[0x1a5c] == m->wram[0x1a5e]) &&
+            quiet_span(m,ack ? 17*8+3*6 : 6*8+6)) {
+            /* Only the busy and empty-queue branches are native. */
+            sound_fetch(&b,s,0xfa00,3);
+            sound_event(&b,s,0x801a60,0);
+            js_op_compare(cpu,cpu->a,m->wram[0x1a60],8);
+            sound_fetch(&b,s,0xfa03,2);
+            if (ack) {
+                sound_fetch(&b,s,0xfa05,1);
+                b.time += 12;
+                js_op_xba(cpu);
+                sound_fetch(&b,s,0xfa06,3);
+                sound_event(&b,s,0x801a5c,0);
+                js_op_load_a(cpu,m->wram[0x1a5c],8);
+                sound_fetch(&b,s,0xfa09,3);
+                sound_event(&b,s,0x801a5e,0);
+                js_op_compare(cpu,cpu->a,m->wram[0x1a5e],8);
+                sound_fetch(&b,s,0xfa0c,2);
+            }
+            b.time += 6;
+            sound_finish(&b,m,ack ? 0x23 : 0x2c);
+            cpu->pc = 0xfa31;
+            steps += ack ? 6 : 2;
+        }
+    }
+    if (cpu->pc == 0xfa31u && (m->wram[cpu->s+5] & 0x30u) == 0x30u &&
+        quiet_span(m,11*8+8*6)) {
+        /* Restore both indices (truncated by PLP), restore status and
+           signal carry. The ordinary RTS checks the return address. */
+        sound_fetch(&b,s,0xfa31,2);
+        b.time += 6;
+        sound_fetch(&b,s,0xfa33,1);
+        b.time += 12;
+        cpu->y = sound_pop(&b,m);
+        (void)sound_pop(&b,m);
+        sound_fetch(&b,s,0xfa34,1);
+        b.time += 12;
+        cpu->x = sound_pop(&b,m);
+        (void)sound_pop(&b,m);
+        sound_fetch(&b,s,0xfa35,1);
+        b.time += 12;
+        cpu->p = sound_pop(&b,m) | JS_P_C;
+        sound_fetch(&b,s,0xfa36,1);
+        b.time += 6;
+        sound_finish(&b,m,0x38);
+        cpu->pc = 0xfa37;
+        steps += 5;
+    }
+    sound_polls += steps;
+    return steps;
+}
+#endif
 #endif
 void js_v10_2_scheduler_advance_wall(JSV10_2Scheduler *s,uint32_t clocks) {
     JSV10_2Machine *m;

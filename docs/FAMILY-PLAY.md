@@ -16,7 +16,13 @@ To allow a sibling to start future careers, the administrator opens **Devices �
 
 ## Controls and display
 
-| Seat on this screen | Steer | Confirm or accelerate | Back | Start |
+**Auto gas** starts on. Hold Xbox **A**, the touch **A**, or your throttle key to coast. Release to accelerate. Click the left stick (**L3**), tap **Auto gas** on the touch overlay, or open **Settings** to turn it off. With manual gas, hold the same button to accelerate. Both modes use the same button to confirm menu choices.
+
+Each browser remembers the choice for each local controller slot. If you join a race alone as P3, use your first controller or the first keyboard row. Your choice follows that controller slot when you change seats. Other devices set their own preferences.
+
+On phones, automatic graphics use 2× resolution and lighter effects during races. Choose **Quality** under **Performance** to favor more detail. Menus keep their detailed portraits either way. Switching away from an online race pauses the room for everyone.
+
+| Seat on this screen | Steer | Confirm or throttle | Back | Start |
 | --- | --- | --- | --- | --- |
 | First | Arrows | D | F | G |
 | Second | I J K L | Z | X | Enter |
@@ -30,6 +36,8 @@ On a phone, rotate to landscape and tap **Fullscreen**. Touch controls overlay t
 ## Rules and careers
 
 Choose **Rules → Race → Game mode** to play **Career**, **Points Cup** or **Win Chase**. Assign vehicles in **Fleet**, then create or edit racers in **Drivers**. A preset can include all three together with the track schedule. See [race formats and the fleet editor](MOTORSPORT.md) for scoring, saving and a short first race.
+
+For [Jet-assisted shortcuts](GAMEPLAY.md#jet-assisted-shortcuts), choose **Rules → Race → Shortcuts → Jet-assisted · 6 checkpoints → Use these rules**. The host can also choose 2–5 or Original. Every player sees the same limit in the invitation. The setting stays with that career and personal presets. Each host chooses it independently of the shared Family tuning.
 
 To race a custom cup, open **Rules → Race → Track editor** on the creator’s device. Choose **Load cup → Frontier Cup · example** for a ready-made tour or **New cup** to draw the first track. Select **Save cup** to keep a separate editable copy, then **Use championship → Use these rules** before starting a new career. Each guest sees the schedule in the invitation. Everyone receives the same routes and settings, including custom drivers. A saved career keeps its original cup even if you later edit or delete the library copy.
 

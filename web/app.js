@@ -1,11 +1,12 @@
 import * as input from './input.js';
+import {frameLoop,idleAudio} from './lifecycle.js';
 import {createPlayers} from './players.js';
 import {createShowroom} from './showroom.js';
 import {drawPit} from './pit.js';
 import {heroes,models,money,setCharacters} from './career.js';
 import {extraCourses} from './course-catalog.js';
 import {coursePreview} from './courses.js';
-import {displaySettings,presenter,pipeline} from './display.js';
+import {displaySettings,presenter,pipeline,racePreferences} from './display.js';
 import {createGraphicsPack} from './graphics-pack.js';
 import {remaster} from './remaster.js';
 import {lightFlags} from './race-light.js';
@@ -15,7 +16,7 @@ import {openTrackEditor,cupLabel} from './track-editor.js';
 import {drawStandings} from './standings.js';
 import {openEditor} from './family/editor.js';
 import {decodeChoice,encodeChoice,refreshChoice} from './family/editor-presets.js';
-import {original,rulePack,fingerprint} from './family/rules.js';
+import {original,rulePack,fingerprint,shortcutOptions} from './family/rules.js';
 import {tourTitle} from './motorsport.js';
 import {worldEffects} from './world-fx.js';
 const el = id => document.getElementById(id);
@@ -33,7 +34,8 @@ const plugin=remaster(pack,{
 });
 const filters=screens.map(s=>presenter(s,{plugin,onFailure:displayStatus,onRestore:()=>graphics.update()}));
 function paintDisplays(){
-  filters.forEach((f,i)=>f.paint(graphics.prefs,framesBySeat[i],graphics.comparing||comparing));
+  const quality=racing?racePreferences(graphics.prefs):graphics.prefs;
+  filters.forEach((f,i)=>f.paint(quality,framesBySeat[i],graphics.comparing||comparing));
 }
 function displayStatus(){
   if(graphics.prefs.mode!=='original'&&filters.some((f,i)=>f.failed&&!screens[i].hidden)){
@@ -46,7 +48,7 @@ function displayStatus(){
 }
 const graphics=displaySettings(el('displaySettings'),{hd:true,change(prefs){
   const hd=prefs.mode==='remastered',wide=prefs.wide;
-  const light=hd?lightFlags(prefs):0,key=[hd,wide,light].join('-');
+  const light=hd?lightFlags(racePreferences(prefs)):0,key=[hd,wide,light].join('-');
   if(loaded && graphicsKey!==key){
     graphicsKey=key;
     send('graphics',{hd,wide,light});
@@ -81,8 +83,10 @@ let saveKey='v1',editorBytes,localRules,customKey,localEditor,localWarning,local
 const localKey='rnr-local-rules-v1';
 const dialogs=[el('settings'),el('help'),el('drivers')];
 let machine, ctx, audio, speakers, stream, muted=false, loaded=false, paused=true;
+let soundClock;
 let pending, lastInput=[], continueAfterDialog=false;
 let at=0, frames=0, fatal=false, multiplayer=false;
+const queueDraw=frameLoop(draw,()=>pending || el('drivers').open || el('help').open || !paused);
 const players=createPlayers({
   screens,
   hooks:{getAudioStream:()=>stream?.stream,isPaused:()=>paused,inGarage:()=>!!career?.menus},
@@ -109,6 +113,8 @@ function tell(message='') {
 }
 function send(type,props={}){machine?.postMessage({type,...props});}
 function render() {
+  queueDraw();
+  soundClock?.update();
   el('startup').hidden=loaded;
   if(!loaded) canvas.hidden=true;
   el('players').hidden=!loaded || !multiplayer || fatal;
@@ -121,7 +127,7 @@ function render() {
   el('extraKeys').hidden=loaded && players.count<=2;
   el('helptext').textContent='Choose New Game and the player count. Set each driver to Local or Online. Press G or Start when ready. P1 chooses difficulty. At Select Hero, use Left or Right to browse all '+heroes.length+' racers, including bosses. Press D or Xbox A to confirm. Then buy a car and select Start Race.';
   if(paused || !loaded) el('fps').textContent='';
-  const quiet=muted || (ctx && ctx.state!=='running');
+  const quiet=muted || (ctx && ctx.state!=='running' && !soundClock.sleeping);
   el('volume').setAttribute('aria-label',quiet?'Enable audio':'Mute audio');
   el('volume').querySelector('use').setAttribute('href',quiet?'#quiet':'#speaker');
   if(speakers) speakers.gain.value=muted?0:1;
@@ -129,6 +135,7 @@ function render() {
 async function setupAudio() {
   if(ctx) return;
   ctx=new AudioContext({latencyHint:'interactive'});
+  soundClock=idleAudio(ctx,()=>!paused);
   ctx.onstatechange=render;
   // Autoplay can be suspended until the first key or tap. Never make the
   // game wait for that gesture, or queue the muted intro for later playback.
@@ -142,7 +149,7 @@ async function setupAudio() {
 }
 function resumeAudio(event) {
   if(event?.target?.closest?.('#volume')) return;
-  if(ctx && ctx.state!=='running') ctx.resume().catch(()=>{});
+  soundClock?.unlock();
 }
 addEventListener('pointerup',resumeAudio,true);
 addEventListener('keydown',resumeAudio,true);
@@ -151,23 +158,27 @@ function release() {
   lastInput=[];
   send('release');
 }
+function driverInput(n) {
+  const bits=players.read(n);
+  return players.remote(n)||n>players.count ? bits : input.driver(n-1,bits);
+}
 function sample() {
   if(!loaded || paused) return;
-  const a=players.read(1), b=players.read(2);
-  const c=players.read(3), d=players.read(4);
+  const a=driverInput(1), b=driverInput(2);
+  const c=driverInput(3), d=driverInput(4);
   if (a===lastInput[0] && b===lastInput[1] && c===lastInput[2] && d===lastInput[3]) return;
   lastInput=[a,b,c,d];
   send('controls',{a,b,c,d});
 }
 function setPause(value) {
   if(!loaded || fatal) return;
-  paused=value;
+  paused=value || document.hidden;
   release();
   if(paused) {
     send('pause');audio?.port.postMessage(null);
     if(racing)filters.forEach(f=>f.raw());
   }
-  else {at=performance.now();frames=0;send('play');input.poll();sample();}
+  else {at=performance.now();frames=0;input.poll();sample();send('play');}
   render();
 }
 function layout() {
@@ -214,7 +225,7 @@ function resize(s,wide){
 }
 function paintFrame(data) {
   cupLocked=data.busy;
-  venueEffects(career?.menus?null:data,graphics.prefs);
+  venueEffects(career?.menus?null:data,racePreferences(graphics.prefs));
   const cameras=!!data.cameras;
   if(!career?.menus) {
     const n=data.cameras?.length||players.count;
@@ -258,14 +269,15 @@ function draw(t) {
   if(!document.hidden && (document.hasFocus() || el('help').open)) {
     if(el('drivers').open) players.updatePads();
     else {
-      const pads=input.poll();
+      const pads=input.poll(i=>{
+        if(loaded && !paused && !dialogs.some(d=>d.open))input.toggleGas(i,i+1);
+      });
       if(el('help').open) {
         const text=pads || 'No gamepads detected.';
         if(el('devices').textContent!==text) el('devices').textContent=text;
       } else if(!dialogs.some(d=>d.open)) sample();
     }
   }
-  requestAnimationFrame(draw);
 }
 function fail(message) {
   if(!loaded) {
@@ -327,6 +339,7 @@ async function dispatch({data:d}) {
       if(localRules){
         if(localRules.series)registerSeries(localRules.series);
         el('speed').value=localRules.speed;
+        el('shortcuts').value=localRules.jetSkips??0;
         el('track').value=localRules.circuit;
         showCircuit();
         const {tour,fleet,drivers}=localRules;
@@ -360,6 +373,7 @@ async function dispatch({data:d}) {
       if (d.pixels || d.cameras) {
         if (pending) send('ack');
         pending=d;
+        queueDraw();
       }
       if(!paused && ctx?.state==='running' && d.audio.byteLength) audio?.port.postMessage(d.audio,[d.audio]);
       break;
@@ -375,6 +389,7 @@ async function dispatch({data:d}) {
     case 'modsFailed':
       if(d.series)registerSeries(d.series);
       el('track').value=d.circuit;el('speed').value=d.speed;
+      el('shortcuts').value=d.jetSkips;
       showCircuit();
       el('saveInfo').textContent=d.message;
       break;
@@ -393,6 +408,7 @@ async function dispatch({data:d}) {
       if(!multiplayer && players.open) players.leave();
       if(d.series)registerSeries(d.series);
       el('speed').value=d.speed;el('track').value=d.circuit;
+      el('shortcuts').value=d.jetSkips;
       showCircuit();
       el('saveInfo').textContent='Save loaded.';
       fatal=false;
@@ -452,7 +468,7 @@ async function load(skipRules=false) {
         const bytes=rulePack(localRules);
         if(bytes){setCharacters(bytes);pack=bytes.buffer;}
         // As with desktop packs, changing the active build never overwrites
-        // a stock quicksave. Speed and circuit live inside that save.
+        // a stock quicksave. Speed, shortcuts and circuit live inside that save.
         if(pack||localRules.tour||localRules.fleet)
           customKey='rules:'+await fingerprint({...original(),settings:localRules.settings,laps:localRules.laps,
             ...(localRules.drivers?{drivers:localRules.drivers}:{}),
@@ -484,6 +500,7 @@ function modal(id) {
   if(continueAfterDialog) setPause(true);
   release();
   el(id).showModal();
+  queueDraw();
 }
 function showPlayers(newGame) {
   continueAfterDialog=loaded && !paused;
@@ -505,7 +522,12 @@ for(const dialog of dialogs) dialog.onclose=()=>{
   continueAfterDialog=false;
 };
 el('retry').onclick=()=>load();
-el('controls').onclick=()=>modal('help');
+el('controls').onclick=()=>{
+  const list=el('autoGas');
+  list.replaceChildren();
+  for(let i=0;i<players.count;i++)if(!players.remote(i+1))list.append(input.gasButton(i,i+1));
+  modal('help');
+};
 el('players').onclick=()=>showPlayers(false);
 function showRecords() {
   const records=el('records');
@@ -552,8 +574,9 @@ el('editRules').onclick=()=>{
     return;
   }
   const panel=el('panel'),body=el('body'),circuit=+el('track').value;
-  const {series,...base}=localRules??original();
-  const rules={...base,speed:+el('speed').value,circuit,
+  const {series,jetSkips:previousSkips,...base}=localRules??original();
+  const jetSkips=+el('shortcuts').value;
+  const rules={...base,speed:+el('speed').value,circuit,...(jetSkips?{jetSkips}:{}),
     ...(circuit===SERIES?{series:cup,laps:[]}: {})};
   try{
     localEditor=openEditor({panel,body,gameBytes:editorBytes,rules,revision:localRevision,
@@ -579,14 +602,15 @@ function showCircuit(){
 }
 showCircuit();
 const linkedCourse=extraCourses.find(c=>String(c.id)===requestedTrack);
+for(const [id,name] of shortcutOptions)el('shortcuts').add(new Option(name,id));
 for(const {id,name} of extraCourses)el('track').add(new Option(name,id));
 el('track').closest('label').after(route.element);
 function applyRaceOptions(){
   const circuit=+el('track').value;
   showCircuit();
-  send('mods',{speed:+el('speed').value,circuit,series:circuit===SERIES?cup:null});
+  send('mods',{speed:+el('speed').value,jetSkips:+el('shortcuts').value,circuit,series:circuit===SERIES?cup:null});
 }
-el('track').onchange=el('speed').onchange=applyRaceOptions;
+el('track').onchange=el('speed').onchange=el('shortcuts').onchange=applyRaceOptions;
 el('save').onclick=()=>send('save');
 el('restore').onclick=async()=>{
   try {
@@ -613,7 +637,7 @@ el('reset').onclick=()=>{
   send('reset');
 };
 el('volume').onclick=()=>{
-  muted=ctx?.state==='running'?!muted:false;
+  muted=ctx?.state==='running'||soundClock?.sleeping?!muted:false;
   if(!muted) resumeAudio();
   render();
 };
@@ -641,8 +665,8 @@ addEventListener('keyup',e=>{if(e.code==='ShiftLeft' && comparing)comparison(fal
 addEventListener('blur',()=>{release();if(comparing)comparison(false);});
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden) {release();if(loaded && !paused) setPause(true);}
+  queueDraw();
 });
 graphics.update();
 render();
-requestAnimationFrame(draw);
 load();

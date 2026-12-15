@@ -125,6 +125,14 @@ try{
   await page.waitForFunction(()=>lastFrame?.scene?.art.some(a=>a.id==='hero-0'));
   const ids=await race(2);
   await race(3);
+  await page.click('#controls');
+  const gas=page.locator('#autoGas .auto-gas');
+  assert.equal(await gas.count(),3);
+  assert.deepEqual(await gas.evaluateAll(bs=>bs.map(b=>b.ariaPressed)),['true','true','true']);
+  await gas.nth(1).click();
+  assert.deepEqual(await gas.evaluateAll(bs=>bs.map(b=>b.ariaPressed)),['true','false','true']);
+  await gas.nth(1).click();
+  await page.click('#help form button');
   if(timing) for(const count of [3,4]) {
     // Measure simulation and visible frames separately. The worker can still
     // run audio and input at full speed when a picture misses the refresh.
@@ -150,7 +158,7 @@ try{
       document.getElementById('resume').click();
       const controls=setInterval(()=>{
         const t=Math.floor(lastFrame.frame/18);
-        const pad=i=>0x8000|[0,0x100,0,0x200,0][(t+i)%5];
+        const pad=i=>8|[0,0x100,0,0x200,0][(t+i)%5];
         worker.postMessage({type:'controls',a:pad(0),b:pad(1),c:pad(2),d:count===4?pad(3):0});
       },40);
       await sleep(2000);
@@ -222,6 +230,10 @@ try{
       return data;
     };
     const gpu=read();
+    const {owners,tiles,effects,visible,...scene}=first.view;
+    const packed=tiles.map((v,k)=>v===65535?65535-owners[k]:v&0xc3ff);
+    p.paint(opt,{pixels:first.pixels,view:{...scene,packed:true,tiles:packed}});
+    const sameFamily=read().every((b,i)=>b===gpu[i]);
     const deferred=!matches(first) && !layer.hidden;
     p.paint(opt,first,true);
     const compare=matches(first) && layer.hidden && !matches(next);
@@ -264,9 +276,9 @@ try{
     const lighting=warned && !p.failed && !layer.hidden && signal>0 && difference<signal*.15;
     const error=gl.getError();
     parent.remove();
-    return {deferred,compare,stream,original,hidden,current,updating,lighting,error};
+    return {sameFamily,deferred,compare,stream,original,hidden,current,updating,lighting,error};
   });
-  assert.deepEqual(fallback,{deferred:true,compare:true,stream:true,original:true,hidden:true,
+  assert.deepEqual(fallback,{sameFamily:true,deferred:true,compare:true,stream:true,original:true,hidden:true,
     current:true,updating:true,lighting:true,error:0});
   console.log('PASS: current raw race frame on compare, Original, hidden stream and context loss. HD survives a failed lighting target.');
   await restore(beforePickup,4);

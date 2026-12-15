@@ -12,7 +12,57 @@ const keyboard=[0,0,0,0];
 const pads=[0,0,0,0];
 const disabled=new Set();
 let local=[true,true,false,false];
-let guestIndex=null, previousMasks=new Map();
+let guestIndex=null, previousMasks=new Map(), sticks=new Set();
+
+// Only the held word carries this preference. The simulation decides whether
+// a particular tick is racing, including when it is replayed after rollback.
+export const AUTO_GAS=8;
+const gasKey=i=>'rnr.autoGas.'+i;
+const automatic=slots.map((_,i)=>{
+  try {return localStorage.getItem(gasKey(i))!=='off';} catch {return true;}
+});
+export function autoGas(i) {return automatic[i];}
+export function setAutoGas(i,enabled) {
+  if(!Number.isInteger(i) || i<0 || i>=slots.length) return;
+  automatic[i]=!!enabled;
+  try {localStorage.setItem(gasKey(i),enabled?'on':'off');} catch { /* Session only. */ }
+}
+export function driver(i,bits) {return bits|(automatic[i]?AUTO_GAS:0);}
+
+export function gasLabel(i,seat) {
+  return (seat?'P'+seat+' · ':'')+'Auto gas '+(autoGas(i)?'on':'off');
+}
+export function gasButton(i,seat,onChange) {
+  const b=document.createElement('button');
+  b.type='button';
+  b.className='auto-gas';
+  function refresh() {
+    b.textContent=gasLabel(i,seat);
+    b.setAttribute('aria-pressed',String(autoGas(i)));
+  }
+  b.onclick=()=>{setAutoGas(i,!autoGas(i));refresh();onChange?.();};
+  refresh();
+  return b;
+}
+let gasTimer;
+export function toggleGas(i,seat) {
+  setAutoGas(i,!autoGas(i));
+  const status=document.getElementById('gasStatus');
+  status.textContent=gasLabel(i,seat);
+  status.hidden=false;
+  clearTimeout(gasTimer);
+  gasTimer=setTimeout(()=>status.hidden=true,1800);
+}
+
+function stickClicks(devices) {
+  const held=new Set(), clicks=new Set();
+  for(const p of devices) if(p.mapping==='standard' && buttonDown(p.buttons[10])) {
+    held.add(p.index);
+    if(!sticks.has(p.index)) clicks.add(p.index);
+  }
+  sticks=held;
+  return clicks;
+}
 
 export function player(n) { return keyboard[n]|pads[n]; }
 export function clear() { keyboard.fill(0); pads.fill(0); }
@@ -63,18 +113,19 @@ function gamepadMask(p) {
 export function pollGuest() {
   const devices=readPads();
   const available=devices || [];
+  const clicks=stickClicks(available);
   const states=new Map(available.map(p=>[p.index,gamepadMask(p)]));
   let selected=available.find(p=>p.index===guestIndex) || available[0];
   for(const p of available) {
     const current=states.get(p.index);
-    if(current && current!==previousMasks.get(p.index)) selected=p;
+    if((current && current!==previousMasks.get(p.index)) || clicks.has(p.index)) selected=p;
   }
   previousMasks=states;
   guestIndex=selected?.index ?? null;
   pads[0]=states.get(guestIndex) || 0;
   pads.fill(0,1);
   return {available:devices!==null, connected:!!selected, name:selected?.id || 'Gamepad',
-    standard:selected?.mapping==='standard', bits:pads[0]};
+    standard:selected?.mapping==='standard', bits:pads[0], autoToggle:clicks.has(guestIndex)};
 }
 
 // The configuration API uses one-based player numbers. The simulation
@@ -134,7 +185,12 @@ export function menuPad(index) {
   return gamepadMask(readPads()?.find(p=>p.index===index));
 }
 
-export function poll() {
-  updatePads(readPads() || []);
+export function poll(onToggle) {
+  const devices=readPads() || [];
+  updatePads(devices);
+  for(const id of stickClicks(devices)) {
+    const seat=slots.indexOf(id);
+    if(seat>=0) onToggle?.(seat);
+  }
   return slots.map((id,i)=>id!==null ? 'P'+(i+1)+' connected' : '').filter(Boolean).join(' · ');
 }

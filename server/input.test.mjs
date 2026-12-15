@@ -134,3 +134,46 @@ test('guest can change active controllers and continue with keyboard when access
   assert.equal(i.pollGuest().available,false);
   assert.deepEqual(i.bits(),[0x8000,0,0,0]);
 });
+
+test('auto gas is per local slot and never appears on physical controls',async t=>{
+  const i=await fixture(t,pad(7,0),pad(3));
+  i.configureSeats(4,[2]);
+  assert.deepEqual([0,1,2,3].map(i.autoGas),[true,true,true,true]);
+  assert.equal(i.driver(0,i.player(0)),0x8008);
+  i.setAutoGas(0,false);
+  assert.equal(i.driver(0,i.player(0)),0x8000);
+  assert.equal(i.driver(2,i.player(2)),8);
+  assert.equal(i.menuPad(7),0x8000);
+  assert.deepEqual(i.bits(),[0x8000,0,0,0]);
+  i.clear();
+  assert.equal(i.autoGas(0),false);
+});
+
+test('L3 follows the assigned seat, triggers once per press and ignores raw or disabled pads',async t=>{
+  const i=await fixture(t,pad(4),pad(9),pad(6,undefined,''));
+  i.configureSeats(4,[2]);
+  const clicks=[], poll=()=>i.poll(n=>clicks.push(n));
+  for(const p of i.devices)p.buttons[10].pressed=true;
+  poll();poll();
+  assert.deepEqual(clicks,[0,2]);
+  i.assignPad(4,0);
+  i.assignPad(9,1);
+  poll();
+  for(const p of i.devices)p.buttons[10].pressed=false;
+  poll();
+  for(const p of i.devices)p.buttons[10].pressed=true;
+  poll();
+  assert.deepEqual(clicks,[0,2,0]);
+  assert.deepEqual(i.bits(),[0,0,0,0]);
+});
+
+test('single-seat guest can select an idle gamepad with L3',async t=>{
+  const i=await fixture(t,pad(1),pad(2));
+  assert.equal(i.pollGuest().autoToggle,false);
+  i.devices[1].buttons[10].pressed=true;
+  const selected=i.pollGuest();
+  assert.equal(selected.name,'Gamepad 2');
+  assert.equal(selected.autoToggle,true);
+  assert.equal(selected.bits,0);
+  assert.equal(i.pollGuest().autoToggle,false);
+});

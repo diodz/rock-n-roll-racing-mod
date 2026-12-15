@@ -25,6 +25,9 @@ static int two_virtual_gamepads(void)
     SDL_JoystickID first, second, replacement;
     SDL_VirtualJoystickDesc desc;
     SDL_Joystick *a, *b;
+    RockNRollRacingFrontendSettingsWin32 settings;
+    int previous = 0;
+    rnr_frontend_settings_win32_defaults(&settings);
     int bindings[RNR_GAMEPAD_BINDING_COUNT];
     SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "0");
     SDL_SetHint(SDL_HINT_XINPUT_ENABLED, "0");
@@ -52,6 +55,19 @@ static int two_virtual_gamepads(void)
     (void)rnr_gamepad_win32_refresh(&pads, 0);
     CHECK(rnr_gamepad_win32_poll(&pads.slots[0], bindings) == RNR_INPUT_B);
     CHECK(rnr_gamepad_win32_poll(&pads.slots[1], bindings) == RNR_INPUT_RIGHT);
+    CHECK(SDL_SetJoystickVirtualButton(a, SDL_GAMEPAD_BUTTON_LEFT_STICK, true));
+    (void)rnr_gamepad_win32_refresh(&pads, 0);
+    CHECK(rnr_frontend_toggle_gas(&settings.players[0], &pads.slots[0], &previous));
+    CHECK(!rnr_frontend_toggle_gas(&settings.players[0], &pads.slots[0], &previous));
+    CHECK(!settings.players[0].auto_gas && settings.players[1].auto_gas);
+    CHECK(SDL_SetJoystickVirtualButton(a, SDL_GAMEPAD_BUTTON_LEFT_STICK, false));
+    (void)rnr_gamepad_win32_refresh(&pads, 0);
+    CHECK(!rnr_frontend_toggle_gas(&settings.players[0], &pads.slots[0], &previous));
+    settings.players[0].gamepad_bindings[RNR_WIN_BIND_SNES_B] = RNR_GAMEPAD_LEFT_STICK_BUTTON;
+    CHECK(SDL_SetJoystickVirtualButton(a, SDL_GAMEPAD_BUTTON_LEFT_STICK, true));
+    (void)rnr_gamepad_win32_refresh(&pads, 0);
+    CHECK(!rnr_frontend_toggle_gas(&settings.players[0], &pads.slots[0], &previous));
+    CHECK(!settings.players[0].auto_gas);
     CHECK(SDL_DetachVirtualJoystick(first));
     CHECK(rnr_gamepad_win32_refresh(&pads, 1));
     CHECK(!rnr_gamepad_win32_connected(&pads.slots[0]));
@@ -104,7 +120,9 @@ int main(void)
 
     rnr_frontend_settings_win32_defaults(&settings);
     CHECK(settings.speed_percent == 100);
+    CHECK(settings.jet_skips == 0);
     CHECK(settings.career_circuit == 0);
+    CHECK(settings.players[0].auto_gas && settings.players[1].auto_gas);
     for (index = 0; index < RNR_WIN_BINDING_COUNT; ++index) {
         CHECK(settings.players[1].bindings[index] == player2_keys[index]);
         CHECK(settings.players[1].gamepad_bindings[index] == gamepad[index]);
@@ -124,23 +142,27 @@ int main(void)
 
     settings.players[0].input_source = RNR_INPUT_SOURCE_GAMEPAD;
     settings.players[1].input_source = RNR_INPUT_SOURCE_GAMEPAD_2;
+    settings.players[1].auto_gas = 0;
     settings.players[1].bindings[RNR_WIN_BIND_SNES_B] = 'N';
     settings.players[1].gamepad_bindings[RNR_WIN_BIND_UP] = RNR_GAMEPAD_LEFT_STICK_UP;
     settings.welcome_shown = 1;
     settings.snapshot_slot = 4;
     settings.career_circuit = 3;
     settings.speed_percent = 110;
+    settings.jet_skips = 6;
     CHECK(rnr_frontend_settings_win32_save(&settings, path));
     memset(&loaded, 0, sizeof(loaded));
     rnr_frontend_settings_win32_load(&loaded, path);
     CHECK(loaded.players[0].input_source == RNR_INPUT_SOURCE_GAMEPAD);
     CHECK(loaded.players[1].input_source == RNR_INPUT_SOURCE_GAMEPAD_2);
+    CHECK(loaded.players[0].auto_gas && !loaded.players[1].auto_gas);
     CHECK(loaded.players[1].gamepad_bindings[RNR_WIN_BIND_UP] == RNR_GAMEPAD_LEFT_STICK_UP);
     CHECK(rnr_frontend_settings_win32_input(&loaded.players[1], 'N') == RNR_INPUT_B);
     CHECK(!rnr_frontend_settings_win32_input(&loaded.players[1], 'Z'));
     CHECK(loaded.welcome_shown == 1);
     CHECK(loaded.snapshot_slot == 4);
     CHECK(loaded.speed_percent == 110);
+    CHECK(loaded.jet_skips == 6);
     CHECK(loaded.career_circuit == 3);
     for (index = 0; index < RNR_WIN_BINDING_COUNT; ++index) {
         CHECK(loaded.players[0].bindings[index] == accessible_keys[index]);
@@ -149,9 +171,13 @@ int main(void)
                   &loaded.players[0], loaded.players[0].bindings[index]) == masks[index]);
     }
 
+    settings.players[0].auto_gas = 0;
+    settings.players[1].auto_gas = 1;
+    CHECK(rnr_frontend_settings_win32_save(&settings, path));
     CHECK(WritePrivateProfileStringW(L"Input", L"Action10", L"84", path));
     CHECK(WritePrivateProfileStringW(L"Input", L"Action11", L"71", path));
     rnr_frontend_settings_win32_load(&loaded, path);
+    CHECK(!loaded.players[0].auto_gas && loaded.players[1].auto_gas);
     CHECK(loaded.players[0].bindings[10] == 'T');
     CHECK(loaded.players[0].bindings[11] == 'G');
     CHECK(rnr_frontend_settings_win32_input(&loaded.players[0], 'T') ==
@@ -171,9 +197,11 @@ int main(void)
     CHECK(WritePrivateProfileStringW(L"Input2", L"Source", L"1", path));
     CHECK(WritePrivateProfileStringW(L"Input2", L"Action4", L"68", path));
     CHECK(WritePrivateProfileStringW(L"Career", L"HumanSpeedPercent", L"600", path));
+    CHECK(WritePrivateProfileStringW(L"Career", L"JetSkips", L"7", path));
     CHECK(WritePrivateProfileStringW(L"Career", L"Circuit", L"10", path));
     rnr_frontend_settings_win32_load(&loaded, path);
     CHECK(loaded.speed_percent == 100);
+    CHECK(loaded.jet_skips == 0);
     CHECK(loaded.career_circuit == 0);
     CHECK(loaded.players[0].input_source == RNR_INPUT_SOURCE_GAMEPAD);
     CHECK(loaded.players[1].input_source == RNR_INPUT_SOURCE_KEYBOARD);
@@ -183,8 +211,10 @@ int main(void)
     /* A legacy Classic profile includes Z, X, Return and Space for P1. */
     rnr_frontend_settings_win32_classic(&settings);
     CHECK(rnr_frontend_settings_win32_save(&settings, path));
+    CHECK(WritePrivateProfileStringW(L"Input", L"AutoGas", NULL, path));
     CHECK(WritePrivateProfileStringW(L"Input2", NULL, NULL, path));
     rnr_frontend_settings_win32_load(&loaded, path);
+    CHECK(loaded.players[0].auto_gas && loaded.players[1].auto_gas);
     CHECK(rnr_frontend_settings_win32_input(&loaded.players[0], 'Z') == RNR_INPUT_B);
     for (index = 0; index < RNR_WIN_BINDING_COUNT; ++index) {
         UINT key = loaded.players[1].bindings[index];

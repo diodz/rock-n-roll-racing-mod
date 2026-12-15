@@ -1,7 +1,9 @@
 #include <emscripten/emscripten.h>
 #include <emscripten/heap.h>
+#include <stddef.h>
 #include <string.h>
 #include "rnr_session.h"
+#include "rnr_timeline.h"
 #include "rnr_career.h"
 #include "rnr_mods.h"
 #include "rnr_roster.h"
@@ -25,11 +27,14 @@ static RockNRollRacingRecomp *game;
 static RnrCareerRules rules;
 static Session s;
 static uint16_t held[4], tapped[4];
+/* A held input preference, never a console button or a press edge. */
+static unsigned auto_gas;
 static RnrTour *const tour = &rnr_tour_state;
 
 static void clear_samples(void) {
     memset(held, 0, sizeof(held));
     memset(tapped, 0, sizeof(tapped));
+    auto_gas = 0;
 }
 
 static int sync_profiles(void) {
@@ -60,6 +65,87 @@ int rnr_session_init(RockNRollRacingRecomp *instance, int restart) {
 }
 
 EMSCRIPTEN_KEEPALIVE const Session *rnr_play_view(void) { return &s; }
+
+/* Only the worker reads these projections. They are overwritten on demand,
+   never serialized, and cannot advance a race or consume input. */
+EMSCRIPTEN_KEEPALIVE unsigned rnr_play_status(void) {
+    const uint8_t *r = rnr_recomp_ram(game), *u = rnr_recomp_menu(game);
+    return (u[1] ? u[1] : r[0x33c]) | (unsigned)r[0x355] << 8 |
+           (unsigned)r[0x2b0] << 16 | (unsigned)u[2] << 24;
+}
+
+EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_play_milestone(void) {
+    static uint32_t mark[14];
+    const uint8_t *r = rnr_recomp_ram(game);
+    mark[0] = s.events[0]; mark[1] = s.events[1];
+    mark[2] = s.events[4]; mark[3] = s.events[5];
+    mark[4] = rnr_recomp_menu(game)[3];
+    mark[5] = s.career.results == 1;
+    for (unsigned i = 0; i < 8; ++i) mark[6+i] = r[0xe06+i];
+    return mark;
+}
+
+/* The fourth finisher has no podium card. Solo continuation may belong to
+   P2 even though the engine only uses car zero. Reject incomplete results. */
+static unsigned fourth_player(const uint8_t *r) {
+    if (r[0x355] != 18 || r[0x356] != 6 || !rnr_roster_career(r)) return 0;
+    unsigned car = 4, seen = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        unsigned rank = r[0xc39+i];
+        if (rank > 3 || (seen & (1u << rank))) return 0;
+        seen |= 1u << rank;
+        if (rank == 3) car = i;
+    }
+    if (car >= (r[0xbff] == 1 ? 1 : s.seats) || (car < 2 && r[0xe1c+car])) return 0;
+    return r[0x33b] ? 2 : car+1;
+}
+
+/* Byte layout consumed by menuView in new-game.js. Only the 21 on-screen
+   objects and the two globe palettes are needed by the HD art matcher. */
+typedef struct {
+    uint8_t mode, player, hero, model, paint, planet, brightness, selector;
+    uint8_t title, labels, winner, fourth, globe_phase, palette_ready;
+    int16_t globe_left;
+    uint8_t models[3], paints[3], ranks[4];
+    int8_t drivers[4];
+    uint8_t sprites[21*4], globe[32], earth[32];
+} MenuView;
+_Static_assert(sizeof(MenuView) == 178 && offsetof(MenuView, sprites) == 30 &&
+               offsetof(MenuView, globe) == 114, "Update menuView in new-game.js");
+
+EMSCRIPTEN_KEEPALIVE const MenuView *rnr_menu_view(void) {
+    static MenuView v;
+    const uint8_t *r = rnr_recomp_ram(game);
+    unsigned turn = rnr_recomp_menu(game)[1], slot = r[0x33c] & 1;
+    unsigned mode = r[0x355], selector = r[0x2d4] | (unsigned)r[0x2d5] << 8;
+    v.mode = mode;
+    v.player = turn ? turn : (r[0xbff] == 1 && r[0x33b] ? 1 : slot);
+    v.selector = selector > 1 ? 2 : selector;
+    unsigned hero = mode == 24 ? r[0x13b8] + (selector == 1 ? 7 : 0) : r[0x29c+slot];
+    v.hero = hero > 255 ? 255 : hero;
+    v.model = mode == 4 ? r[0xdf5] : mode == 6 ? r[0xdf2+r[0x2c8]] : r[0x2a0+slot];
+    v.paint = mode == 4 ? r[0xe30] : mode == 6 ? r[0xe2d] : r[0x2a2+slot];
+    v.planet = r[0x299];
+    v.brightness = r[0x35f] & 15;
+    v.title = r[0x1501] == 0x55 && r[0x14fe];
+    v.labels = !r[0x1501];
+    v.winner = r[0x26f];
+    v.fourth = fourth_player(r);
+    v.globe_phase = r[0x298];
+    v.palette_ready = mode == 24 && !selector && !memcmp(r+0x2004,r+0x35c4,28);
+    int scroll = (int16_t)(r[0x2c4] | (unsigned)r[0x2c5] << 8);
+    int left = 25 - scroll + (!v.globe_phase ? 0 : v.globe_phase <= 3 ? -4 : 4);
+    v.globe_left = left < -100 || left > 256 ? -100 : left;
+    memcpy(v.models,r+0xdf2,3);
+    memcpy(v.paints,r+0xe2d,3);
+    memcpy(v.ranks,r+0xc39,4);
+    for (int i = 0; i < 4; ++i)
+        v.drivers[i] = mode == 18 ? rnr_recomp_voice_driver(game,r[0x20c+i]) : -1;
+    memcpy(v.sprites,r+0x13fa,sizeof v.sprites);
+    memcpy(v.globe,r+0x35c0,sizeof v.globe);
+    memcpy(v.earth,r+0x3500,sizeof v.earth);
+    return &v;
+}
 
 EMSCRIPTEN_KEEPALIVE int rnr_tour(unsigned mode, unsigned target) {
     if (!game) return 0;
@@ -96,14 +182,17 @@ EMSCRIPTEN_KEEPALIVE void rnr_play_release(void) {
 EMSCRIPTEN_KEEPALIVE void rnr_play_input(uint16_t a, uint16_t b, uint16_t c, uint16_t d) {
     if (s.setup) return;
     const uint16_t masks[] = {a, b, c, d};
+    auto_gas = 0;
     for (unsigned i = 0; i < s.seats; ++i) {
+        uint16_t buttons = masks[i] & RNR_PAD_BUTTONS;
+        if (masks[i] & RNR_PAD_AUTO_GAS) auto_gas |= 1u << i;
         if (s.awaiting_neutral & (1u << i)) {
-            if (!masks[i]) s.awaiting_neutral &= ~(1u << i);
+            if (!buttons) s.awaiting_neutral &= ~(1u << i);
         } else if (s.disarmed[i] && s.career.menu_count) {
-            if (!masks[i]) s.disarmed[i] = 0;
+            if (!buttons) s.disarmed[i] = 0;
         } else {
-            tapped[i] |= masks[i] & ~held[i];
-            held[i] = masks[i];
+            tapped[i] |= buttons & ~held[i];
+            held[i] = buttons;
         }
     }
 }
@@ -162,9 +251,8 @@ static int tour_step(RnrCareer *c, uint8_t *r) {
         if (!m) return 0;
         tour->humans = r[0xbff] == 1 ? 1 : s.seats;
         for (unsigned car = 0; car < 4; ++car) {
-            unsigned id = 0;
-            while (id < rules.hero_count && rnr_voice(m, id) != r[0x20c+car]) ++id;
-            tour->drivers[car].hero = id < rules.hero_count ? id : 0;
+            int id = rnr_recomp_voice_driver(game, r[0x20c+car]);
+            tour->drivers[car].hero = id < 0 ? 0 : id;
         }
         tour->phase = RNR_TOUR_GRID;
         return 1;
@@ -274,7 +362,10 @@ static int simulate(int replay) {
     c->pre_grid = 0;
     uint8_t *r = rnr_recomp_ram(game);
     unsigned turn = rnr_recomp_menu(game)[1];
-    uint16_t a = held[0] | tapped[0], b = held[1] | tapped[1];
+    uint16_t pads[4];
+    for (unsigned i = 0; i < 4; ++i) pads[i] = held[i] | tapped[i];
+    if (auto_gas) rnr_recomp_auto_gas(game, auto_gas, pads, s.seats);
+    uint16_t a = pads[0], b = pads[1];
     if (rnr_play_count_screen()) {
         choose_count(r);
         if (tour->mode && (tour->phase || tour->races))
@@ -299,9 +390,9 @@ static int simulate(int replay) {
     } else if (turn) {
         if (turn > 3) return -1;
         a = 0;
-        b = held[turn] | tapped[turn];
+        b = pads[turn];
     }
-    if (s.seats > 2 && !rnr_recomp_drivers(game,s.seats,held[2]|tapped[2],held[3]|tapped[3]))
+    if (s.seats > 2 && !rnr_recomp_drivers(game,s.seats,pads[2],pads[3]))
         return -1;
     if (!(replay ? rnr_recomp_replay(game,a,b) :
                    rnr_recomp_advance_two_player(game,a,b,1,NULL))) return -1;
@@ -332,8 +423,13 @@ EMSCRIPTEN_KEEPALIVE int rnr_play_local(void) {
 EMSCRIPTEN_KEEPALIVE int rnr_play_step(uint16_t a, uint16_t b, uint16_t c, uint16_t d,
                                       uint16_t pa, uint16_t pb, uint16_t pc, uint16_t pd,
                                       int replay) {
-    held[0] = a; held[1] = b; held[2] = c; held[3] = d;
-    tapped[0] = pa; tapped[1] = pb; tapped[2] = pc; tapped[3] = pd;
+    const uint16_t masks[] = {a, b, c, d}, edges[] = {pa, pb, pc, pd};
+    auto_gas = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        if (masks[i] & RNR_PAD_AUTO_GAS) auto_gas |= 1u << i;
+        held[i] = masks[i] & RNR_PAD_BUTTONS;
+        tapped[i] = edges[i] & RNR_PAD_BUTTONS;
+    }
     int result = simulate(replay);
     clear_samples();
     return result;
@@ -368,6 +464,10 @@ uint32_t rnr_session_hash(void) {
 }
 
 int rnr_session_write(void *data, size_t size) {
+    return rnr_session_write_hashed(data, size, NULL);
+}
+
+int rnr_session_write_hashed(void *data, size_t size, uint32_t *hash) {
     size_t base = rnr_recomp_state_size();
     if (size != rnr_session_size() || !rnr_recomp_state_write(game,data,base)) return 0;
     SessionSlot *slot = (SessionSlot *)((uint8_t *)data + base);
@@ -375,6 +475,7 @@ int rnr_session_write(void *data, size_t size) {
     slot->version = tour->mode ? 3 : 2;
     if (tour->mode) memcpy(slot+1, tour, sizeof(*tour));
     slot->check = session_check(*(const uint32_t *)data, &s, tour);
+    if (hash) *hash = slot->check;
     return 1;
 }
 

@@ -47,6 +47,10 @@ void rnr_recomp_destroy(RockNRollRacingRecomp *instance);
    Returns 0 without changing settings if either choice is invalid. */
 int rnr_recomp_set_mods(RockNRollRacingRecomp *instance, int circuit,
                         int speed_percent);
+/* Also configure Jet-assisted shortcuts. 0 is original, 2..6 selects
+   the maximum number of skipped checkpoints on one jet jump. */
+int rnr_recomp_set_race(RockNRollRacingRecomp *instance, int circuit,
+                        int speed_percent, int jet_skips);
 int rnr_recomp_reset(RockNRollRacingRecomp *instance,
                         char *error, size_t error_capacity);
 int rnr_recomp_advance(RockNRollRacingRecomp *instance, uint16_t input_mask,

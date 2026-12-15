@@ -58,8 +58,11 @@ test('family release refuses a private loader, a missing rollback ABI and embedd
   const modular=graphics+' _rnr_series _rnr_series_round _rnr_series_busy _rnr_series_restart'+
     ' _rnr_fleet _rnr_body _rnr_tour _rnr_tour_view';
   assert.throws(()=>checkLoader(modular),/Wrong game engine/);
-  const current=modular+' _rnr_title _rnr_save';
+  const nativeRace=modular+' _rnr_title _rnr_save';
+  assert.throws(()=>checkLoader(nativeRace),/Wrong game engine/);
+  const current=nativeRace+' _rnr_menu_view _rnr_menu_pixels _rnr_count_gold _rnr_play_status _rnr_play_milestone';
   assert.doesNotThrow(()=>checkLoader(current));
+  assert.throws(()=>checkLoader(current.replace('_rnr_menu_view','')),/Wrong game engine/);
   assert.throws(()=>checkLoader(current+' _rnr_rom_audit'),/Wrong game engine/);
   assert.throws(()=>checkLoader(current+' _rnr_track_audit'),/Wrong game engine/);
   assert.throws(()=>checkLoader(current+' _rnr_track_window'),/Wrong game engine/);

@@ -16,7 +16,8 @@
 | `game/runtime/rnr_career.c` | Extra drivers, purchases, late-join shops, prizes and progression |
 | `game/runtime/rnr_timeline.c`, `game/frontend/web/rnr_rollback.c` | Family input history, prediction, corrections, pacing, state agreement and replay |
 | `web/family/timeline.js`, `web/family/worker.js` | WebRTC packet conversion, browser clock, sound and picture delivery, career journal and local checkpoints |
-| `web/new-game.js`, `web/count-menu.js` | Session display data, old save conversion and player count overlay |
+| `game/frontend/web/rnr_session.c`, `web/new-game.js` | Native menu and session views, browser presentation and legacy save conversion |
+| `game/frontend/web/rnr_menu_pixels.h` | Classic color conversion and player count overlay for both browser builds |
 | `web/career.js`, `web/pit.js`, `web/showroom.js` | Profile labels, car and part display, podium cards and garage art |
 | `web/engine.js`, `web/audio.js` | Simulation worker, graphics transfer and stereo audio worklet |
 | `web/display.js`, `web/remaster.js`, `web/race-light.js` | Display filters, visible artwork, race effects and GPU fallback |

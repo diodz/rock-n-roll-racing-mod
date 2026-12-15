@@ -3,11 +3,13 @@
 #include <string.h>
 #include "rnr_session.h"
 #include "rnr_timeline.h"
+#include "rnr_tour.h"
 
 /* The browser owns the allocation across room changes. Only trusted local
    addresses are used here. A peer can supply pad words, never a slot. */
 unsigned rnr_render_count(void);
 size_t rnr_read_audio(void);
+const int16_t *rnr_pcm(void);
 static uint8_t *pool;
 static RnrPacket incoming;
 static uint32_t controls[8];
@@ -19,6 +21,9 @@ EM_JS(void, send_packet, (const RnrPacket *p, int reliable), {
 });
 EM_JS(void, on_frame, (uint32_t tick, int replay, unsigned frames), {
     Module['rnrTimeline'].frame(tick >>> 0, !!replay, frames);
+});
+EM_JS(void, on_corrections, (const uint32_t *data, unsigned bytes), {
+    Module['rnrTimeline'].corrections(data, bytes);
 });
 EM_JS(void, on_rewind, (uint32_t tick), {
     Module['rnrTimeline'].rewound(tick >>> 0);
@@ -72,14 +77,61 @@ static int execute(const uint32_t *held, const uint32_t *tap, int replay) {
 }
 static uint32_t last_hash;
 static uint32_t hash(void) { return last_hash; }
+
+/* Store the last PCM sent for each speculative tick, independent of the
+   sound processor cache. A second rewind must compare with the first
+   correction, even when that correction restored the original sound. */
+enum { PCM_LIMIT = 640 };
+static struct {
+    uint32_t tick, frames;
+    int16_t stereo[PCM_LIMIT * 2];
+} sent[RNR_RING];
+/* One 32-bit word per stereo pair. Silence on a menu tick need not occupy
+   an entry, so each record carries its own tick and frame count. */
+static uint32_t changes[RNR_MAX_WINDOW * (2 + PCM_LIMIT)];
+static unsigned used;
+static int batch;
+static void flush_changes(void) {
+    unsigned words = used;
+    used = 0;
+    if (words) on_corrections(changes,words * sizeof(*changes));
+}
+static void present(uint32_t tick, int replay, unsigned frames) {
+    unsigned i = tick % RNR_RING;
+    if (!batch || frames > PCM_LIMIT) {
+        sent[i].frames = 0;
+        flush_changes();
+        on_frame(tick,replay,frames);
+        return;
+    }
+    const int16_t *pcm = rnr_pcm();
+    size_t bytes = frames * 2 * sizeof(*pcm);
+    if (!replay) flush_changes();
+    if (!replay || tick != sent[i].tick || frames != sent[i].frames ||
+        memcmp(sent[i].stereo,pcm,bytes)) {
+        sent[i].tick = tick;
+        sent[i].frames = frames;
+        memcpy(sent[i].stereo,pcm,bytes);
+        if (replay) {
+            if (used + 2 + frames > sizeof(changes)/sizeof(*changes)) flush_changes();
+            changes[used++] = tick;
+            changes[used++] = frames;
+            memcpy(changes+used,pcm,bytes);
+            used += frames;
+        }
+    }
+    if (!replay) on_frame(tick,0,frames);
+    else if (rnr_tour_state.winner) on_frame(tick,1,0);
+}
 static int advance(const RnrFrameInput *frame, int replay, uint32_t tick) {
     int frames = execute(frame->held,frame->tapped,replay);
     if (frames < 0) return 0;
-    if (frames) on_frame(tick,replay,(unsigned)frames);
+    if (frames) present(tick,replay,(unsigned)frames);
     if ((tick+1) % RNR_PERIOD == 0) {
         unsigned slot = RNR_RING + 2 + (((tick+1)/RNR_PERIOD) & 1);
-        if (!save(slot)) return 0;
-        last_hash = rnr_session_hash();
+        size_t size = rnr_session_size();
+        /* The anchor's outer checksum is the vote for this exact tick. */
+        if (!rnr_session_write_hashed(pool+slot*size,size,&last_hash)) return 0;
         on_anchor(tick+1,slot,last_hash);
     }
     return 1;
@@ -108,13 +160,16 @@ static const RnrTimelineHost synthetic = {
 
 EMSCRIPTEN_KEEPALIVE const RnrTimelineStatus *rnr_timeline_open(
         uint8_t *slots, unsigned seats, unsigned local, uint32_t start, unsigned delay,
-        unsigned window, unsigned menu_delay, int observer, int adaptive) {
+        unsigned window, unsigned menu_delay, int observer, int adaptive, int batch_audio) {
     size_t bytes = (RNR_RING+4) * rnr_session_size(), end = emscripten_get_heap_size();
     if (slots && (((uintptr_t)slots & 7u) || bytes > end || (uintptr_t)slots > end-bytes)) return NULL;
     if (!rnr_timeline_init(slots ? &live : &synthetic,seats,local,start,delay,window,
                            menu_delay,observer,adaptive)) return NULL;
     pool = slots;
     run_count = 0;
+    batch = slots && batch_audio;
+    used = 0;
+    memset(sent,0,sizeof(sent));
     return rnr_timeline_status();
 }
 EMSCRIPTEN_KEEPALIVE RnrPacket *rnr_timeline_packet(void) { return &incoming; }
@@ -123,7 +178,11 @@ EMSCRIPTEN_KEEPALIVE int rnr_timeline_accept(unsigned mask) {
 }
 EMSCRIPTEN_KEEPALIVE uint32_t *rnr_timeline_controls(void) { return controls; }
 EMSCRIPTEN_KEEPALIVE int rnr_timeline_step_frame(int tapped) {
-    return rnr_timeline_step(controls,tapped ? controls+4 : NULL);
+    int result = rnr_timeline_step(controls,tapped ? controls+4 : NULL);
+    /* A correction can finish on a stalled tick with no live picture. */
+    if (result >= 0) flush_changes();
+    else used = 0;
+    return result;
 }
 EMSCRIPTEN_KEEPALIVE int rnr_timeline_stop(void) {
     if (!rnr_timeline_pause()) return 0;
@@ -138,7 +197,8 @@ EMSCRIPTEN_KEEPALIVE const RnrFrameInput *rnr_timeline_inspect(uint32_t tick) {
    let a browser cancel a long recovery. Drain PCM even on muted ticks. */
 EMSCRIPTEN_KEEPALIVE int rnr_timeline_replay(unsigned count) {
     if (!count || count > 32) return 0;
-    for (unsigned i = 0; i < 8; ++i) if (controls[i] & ~0xfff0u) return 0;
+    for (unsigned i = 0; i < 8; ++i)
+        if (controls[i] & ~(i < 4 ? RNR_PAD_HELD : RNR_PAD_BUTTONS)) return 0;
     for (unsigned i = 0; i < count; ++i) if (execute(controls,controls+4,1) < 0) return 0;
     return 1;
 }

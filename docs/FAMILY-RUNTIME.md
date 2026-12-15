@@ -59,7 +59,13 @@ The native state includes the CPU, scheduler, RAM, PPU registers and video memor
 
 Phone testing uses one local seat and one camera while all four drivers remain in the simulation. Replay skips drawing but still computes sprite overflow flags. The browser dispatch cache checks the complete CPU context key. Both browser builds combine short bus intervals only between observable events and discards the timing shortcut on frame entry and device accesses.
 
-The [audio replay cache](../game/runtime/rnr_audio.cpp) holds eight frames in about 2.3 MiB of worker memory. Reuse requires a byte-for-byte match of the starting sound state and every synchronization time, read, and write. At the first difference the processor executes the matching prefix from its untouched starting state and continues with the new events. A full match restores the ending sound state and emits the stereo samples once. Long rewinds and full logs fall back to ordinary emulation. The cache, displayed pixels and playback queue stay outside rollback slots and career saves. Use a normal step before presenting native menu pixels after a rewind.
+## Phase 6D audio and rollback
+
+The [audio replay cache](../game/runtime/rnr_audio.cpp) covers all 12 possible rollback ticks. Adjacent frames share a sound state at each boundary. Thirteen slots plus scratch space fit under 2,200 KiB. If a new sequence would overwrite a different ending state, the preceding frame becomes invalid. Reuse requires a matching sequence, byte-identical starting sound state and matching synchronization times, reads and writes. At the first difference the processor executes the matching prefix from its untouched starting state and continues with the new events. A full match restores the ending sound state and emits the stereo samples once. Long rewinds and full logs fall back to ordinary emulation. The cache, displayed pixels and playback queue stay outside rollback slots and career saves. Use a normal step before presenting native menu pixels after a rewind.
+
+The native timeline reuses the checkpoint checksum for the vote every 60 ticks. On rewind it compares each tick of stereo audio against the last version sent, including earlier corrections. It groups changed ticks into one transfer, with a separate fallback for oversized frames. The worker sends samples directly to the audio worklet when the browser supports transferable ports and through the page otherwise. The worklet updates only samples still waiting to play. Pause and resume start a new audio connection and discard stale messages.
+
+Auto gas travels in bit `0x0008` of each seat's held input. Only the twelve physical buttons can generate taps. The simulation resolves the throttle after combining holds and taps on each racing tick, including during prediction and replay. Old journals contain no preference bit and replay as manual inputs. The device remembers the preference separately from the shared rules.
 
 ## Race graphics
 
@@ -71,7 +77,23 @@ Phase 6B removes the duplicate Classic picture on normal camera ticks. The worke
 
 Camera smoothing and lighting history are local. They stay out of rollback snapshots, agreement hashes and saves. Replaying inputs requires no camera drawing. The browser applies the requested artwork, lighting and screen filters. Changing graphics quality leaves the shared field of view and simulation alone.
 
-Phase 6C skips the effect address map in Family because this client has no private replacement pack. The worker still sends the finished camera pixels, tile and owner maps, visibility and light commands for HD. This saves two bytes per pixel, or 153,216 bytes per 342 × 224 HD camera per frame, between the worker and the browser on the same device. Network traffic is unchanged. The [graphics checks](GRAPHICS.md) cover the local replacement map, GPU lighting and fallback.
+Phase 6C removed the effect address map from Family because this client has no private replacement pack. The local build retains the full map for replacement art. The [graphics checks](GRAPHICS.md) cover both paths, GPU lighting and fallback.
+
+## Phase 6E phone performance and idle power
+
+Family HD cameras now send the final pixels, one 16-bit map and light commands. Each map entry identifies the visible tile and flips or the car that won the pixel. The renderer has already resolved palette and priority. This removes the separate owner and visibility buffers and saves a further 77,632 bytes per 342 × 224 camera per displayed frame. The transfer stays on the same device. Room traffic is unchanged.
+
+On touch devices with a shorter screen dimension of at most 600 CSS pixels, automatic performance and automatic resolution together limit races to 2× with low effects. Disabled effects stay off. The limit leaves menus, manual settings, the field of view and the simulation rate alone. Hidden or idle pages stop scheduling unnecessary display callbacks and controller polls. An idle audio context suspends after 750 ms. A hidden local game resumes from the same tick. In an online race the room coordinates the pause.
+
+`node scripts/mobile-bench.mjs --rounds 6` runs four drivers with a single HD camera. It checks output signatures across six 600-tick rounds and reports CPU time, camera traffic and missed budgets. Use `--reference DIR` with a previous Family build. On the connected Android phone the final run held 60.09 Hz, with 11 over-budget ticks compared with 20 in the earlier build. Average camera preparation fell from 1.99 to 1.75 ms. Both runs had matching state, audio and camera signatures. This short test runs WebAssembly in Node and excludes browser compositing, networking and battery consumption.
+
+## Phase 7 native menu state and polling
+
+Both browser builds now use [the native session](../game/frontend/web/rnr_session.c) for player and vehicle selection, globe motion, podium identities, fourth-place eligibility and progress markers. The browser reads a 178-byte menu view, valid until the next projection, and uses it to match the HD artwork. [The native pixel pass](../game/frontend/web/rnr_menu_pixels.h) converts the Classic picture and draws the four player-count choices into a separate buffer. Reading a view or repainting leaves saved state and the original frame intact. The old offline importer still accepts its 82-byte menu record.
+
+[The scheduler](../game/runtime/v10_2_machine.c) batches recognized polling loops and short race sound queue paths within the time remaining before the next hardware event. It preserves the original cycle accounting, bus state and instruction history. Intervening events, real sound port accesses and unrecognized states use the ordinary timing path. The engine still uses compatible machine timing and a private game library. JavaScript handles input devices, browser storage, network transport and final presentation.
+
+Before rebuilding, keep the previous `rnr.js` and `rnr.wasm` pairs under `.cache/phase7/base/family` and `.cache/phase7/base/build`. The two parity commands below compare every saved state and stereo block over 5,300 ticks per build, sample 101 Classic frames and cross-load three checkpoints. The reference files stay local.
 
 ## Resuming a career
 
@@ -102,6 +124,16 @@ node scripts/phase1-parity.mjs
 node scripts/phase1-offline.mjs
 node scripts/family-simulation-test.mjs
 node scripts/family-simulation-test.mjs --single-view
+node scripts/family-simulation-test.mjs --single-view --verify-audio --auto-gas
+node scripts/auto-gas.mjs
+node --test scripts/audio-worklet.test.mjs
+node server/cloudflare/family-audio-check.mjs
+node server/cloudflare/family-gas-check.mjs
+node server/cloudflare/family-idle-check.mjs
+node --test scripts/menu-pixels.test.mjs scripts/menu-view.test.mjs scripts/wait-timing.test.mjs scripts/race-transfer.test.mjs
+node scripts/wait-parity.mjs
+node scripts/wait-parity.mjs --local
+node server/check-family-four.mjs --race --mixed-graphics
 node --test scripts/rollback-checkpoint.test.mjs
 python scripts/dev.py test
 ```

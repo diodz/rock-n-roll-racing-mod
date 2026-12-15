@@ -149,12 +149,12 @@ export function parsePreset(text,baseRules=original()) {
     throw Error('Choose a preset exported by the gameplay editor.');
   const roster=Object.hasOwn(file,'drivers')?{drivers:file.drivers}:{};
   if (!Object.hasOwn(file,'race')) {
-    const {speed,circuit,laps,series,fleet,tour}=baseRules;
-    return validateRules({v:1,settings,speed,circuit,laps,...(series?{series}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{}),...roster});
+    const {drivers,...race}=baseRules;
+    return validateRules({...race,settings,...roster});
   }
   const race = file.race;
   if (!race || typeof race !== 'object' || !['speed','circuit','laps'].every(k=>Object.hasOwn(race,k)) ||
-      Object.keys(race).some(k=>!['speed','circuit','laps','series','fleet','tour'].includes(k)))
+      Object.keys(race).some(k=>!['speed','circuit','laps','jetSkips','series','fleet','tour'].includes(k)))
     throw Error('Check the speed, circuit and track laps in this preset.');
   return validateRules({v:1,settings,...race,...roster});
 }

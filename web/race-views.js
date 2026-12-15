@@ -17,22 +17,30 @@ function scene(m,w,extras,effectMap){
     const n=width*height;
     // Both supported rectangles have a multiple of four pixels. Pack
     // visibility and light commands after the maps in the same transfer.
-    const owners=n*(effectMap?4:2),visibility=owners+n,commands=visibility+1024;
+    // Old workers always provided a visibility table. New Family scenes
+    // encode the winning car in a reserved tile word and omit that table.
+    const packed=!visible;
+    const owners=n*(effectMap?4:2),visibility=owners+n,commands=packed?n*2:visibility+1024;
     const data=new ArrayBuffer(commands+lights*4);
     const bytes=new Uint8Array(data);
-    if(effectMap){
+    if(packed){
+      bytes.set(m.HEAPU8.subarray(maps,maps+n*2));
+      view.packed=true;
+    }else if(effectMap){
       bytes.set(m.HEAPU8.subarray(maps,maps+n*5));
       view.effects=new Uint16Array(data,n*2,n);
     }else{
-      // Native layout is always tiles, effect addresses, then owners.
+      // Previous Family builds used the full layout too.
       bytes.set(m.HEAPU8.subarray(maps,maps+n*2));
       bytes.set(m.HEAPU8.subarray(maps+n*4,maps+n*5),owners);
     }
-    bytes.set(m.HEAPU8.subarray(visible,visible+1024),visibility);
+    if(!packed){
+      bytes.set(m.HEAPU8.subarray(visible,visible+1024),visibility);
+      view.owners=new Uint8Array(data,owners,n);
+      view.visible=new Uint8Array(data,visibility,1024);
+    }
     view.tiles=new Uint16Array(data,0,n);
-    view.owners=new Uint8Array(data,owners,n);
     extras.push(data);
-    view.visible=new Uint8Array(data,visibility,1024);
     if(lights){
       bytes.set(m.HEAPU8.subarray(light,light+lights*4),commands);
       view.light=new Float32Array(data,commands,lights);
@@ -51,7 +59,7 @@ export function createRaceViews(m){
       active=false;
     },
     render(mask,{wide,hd,light=1,effectMap=true},extras){
-      const count=m._rnr_camera_begin(+wide,+hd,light);
+      const count=m._rnr_camera_begin(+wide,hd?(effectMap?1:2):0,light);
       if(!count)return;
       active=true;
       const cameras=[],views=wide||hd?[]:undefined;

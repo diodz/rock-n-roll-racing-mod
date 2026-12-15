@@ -9,6 +9,9 @@ const READY=17;
 const HOST_PAUSE=18;
 const WAITING_FOR_GRID=19;
 const ADAPTIVE_VIDEO=20;
+// Physical buttons occupy the high twelve bits. Older hosts already
+// discard the spare bits and older guests send zero for manual gas.
+const AUTO_GAS=8;
 
 // Use a fresh 256-bit credential per room. Only a derived verifier goes to
 // the relay. The invitation fragment is never sent in an HTTP request.
@@ -44,7 +47,7 @@ function start({canvas,onState,getAudioStream,onInput,secret,isPaused,onPause,wa
   // Older hosts assigned their only guest P2. Omit seat metadata only
   // for that exact configuration, even in a two-player game.
   const legacy=seat===2 && seats===2;
-  let socket,media,key,done=false,paired=false,playing=false,hold=0,waiting,heartbeat;
+  let socket,media,key,done=false,paired=false,playing=false,hold=null,waiting,heartbeat;
   let queued=0,lastMask=-1,lastTime=-Infinity,sendQueue=Promise.resolve(),readQueue=Promise.resolve();
   const sendIV=sequence(host),readIV=sequence(!host);
   function report(status,message,invite='') {
@@ -58,7 +61,7 @@ function start({canvas,onState,getAudioStream,onInput,secret,isPaused,onPause,wa
     clearInterval(heartbeat);
     media?.close();
     socket?.close();
-    if(host) onInput(0);
+    if(host) onInput(0,false);
     window.removeEventListener('pagehide',leave);
     report(status,message);
   }
@@ -78,10 +81,10 @@ function start({canvas,onState,getAudioStream,onInput,secret,isPaused,onPause,wa
     }).catch(transportError).finally(()=>--queued);
     return true;
   }
-  function sendInput(mask) {
+  function sendInput(mask,auto=true) {
     if(host || !playing || done) return;
     const time=performance.now();
-    mask=mask&0xfff0;
+    mask=(mask&0xfff0) | (auto?AUTO_GAS:0);
     if(mask===lastMask && time-lastTime<80) return;
     if(sendPacket(Uint8Array.of(KEYS,mask>>8,mask&255))) {
       lastMask=mask;lastTime=time;
@@ -135,7 +138,7 @@ function start({canvas,onState,getAudioStream,onInput,secret,isPaused,onPause,wa
         media=createStreamHost({canvas,getAudioStream,sendPacket,onError:streamError});
         let sentPause, sentWait;
         heartbeat=setInterval(()=>{
-          if(hold && performance.now()-hold>350) {hold=0;onInput(0);}
+          if(hold!==null && performance.now()-hold>350) {hold=null;onInput(0,false);}
           const paused=!!isPaused?.();
           if(paused!==sentPause && sendPacket(Uint8Array.of(HOST_PAUSE,Number(paused)))) sentPause=paused;
           if(seat>2) {
@@ -149,12 +152,12 @@ function start({canvas,onState,getAudioStream,onInput,secret,isPaused,onPause,wa
         sendPacket(Uint8Array.of(ADAPTIVE_VIDEO,1));
       }
       report('connected',host?'Player '+seat+' joined online. Keep this tab visible.':
-        'You are player '+seat+'. Use D to confirm and accelerate. Steer with the arrow keys.');
+        'You are player '+seat+'. Use D to confirm and the arrow keys to steer.');
       return;
     }
     if(host && bytes[0]===KEYS && bytes.length===3) {
       hold=performance.now();
-      onInput(((bytes[1]<<8)|bytes[2])&0xfff0);
+      onInput(((bytes[1]<<8)|bytes[2])&0xfff0,!!(bytes[2]&AUTO_GAS));
     } else if(host && bytes[0]===ADAPTIVE_VIDEO && bytes.length===2 && bytes[1]===1) {
       media.enableAdaptive();
     } else if(!host && bytes[0]===HOST_PAUSE && bytes.length===2) {

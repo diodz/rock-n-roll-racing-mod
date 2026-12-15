@@ -25,9 +25,8 @@ test('mirrored HD portrait preserves foreground text, transparent edges, blank a
   const colors=palette(face.subarray(2048)),tiles=face.subarray(0,2048);
   const drivers=Array(16).fill({tiles,colors});
   const scene=createMenuScenes({drivers},new Uint8Array(0xb000));
-  const r=new Uint8Array(0x20000),pixels=new Uint32Array(256*224);
-  r[0x355]=34;r[0x299]=6;r[0x26f]=15;r[0x35f]=15;
-  r.set([24,60,0,0x70],0x13fa);
+  const r={mode:34,planet:6,winner:15,brightness:15,sprites:[24,60,0,0x70]};
+  const pixels=new Uint32Array(256*224);
   const image=decodePicture(tiles,null,colors).pixels;
   for(let y=0;y<64;y++)for(let x=0;x<64;x++)
     pixels[(y+60)*256+24+x]=image[y*64+63-x];
@@ -38,11 +37,11 @@ test('mirrored HD portrait preserves foreground text, transparent edges, blank a
   assert.equal(art[0].flip,true);
   for(let i=0;i<4096;i++)assert.equal(art[0].mask[i],Number(
     i%64>0 && i%64<63 && (i<20*64 || i>=40*64)));
-  r[0x355]=0;
+  r.mode=0;
   assert.equal(scene(r,pixels).art.length,1);
   pixels.fill(0xff000000);
   assert.deepEqual(scene(r,pixels).art,[]);
-  r[0x355]=34;
+  r.mode=34;
   pixels.fill(0xff131516);
   assert.deepEqual(scene(r,pixels).art,[]);
 });

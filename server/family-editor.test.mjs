@@ -275,14 +275,14 @@ test('Switchback 37 survives applied settings, named presets, file export and im
 
 test('desktop imports preserve race options, online exports restore them and exclude unrelated data',synthetic,()=>{
   const model = createEditorModel(fixture.bytes);
-  const options = {...original(),speed:75,circuit:4,laps:[[2,6],[34,3]]};
+  const options = {...original(),speed:75,circuit:4,jetSkips:6,laps:[[2,6],[34,3]]};
   const values = model.presets.Family;
   const edited = toRules(model,values,options);
   const legacy = JSON.stringify(exportPreset(values));
   assert.deepEqual(parsePreset('\uFEFF'+legacy,options),edited);
   const text = serializePreset(model,edited);
   assert.deepEqual(parsePreset(text,original()),edited);
-  assert.deepEqual(JSON.parse(text),{version:1,values,race:{speed:75,circuit:4,laps:[[2,6],[34,3]]}});
+  assert.deepEqual(JSON.parse(text),{version:1,values,race:{speed:75,circuit:4,jetSkips:6,laps:[[2,6],[34,3]]}});
   assert.deepEqual(fromPreset(JSON.parse(text)).settings,fixture.encoded.Family);
   const reset = parsePreset(serializePreset(model,original()),edited);
   assert.deepEqual(toRules(model,valuesFor(model,reset),reset),original());

@@ -14,6 +14,15 @@ let sampledAt;
 let target=0,lastReport=0,frames=0,latest=0,dirty=0,lastSave=0,lastMark;
 let boundary=0, agreedHash, anchors=[], mismatched=false;
 const channel=new MessageChannel();
+let sink, soundEpoch;
+function playback(data){
+  if(soundEpoch==null || mode==='idle')return;
+  const bytes=data.corrections??data.audio;
+  // Only a room needs tick tags. The title and solo game play plain PCM.
+  const packet=mode==='room'?data:bytes;
+  if(sink)sink.postMessage(packet,[bytes]);
+  else postMessage({type:'sound',epoch:soundEpoch,packet},[bytes]);
+}
 function clear(){
   sampledAt=undefined;
   controls.fill(0); edges.fill(0); muted=15;
@@ -124,6 +133,7 @@ async function load({library,rules,qualified,hd,light}){
   const cached=await prior;
   const title=cached || fresh || createTitle(m,library);
   game=prepare(m,library,activeRules,title);
+  game.setSound(playback);
   if(!cached && title)await optionalStorage(cacheTitle(build,title));
   game.display(15,hd,light);
   game.show();send('loaded',{build,rulesId});
@@ -185,7 +195,7 @@ async function align(d){
   mismatched=false;
   timeline=new RollbackTimeline({seats,localSeatMask:mask,startTick:end,observer:d.observer,
     epoch:session,retainLog:false,window:d.window||10,delay:d.delay||2,
-    module:game.module,pool:game.pool,frame:game.frame,resetViews:game.resetViews,
+    module:game.module,pool:game.pool,frame:game.frame,corrections:game.corrections,resetViews:game.resetViews,
     onAnchor:remember,onRuns:rows=>journal.appendRuns(rows,seats),
     onSample(tick){
       if(sampledAt!==undefined)send('sample',{tick,time:sampledAt});
@@ -202,8 +212,21 @@ let loadedSeats=0;
 self.onmessage=({data:d})=>{
   try {
     switch(d.type){
+      case 'audio':
+        sink?.close();sink=d.source;soundEpoch=d.epoch;
+        break;
       case 'load':load(d).catch(fail);break;
-      case 'local':timeline=null;game.restore(16);game.display(15,d.hd,d.light);clear();start('local');break;
+      case 'local':
+        timeline=null;game.restore(16);game.display(15,d.hd,d.light);clear();
+        if(d.sleep){generation++;mode='sleep';}
+        else start('local');
+        break;
+      case 'localVisibility':
+        // Invalidate scheduled ticks without rewinding the solo game. The
+        // fresh target on wake also prevents a burst of catch-up frames.
+        if(d.sleep && mode==='local'){generation++;mode='sleep';clear();}
+        else if(!d.sleep && mode==='sleep')start('local');
+        break;
       case 'hold':stop();break;
       case 'checkpoint':publish(d.kind);break;
       case 'align':{
@@ -219,8 +242,11 @@ self.onmessage=({data:d})=>{
       case 'input':
         for(let i=0;i<4;i++){
           const next=d.masks[i]||0;
-          if(muted&(1<<i)){if(!next)muted&=~(1<<i);continue;}
-          const taps=(next & ~controls[i])|(d.taps?.[i]||0);
+          if(muted&(1<<i)){
+            if(next&0xfff0)continue;
+            muted&=~(1<<i);
+          }
+          const taps=((next & ~controls[i])|(d.taps?.[i]||0))&0xfff0;
           if(taps && mode==='room' && (timeline?.localSeatMask&(1<<i)) && Number.isFinite(d.time))
             sampledAt??=d.time;
           edges[i]|=taps; controls[i]=next;

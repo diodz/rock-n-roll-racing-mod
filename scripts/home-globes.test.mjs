@@ -17,7 +17,11 @@ function setup() {
     pixels[center-1]=0xffeeeeee; // overlaid lettering
     pixels[55*256+30]=source; // outside the moving globe
     pixels[110*256+128]=source; // driver card
-    draw(r,pixels);
+    const phase=r[0x298];
+    draw({mode:r[0x355],selector:r[0x2d4],hero:r[0x13b8],globePhase:phase,
+      paletteReady:r[0x2004]===r[0x35c4],globe:r.subarray(0x35c0,0x35e0),
+      earth:r.subarray(0x3500,0x3520),globeLeft:25-new DataView(r.buffer).getInt16(0x2c4,true)
+        +(phase===0?0:phase<=3?-4:4)},pixels);
     assert.equal(pixels[center-1],0xffeeeeee);
     assert.equal(pixels[55*256+30],source);
     assert.equal(pixels[110*256+128],source);

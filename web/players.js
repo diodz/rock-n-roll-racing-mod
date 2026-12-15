@@ -69,9 +69,9 @@ export function createPlayers({hooks,screens,onChange,onInput,onLost,onDone}) {
       if(links.get(seat)!==entry) return;
       entry.session=hostOnline({
         ...hooks,seat,seats,canvas:screens[seat-1],onState:stateChanged,
-        onInput(mask) {
+        onInput(mask,auto) {
           if(links.get(seat)!==entry) return;
-          entry.mask=mask;
+          entry.mask=mask | (auto?input.AUTO_GAS:0);
           onInput();
         }
       });

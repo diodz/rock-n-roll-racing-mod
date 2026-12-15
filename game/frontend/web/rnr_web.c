@@ -4,6 +4,7 @@
 #include "rnr_app_core.h"
 #include "rnr_session.h"
 #include "rnr_views.h"
+#include "rnr_menu_pixels.h"
 #include "rnr_rom_audit.h"
 #ifdef RNR_LIBRARY
 #include "rnr_series.h"
@@ -115,8 +116,8 @@ EMSCRIPTEN_KEEPALIVE int rnr_step(uint16_t p1, uint16_t p2) {
     error[0] = 0;
     return rnr_recomp_advance_two_player(game, p1, p2, 1, NULL);
 }
-EMSCRIPTEN_KEEPALIVE int rnr_mods(int circuit, int speed_percent) {
-    return rnr_recomp_set_mods(game, circuit, speed_percent);
+EMSCRIPTEN_KEEPALIVE int rnr_mods(int circuit, int speed_percent, int jet_skips) {
+    return rnr_recomp_set_race(game, circuit, speed_percent, jet_skips);
 }
 #ifdef RNR_LIBRARY
 EMSCRIPTEN_KEEPALIVE int rnr_body(unsigned car, const uint32_t *data, size_t size) {
@@ -231,9 +232,28 @@ EMSCRIPTEN_KEEPALIVE void rnr_native_race(int enabled) {
 EMSCRIPTEN_KEEPALIVE unsigned rnr_native_frames(void) {
     return rnr_recomp_native_frames(game);
 }
+#ifdef RNR_LIBRARY
+EMSCRIPTEN_KEEPALIVE unsigned rnr_native_waits(void) {
+    return js_v10_2_wait_instructions();
+}
+EMSCRIPTEN_KEEPALIVE unsigned rnr_native_polls(void) {
+    return js_v10_2_sound_poll_instructions();
+}
+#endif
 EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_pixels(void) {
     rnr_recomp_require_pixels(game);
     return rnr_recomp_frame_bgra(game);
+}
+static int count_gold;
+EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_menu_pixels(unsigned choice, int locked) {
+    static uint32_t rgba[RNR_MENU_WIDTH * RNR_MENU_HEIGHT];
+    const uint32_t *raw = rnr_pixels();
+    if (!raw) return NULL;
+    count_gold = rnr_prepare_menu(rgba, raw, choice, locked);
+    return rgba;
+}
+EMSCRIPTEN_KEEPALIVE int rnr_count_gold(void) {
+    return count_gold;
 }
 EMSCRIPTEN_KEEPALIVE unsigned rnr_frame(void) {
     return rnr_recomp_current_frame(game);

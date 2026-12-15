@@ -45,6 +45,9 @@ typedef struct RnrMods {
     uint32_t division_resets;
     uint32_t trophy_requests;
     uint8_t points[2];
+    /* Two former alignment bytes, included in quicksaves and rollback.
+       Zero means original rules. Each bit represents one paid jump. */
+    uint8_t jet_skips, jet_active;
     /* Cumulative in-race rewards in dollars, indexed by car_index - 2. */
     uint32_t bonus[2];
     /* Camera feedback lives in browser checkpoints, outside SNES memory. */
@@ -53,6 +56,7 @@ typedef struct RnrMods {
 } RnrMods;
 
 int rnr_mods_set(RnrMods *mods, int circuit, int speed_percent);
+int rnr_mods_set_race(RnrMods *mods, int circuit, int speed_percent, int jet_skips);
 /* 2 returns both opponents to the CPU. 3 or 4 gives the extra drivers
    control at the next race update. Use the same SNES masks as P1 and P2. */
 int rnr_mods_set_drivers(RnrMods *mods, int seats, uint16_t p3, uint16_t p4);
@@ -163,7 +167,9 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
         (mods->circuit && mods->circuit <= 4 && m->cpu.pc == 0x80b3u) ||
         ((mods->assets || mods->circuit > RNR_STOCK_LAST) && m->cpu.pc == 0x80b7u) ||
         (mods->assets && m->cpu.pc == 0xe086u) ||
-        (mods->speed_percent && m->cpu.pc == 0xa01du)) {
+        (mods->speed_percent && m->cpu.pc == 0xa01du) ||
+        (mods->jet_skips && (m->cpu.pc == 0x9917u ||
+            (mods->jet_active && (m->cpu.pc == 0xb767u || m->cpu.pc == 0x92bdu))))) {
         rnr_mods_apply(mods, m);
     } else if (mods->seats || mods->driving) {
         switch (m->cpu.pc) {

@@ -160,6 +160,12 @@ uint16_t js_v10_2_reset_vector(const JSV10_2Machine *m);
 void js_v10_2_scheduler_init(JSV10_2Scheduler *s);
 #ifdef __EMSCRIPTEN__
 void js_v10_2_batch_bus(int enabled);
+#ifdef RNR_LIBRARY
+unsigned js_v10_2_repeat_wait(JSV10_2Machine *m, unsigned budget);
+unsigned js_v10_2_wait_instructions(void);
+unsigned js_v10_2_sound_poll(JSV10_2Machine *m);
+unsigned js_v10_2_sound_poll_instructions(void);
+#endif
 #endif
 void js_v10_2_scheduler_reset_cpu_side(JSV10_2Scheduler *s);
 void js_v10_2_scheduler_advance_wall(JSV10_2Scheduler *s, uint32_t clocks);

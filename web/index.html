@@ -31,6 +31,7 @@
     <button id="volume" aria-label="Mute audio"><svg><use href="#speaker"/></svg></button>
   </header>
   <section id="stage" aria-label="Game screen">
+    <output id="gasStatus" hidden></output>
     <div id="startup">
       <p id="startupText" role="status">Starting game…</p>
       <button id="retry" hidden>Retry</button>
@@ -69,7 +70,7 @@
   </section>
   <div class="notice" id="notice" role="status" hidden></div>
   <footer>
-    <span><kbd>G</kbd> Start</span><span><kbd>D</kbd> Accelerate</span>
+    <span><kbd>G</kbd> Start</span><span><kbd>D</kbd> Throttle / confirm</span>
     <span><kbd aria-label="Left"><svg><use href="#arrow"/></svg></kbd><kbd aria-label="Right"><svg class="right"><use href="#arrow"/></svg></kbd> Steer</span>
     <span id="pauseTip"><kbd>Esc</kbd> Pause</span>
   </footer>
@@ -77,18 +78,20 @@
 <dialog id="help">
   <h2>Controls</h2>
   <p id="helptext">Choose New Game, select the number of players and take turns choosing heroes, buying cars and selecting Start Race.</p>
+  <div id="autoGas"></div>
+  <p>Click the left stick (L3) to toggle auto gas for your driver. With auto gas on, hold Xbox A or your throttle key to coast. Release to accelerate. With it off, hold to accelerate.</p>
   <table>
     <thead><tr><th>Action</th><th>Player 1</th><th>Player 2</th></tr></thead>
     <tbody>
       <tr><td>Steer / navigate</td><td>Arrow keys</td><td>I J K L</td></tr>
       <tr><td>Start / Select</td><td>G / T</td><td>Enter / Space</td></tr>
-      <tr><td>Accelerate / confirm (B)</td><td>D</td><td>Z</td></tr>
+      <tr><td>Throttle / confirm (B)</td><td>D</td><td>Z</td></tr>
       <tr><td>A / Y / X</td><td>F / A / S</td><td>X / C / V</td></tr>
       <tr><td>L / R</td><td>E / R</td><td>U / O</td></tr>
     </tbody>
   </table>
-  <p id="extraKeys" hidden>Player 3 uses the top number row. Player 4 uses the number pad. Use 1 to confirm or accelerate, 2 to go back, 4 and 6 to browse or steer, 8 and 5 for up and down, 2 / 3 / 0 for A / Y / X and 7 / 9 for L / R.</p>
-  <p>Press a button on each gamepad. The bottom face button (Xbox A) accelerates or confirms. Hosts can assign controllers in Players.</p>
+  <p id="extraKeys" hidden>Player 3 uses the top number row. Player 4 uses the number pad. Use 1 for throttle or confirm, 2 to go back, 4 and 6 to browse or steer, 8 and 5 for up and down, 2 / 3 / 0 for A / Y / X and 7 / 9 for L / R.</p>
+  <p>Press a button on each gamepad. The bottom face button (Xbox A) confirms in menus. Hosts can assign controllers in Players.</p>
   <p id="devices"></p>
   <p class="legal"><a href="build/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener">Notices</a> · <a href="build/SNES9X-LICENSE.txt" target="_blank" rel="noopener">Audio license</a> · <a href="assets/BARLOW-LICENSE.txt" target="_blank" rel="noopener">Fonts</a></p>
   <form method="dialog"><button>Close</button></form>
@@ -98,6 +101,8 @@
   <section id="records" hidden aria-label="Extra driver careers"></section>
   <p>Circuits 1–4 follow your planet. Select a single track to repeat it, or build a championship in the track editor.</p>
   <label>Speed limit <select id="speed"><option value="75">75%</option><option value="100" selected>Original</option><option value="110">110%</option></select></label>
+  <label>Shortcuts <select id="shortcuts" aria-describedby="jetHelp"></select></label>
+  <p id="jetHelp">Original lets you skip one checkpoint. Jet-assisted raises that limit for Marauder and Dirt Devil jumps that use a charge.</p>
   <label>Circuit <select id="track"><option value="0">Original order</option><option value="1">Circuit 1</option><option value="2">Circuit 2</option><option value="3">Circuit 3</option><option value="4">Circuit 4</option></select></label>
   <div class="te-launch"><button type="button" id="editTracks">Track editor</button><span id="cupInfo"></span></div>
   <div class="te-launch"><button type="button" id="editRules">Gameplay editor</button><span id="rulesInfo">Game modes, fleet and custom drivers</span></div>

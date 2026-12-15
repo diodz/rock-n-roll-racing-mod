@@ -12,7 +12,7 @@ import {original} from '../web/family/rules.js';
 const read=file=>readFileSync(new URL('../.local/'+file,import.meta.url));
 const bytes=buffers=>buffers.reduce((sum,b)=>sum+b.byteLength,0);
 
-test('family skips only replacement addresses and retains camera pixels, HD maps and lighting',async t=>{
+test('packed Family map retains every visible tile, flip, owner, camera pixel and light',async t=>{
   const m=await createRacer({wasmBinary:read('family/rnr.wasm')});
   const game=prepare(m,read('build/game.rnrlib'),original());
   t.after(()=>game.dispose());
@@ -45,14 +45,16 @@ test('family skips only replacement addresses and retains camera pixels, HD maps
     assert.equal(message.views.length,baseline.views.length);
     let saved=0;
     for(const [i,view] of message.views.entries()){
-      const {effects,...expected}=baseline.views[i];
-      assert.deepEqual(view,expected);
-      if(!hd)continue;
-      assert.ok(effects instanceof Uint16Array);
-      assert.equal(effects.length,view.width*view.height);
-      saved+=effects.byteLength;
-      assert.equal(view.tiles.buffer,view.owners.buffer);
-      assert.equal(view.tiles.buffer,view.visible.buffer);
+      if(!hd){assert.deepEqual(view,baseline.views[i]);continue;}
+      const {effects,tiles,owners,visible,...expected}=baseline.views[i];
+      const {packed,tiles:words,...metadata}=view;
+      assert.deepEqual(metadata,expected);
+      assert.equal(packed,true);
+      assert.equal(words.length,view.width*view.height);
+      for(let k=0;k<words.length;k++){
+        assert.equal(words[k],tiles[k]===65535 ? 65535-owners[k] : tiles[k]&0xc3ff);
+      }
+      saved+=effects.byteLength+owners.byteLength+visible.byteLength;
       if(light){
         assert.equal(view.tiles.buffer,view.light.buffer);
         assert.equal(view.light[3],light);

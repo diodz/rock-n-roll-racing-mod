@@ -60,7 +60,9 @@
     </div>
     <p id="lobbyNote" role="status"></p>
   </section>
+  <output id="gasStatus" hidden></output>
   <div id="touch" hidden aria-label="Touch controller">
+    <button id="gasTouch" aria-pressed="true">Auto gas on</button>
     <div class="side">
       <button data-bit="32">LB</button>
       <div class="cross"><button data-bit="2048" aria-label="Up">▲</button><button data-bit="512" aria-label="Left">◀</button><button data-bit="256" aria-label="Right">▶</button><button data-bit="1024" aria-label="Down">▼</button></div>
@@ -68,7 +70,7 @@
     </div>
     <div class="side actions">
       <button data-bit="16">RB</button>
-      <div class="cross"><button data-bit="64">Y</button><button data-bit="16384">X</button><button data-bit="128">B</button><button data-bit="32768" aria-label="Accelerate or confirm">A</button></div>
+      <div class="cross"><button data-bit="64">Y</button><button data-bit="16384">X</button><button data-bit="128">B</button><button data-bit="32768" aria-label="Hold to coast or press to confirm">A</button></div>
       <button data-bit="4096">Start</button>
     </div>
   </div>

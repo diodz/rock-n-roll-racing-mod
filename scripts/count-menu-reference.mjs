@@ -1,3 +1,4 @@
+// Pre-Wasm reference for menu-pixels.test.mjs. Never ship this to clients.
 // The count screen supplies the title, the blinking skull, both original
 // numerals and the gold PLAYER lettering. Only 3 and 4 need new outlines.
 const width = 256;

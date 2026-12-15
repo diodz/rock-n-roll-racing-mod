@@ -1,5 +1,6 @@
 #include "rnr_app_core.h"
 #include "rnr_mods.h"
+#include "rnr_roster.h"
 #ifdef RNR_LIBRARY
 #include "rnr_fleet.h"
 #endif
@@ -7,7 +8,6 @@
 
 #ifdef __EMSCRIPTEN__
 #include "sha256.h"
-#include "rnr_roster.h"
 #include "sc_static_apu.h"
 #include "rnr_audio.h"
 #else
@@ -69,6 +69,9 @@ typedef struct RnrSnapshotHeader {
 
 #define RNR_SNAPSHOT_VERSION 1u
 #define RNR_PACK_SNAPSHOT_VERSION 2u
+/* Only snapshots taken during an unclaimed jet jump need the extra
+   header byte. The launcher still owns the selected shortcut limit. */
+#define RNR_JET_SNAPSHOT_VERSION 3u
 
 /* Version 2 appends the pack's SHA-256 digest to the original header.
    Art already present in WRAM and VRAM must match the next resource load. */
@@ -392,6 +395,7 @@ int rnr_recomp_reset(RockNRollRacingRecomp *instance,
     js_v10_2_shutdown(&instance->machine);
     memset(&instance->machine, 0, sizeof(instance->machine));
     memset(instance->mods.pickup, 0, sizeof(instance->mods.pickup));
+    instance->mods.jet_active = 0;
 #ifdef RNR_LIBRARY
     instance->mods.series_round = instance->mods.series_busy = 0;
 #endif
@@ -416,6 +420,11 @@ int rnr_recomp_reset(RockNRollRacingRecomp *instance,
 int rnr_recomp_set_mods(RockNRollRacingRecomp *instance, int circuit,
                         int speed_percent) {
     return instance && rnr_mods_set(&instance->mods, circuit, speed_percent);
+}
+
+int rnr_recomp_set_race(RockNRollRacingRecomp *instance, int circuit,
+                        int speed_percent, int jet_skips) {
+    return instance && rnr_mods_set_race(&instance->mods, circuit, speed_percent, jet_skips);
 }
 
 #ifdef __EMSCRIPTEN__
@@ -455,9 +464,16 @@ unsigned rnr_recomp_roster(const RockNRollRacingRecomp *instance) {
     return rnr_roster_size(&instance->mods);
 }
 
+int rnr_recomp_voice_driver(const RockNRollRacingRecomp *instance, uint8_t voice) {
+    unsigned count = rnr_recomp_roster(instance);
+    for (unsigned id = 0; id < count; ++id)
+        if (rnr_voice(&instance->machine, id) == voice) return (int)id;
+    return -1;
+}
+
 unsigned rnr_recomp_settings(const RockNRollRacingRecomp *instance) {
     unsigned speed = instance->mods.speed_percent;
-    return (speed ? speed : 100u) << 8 | instance->mods.circuit;
+    return (unsigned)instance->mods.jet_skips << 16 | (speed ? speed : 100u) << 8 | instance->mods.circuit;
 }
 
 #ifdef RNR_LIBRARY
@@ -511,6 +527,13 @@ const JSV10_2Machine *rnr_recomp_race(const RockNRollRacingRecomp *instance) {
     return &instance->machine;
 }
 
+const JSV10_2Machine *rnr_recomp_render_state(const RockNRollRacingRecomp *instance) {
+    /* Preserve read access for existing multiplayer diagnostics while paused. */
+    if (rnr_recomp_race(instance)) return &instance->machine;
+    return rnr_recomp_render_count(instance) ? &instance->machine : NULL;
+}
+#endif
+
 unsigned rnr_recomp_render_count(const RockNRollRacingRecomp *instance) {
     const uint8_t *ram;
     if (!instance) return 0;
@@ -518,16 +541,31 @@ unsigned rnr_recomp_render_count(const RockNRollRacingRecomp *instance) {
     if (ram[0x355] == 0x20 || ram[0x328] != 1 || !rnr_roster_career(ram)) return 0;
     /* Continuing a one-player career on pad two still drives car zero. */
     if (ram[0xbff] == 1) return ram[0xe25] ? 0u : 1u;
-    if (!rnr_recomp_race(instance)) return 0;
+    if (!rnr_mods_race_active(&instance->mods, &instance->machine)) return 0;
     return instance->mods.seats ? instance->mods.seats : 2u;
 }
 
-const JSV10_2Machine *rnr_recomp_render_state(const RockNRollRacingRecomp *instance) {
-    /* Preserve read access for existing multiplayer diagnostics while paused. */
-    if (rnr_recomp_race(instance)) return &instance->machine;
-    return rnr_recomp_render_count(instance) ? &instance->machine : NULL;
+/* Apply after combining physical holds and taps, including on replay. */
+void rnr_recomp_auto_gas(const RockNRollRacingRecomp *instance,
+                         unsigned enabled, uint16_t *pads, unsigned seats) {
+    if (!enabled || !instance) return;
+    const uint8_t *ram = instance->machine.wram;
+    unsigned count;
+    if (ram[0x31c]) {
+        /* Versus runs the same race loop without the career cameras. */
+        if (ram[0x328] != 1 || ram[0x355] == 0x20 || ram[0x255] || ram[0xf0e] ||
+            ram[0xbff] > 2) return;
+        count = ram[0xbff];
+    } else count = rnr_recomp_render_count(instance);
+    for (unsigned car = 0; car < count && car < seats; ++car) {
+        unsigned pad = count == 1 && ram[0x33b] ? 1 : car;
+        if (pad >= seats || !(enabled & (1u << pad))) continue;
+        if (ram[0x31c] && ram[0xe25 + car]) continue;
+        /* A delayed coast press must not become gas after the finish. */
+        if (ram[0xef1 + car]) pads[pad] ^= RNR_INPUT_B;
+        else pads[pad] &= (uint16_t)~RNR_INPUT_B;
+    }
 }
-#endif
 
 static uint16_t normalize_pad(uint16_t input_mask) {
     /* Authentic pads cannot assert opposing directions. Mesen and bsnes both
@@ -569,6 +607,20 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
         rnr_audio_begin(&instance->machine.apu, sequence, !render_output);
 #endif
         while (js_v10_2_frame_sequence(&instance->machine) == sequence) {
+#if defined(RNR_LIBRARY) && defined(__EMSCRIPTEN__)
+            /* These hook-free spans end before an ordinary step. Reserve
+               room for the longest span (11 instructions) and that step. */
+            if (instance->machine.cpu.pbr == 0x80u && !audio_progress && watchdog < 4999989u) {
+                switch (instance->machine.cpu.pc) {
+                case 0xbd06: case 0xf9f6: case 0xfa00: case 0xfa31: {
+                    unsigned advanced = js_v10_2_sound_poll(&instance->machine);
+                    instance->instruction_count += advanced;
+                    watchdog += advanced;
+                    break;
+                }
+                }
+            }
+#endif
             rnr_mods_before_step(&instance->mods, &instance->machine);
             JSExecResult execution =
                 js_v10_2_step(&instance->machine, &instance->stop);
@@ -581,6 +633,14 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
             if (render_output && audio_progress &&
                 (watchdog % RNR_AUDIO_PROGRESS_INSTRUCTIONS) == 0u)
                 audio_progress(instance, audio_progress_opaque);
+#if defined(RNR_LIBRARY) && defined(__EMSCRIPTEN__)
+            /* A taken -5 branch leaves its displacement on the bus. */
+            if (instance->machine.open_bus == 0xfbu && !audio_progress) {
+                unsigned repeated = js_v10_2_repeat_wait(&instance->machine, 4999999u - watchdog);
+                instance->instruction_count += repeated;
+                watchdog += repeated;
+            }
+#endif
             if (++watchdog >= 5000000u) {
                 instance->failed = 1;
                 set_instance_error(instance,
@@ -791,6 +851,8 @@ int rnr_recomp_state_read(RockNRollRacingRecomp *instance, const void *data, siz
     uint64_t master;
     if (!instance || !data || ((uintptr_t)data & 7u) ||
         size != rnr_recomp_state_size() || slot->version != 1 || slot->mods.assets ||
+        slot->mods.jet_skips == 1 || slot->mods.jet_skips > 6 || slot->mods.jet_active > 15 ||
+        (!slot->mods.jet_skips && slot->mods.jet_active) ||
         slot->mods.seats > 4 || slot->mods.menus.count > 4 || slot->mods.menus.turn > 3 ||
         !state_pack(instance, slot->mods.circuit, pack) || memcmp(slot->pack, pack, sizeof pack) ||
         slot->check != state_check(data, size)) return 0;
@@ -967,6 +1029,10 @@ int rnr_recomp_snapshot_save(const RockNRollRacingRecomp *instance,
     memcpy(header.magic, "RNRSNAP1", 8u);
     header.version = instance->mods.assets ? RNR_PACK_SNAPSHOT_VERSION : RNR_SNAPSHOT_VERSION;
     header.header_size = snapshot_header_size(instance);
+    if (instance->mods.jet_active) {
+        header.version = RNR_JET_SNAPSHOT_VERSION;
+        ++header.header_size;
+    }
     header.machine_size = (uint32_t)sizeof(machine);
     header.apu_size = (uint32_t)apu_size;
     memcpy(header.rom_sha256, k_expected_sha256, sizeof(k_expected_sha256));
@@ -975,6 +1041,8 @@ int rnr_recomp_snapshot_save(const RockNRollRacingRecomp *instance,
         UINT64_C(1469598103934665603), &machine, sizeof(machine));
     header.payload_hash = snapshot_hash_bytes(
         header.payload_hash, apu_snapshot, apu_size);
+    if (instance->mods.jet_active)
+        header.payload_hash = snapshot_hash_bytes(header.payload_hash, &instance->mods.jet_active, 1);
     file = fopen(path, "wb");
     if (!file) {
         set_error(error, error_capacity, "Unable to create the snapshot file.");
@@ -982,6 +1050,7 @@ int rnr_recomp_snapshot_save(const RockNRollRacingRecomp *instance,
     }
     if (fwrite(&header, 1u, sizeof(header), file) != sizeof(header) ||
         (instance->mods.assets && fwrite(instance->mods.assets->digest, 1u, 32u, file) != 32u) ||
+        (instance->mods.jet_active && fwrite(&instance->mods.jet_active, 1, 1, file) != 1) ||
         fwrite(&machine, 1u, sizeof(machine), file) != sizeof(machine) ||
         fwrite(apu_snapshot, 1u, apu_size, file) != apu_size) {
         set_error(error, error_capacity, "Unable to write the complete snapshot file.");
@@ -1004,6 +1073,7 @@ done:
 static int load_snapshot(RockNRollRacingRecomp *instance, const char *path,
                          char *error, size_t error_capacity, int title_only) {
     const int packed = !title_only && instance && instance->mods.assets;
+    uint8_t jet_active = 0;
     RnrSnapshotHeader header;
     JSV10_2Machine *loaded_machine = NULL;
     JSV10_2Machine *old_machine = NULL;
@@ -1031,8 +1101,10 @@ static int load_snapshot(RockNRollRacingRecomp *instance, const char *path,
     file = fopen(path, "rb");
     if (!file || fread(&header, 1u, sizeof(header), file) != sizeof(header) ||
         memcmp(header.magic, "RNRSNAP1", 8u) != 0 ||
-        header.version != (packed ? RNR_PACK_SNAPSHOT_VERSION : RNR_SNAPSHOT_VERSION) ||
-        header.header_size != (title_only ? sizeof(header) : snapshot_header_size(instance)) ||
+        (header.version != (packed ? RNR_PACK_SNAPSHOT_VERSION : RNR_SNAPSHOT_VERSION) &&
+         (title_only || header.version != RNR_JET_SNAPSHOT_VERSION)) ||
+        header.header_size != (title_only ? sizeof(header) : snapshot_header_size(instance)) +
+                              (header.version == RNR_JET_SNAPSHOT_VERSION ? 1u : 0u) ||
         header.machine_size != sizeof(*loaded_machine) ||
         header.apu_size != apu_size ||
         memcmp(header.rom_sha256, k_expected_sha256,
@@ -1049,6 +1121,11 @@ static int load_snapshot(RockNRollRacingRecomp *instance, const char *path,
             goto done;
         }
     }
+    if (header.version == RNR_JET_SNAPSHOT_VERSION &&
+        (fread(&jet_active, 1, 1, file) != 1 || !jet_active || jet_active > 15)) {
+        set_error(error, error_capacity, "Invalid jump state in snapshot.");
+        goto done;
+    }
     if (fread(loaded_machine, 1u, sizeof(*loaded_machine), file) !=
             sizeof(*loaded_machine) ||
         fread(loaded_apu, 1u, apu_size, file) != apu_size ||
@@ -1062,6 +1139,7 @@ static int load_snapshot(RockNRollRacingRecomp *instance, const char *path,
         UINT64_C(1469598103934665603), loaded_machine,
         sizeof(*loaded_machine));
     payload_hash = snapshot_hash_bytes(payload_hash, loaded_apu, apu_size);
+    if (jet_active) payload_hash = snapshot_hash_bytes(payload_hash, &jet_active, 1);
     if (payload_hash != header.payload_hash ||
         loaded_machine->rom != NULL ||
         loaded_machine->rom_size != RNR_RECOMP_ROM_SIZE ||
@@ -1101,6 +1179,7 @@ static int load_snapshot(RockNRollRacingRecomp *instance, const char *path,
     js_v10_2_apu_set_sink(audio_sink, instance);
     instance->instruction_count = header.instruction_count;
     memset(instance->mods.pickup, 0, sizeof(instance->mods.pickup));
+    instance->mods.jet_active = instance->mods.jet_skips ? jet_active : 0;
 #ifdef RNR_LIBRARY
     instance->mods.series_round = instance->mods.series_busy = 0;
 #endif

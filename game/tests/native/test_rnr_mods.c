@@ -812,6 +812,98 @@ static int test_profiles(void) {
     return 0;
 }
 
+static int test_jet_shortcuts(void) {
+    RnrMods mods = {0};
+    JSCPU *cpu = &machine.cpu;
+    uint8_t *r = machine.wram;
+    memset(&machine, 0, sizeof(machine));
+    cpu->pbr = 0x80;
+    cpu->p = JS_P_M | JS_P_X;
+    r[0xbff] = r[0x328] = 1;
+    r[0xbe1] = r[0xef1] = 4;
+    r[0xedf] = 6;
+    r[0xdf2] = 2;
+    r[0xead] = 1;
+    for (unsigned i = 0; i < 15; ++i) r[0xdb5 + i] = (uint8_t)(20 + i);
+    cpu->pc = 0x9917;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.jet_active);
+    CHECK(rnr_mods_set_race(&mods, 0, 100, 6));
+    CHECK(!rnr_mods_set_race(&mods, 1, 110, 7));
+    CHECK(!rnr_mods_set_race(&mods, 1, 110, 1));
+    CHECK(!rnr_mods_set_race(&mods, 1, 110, -1));
+    CHECK(!rnr_mods_set_race(&mods, 1, 101, 3));
+    CHECK(mods.jet_skips == 6 && !mods.circuit && !mods.speed_percent);
+    machine.scheduler.nmi_pending = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.jet_active);
+    machine.scheduler.nmi_pending = 0;
+    r[0xbc2] = 1;
+    r[0xb9f] = 26;
+    cpu->pc = 0xb767;
+    rnr_mods_before_step(&mods, &machine); /* Ramp, no charge spent. */
+    CHECK(!r[0xc55] && !r[0xc41]);
+    for (unsigned model = 0; model < 5; ++model) {
+        r[0xdf2] = (uint8_t)model;
+        cpu->pc = 0x9917;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(mods.jet_active == (model == 2 || model == 3));
+        cpu->pc = 0x92bd;
+        r[0xbc2] = 0;
+        rnr_mods_before_step(&mods, &machine);
+        CHECK(!mods.jet_active);
+    }
+    r[0xdf2] = 3;
+    cpu->pc = 0x9917;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.jet_active == 1);
+    r[0xc7e] = 1; /* Landing tick still counts. */
+    cpu->pc = 0xb767;
+    r[0xb9f] = 27;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!r[0xc55] && !r[0xc41]);
+    r[0xb9f] = 26;
+    r[0xdb9] = 255; /* No search beyond a shorter course's terminator. */
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!r[0xc55] && !r[0xc41]);
+    r[0xdb9] = 24;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0xc55] == 6 && r[0xc41] == 6 && !mods.jet_active);
+    r[0xb9f] = 32;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0xc55] == 6 && r[0xc41] == 6); /* No second extended gap. */
+    cpu->pc = 0x9917;
+    rnr_mods_before_step(&mods, &machine);
+    r[0xedf] = 0;
+    cpu->pc = 0x92bd;
+    r[0xbc2] = 1;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.jet_active);
+    r[0xedf] = 6;
+    cpu->pc = 0x9917;
+    rnr_mods_before_step(&mods, &machine);
+    cpu->pc = 0x92bd;
+    r[0xbe1] = 3;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.jet_active);
+    r[0xbff] = 2;
+    r[0xdf5] = 2;
+    r[0xee2] = r[0xeb0] = r[0xef4] = 1;
+    cpu->pc = 0x9917;
+    cpu->x = 3;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(!mods.jet_active); /* CPU */
+    mods.driving = mods.seats = 4;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(mods.jet_active == 8);
+    cpu->x = 0;
+    cpu->pc = 0xb767;
+    rnr_mods_before_step(&mods, &machine);
+    CHECK(r[0xc55] == 6 && mods.jet_active == 8);
+    CHECK(rnr_mods_set_drivers(&mods, 3, 0, 0) && !mods.jet_active);
+    return 0;
+}
+
 static int test_pickup_notices(void) {
     RnrMods mods = {0};
     JSCPU *cpu = &machine.cpu;
@@ -1058,5 +1150,6 @@ int main(void) {
     CHECK(test_custom_drivers() == 0);
     CHECK(test_gameplay() == 0);
     CHECK(test_pickup_notices() == 0);
+    CHECK(test_jet_shortcuts() == 0);
     return test_qualification();
 }

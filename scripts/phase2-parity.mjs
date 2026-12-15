@@ -136,7 +136,7 @@ async function mesh({masks,rtt,jitter=0,loss=0,burst=false,asymmetric=false,star
 }
 
 function masksFor(t){
-  return [0,1,2,3].map(i=>((t+3*i)%19<13?gas:0)|
+  return [0,1,2,3].map(i=>((t+3*i)%19<13?gas:0)|((t+7*i)%61<30?8:0)|
     ((t+5*i)%29<9?left:right)|((t+7*i)%53===0?action:0));
 }
 
@@ -144,9 +144,10 @@ async function boundaries(){
   const {call,tl,outbound,finish}=await device(0,{seats:2,localSeatMask:1,epoch:3,startTick:58,window:12});
   const input=(start,rows)=>({type:'input',mask:2,epoch:3,start,tick:start,ack:58,rows});
   const receive=packet=>call('receive',packet,2);
-  const good=input(58,[[left],[gas]]);
+  const good=input(58,[[left|8],[gas|8]]);
   for(const packet of [null,{...good,epoch:2},{...good,mask:1},{...good,tick:123},
     {...good,ack:59},{...good,start:57},{...good,rows:[[gas],[1]]},
+    {...good,rows:[[8<<16]]},
     {...good,rows:[[left],[NaN]]},{...good,rows:[[2**32]]},
     {...good,rows:[[gas,gas]]},{...good,rows:[[gas],null]},
     {...good,rows:Array(10).fill([gas])}])assert.equal(receive(packet),false);

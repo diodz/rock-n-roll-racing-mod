@@ -20,9 +20,23 @@ typedef struct {
     uint8_t coverage[1024];
 } RnrRaster;
 
+/* A private replacement pack needs three maps. Family only needs tile ID,
+   flips and the winning car. After resolving priority and color, reuse the
+   unused bits so one 16-bit texture can represent the whole HD scene. */
+static inline void rnr_overlay_cell(RnrRaster *r, int k, unsigned owner, unsigned effect) {
+    if (!r->tiles) return;
+    if (!r->owners) {
+        r->tiles[k] = (uint16_t)(UINT16_MAX - owner);
+        return;
+    }
+    r->tiles[k] = UINT16_MAX;
+    r->owners[k] = (uint8_t)owner;
+    r->effects[k] = (uint16_t)effect;
+}
+
 /* Prepare once for the whole frame from 128 KiB WRAM, 64 KiB VRAM and
    256 colors. Set target dimensions and output buffers for each camera,
-   then draw terrain first. Pass all three HD maps or leave tiles null. */
+   then draw terrain first. Pass all three maps, tiles only or none. */
 void rnr_raster_prepare(RnrRaster *r, const uint8_t *ram, const uint8_t *vram,
                         const uint16_t *colors);
 void rnr_raster_world(RnrRaster *r, unsigned world);

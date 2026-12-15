@@ -327,6 +327,20 @@ test('championships round-trip through gameplay preset files',canUseEditor,()=>{
   assert.throws(()=>parsePreset(JSON.stringify(broken)));
 });
 
+test('Jet-assisted shortcuts are a bounded race rule shared by all seats',async()=>{
+  const v=original();
+  for(const jetSkips of [0,1,7,-1,2.5,'6',true,null])
+    assert.throws(()=>validateRules({...v,jetSkips}));
+  for(const jetSkips of [2,3,4,5,6]){
+    const rules={...v,jetSkips};
+    const claim=manifest('1'.repeat(64),rules,await fingerprint(rules));
+    assert.deepEqual(await verify(claim),rules);
+    assert.equal(rulePack(rules),null);
+    assert.ok(describe(rules).includes('Jet-assisted shortcuts · skip up to '+jetSkips+' checkpoints'));
+    await assert.rejects(verify({...claim,rules:v}));
+  }
+});
+
 test('stock settings produce no asset pack, canonical hashes lock all simulation options',async()=>{
   const v=original();
   assert.equal(rulePack(v),null);

@@ -7,7 +7,7 @@ export const shell = [
   'family/editor.js', 'family/editor.css', 'family/editor-model.js', 'family/editor-art.js', 'family/editor-presets.js',
   'family/rules.js', 'family/worker.js', 'family/session.js', 'family/timeline.js',
   'family/benchmark.js', 'family/game.js', 'family/net.js', 'family/routes.js', 'family/diagnostics.js', 'family/checkpoint.js',
-  'audio.js', 'engine.js', 'library.js', 'input.js', 'display.js', 'career.js', 'count-menu.js',
+  'audio.js', 'engine.js', 'library.js', 'input.js', 'lifecycle.js', 'display.js', 'career.js',
   'new-game.js', 'pit.js', 'race-views.js', 'showroom.js',
   'graphics-pack.js', 'hd-hud.js', 'hd-labels.js', 'remaster.js', 'portraits.js', 'decal-art.js',
   'race-light.js', 'crash-art.js', 'surface-art.js', 'vehicle-detail.js',

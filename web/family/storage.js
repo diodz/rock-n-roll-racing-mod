@@ -8,7 +8,7 @@ import {LIBRARY_SIZE,LIBRARY_SHA256,SOURCE_SHA256,packLibrary} from '../library.
 const ROM_SIZE=1048576;
 const MAX_TICKS=2000000, RECORD=20, REVISIONS=3;
 const idPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
-const pad=n=>Number.isInteger(n) && n>=0 && n<=65535 && !(n&15);
+const pad=(n,held)=>Number.isInteger(n) && n>=0 && n<=65535 && !(n&(held?7:15));
 const runCount=n=>Number.isInteger(n) && n>=0 && n<=MAX_TICKS;
 const epochTime=n=>Number.isSafeInteger(n) && n>=0;
 const validSeats=n=>Number.isInteger(n) && n>=2 && n<=4;
@@ -22,7 +22,7 @@ export function validateRows(rows,seats=4) {
     if(!Array.isArray(row) || row.length!==9 || !runCount(row[0]) || !row[0]) throw badLog();
     ticks+=row[0];
     if(ticks>MAX_TICKS) throw badLog();
-    for(let k=1;k<=8;k++) if(!pad(row[k]) || ((k-1)%4>=seats && row[k])) throw badLog();
+    for(let k=1;k<=8;k++) if(!pad(row[k],k<=4) || ((k-1)%4>=seats && row[k])) throw badLog();
   }
   return ticks;
 }
@@ -277,18 +277,22 @@ export const seriesBuild='8d2b6d6a21f9ae78396ae298f05e70bff7f9e72d9f95db038f6f13
 export const modularBuild='de6a60549114e6bb68de968a4ef53ff363dd6df5a804da5b3e44acbccf805271';
 export const startupBuild='d96a35f529d29354b1ba459378fe0c1ca43212030e0720afbcba2156f38ea75a';
 export const nativeRaceBuild='21a6a5bbccd8f4b6ad2ef10718ac7df3612dd6a5da45386f649e3757e0eea6d4';
+export const jetBuild='7ae29ccf97cebcd3d9889bd6dc2e8ee4a0f850cf1060ac87aa765230898ddc17';
+export const autoGasBuild='7c466c6684586a23619d5507bafdd3a51e871db05d2dd62c24ff877fe05b0759';
+export const nativeMenuBuild='758694b7909b10c937a12448b5b170df9289ed931a4d7a436fc598d0eb03d808';
 // Only the two original engines included the JS career in their hash.
 // The new timeline leaves the native session checksum unchanged.
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild];
 export function canResume(save,build){
   if(!save?.rules || typeof build!=='string' || !/^[a-f0-9]{64}$/.test(build))return false;
   if(save.build===originalBuild && save.rules.drivers)return false;
   // Newer releases can replay verified predecessors. Unknown builds
   // can only open saves of their own exact version.
   const source=releases.indexOf(save.build);
+  if(save.rules.jetSkips && source>=0 && source<releases.indexOf(jetBuild))return false;
   if(save.rules.series && source>=0 && source<releases.indexOf(seriesBuild))return false;
   if(source>=0 && source<releases.indexOf(modularBuild)){
     const {fleet,tour,drivers}=save.rules;
