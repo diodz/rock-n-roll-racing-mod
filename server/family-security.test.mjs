@@ -75,6 +75,7 @@ test('family loopback service gates private artifacts and authenticates each dev
   const sockets = [];
   const options = {stateDir:dir, buildDir:dir, env:{}};
   await mkdir(join(dir,'presets'));
+  await mkdir(join(dir,'portraits'));
   await writeFile(join(dir,'rnr.wasm'),'toy');
   const server = await makeFamilyServer(options);
   server.listen(0,'127.0.0.1');
@@ -90,7 +91,8 @@ test('family loopback service gates private artifacts and authenticates each dev
     await assert.rejects(connect('','https://other.invalid'), /403/);
     await assert.rejects(connect(''), /403/);
     await securitySuite({url, request:(path,options) => fetch(url + path, options),
-      connect, bootstrap:server.adminToken, sockets, putTeam:bytes => writeFile(join(dir,teamKey),bytes)});
+      connect, bootstrap:server.adminToken, sockets, putTeam:bytes => writeFile(join(dir,teamKey),bytes),
+      putPortrait:(key,bytes) => writeFile(join(dir,key),bytes)});
     const restarted = await makeFamilyServer(options);
     assert.equal(restarted.adminToken,null);
     restarted.closeFamily();

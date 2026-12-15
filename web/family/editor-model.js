@@ -87,11 +87,25 @@ export function presetRules(model, rules, difficulty) {
   return toRules(model,{...valuesFor(model,rules),difficulty},rules);
 }
 
-// Family is an explicit choice. Only the shared drivers come from the
-// private file. Keep the current track, fleet, mode and computer difficulty.
+// Before the first shared save, the private seed supplies only the roster.
 export function familyRules(model, race, difficulty, team) {
   return toRules(model,{...model.presets.Family,difficulty},
     team ? {...race,drivers:team.drivers} : race);
+}
+
+// A shared preset carries the roster and tuning only. Derive it from a
+// validated draft so local races, custom tracks and AI overrides stay local.
+export function familySettings(model, rules) {
+  const {drivers}=rules;
+  return toRules(model,{...valuesFor(model,rules),difficulty:0},
+    {...original(),...(drivers?{drivers}:{})});
+}
+
+export function useFamily(model, race, difficulty, snapshot) {
+  const {drivers,...options}=race;
+  const roster=snapshot.keepDrivers?drivers:snapshot.rules.drivers;
+  return toRules(model,{...valuesFor(model,snapshot.rules),difficulty},
+    {...options,...(roster?{drivers:roster}:{})});
 }
 
 // Desktop v1 files only carry tuning values. Keep track-specific overrides,

@@ -1,9 +1,10 @@
 import {texture} from './display.js';
+import {createPortraits} from './portraits.js';
 import {drawHud} from './hd-hud.js';
 import {drawLabels} from './hd-labels.js';
 import {decalArt} from './decal-art.js';
 import {drawHDPit} from './pit.js';
-import {createLighting} from './race-light.js';
+import {createGpuLighting,createLighting} from './race-light.js';
 import {surfaceArt,surfaces} from './surface-art.js';
 import {crashArt} from './crash-art.js';
 
@@ -47,7 +48,8 @@ vec4 compose(vec4 c,vec2 p){
     c=over(c,texture(terrain,(tile+clamp(local/8.,0.,.99999))/32.));
     if((layers&8)!=0){
       c.rgb*=tint;
-      c=over(c,texture(lighting,p/sourceSize));
+      vec4 light=texture(lighting,p/sourceSize);
+      c.rgb=c.rgb*(1.-light.a)+light.rgb;
     }
   }else{
     int car=int(texelFetch(owners,ivec2(p),0).r)-1;
@@ -119,6 +121,11 @@ function menuArt(ctx,pack,scale,frame){
     if(art.flip){part.translate(image.width,0);part.scale(-1,1);}
     part.drawImage(applyPaint(image,pack.get(id,scale,'masks'),paint),0,0);
     part.resetTransform();
+    if(art.brightness<1){
+      part.globalCompositeOperation='source-atop';
+      part.fillStyle='rgba(0,0,0,'+(1-art.brightness)+')';
+      part.fillRect(0,0,image.width,image.height);
+    }
     part.globalCompositeOperation='destination-in';
     part.drawImage(clip.canvas,0,0,image.width,image.height);
     ctx.drawImage(part.canvas,x*scale,y*scale);used=true;
@@ -131,58 +138,34 @@ function sameArt(last,scene,scale,pack){
      last.total!==pack.count)return false;
   for(let i=0;i<last.art.length;i++){
     const a=last.art[i],b=scene.art[i];
-    if(a.id!==b.id || a.x!==b.x || a.y!==b.y || a.paint!==b.paint || a.flip!==b.flip ||
+    if(a.id!==b.id || a.x!==b.x || a.y!==b.y || a.paint!==b.paint || a.flip!==b.flip || a.brightness!==b.brightness ||
         last.images[i]!==pack.get(b.id,scale) || last.masks[i]!==pack.get(b.id,scale,'masks'))return false;
     if(last.images[i])for(let p=0;p<a.mask.length;p++)if(a.mask[p]!==b.mask[p])return false;
   }
   return true;
 }
 
-// Decode a photo once per game. Normal menu masks protect text, animated
-// objects and fades just as they do for the built-in portraits.
-export function remaster(base){
-  const faces=new Map(),scaled=new Map();
-  function setPortraits(drivers){
-    faces.clear();scaled.clear();
-    drivers.forEach(({hd,colors},slot)=>{
-      if(!hd)return;
-      const ctx=surface(128,128),image=ctx.createImageData(128,128);
-      for(let i=0;i<16384;i++){
-        const n=(hd[i>>1]>>(i%2?0:4))&15;
-        if(!n)continue;
-        image.data.set(colors[n],i*4);
-        image.data[i*4+3]=255;
-      }
-      ctx.putImageData(image,0,0);
-      faces.set('hero-'+(15+slot),ctx.canvas);
-    });
-  }
+export function remaster(base,portraitOptions){
+  const faces=createPortraits(surface,portraitOptions);
   const pack={
     get count(){return base.count;},
     entry:id=>base.entry(id),
     get(id,scale,kind){
-      if(!faces.size || kind || !faces.has(id))return base.get(id,scale,kind);
-      const source=faces.get(id);
-      if(scale===2)return source;
-      const key=id+'-'+scale;
-      if(!scaled.has(key)){
-        const size=64*scale,ctx=surface(size,size);
-        ctx.drawImage(source,0,0,size,size);
-        scaled.set(key,ctx.canvas);
-      }
-      return scaled.get(key);
+      return (!kind && faces.get(id,scale)) || base.get(id,scale,kind);
     }
   };
-  return {code,setPortraits,init(gl,uniform){
+  return {code,setPortraits:faces.set,init(gl,uniform,mainProgram){
     const target=gl.TEXTURE_2D;
     gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
     const scroll=uniform('scroll'),layers=uniform('layers'),positions=uniform('positions[0]');
     const carData=new Float32Array(16);
-    const light=createLighting(),tint=uniform('tint');
+    const tint=uniform('tint');
+    let lighting,lightTexture,canvasLighting;
     const slots=new Map();
     for(const [i,name] of ['cells','owners','terrain','racers','panels','menu','backdrop','reference','lighting','effectMap','effects'].entries()){
       const unit=i+1;
-      texture(gl,unit);
+      const tex=texture(gl,unit);
+      if(name==='lighting')lightTexture=tex;
       slots.set(name,unit);gl.uniform1i(uniform(name),unit);
       // All samplers must be complete even if their branches aren't active.
       if(i<2||name==='effectMap')gl.texImage2D(target,0,i===1?gl.R8UI:gl.R16UI,1,1,0,gl.RED_INTEGER,i===1?gl.UNSIGNED_BYTE:gl.UNSIGNED_SHORT,null);
@@ -191,6 +174,30 @@ export function remaster(base){
     function use(name){gl.activeTexture(gl.TEXTURE0+slots.get(name));}
     function image(name,source){
       use(name);gl.texImage2D(target,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
+    }
+    function illuminate(view,opt){
+      if(!view.light?.length || opt.effects==='off')return false;
+      if(!canvasLighting){
+        try{
+          lighting??=createGpuLighting(gl,slots.get('lighting'),lightTexture);
+          const fx=lighting(view,opt,mainProgram);
+          if(fx?.tint)gl.uniform3fv(tint,fx.tint);
+          return !!fx;
+        }catch(error){
+          if(gl.isContextLost())return false;
+          // A failed offscreen pass needn't disable the rest of the artwork.
+          console.warn('Using canvas lighting',error.message);
+          canvasLighting=createLighting();
+        }
+      }
+      const fx=canvasLighting(view,opt);
+      if(fx && !fx.unchanged){
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+        try{image('lighting',fx.canvas);}
+        finally{gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);}
+        gl.uniform3fv(tint,fx.tint);
+      }
+      return !!fx;
     }
     function upload(x,y,picture){
       gl.texSubImage2D(target,0,x,y,gl.RGBA,gl.UNSIGNED_BYTE,picture);
@@ -295,14 +302,7 @@ export function remaster(base){
         plane('cells',view,view.tiles);
         plane('owners',view,view.owners);
         vehicles(view,scale);terrain(view,scale);lastScale=scale;
-        const fx=light(view,opt);
-        if(fx){
-          bits|=8;
-          if(!fx.unchanged){
-            image('lighting',fx.canvas);
-            gl.uniform3fv(tint,fx.tint);
-          }
-        }
+        if(illuminate(view,opt))bits|=8;
         if(effectArt(view,scale))bits|=16;
         if(panels?.canvas.width!==width*scale||panels.canvas.height!==84*scale)
           panels=surface(width*scale,84*scale);

@@ -414,7 +414,7 @@ export function createCreator({drivers,planets,changed}){
         name.textContent=d.name||'Driver '+(i+1);
         b.title=name.textContent+' · '+roles[d.role]+(d.ability?' · '+talentNames[d.ability]:'');
       };
-      caption();draw(icon,d.portrait);
+      caption();draw(icon,d.portrait,d.hd);
       if(i!==selected)return;
       function text(field,title,width){
         const input=node('input');
@@ -456,7 +456,7 @@ export function createCreator({drivers,planets,changed}){
         else delete d.ability;
         effect.textContent=abilityHints[ability.value];caption();changed();
       };
-      const photo=portraitTools(d,i,()=>{draw(icon,d.portrait);changed();});
+      const photo=portraitTools(d,i,()=>{draw(icon,d.portrait,d.hd);changed();});
       const bonuses=row('bonuses');
       for(const [name,id,max,unit] of [['Top speed',0,4,bonusUnits.topSpeed],['Acceleration',1,24,bonusUnits.acceleration],
         ['Cornering',3,3,bonusUnits.cornering],['Jump',2,16,bonusUnits.jump]]){

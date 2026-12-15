@@ -12,7 +12,7 @@ const files = [
   'world-fx.js', 'world-fx.css', 'motorsport.js', 'coachwork.js', 'standings.js', 'family/fleet-editor.js',
   'family/editor.js', 'family/editor.css', 'family/editor-model.js', 'family/editor-art.js', 'family/editor-presets.js',
   'family/rules.js', 'creator.js', 'creator.css', 'local-editor.css',
-  'graphics-pack.js','hd-hud.js','hd-labels.js','remaster.js','decal-art.js','race-light.js',
+  'graphics-pack.js','hd-hud.js','hd-labels.js','remaster.js','portraits.js','decal-art.js','race-light.js',
   'crash-art.js','surface-art.js',
   'build/THIRD-PARTY-NOTICES.txt',
   'build/SDL-LICENSE.txt', 'build/SNES9X-LICENSE.txt',

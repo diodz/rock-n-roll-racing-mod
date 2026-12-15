@@ -124,6 +124,7 @@ export class FamilyNet {
             resolve({...identity, devices:this.devices, room:this.room});
           }
         } else if (msg.type === 'signal') this.signal(msg);
+        else if (msg.type === 'familyChanged') this.onEvent(msg);
       };
       ws.onclose = event => {
         clearTimeout(deadline);

@@ -1,6 +1,8 @@
 import {DurableObject} from 'cloudflare:workers';
-import {asset, fileHeaders, headers, gameRequestError, validGameSize, teamKey, maxTeamBytes} from '../family/assets.mjs';
+import {asset, fileHeaders, headers, downloadError, validGameSize, teamKey, maxTeamBytes,
+  maxPortraitBytes, validPortrait} from '../family/assets.mjs';
 import {FamilyCoordinator} from '../family/coordinator.mjs';
+import {readShared, saveShared, sharedKey, SharedError} from '../family/shared-settings.mjs';
 
 const refuse = status => new Response(null, {status, headers});
 export default {
@@ -9,8 +11,8 @@ export default {
     if (protocol !== 'https:' && hostname !== '127.0.0.1') return refuse(403);
     const api = ['/family/challenge', '/family/login', '/family/rooms', '/family/ice'].includes(pathname);
     const entry = asset(pathname,env);
-    if (entry?.game) {
-      const failure = gameRequestError(request,env);
+    if (entry?.game || entry?.portrait) {
+      const failure = downloadError(request,entry,env);
       if (failure) return refuse(failure);
     }
     if (!api && !entry) return refuse(404);
@@ -24,6 +26,16 @@ export default {
     const source = entry.private
       ? await env.FAMILY_BUILD.get(entry.file)
       : await env.ASSETS.fetch(new URL('/' + entry.file, origin));
+    if (entry.portrait) {
+      if (!source) return refuse(204);
+      if (source.size > maxPortraitBytes) {
+        await source.body.cancel();
+        return refuse(422);
+      }
+      const bytes = new Uint8Array(await source.arrayBuffer());
+      if (!validPortrait(bytes)) return refuse(422);
+      return new Response(bytes,{headers:fileHeaders(entry.file,origin)});
+    }
     if (!source || source.status && source.status !== 200) return refuse(404);
     if (entry.game && !validGameSize(entry.file,source.size)) {
       await source.body.cancel();
@@ -40,16 +52,22 @@ export class Family extends DurableObject {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       const registry = await ctx.storage.get('devices') || [];
-      this.lobby = new FamilyCoordinator({env, registry, inviteOnly:true,
-        readTeam:async () => {
-          const source = await env.FAMILY_BUILD.get(teamKey);
-          if (!source) return null;
-          if (source.size > maxTeamBytes) {
-            await source.body.cancel();
-            throw Error('Invalid preset size.');
-          }
-          return source.arrayBuffer();
-        },
+      const readTeam = async () => {
+        const source = await env.FAMILY_BUILD.get(teamKey);
+        if (!source) return null;
+        if (source.size > maxTeamBytes) {
+          await source.body.cancel();
+          throw new SharedError(422,'Invalid saved Family settings.');
+        }
+        return source.arrayBuffer();
+      };
+      // One Family object owns all approved writers. Existing R2 seed files
+      // remain read-only, and publishing code never resets the saved preset.
+      const store = {readTeam,
+        readDocument:() => ctx.storage.get(sharedKey),
+        writeDocument:text => ctx.storage.put(sharedKey,text)};
+      this.lobby = new FamilyCoordinator({env, registry, inviteOnly:true, readTeam,
+        sharedSettings:{read:() => readShared(store), save:(request,check) => saveShared(store,request,check)},
         save:records => ctx.storage.put('devices', records)});
     });
   }

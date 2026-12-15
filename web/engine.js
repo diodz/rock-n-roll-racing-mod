@@ -4,7 +4,7 @@ import {createRaceViews} from './race-views.js';
 import {readGameplay,fourthPrize,setCharacters} from './career.js';
 import {sessionView,menuMemory,restoreLegacy} from './new-game.js';
 import {drawPlayerCount} from './count-menu.js';
-import {decodeShowroom,createMenuScenes,createHomeGlobes} from './showroom.js';
+import {decodeShowroom,createMenuScenes,createHomeGlobes,maskResultLabels} from './showroom.js';
 import {LIBRARY_SIZE,libraryView} from './library.js';
 
 const rate = 39375000 / 655171;
@@ -118,6 +118,7 @@ function paint(audio, force=false) {
   const busy=!!m._rnr_series_busy?.();
   const standings=pixels && tourView?.[2] && (tourView[3] || tourView[25]===2)?tourView.slice():null;
   if(standings?.[3])scene=undefined;
+  else if(scene && (standings || prize))maskResultLabels(scene.art,standings,prize,graphics.family);
   postMessage({type:'frame',pixels,cameras,venue,busy,standings,audio,frame:m._rnr_frame(),prize,tick:stamp,
     wide:!!cameras && graphics.wide,views:metadata,scene},
     [pixels,...(cameras||[]),...extras,audio].filter(Boolean));
@@ -336,7 +337,9 @@ if(typeof self!=='undefined') self.onmessage=offlineMessage;
 // worker may restore native state. Remote messages supply controller bits.
 export function familyEngine(module,base,config,assetPack) {
   m=module;
-  graphics={wide:true,hd:true};
+  // Family supports driver art and lighting, but never loads the private
+  // replacement sprite sheets that need a per-pixel effect atlas address.
+  graphics={wide:true,hd:true,effectMap:false,family:true};
   const rom=assets(base);
   gameplay=readGameplay(m,rom);
   menuScene=createMenuScenes(decodeShowroom(rom,()=>null,loadDrivers(assetPack)),rom);

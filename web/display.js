@@ -1,4 +1,4 @@
-// Presentation only. Source canvases remain 2D for input, streaming and fallback.
+// Presentation only. The 2D source remains available for input, streaming and fallback.
 const vertex=`#version 300 es
 out vec2 uv;
 void main(){
@@ -52,6 +52,16 @@ function shader(gl,type,code){
   if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
   return s;
 }
+export function program(gl,vs,fs){
+  const p=gl.createProgram();
+  for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
+    const s=shader(gl,type,src);
+    gl.attachShader(p,s);gl.deleteShader(s);
+  }
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+  return p;
+}
 export function texture(gl,unit){
   const tex=gl.createTexture();
   gl.activeTexture(gl.TEXTURE0+unit);
@@ -66,20 +76,14 @@ export function pipeline(canvas,plugin){
   const gl=canvas.getContext('webgl2',{alpha:true,antialias:false,depth:false,stencil:false,
     premultipliedAlpha:false,preserveDrawingBuffer:true});
   if(!gl)throw Error('WebGL 2 unavailable');
-  const p=gl.createProgram();
   const extra=plugin?.code || 'vec4 compose(vec4 c,vec2 p){return c;}';
-  for(const [type,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment.replace('CUSTOM_SHADER',extra)]]){
-    const s=shader(gl,type,src);
-    gl.attachShader(p,s);gl.deleteShader(s);
-  }
-  gl.linkProgram(p);
-  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+  const p=program(gl,vertex,fragment.replace('CUSTOM_SHADER',extra));
   gl.useProgram(p);
   const uniform=name=>gl.getUniformLocation(p,name);
   const size=uniform('sourceSize'),style=uniform('style');
   const input=texture(gl,0);
   gl.uniform1i(uniform('picture'),0);
-  const update=plugin?.init(gl,uniform);
+  const update=plugin?.init(gl,uniform,p);
   let inputWidth=0,inputHeight=0;
   return (source,opt,scale,frame)=>{
     if(gl.isContextLost())return false;
@@ -193,9 +197,34 @@ export function displaySettings(panel,{guest=false,hd=false,change}={}){
 // Keep the raw canvas in the layout so existing aspect, input, and capture
 // behavior survive a failed context. Never route the comparison to a guest.
 export function presenter(source,{plugin,guest=false,onFailure=()=>{},onRestore=()=>{}}={}){
-  let layer,render,hd=false,broken=false,showing=false,fit=2,limit=6;
+  let layer,render,hd=false,broken=false,showing=false,fit=2;
   const programs=new Map();
-  let last=0,slow=0,quick=0;
+  // Race frames already arrive as RGBA. Keep the latest buffer until the
+  // raw picture is needed. Menus and video guests draw to 2D themselves.
+  let pendingPixels;
+  function raw(){
+    if(pendingPixels && pendingPixels.byteLength===source.width*source.height*4){
+      const image=new ImageData(new Uint8ClampedArray(pendingPixels),source.width,source.height);
+      source.getContext('2d').putImageData(image,0,0);
+      pendingPixels=undefined;
+    }
+    return source;
+  }
+  // The car cameras and menu artwork have different rendering costs. Keep
+  // each limit across transitions without counting a screen change as lag.
+  const history=()=>({last:0,slow:0,quick:0,limit:6});
+  const race=history(),menu=history();
+  let active;
+  function adaptiveScale(state){
+    if(active!==state){active=state;state.last=0;}
+    const now=performance.now(),elapsed=now-state.last;
+    if(state.last && elapsed>(guest?47:22) && elapsed<150){state.slow++;state.quick=0;}
+    else if(state.last && elapsed<=(guest?40:20)){state.quick++;state.slow=Math.max(0,state.slow-1);}
+    state.last=now;
+    if(state.slow>18){state.limit=Math.max(2,state.limit-2);state.slow=0;}
+    if(state.quick>300){state.limit=Math.min(6,state.limit+2);state.quick=0;}
+    return state.limit;
+  }
   function position(){
     if(!layer || source.hidden)return;
     const a=source.getBoundingClientRect(),b=source.parentElement.getBoundingClientRect();
@@ -204,6 +233,7 @@ export function presenter(source,{plugin,guest=false,onFailure=()=>{},onRestore=
     Object.assign(layer.style,{left:(a.x-b.x)+'px',top:(a.y-b.y)+'px',width:a.width+'px',height:a.height+'px'});
   }
   function hide(){
+    if(!source.hidden)raw();
     if(layer)layer.hidden=true;
     source.style.opacity='';
     showing=false;
@@ -224,17 +254,13 @@ export function presenter(source,{plugin,guest=false,onFailure=()=>{},onRestore=
     render=programs.get(hd);
   }
   function paint(opt,frame,compare=false){
+    pendingPixels=frame?.pixels;
     if(source.hidden || opt.mode==='original' || broken || compare){hide();return;}
     try{
       const useHD=opt.mode==='remastered' && !!plugin;
       if(!render || hd!==useHD)create(useHD);
       if(!showing)position();
-      const now=performance.now();
-      if(last && now-last>(guest?47:22) && now-last<150){slow++;quick=0;}
-      else if(last && now-last<=(guest?40:20)){quick++;slow=Math.max(0,slow-1);}
-      last=now;
-      if(slow>18){limit=Math.max(2,limit-2);slow=0;}
-      if(quick>300){limit=Math.min(6,limit+2);quick=0;}
+      const limit=adaptiveScale(frame?.pixels?race:menu);
       const cap=opt.performance==='speed'?2:opt.performance==='quality'?6:limit;
       const scale=Math.min(cap,opt.scale||fit,Math.max(1,Math.floor(3072/source.width)));
       if(!render(source,opt,scale,frame)){hide();return;}
@@ -243,5 +269,5 @@ export function presenter(source,{plugin,guest=false,onFailure=()=>{},onRestore=
       hide();broken=true;console.warn('Display disabled',err.message);onFailure();
     }
   }
-  return {paint,hide,position,get failed(){return broken;}};
+  return {paint,hide,raw,position,get failed(){return broken;}};
 }

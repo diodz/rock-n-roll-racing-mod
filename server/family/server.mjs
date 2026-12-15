@@ -1,10 +1,12 @@
 import {createServer} from 'node:http';
-import {mkdir, readFile, rename, rm, stat, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {spawn} from 'node:child_process';
 import {WebSocketServer} from 'ws';
-import {asset, headers, fileHeaders, gameRequestError, validGameSize, sourceFile, teamKey, maxTeamBytes} from './assets.mjs';
+import {asset, headers, fileHeaders, downloadError, validGameSize, sourceFile} from './assets.mjs';
+import {readPortrait} from './portrait-file.mjs';
+import {settingsFile} from './settings-file.mjs';
 import {FamilyCoordinator} from './coordinator.mjs';
 import {digest, secret} from './credentials.mjs';
 
@@ -18,18 +20,10 @@ export async function makeFamilyServer({
   let registry = [];
   try { registry = JSON.parse(await readFile(file, 'utf8')); }
   catch (e) { if (e.code !== 'ENOENT') throw e; }
+  const sharedSettings=settingsFile(buildDir);
   const lobby = new FamilyCoordinator({
     env:{...env, FAMILY_ADMIN_HASH:await digest(bootstrap)}, registry,
-    readTeam:async () => {
-      const path = resolve(buildDir,teamKey);
-      try {
-        if ((await stat(path)).size > maxTeamBytes) throw Error('Invalid preset size.');
-        return await readFile(path);
-      } catch (e) {
-        if (e.code === 'ENOENT') return null;
-        throw e;
-      }
-    },
+    sharedSettings, readTeam:sharedSettings.readTeam,
     save:async entries => {
       await writeFile(file + '.tmp', JSON.stringify(entries), {mode:0o600});
       await rename(file + '.tmp', file);
@@ -46,6 +40,11 @@ export async function makeFamilyServer({
     try {
       if (!allowed(req)) return refuse(403);
       const url = new URL(req.url, origin());
+      const entry = asset(url.pathname,env);
+      if (entry?.game || entry?.portrait) {
+        const failure=downloadError(new Request(url,{method:req.method,headers:req.headers}),entry,env);
+        if (failure) return refuse(failure);
+      }
       if (req.method === 'POST') {
         if (!['/family/challenge', '/family/login', '/family/ice'].includes(url.pathname)) return refuse(404);
         if (req.headers['transfer-encoding'] || Number(req.headers['content-length']) > 2048) return refuse(413);
@@ -57,16 +56,18 @@ export async function makeFamilyServer({
         return res.end(await response.text());
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(405);
-      const entry = asset(url.pathname,env);
       if (!entry) return refuse(404);
-      if (entry.game) {
-        const failure=gameRequestError(new Request(url,{method:req.method,headers:req.headers}),env);
-        if(failure)return refuse(failure);
-      }
       if (entry.private && !lobby.authorized(lobby.session(new Request(url, {headers:req.headers})))) return refuse(403);
-      const root = entry.private ? buildDir : webDir;
-      const bytes = await readFile(root ? resolve(root, entry.file) : fromRoot(sourceFile(entry.file)));
-      if (entry.game && !validGameSize(entry.file,bytes.length)) return refuse(502);
+      let bytes;
+      if (entry.portrait) {
+        const portrait=await readPortrait(buildDir,entry.file);
+        if (portrait.status!==200) return refuse(portrait.status);
+        bytes=portrait.bytes;
+      } else {
+        const root = entry.private ? buildDir : webDir;
+        bytes = await readFile(root ? resolve(root, entry.file) : fromRoot(sourceFile(entry.file)));
+        if (entry.game && !validGameSize(entry.file,bytes.length)) return refuse(502);
+      }
       res.writeHead(200, {...fileHeaders(entry.file, origin()), 'Content-Length':bytes.length});
       res.end(req.method === 'HEAD' ? undefined : bytes);
     } catch (e) { refuse(e.code === 'ENOENT' ? 404 : 400); }

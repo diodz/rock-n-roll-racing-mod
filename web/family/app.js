@@ -6,11 +6,12 @@ import {Diagnostics} from './diagnostics.js';
 import {readGame,importGame,downloadGame,removeGame,persistentStorage,careers,saveCareer,readCareer,
         deleteCareer,exportCareer,importCareer,canResume} from './storage.js';
 import {fromPreset,validateRules,describe,details} from './rules.js';
-import {readApplied,setApplied} from './editor-presets.js';
+import {readChoice,refreshChoice,setApplied} from './editor-presets.js';
 import {openEditor} from './editor.js';
 import * as input from '../input.js';
 import {presenter,preferences} from '../display.js';
 import {remaster} from '../remaster.js';
+import {familyPortrait} from '../portraits.js';
 import {lightFlags} from '../race-light.js';
 import {palette} from '../showroom.js';
 
@@ -70,7 +71,7 @@ function seats(mask){return [0,1,2,3].filter(i=>mask&(1<<i));}
 const seatList=mask=>seats(mask).map(i=>'P'+(i+1)).join(' + ')||'Spectator';
 const query=new URLSearchParams(location.search);
 let worker,loaded=false,local=false,gameBytes,pending,initial=true,creator,loading=false,leaving=false;
-let hostRules,rules,prefs=preferences(JSON.parse(localStorage.getItem('family-graphics')||'null')||
+let hostChoice,rules,prefs=preferences(JSON.parse(localStorage.getItem('family-graphics')||'null')||
   {mode:'remastered',wide:true,performance:'auto'});
 let shown=0,measureStart=0,slow=0,fast=0,limited=0;
 const hd=()=>prefs.mode==='remastered' && limited<2;
@@ -96,7 +97,7 @@ const diagnostics=new Diagnostics(stats,net,d=>{
 });
 const screens=Array.from($('screens').children);
 const screens2d=screens.map(s=>s.getContext('2d',{alpha:false}));
-const plugin=remaster({get:()=>null,entry:()=>null,count:0});
+const plugin=remaster({get:()=>null,entry:()=>null,count:0},{load:familyPortrait});
 const filters=screens.map(s=>presenter(s,{plugin,onFailure:()=>status('Original picture · GPU unavailable')}));
 let audio,ctx,gain,muted=false,autoTouch=null,controller=false;
 function unlock(){
@@ -118,7 +119,9 @@ function audioFrame(d){
 }
 const venueEffects=worldEffects(stage);
 function paint(d){
-  const quality=limited>=2?{...prefs,mode:'original'}:
+  // The worker always sends wide-mode menu scenes, even when we turn off
+  // HD race maps. Keep those portraits at the player's chosen quality.
+  const quality=!d.cameras?prefs:limited>=2?{...prefs,mode:'original'}:
     limited?{...prefs,performance:'speed',effects:'off',reducedMotion:true}:prefs;
   venueEffects(d,quality);
   const count=d.cameras?.length||1,w=d.wide?342:256;
@@ -130,12 +133,14 @@ function paint(d){
     if(i>=count){if(!s.hidden){s.hidden=true;filters[i].hide();}return;}
     s.hidden=false;
     if(s.width!==w)s.width=w;
-    const c=screens2d[i];
-    c.putImageData(new ImageData(new Uint8ClampedArray(d.cameras?.[i]||d.pixels),w,224),0,0);
-    drawStandings(c,d.standings,currentRules?.drivers);
-    if(d.prize && !d.standings?.[3]){
-      c.fillStyle='#0a1226';c.fillRect(60,210,136,14);c.fillStyle='#ffda65';c.font='700 11px Barlow';
-      c.textAlign='center';c.fillText(d.prize,128,221,132);
+    if(!d.cameras){
+      const c=screens2d[i];
+      c.putImageData(new ImageData(new Uint8ClampedArray(d.pixels),w,224),0,0);
+      drawStandings(c,d.standings,currentRules?.drivers);
+      if(d.prize && !d.standings?.[3]){
+        c.fillStyle='#0a1226';c.fillRect(60,210,136,14);c.fillStyle='#ffda65';c.font='700 11px Barlow';
+        c.textAlign='center';c.fillText(d.prize,128,221,132);
+      }
     }
     if(changed){
       s.setAttribute('aria-label',d.cameras?'Player '+((order[i]??i)+1):'Game');
@@ -259,10 +264,25 @@ function welcome(title,message,action){
   status(title);controls();
 }
 let fetchingGame=false;
-function prepareHost(){
-  if(!net.device?.approved || net.room || net.preview)return false;
-  hostRules??=readApplied(gameBytes);
-  rules=hostRules;
+const readFamily=()=>net.request('familyRead');
+const canPrepare=()=>net.device?.approved && !net.room && !net.preview;
+async function prepareHost(){
+  if(!canPrepare())return false;
+  const choice=hostChoice??=readChoice(gameBytes);
+  if(choice.revision){
+    try{
+      const latest=await refreshChoice(gameBytes,choice,readFamily);
+      if(!canPrepare() || choice!==hostChoice)return false;
+      if(latest!==choice){
+        hostChoice=latest;
+        setApplied(latest.rules,latest.revision);
+      }
+    }catch{
+      if(!canPrepare())return false;
+      error('Could not refresh Family settings. Using the last available version.');
+    }
+  }
+  rules=hostChoice.rules;
   return true;
 }
 function showSource(failed){
@@ -316,7 +336,7 @@ async function enter(){
     welcome('Join '+net.preview.leader+'’s race',seatList(net.preview.mask)+' · '+net.preview.seats+' drivers. Check the rules before joining.','join');
     return;
   }
-  if(!net.room && !prepareHost())return;
+  if(!net.room && !await prepareHost())return;
   if(room!==net.room?.id || loading)return;
   if(!loaded)launch();
   else if(net.room)roomView();
@@ -324,8 +344,11 @@ async function enter(){
 function launch(){
   currentRules=structuredClone(rules);
   const bytes=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
-  plugin.setPortraits((rules.drivers||[]).map(d=>d.hd?
-    {hd:bytes(d.hd),colors:palette(bytes(d.portrait).subarray(2048))}:{}));
+  plugin.setPortraits((rules.drivers||[]).map(d=>{
+    if(!d.hd)return {};
+    const face=bytes(d.portrait);
+    return {hd:bytes(d.hd),face,colors:palette(face.subarray(2048))};
+  }));
   venueEffects(null);worker?.terminate();pending=null;session.loaded=null;loading=true;local=loaded=false;
   welcome('Preparing the game','Checking this browser and game version…','progress');
   $('progress').value=0;
@@ -399,11 +422,22 @@ async function onWorker(d){
       show('welcome',false);
       if(net.room){roomView();session.poll();}
       else if(queuedSave){const s=queuedSave;queuedSave=null;await create(s.seats,s);}
+      else if(queuedSeats){const n=queuedSeats;queuedSeats=null;await create(n);}
       else localPlay();
       return;
     case 'setup':
       local=false;controls();
       if(!net.device?.approved)throw Error('Only approved devices can create a career.');
+      // Resolve the preset once more at New Game. Never change the rules
+      // of an existing room, invitation, or career being resumed.
+      if(hostChoice?.revision){
+        if(!await prepareHost())return;
+        if(JSON.stringify(currentRules)!==JSON.stringify(rules)){
+          queuedSeats=d.seats;
+          launch();
+          return;
+        }
+      }
       await create(d.seats);return;
     default:session.worker(d);
   }
@@ -467,6 +501,12 @@ async function create(n,save){
 async function onEvent(e){
   if(e.type==='error'){error(e.message);return;}
   if(initial)return;
+  if(e.type==='familyChanged'){
+    if(editor)editor.familyChanged(e.revision);
+    else if(local && !net.room && hostChoice?.revision && e.revision!==hostChoice.revision)
+      $('tip').textContent='Family settings updated. Your next new game will use them.';
+    return;
+  }
   if(e.type==='disconnected'){
     if(session.id)session.pause('Reconnecting to the room…',false);
     status('Reconnecting…');return;
@@ -493,7 +533,7 @@ async function onEvent(e){
         // A guest invitation or an older career must never overwrite the
         // host's chosen settings for the next new career.
         if(!gameBytes)return enter();
-        if(!prepareHost())return;
+        if(!await prepareHost())return;
         if(loaded && JSON.stringify(currentRules)===JSON.stringify(rules))localPlay();
         else if(gameBytes)launch();
         return;
@@ -643,17 +683,19 @@ $('options').onclick=()=>{
 $('rules').onclick=safe(()=>{
   if(!canEdit())return;
   dialog('Gameplay editor');
-  editor=openEditor({panel,body,gameBytes,rules,loadTeam:()=>net.request('team'),apply(next){
+  editor=openEditor({panel,body,gameBytes,rules,revision:hostChoice?.revision,readFamily,
+    saveFamily:change=>net.request('familySave',change),apply(next,revision){
     if(!canEdit())throw Error('Return to the game menu on an approved device to change rules.');
     const validated=validateRules(next);
-    setApplied(validated);
-    rules=hostRules=validated;
+    setApplied(validated,revision);
+    rules=validated;
+    hostChoice={rules,revision};
     panel.close();
     launch();
   }});
 });
 
-let queuedSave;
+let queuedSave,queuedSeats;
 async function loadSave(s){
   if(!s || !loaded || !canResume(s,session.loaded.build))throw Error('Open this career with its original game version.');
   rules=validateRules(s.rules);
@@ -708,7 +750,8 @@ async function main(){
   if(location.hash.startsWith('#preset=')){
     const raw=location.hash.slice(8);history.replaceState(null,'',location.pathname+location.search);
     if(raw.length>384*1024)throw Error('Invalid editor preset.');
-    rules=hostRules=fromPreset(JSON.parse(decodeURIComponent(raw)));
+    rules=fromPreset(JSON.parse(decodeURIComponent(raw)));
+    hostChoice={rules};
   }
   const current=await net.connect(localStorage.getItem('family-name')||'Driver');
   initial=false;

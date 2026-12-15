@@ -14,7 +14,8 @@ import {SERIES,exampleSeries} from './track-data.js';
 import {openTrackEditor,cupLabel} from './track-editor.js';
 import {drawStandings} from './standings.js';
 import {openEditor} from './family/editor.js';
-import {original,validateRules,rulePack,fingerprint} from './family/rules.js';
+import {decodeChoice,encodeChoice,refreshChoice} from './family/editor-presets.js';
+import {original,rulePack,fingerprint} from './family/rules.js';
 import {tourTitle} from './motorsport.js';
 import {worldEffects} from './world-fx.js';
 const el = id => document.getElementById(id);
@@ -26,7 +27,10 @@ const framesBySeat=[],pack=createGraphicsPack(localFile,()=>{if(paused)paintDisp
   graphicsError='Some private artwork could not load. Using the game graphics for those pieces.';
   displayStatus();
 });
-const plugin=remaster(pack);
+const plugin=remaster(pack,{
+  load:id=>localFile('/local/portraits/'+id),
+  onReady:()=>{if(paused)paintDisplays();}
+});
 const filters=screens.map(s=>presenter(s,{plugin,onFailure:displayStatus,onRestore:()=>graphics.update()}));
 function paintDisplays(){
   filters.forEach((f,i)=>f.paint(graphics.prefs,framesBySeat[i],graphics.comparing||comparing));
@@ -63,17 +67,17 @@ const video=document.createElement('canvas');
 video.addEventListener('webglcontextlost',event=>{event.preventDefault();streamRenderer=false;});
 video.addEventListener('webglcontextrestored',()=>{streamRenderer=undefined;});
 for(const [i,s] of screens.entries())s.rnrStreamSource=()=>{
-  if(graphics.prefs.mode!=='remastered'||streamRenderer===false)return s;
+  if(graphics.prefs.mode!=='remastered'||streamRenderer===false)return filters[i].raw();
   try{
     streamRenderer??=pipeline(video,plugin);
     if(streamRenderer(s,{...graphics.prefs,crt:0,smooth:1,sharp:1},2,framesBySeat[i]))return video;
   }catch{streamRenderer=false;}
-  return s;
+  return filters[i].raw();
 };
 const venueEffects=worldEffects(stage);
 let showroom,career,racing=false,cupLocked=false;
 const useAssets=new URLSearchParams(location.search).get('mods')==='1';
-let saveKey='v1',editorBytes,localRules,customKey,localEditor,localWarning;
+let saveKey='v1',editorBytes,localRules,customKey,localEditor,localWarning,localRevision;
 const localKey='rnr-local-rules-v1';
 const dialogs=[el('settings'),el('help'),el('drivers')];
 let machine, ctx, audio, speakers, stream, muted=false, loaded=false, paused=true;
@@ -159,7 +163,10 @@ function setPause(value) {
   if(!loaded || fatal) return;
   paused=value;
   release();
-  if(paused) {send('pause');audio?.port.postMessage(null);}
+  if(paused) {
+    send('pause');audio?.port.postMessage(null);
+    if(racing)filters.forEach(f=>f.raw());
+  }
   else {at=performance.now();frames=0;send('play');input.poll();sample();}
   render();
 }
@@ -215,8 +222,7 @@ function paintFrame(data) {
       resize(screens[i],data.wide);
       framesBySeat[i]={view:data.views?.[i],pixels:data.cameras?.[i],scene:data.scene,frame:data.frame};
     }
-    if(cameras) data.cameras.forEach((buffer,i)=>displays[i].putImageData(new ImageData(new Uint8ClampedArray(buffer),screens[i].width,224),0,0));
-    else {
+    if(!cameras){
       displays[0].putImageData(new ImageData(new Uint8ClampedArray(data.pixels),256,224),0,0);
       drawStandings(displays[0],data.standings);
       if(data.prize && !data.standings?.[3]) {
@@ -236,6 +242,7 @@ function paintFrame(data) {
     if(cameras!==racing || n!==cameraCount || stage.dataset.aspect!==canvas.dataset.aspect){
       racing=cameras;cameraCount=n;layout();
     }else paintDisplays();
+    if(cameras && paused)for(let i=0;i<n;i++)filters[i].raw();
   }
 }
 function draw(t) {
@@ -273,7 +280,7 @@ function fail(message) {
   tell(message);
   render();
 }
-function dispatch({data:d}) {
+async function dispatch({data:d}) {
   switch(d.type) {
     case 'setup':
       players.setCount(d.seats);
@@ -288,10 +295,35 @@ function dispatch({data:d}) {
       players.setCount(d.seats);
       break;
     case 'ready':
-      plugin.setPortraits(d.showroom.drivers.slice(15));
-      showroom=createShowroom(d.showroom);
       editorBytes=d.editorBytes;
       saveKey=customKey??(d.packId?'v1:'+d.packId:'v1');
+      if(localRevision && !checkedFamily){
+        checkedFamily=true;
+        const choice={rules:localRules,revision:localRevision};
+        try{
+          const latest=await refreshChoice(editorBytes,choice,readFamily);
+          if(latest!==choice){
+            const changed=JSON.stringify(latest.rules)!==JSON.stringify(localRules);
+            // A laptop quicksave is pinned to its pack. Don't switch its
+            // owner to a different pack behind their back on page load.
+            if(changed && await slot()){
+              localWarning='Family changed. Kept these rules for your quicksave. Open Presets for the latest version.';
+            }else{
+              localStorage.setItem(localKey,JSON.stringify(encodeChoice(latest.rules,latest.revision)));
+              localRevision=latest.revision;
+              if(changed){
+                machine.terminate();machine=null;
+                setCharacters(null);
+                return load();
+              }
+            }
+          }
+        }catch{
+          localWarning='Could not refresh Family settings. Using the last available version.';
+        }
+      }
+      plugin.setPortraits(d.showroom.drivers.slice(15));
+      showroom=createShowroom(d.showroom);
       if(localRules){
         if(localRules.series)registerSeries(localRules.series);
         el('speed').value=localRules.speed;
@@ -376,11 +408,19 @@ function dispatch({data:d}) {
 function localFile(path) {
   return fetch(path,{method:'POST',redirect:'error',cache:'no-store',headers:{'X-RNR-Command':'load'}});
 }
-async function localTeam() {
-  const response=await localFile('/local/team');
-  if(response.status===204)return null;
-  if(!response.ok)throw Error('Could not read the local family preset.');
-  return response.text();
+let checkedFamily=false;
+const familyPath='/local/family-settings';
+async function readFamily(){
+  const response=await localFile(familyPath);
+  if(!response.ok)throw Error('Could not load Family settings. Restart the local game server and retry.');
+  return response.json();
+}
+async function saveFamily(change){
+  const response=await fetch(familyPath,{method:'POST',redirect:'error',cache:'no-store',
+    headers:{'X-RNR-Command':'save','Content-Type':'application/json'},body:JSON.stringify(change)});
+  const data=await response.json();
+  if(!response.ok)throw Object.assign(Error(data.error||'Could not save Family settings.'),{status:response.status});
+  return data;
 }
 async function load(skipRules=false) {
   el('startupText').textContent='Starting game…';
@@ -400,11 +440,11 @@ async function load(skipRules=false) {
       pack=await mods.arrayBuffer();
       setCharacters(new Uint8Array(pack));
     } else {
-      localRules=customKey=localWarning=undefined;
+      localRules=customKey=localWarning=localRevision=undefined;
       try{
         if(skipRules)localWarning='The engine rejected your saved rules. Open the gameplay editor to replace them.';
         const raw=!skipRules && localStorage.getItem(localKey);
-        if(raw)localRules=validateRules(JSON.parse(raw));
+        if(raw)({rules:localRules,revision:localRevision}=decodeChoice(raw));
       }catch{
         localWarning='Could not read your saved rules. Started with the original settings.';
       }
@@ -516,9 +556,10 @@ el('editRules').onclick=()=>{
   const rules={...base,speed:+el('speed').value,circuit,
     ...(circuit===SERIES?{series:cup,laps:[]}: {})};
   try{
-    localEditor=openEditor({panel,body,gameBytes:editorBytes,rules,loadTeam:localTeam,apply(next){
+    localEditor=openEditor({panel,body,gameBytes:editorBytes,rules,revision:localRevision,
+      readFamily,saveFamily,localServer:true,apply(next,revision){
       if(!confirm('Restart with these rules? Unsaved progress will be lost and connected players will disconnect.'))return;
-      const clean=validateRules(next),encoded=JSON.stringify(clean);
+      const encoded=JSON.stringify(encodeChoice(next,revision));
       if(encoded===JSON.stringify(original()))localStorage.removeItem(localKey);
       else localStorage.setItem(localKey,encoded);
       localEditor.dispose();localEditor=null;

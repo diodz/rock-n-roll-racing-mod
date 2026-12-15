@@ -360,7 +360,7 @@ try {
   await click(p,'Create approval link');
   const link=await input(p,'Private invitation').inputValue();
   assert.ok(link.startsWith(site+'/#device='));
-  await p.close();
+  await p.locator('#close').click();
   const phone=await tab(link,true);
   assert.ok(await phone.locator('#devices').isHidden());
   await setup(phone);
@@ -434,7 +434,7 @@ try {
   await bucket.put(teamKey,JSON.stringify(shared));
   let requests=0;
   phone.on('websocket',ws=>ws.on('framesent',({payload})=>{
-    if(JSON.parse(payload).type==='team')requests++;
+    if(JSON.parse(payload).type==='familyRead')requests++;
   }));
   await phone.evaluate(()=>localStorage.removeItem('family-applied-rules-v2'));
   await phone.reload();
@@ -479,8 +479,83 @@ try {
   await apply(phone,original());
   await phone.reload();
   await ready(phone,original());
-  assert.equal(requests,2);
+  assert.equal(requests,3,'one read per Presets visit and one refresh on Family startup');
   console.log('PASS stock startup, Family preset, saved rosters, difficulty, Original reset and reload');
+  // Two approved devices edit independently. A shared save leaves the
+  // publisher's active game alone and the other device's draft intact.
+  for(const device of [p,phone]){
+    await open(device);
+    await click(device,'Presets');
+    await click(device,'Family');
+    await click(device,'Economy');
+  }
+  await fill(p,'startingCash',71000);
+  await click(p,'Race');
+  await input(p,'Speed').selectOption('110');
+  await click(p,'Difficulty');
+  await input(p,'Computer drivers').selectOption('3');
+  await click(p,'Drivers');
+  await click(p,'PILOT 1');
+  await input(p,'Driver name').fill('Nova');
+  await click(p,'Presets');
+  await fill(phone,'startingCash',82000);
+  await click(p,'Save Family settings');
+  const saved=page=>page.locator('.ed-sharing').filter({hasText:'Saved.'}).waitFor();
+  await saved(p);
+  await ready(p,custom);
+  await phone.locator('.ed-notice').filter({hasText:'changed'}).waitFor();
+  assert.equal(await field(phone,'startingCash').inputValue(),'82000');
+  await click(phone,'Race');
+  await input(phone,'Speed').selectOption('75');
+  await click(phone,'Difficulty');
+  await input(phone,'Computer drivers').selectOption('2');
+  await click(phone,'Presets');
+  await shot(phone,'phone-family-conflict');
+  await click(phone,'Reload Family');
+  await button(phone,'Save Family settings').waitFor();
+  await click(phone,'Economy');
+  assert.equal(await field(phone,'startingCash').inputValue(),'71000');
+  const updated={...shared,drivers:shared.drivers.map((d,i)=>i?d:{...d,name:'NOVA'})};
+  const expected=(startingCash,difficulty,speed)=>({...fromPreset({...updated,
+    values:{...shared.values,startingCash,difficulty}}),speed});
+  await apply(phone,expected(71000,2,75));
+  await apply(p,expected(71000,3,110));
+  // Save from a non-administrator. A device following Family automatically
+  // refreshes on launch and keeps its own race and difficulty preferences.
+  await open(phone);
+  await click(phone,'Economy');
+  await fill(phone,'startingCash',79000);
+  await click(phone,'Presets');
+  await click(phone,'Save Family settings');
+  await saved(phone);
+  await shot(phone,'phone-family-saved');
+  // The host already has the title screen open. Ensure the next room
+  // picks up the edit and gets a matching native rules fingerprint.
+  await p.bringToFront();
+  await p.locator('#tip').filter({hasText:'Family settings updated'}).waitFor();
+  const tap=async key=>{await p.keyboard.press(key,{delay:85});};
+  await tap('g');await p.waitForTimeout(1700);await tap('d');
+  await p.waitForTimeout(1800);await tap('ArrowDown');await p.waitForTimeout(550);await tap('d');
+  await p.locator('#lobby').waitFor();
+  assert.equal(await p.evaluate(()=>window.loadedRules.at(-1)),await fingerprint(expected(79000,3,110)));
+  assert.equal(await p.locator('.seat').count(),2);
+  await p.locator('#exit').click();
+  await p.locator('#rules').waitFor();
+  await apply(phone,expected(79000,2,75));
+  await phone.reload();
+  await ready(phone,expected(79000,2,75));
+  await open(p);
+  await click(p,'Presets');
+  await click(p,'Original');
+  await apply(p,original());
+  await p.reload();
+  await ready(p,original());
+  await open(p);
+  await click(p,'Presets');
+  await click(p,'Family');
+  await apply(p,expected(79000,0,100));
+  await p.close();
+  console.log('PASS shared save on both devices, preserved draft, refresh, local race settings and Original isolation');
   await phone.close();
   assert.deepEqual(errors,[]);
   console.log('PASS isolated Worker, invitation gate, all editable fields, creator, limits, presets, export/import, game reload and phone layouts');

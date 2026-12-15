@@ -9,7 +9,7 @@ export const shell = [
   'family/benchmark.js', 'family/game.js', 'family/net.js', 'family/routes.js', 'family/diagnostics.js', 'family/checkpoint.js',
   'audio.js', 'engine.js', 'library.js', 'input.js', 'display.js', 'career.js', 'count-menu.js',
   'new-game.js', 'pit.js', 'race-views.js', 'showroom.js',
-  'graphics-pack.js', 'hd-hud.js', 'hd-labels.js', 'remaster.js', 'decal-art.js',
+  'graphics-pack.js', 'hd-hud.js', 'hd-labels.js', 'remaster.js', 'portraits.js', 'decal-art.js',
   'race-light.js', 'crash-art.js', 'surface-art.js', 'vehicle-detail.js',
   'assets/regular.woff2', 'assets/bold.woff2', 'assets/title.woff2', 'assets/canyon.png',
   'assets/BARLOW-CONDENSED-LICENSE.txt', 'assets/BARLOW-LICENSE.txt',
@@ -22,6 +22,30 @@ export const libraryKey = 'game/usa-v1.rnrlib';
 export const librarySize = 980722;
 export const teamKey = 'presets/family-team-v1.json';
 export const maxTeamBytes = 192 * 1024;
+export const maxPortraitBytes = 512 * 1024;
+// The digest identifies the small in-game portrait. Never take a filename,
+// extension or R2 key from the device.
+export function portraitKey(id) {
+  if (typeof id === 'string' && /^[0-9a-f]{64}$/.test(id)) return 'portraits/'+id+'.png';
+}
+export function validPortrait(bytes) {
+  if (bytes.byteLength < 58 || bytes.byteLength > maxPortraitBytes) return false;
+  const png = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // Verify the container and dimensions before the browser decodes the
+  // pixels. Do not accept additional frames or data past the final chunk.
+  if (png.getUint32(0)!==0x89504e47 || png.getUint32(4)!==0x0d0a1a0a ||
+      png.getUint32(8)!==13 || png.getUint32(12)!==0x49484452 ||
+      png.getUint32(16)!==384 || png.getUint32(20)!==384) return false;
+  let image = false;
+  for (let i=33; i+12<=bytes.byteLength;) {
+    const length=png.getUint32(i), type=png.getUint32(i+4);
+    i += 12+length;
+    if (type===0x49484452 || type===0x6163544c) return false; // second IHDR or APNG acTL
+    if (type===0x49444154 && length) image=true; // IDAT
+    if (type===0x49454e44) return image && !length && i===bytes.byteLength; // IEND
+  }
+  return false;
+}
 export function sourceFile(file) {
   return file.startsWith('build/') ? 'game/' + file.slice(6) : 'web/' + file;
 }
@@ -45,21 +69,25 @@ export function asset(path,env={}) {
   if (path === '/') path = '/family/index.html';
   if (path === '/family/game') return {private:true, game:true,
     file:env.FAMILY_AUTO_GAME==='library'?libraryKey:gameKey};
+  if (path.startsWith('/family/portraits/')) {
+    const file=portraitKey(path.slice('/family/portraits/'.length));
+    if (file) return {private:true, portrait:true, file};
+  }
   if (path.startsWith('/family/build/')) {
     const file = path.slice('/family/build/'.length);
     if (builds.includes(file)) return {private: true, file};
   }
   if (shell.includes(path.slice(1))) return {private: false, file: path.slice(1)};
 }
-// Only the fixed private object is reachable, and only after the same
-// live session check used for the engine. Never serve arbitrary R2 keys.
+// The game and optional portrait downloads share the live session check
+// used for the engine. The game also requires explicit server configuration.
 export const autoGame=env=>env.FAMILY_AUTO_GAME==='1' || env.FAMILY_AUTO_GAME==='library';
 export const validGameSize=(file,size)=>size===(file===libraryKey?librarySize:gameSize);
-export function gameRequestError(request,env) {
-  if (!autoGame(env)) return 404;
+export function downloadError(request,entry,env) {
+  if (entry.game && !autoGame(env)) return 404;
   if (request.method !== 'GET') return 405;
   const url = new URL(request.url);
-  if (url.search) return 400;
+  if (url.search || url.href.endsWith('?')) return 400;
   const site = request.headers.get('Sec-Fetch-Site'), origin = request.headers.get('Origin');
   if ((site && site !== 'same-origin') || (origin && origin !== url.origin)) return 403;
 }

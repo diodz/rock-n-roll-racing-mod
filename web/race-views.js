@@ -1,7 +1,7 @@
 // rnr_views.h publishes a read-only scene. The same native scratch memory
 // is reused for the next camera, so copy just the active display rectangle
-// and transfer its three HD maps as a single buffer. Never transfer the heap.
-function scene(m,w,extras){
+// and transfer its HD maps as a single buffer. Never transfer the heap.
+function scene(m,w,extras,effectMap){
   const [car,left,top,width,height,x,y,planet,track,carCount,spriteCount,lights,
     ,maps,visible,light,laps,place,hp,maxHp,l,middle,r,a,b,c,seats,grid,player]=w;
   const view={car,left,top,width,height,x,y,planet,track,cars:[],sprites:[],
@@ -17,18 +17,25 @@ function scene(m,w,extras){
     const n=width*height;
     // Both supported rectangles have a multiple of four pixels. Pack
     // visibility and light commands after the maps in the same transfer.
-    const data=new ArrayBuffer(n*5+1024+lights*4);
+    const owners=n*(effectMap?4:2),visibility=owners+n,commands=visibility+1024;
+    const data=new ArrayBuffer(commands+lights*4);
     const bytes=new Uint8Array(data);
-    bytes.set(m.HEAPU8.subarray(maps,maps+n*5));
-    bytes.set(m.HEAPU8.subarray(visible,visible+1024),n*5);
+    if(effectMap){
+      bytes.set(m.HEAPU8.subarray(maps,maps+n*5));
+      view.effects=new Uint16Array(data,n*2,n);
+    }else{
+      // Native layout is always tiles, effect addresses, then owners.
+      bytes.set(m.HEAPU8.subarray(maps,maps+n*2));
+      bytes.set(m.HEAPU8.subarray(maps+n*4,maps+n*5),owners);
+    }
+    bytes.set(m.HEAPU8.subarray(visible,visible+1024),visibility);
     view.tiles=new Uint16Array(data,0,n);
-    view.effects=new Uint16Array(data,n*2,n);
-    view.owners=new Uint8Array(data,n*4,n);
+    view.owners=new Uint8Array(data,owners,n);
     extras.push(data);
-    view.visible=new Uint8Array(data,n*5,1024);
+    view.visible=new Uint8Array(data,visibility,1024);
     if(lights){
-      bytes.set(m.HEAPU8.subarray(light,light+lights*4),n*5+1024);
-      view.light=new Float32Array(data,n*5+1024,lights);
+      bytes.set(m.HEAPU8.subarray(light,light+lights*4),commands);
+      view.light=new Float32Array(data,commands,lights);
     }
   }
   return view;
@@ -43,7 +50,7 @@ export function createRaceViews(m){
       if(active)m._rnr_camera_reset();
       active=false;
     },
-    render(mask,{wide,hd,light=1},extras){
+    render(mask,{wide,hd,light=1,effectMap=true},extras){
       const count=m._rnr_camera_begin(+wide,+hd,light);
       if(!count)return;
       active=true;
@@ -54,7 +61,7 @@ export function createRaceViews(m){
         if(!p)throw Error('Could not render this race view.');
         const w=new Int32Array(m.HEAPU8.buffer,p,221);
         cameras.push(m.HEAPU8.slice(w[12],w[12]+w[3]*w[4]*4).buffer);
-        if(views)views.push(scene(m,w,extras));
+        if(views)views.push(scene(m,w,extras,effectMap));
       }
       return {cameras,views};
     }

@@ -20,7 +20,7 @@ The local approval list lives in `.local/family-state/devices.json`. The pending
 
 ## Edit a new online career
 
-On an approved device, wait for the game to load and open **Rules** in the game menu before creating a room. On phones, leave fullscreen to see the toolbar. Choose **Presets → Family** for $50,000 per driver and a payout for every place. Choose **Use these rules** to restart at the title screen, then start a new game. Guests review the host's rules before joining. Existing careers resume with their saved rules.
+On an approved device, wait for the game to load and open **Rules** in the game menu before creating a room. On phones, leave fullscreen to see the toolbar. Choose **Presets → Family** for the shared settings. The initial setup gives each driver $50,000 and pays every place. Choose **Use these rules** to restart at the title screen, then start a new game. Guests review the host's rules before joining. Existing careers resume with their saved rules.
 
 - **Race** selects Career, Points Cup or Win Chase. Choose the [game mode, car assignments and driver abilities](MOTORSPORT.md) before creating a room.
 - **Fleet** builds up to eight designs. Select a vehicle for each human seat. The invitation includes the assignments.
@@ -31,13 +31,21 @@ On an approved device, wait for the game to load and open **Rules** in the game 
 - **Presets** can save up to 100 named combinations on this browser. Export a JSON file to move one to another device. The local browser and family site editors exchange full presets. The separate desktop asset explorer reads the gameplay and driver fields. Importing an explorer preset keeps the current race options.
 - **Discard** restores the last applied values. **Presets → Original → Use these rules** resets all settings for new games. Saving or deleting a named preset leaves the running game untouched.
 
-### Optional shared family drivers
+### Shared Family settings
 
-Put an exported gameplay preset with at least one custom driver at `presets/family-team-v1.json` inside the **private** family bucket. The loopback equivalent is `.local/family/presets/family-team-v1.json`. Keep the preset, photos and recordings out of the public staging directory and Git. The server accepts a preset up to 192 KiB. Only connected, approved hosts can request it over the signed-in lobby connection. If the preset is absent, the browser uses its saved rules.
+Approved hosts can share the driver roster and gameplay balance through **Rules → Presets → Save Family settings**. The editor asks for confirmation. The server checks the revision to prevent one editor from overwriting another host’s changes. On a conflict, save a named copy before choosing **Reload Family**. Guests receive the rules of their room when joining. Only approved hosts can read or change the shared preset online.
 
-A fresh browser starts with the 15 built-in drivers. The game remembers rules you explicitly applied. To reset, choose **Rules → Presets → Original → Use these rules**. Opening the ordinary game address does not request the shared preset. Only an approved host opening **Presets** in the editor requests it.
+A fresh browser starts with **Original**. Choose **Family → Use these rules** once on each device to follow updates, including on devices that used the older preset. The site checks for changes on reload and before creating a new game. Each host keeps the current mode, course, custom series, laps, speed, fleet and computer difficulty. Existing careers and rooms keep their rules. Choose **Original → Use these rules** to reset.
 
-Choose **Family** to load the shared drivers, starting cash and prizes. It keeps the host’s current race mode, course, custom series, laps, speed, fleet and opponent difficulty. Without a shared roster it keeps the current drivers. Confirm before replacing a custom roster, then choose **Use these rules**. An explicit editor launch, saved career or claimed race uses its own rules. Guests receive the roster after joining.
+Cloudflare stores the shared preset under `presets/family-shared-v1.json` in the Family Durable Object. Deploying a new build preserves it. The laptop game and its local lobby use a separate copy at `.local/family/presets/family-shared-v1.json`. Before the first save, the server can load a seed roster from an exported gameplay preset with custom drivers at `presets/family-team-v1.json` in the private bucket or under `.local/family/` locally. The seed stays untouched. With no seed or saved preset, Family keeps the current drivers. Keep presets, photos and recordings out of public staging and Git. The size limit is 192 KiB.
+
+#### Optional 6× driver portraits
+
+For each driver in the shared preset, put the original square illustration in `.local/family-drivers/portraits/<lowercase driver name>.png`. Use the same crop as the preset, at least 384 pixels on each side. With Chrome and Playwright installed, run `node scripts/portrait-masters.mjs`. The tool uses the editor importer at its default crop and verifies both saved portrait fields for every driver before writing the set. If a check fails, review the source file and crop.
+
+The local game and Family server read the resulting 384 × 384 PNGs from `.local/family/portraits/`. For a hosted release, upload just those PNGs to the private `FAMILY_BUILD` bucket under `portraits/`, preserving their filenames. Each key is the SHA-256 of the decoded portrait bytes followed by the decoded HD bytes. Renaming or reordering drivers keeps the same key. Each file must fit within 512 KiB. Keep both the source illustrations and the generated images out of Git and public staging.
+
+The browser requests matching portraits when it launches a roster. The hosted route requires an approved device or a claimed session. Missing files leave the driver's existing 2× artwork in use. Saves, invitations and gameplay checksums are unchanged.
 
 ## Trust and privacy
 
@@ -50,7 +58,7 @@ Choose **Family** to load the shared drivers, starting cash and prizes. It keeps
 ## Check the implementation locally
 
 ```powershell
-node --test server/family-security.test.mjs
+node --test server/family-security.test.mjs server/family-settings-sync.test.mjs server/local-family-settings.test.mjs
 node server/family/check-mesh.mjs
 node server/family/check-mesh.mjs --worker
 node server/cloudflare/family-check.mjs

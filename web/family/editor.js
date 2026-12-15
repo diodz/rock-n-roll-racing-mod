@@ -8,8 +8,8 @@ import {openTrackEditor,cupLabel} from '../track-editor.js';
 import {SERIES} from '../track-data.js';
 import {coursePreview} from '../courses.js';
 import {circuits,original,validTrack,validateRules} from './rules.js';
-import {createEditorModel,familyRules,presetRules,toRules,valuesFor} from './editor-model.js';
-import {listPresets,savePreset,deletePreset,savedLabel,parsePreset,parseTeam,serializePreset,maxPresetBytes} from './editor-presets.js';
+import {createEditorModel,familySettings,useFamily,presetRules,toRules,valuesFor} from './editor-model.js';
+import {listPresets,savePreset,deletePreset,savedLabel,parsePreset,familySnapshot,serializePreset,maxPresetBytes} from './editor-presets.js';
 import {editorArt} from './editor-art.js';
 
 import {fleetEditor} from './fleet-editor.js';
@@ -75,7 +75,7 @@ function readLaps(text){
   return rows;
 }
 
-export function openEditor({panel,body,gameBytes,rules,loadTeam,apply}){
+export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveFamily,localServer=false,apply}){
   gameBytes=libraryView(gameBytes);
   const model=createEditorModel(gameBytes),art=editorArt(gameBytes);
   const {bounds,planets,availability}=model,keys=Object.keys(bounds);
@@ -85,7 +85,8 @@ export function openEditor({panel,body,gameBytes,rules,loadTeam,apply}){
   let values={...initial},speed=applied.speed,circuit=applied.circuit,lapText=formatLaps(applied.laps);
   let series=applied.series, fleet=structuredClone(applied.fleet),tour=applied.tour;
   let custom=structuredClone(applied.drivers??[]);
-  let team,teamRequest,navigation=0,selectedPreset;
+  let family,reading,navigation=0,selectedPreset=revision?'Family':undefined;
+  let saving=false,stale=false,published=false;
   let car=2,driver=0,group='Engine',page='Race',live=true;
   const fields=new Map(),validOnly=[],updates=[];
   const nav=el('nav','ed-nav'),content=el('div','ed-content'),status=el('span','ed-status');
@@ -107,6 +108,14 @@ export function openEditor({panel,body,gameBytes,rules,loadTeam,apply}){
     return {...original(),speed,circuit,laps:circuit===SERIES?[]:readLaps(lapText),...(circuit===SERIES?{series}:{}),...(custom.length?{drivers:custom}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{})};
   }
   const current=()=>toRules(model,values,draftRace());
+  const familyDraft=()=>useFamily(model,draftRace(),values.difficulty,family);
+  function matchesFamily(next){
+    if(!next)return false;
+    if(!family && !revision)return false;
+    const balance=family?.values??initial;
+    return keys.every(k=>k==='difficulty'||values[k]===balance[k]) &&
+      (family?.keepDrivers || same(next.drivers,(family?.rules??applied).drivers));
+  }
   function changes(){
     let total=keys.filter(k=>initial[k]!==values[k]).length+Number(speed!==applied.speed)+Number(circuit!==applied.circuit);
     try{total+=Number(!same(circuit===SERIES?[]:readLaps(lapText),applied.laps));}catch{total++;}
@@ -114,6 +123,7 @@ export function openEditor({panel,body,gameBytes,rules,loadTeam,apply}){
   }
   function load(next,selection){
     selectedPreset=selection;
+    published=false;
     values=valuesFor(model,next);
     custom=structuredClone(next.drivers??[]);
     series=next.series;fleet=structuredClone(next.fleet);tour=next.tour;
@@ -156,24 +166,29 @@ export function openEditor({panel,body,gameBytes,rules,loadTeam,apply}){
     try{current();}catch(e){return e.message;}
     return '';
   }
-  const discard=button('Discard',()=>load(applied));
-  const use=button('Use these rules',()=>apply(current()),'primary');
+  const discard=button('Discard',()=>load(applied,revision?'Family':undefined));
+  const use=button('Use these rules',()=>{
+    const next=current();
+    const follow=selectedPreset==='Family' && matchesFamily(next);
+    if(follow && stale)throw Error('Family settings changed. Reload Family in Presets first.');
+    return apply(next,follow?(family?.revision??revision):undefined);
+  },'primary');
   function refresh(){
     const problem=validate(),count=changes();
     const next=problem?null:current();
     const matches=next ? saved.filter(p=>same(presetRules(model,p.rules,values.difficulty),next))
       .map(p=>savedLabel(p.name,saved)) : [];
     if(same(next,original()))matches.unshift('Original');
-    if(next && keys.every(k=>k==='difficulty'||values[k]===model.presets.Family[k]) &&
-        (!team || same(next.drivers,team.drivers)))matches.push('Family');
+    if(matchesFamily(next))matches.push('Family');
+    else published=false;
     const active=matches.includes(selectedPreset)?selectedPreset:matches[0];
     badge.textContent=active||'Custom';
     badge.title=badge.textContent;
     status.textContent=problem||(count?count+' pending change'+(count===1?'':'s'):'No pending changes');
     status.classList.toggle('ed-invalid',!!problem);
-    discard.disabled=!count;
-    use.disabled=!!problem;
-    for(const b of validOnly)b.disabled=!!problem;
+    discard.disabled=saving||!count;
+    use.disabled=saving||!!problem;
+    for(const b of validOnly)b.disabled=saving||!!problem;
     for(const [key,{wrap,input,range,amount}] of fields){
       wrap.classList.toggle('ed-changed',values[key]!==model.original[key]);
       input.setAttribute('aria-invalid',String(invalid(key)));
@@ -370,6 +385,46 @@ export function openEditor({panel,body,gameBytes,rules,loadTeam,apply}){
       heading('Qualifying points',k=>k.startsWith('points.')),table,
       hint('Use steps of 100 points. A win earns 400. With three or four players, one qualifying driver advances the group.'));
   }
+  function receiveFamily(data){
+    const snapshot=familySnapshot(model,data);
+    return {...snapshot,values:valuesFor(model,snapshot.rules)};
+  }
+  async function reloadFamily(){
+    if(saving)return;
+    if((changes() || custom.length) && !confirm('Replace the drivers and tuning in your draft with the latest Family settings? Your race setup and computer difficulty will stay the same.'))return;
+    const visit=++navigation;
+    status.textContent='Loading Family settings…';
+    let fresh;
+    try{fresh=receiveFamily(await readFamily());}
+    catch(e){if(live && visit===navigation)refresh();throw e;}
+    if(!live || visit!==navigation)return;
+    const next=useFamily(model,draftRace(),values.difficulty,fresh);
+    family=fresh;stale=false;
+    load(next,'Family');
+  }
+  async function publish(){
+    if(!family||saving||stale)return;
+    const shared=familySettings(model,current());
+    const names=shared.drivers?.map(d=>d.name).join(', ')||'Built-in drivers only';
+    const audience=localServer?'this laptop’s local games':'all approved devices';
+    const replacement=family.rules.drivers && !shared.drivers ?
+      'This removes all custom drivers from Family.\n\n':'';
+    if(!confirm('Save Family settings for '+audience+'?\n\n'+replacement+
+      names+'\n'+cash(values.startingCash)+' per driver\n\nThis shares the driver roster, portraits, voices and gameplay tuning. Race setup and computer difficulty stay local. Existing careers keep their rules.'))return;
+    saving=true;published=false;refresh();nav.inert=content.inert=true;
+    status.textContent='Saving Family settings…';
+    try{
+      const saved=receiveFamily(await saveFamily({revision:family.revision,rules:shared}));
+      if(!live)return;
+      family=saved;selectedPreset='Family';published=true;
+    }catch(e){
+      if(e.status===409 || /Family settings changed/.test(e.message))stale=true;
+      throw e;
+    }finally{
+      saving=false;nav.inert=content.inert=false;
+      if(live)render();
+    }
+  }
   function presets(){
     const tools=el('div','ed-actions'),form=el('form','ed-form'),list=el('div','ed-list');
     const file=el('input');file.type='file';file.accept='application/json,.json';file.hidden=true;
@@ -415,11 +470,28 @@ export function openEditor({panel,body,gameBytes,rules,loadTeam,apply}){
       }
       updates.push(active=>pick.setAttribute('aria-pressed',String(active===name)));
       list.append(row);
+      return row;
     }
     entry('Original',original,'Restore the 15 built-in drivers and reset all race settings.');
-    entry('Family',()=>familyRules(model,draftRace(),values.difficulty,team),
-      (team ? team.drivers.map(d=>d.name).join(', ')+' · ' : '')+
-      '$50,000 to start and a prize for every finisher. Keep your race setup.');
+    if(family){
+      const names=family.rules.drivers?.map(d=>d.name).join(', ');
+      const row=entry('Family',familyDraft,
+        cash(family.values.startingCash)+' to start · '+(names || (family.keepDrivers?'Keep current drivers':'Built-in drivers only')));
+      row.classList.add('ed-family');
+      const share=button('Save Family settings',publish,'ed-share');
+      validOnly.push(share);
+      const action=stale?button('Reload Family',reloadFamily,'ed-share'):share;
+      const detail=hint(stale?'Family changed on another device. Reload to review the latest version.':
+        published?'Saved. Choose “Use these rules” to play with this version.':
+        (localServer?'Share drivers and tuning on this laptop. ':'Share drivers and tuning with approved devices. ')+
+        'Race setup and computer difficulty stay local.');
+      detail.classList.add('ed-sharing');
+      if(published || stale)detail.setAttribute('role','status');
+      if(stale)row.firstChild.disabled=true;
+      row.append(action,detail);
+    }else{
+      list.append(block('ed-row',hint('Family settings are unavailable.'),button('Retry',reloadFamily)));
+    }
     for(const personal of saved){
       const {name,rules:r}=personal;
       const s=valuesFor(model,r);
@@ -427,7 +499,7 @@ export function openEditor({panel,body,gameBytes,rules,loadTeam,apply}){
         (r.drivers?' · '+r.drivers.map(d=>d.name).join(', '):''),personal);
     }
     content.append(block('ed-row',title('Presets'),tools),form,list,
-      hint('All presets except Original keep your Computer drivers setting. Original resets everything. Choose “Use these rules” to apply a preview.'));
+      hint('Choose “New preset” to save a personal copy in this browser. Choose “Use these rules” to play with your draft.'));
   }
   const state={index:0,angle:29};
   function garage(){
@@ -448,26 +520,35 @@ export function openEditor({panel,body,gameBytes,rules,loadTeam,apply}){
       // Stock play and the driver editor never need the private roster.
       const visit=++navigation;
       let failed=false;
-      if(loadTeam && team===undefined && name==='Presets'){
-        status.textContent='Loading family preset…';
-        teamRequest??=loadTeam().then(parseTeam);
-        try{team=await teamRequest;}catch{teamRequest=undefined;failed=true;}
+      if(!family && name==='Presets'){
+        status.textContent='Loading Family settings…';
+        reading??=readFamily().then(receiveFamily);
+        try{
+          family=await reading;
+          if(revision && revision!==family.revision)stale=true;
+        }catch{reading=undefined;failed=true;}
         if(!live || visit!==navigation)return;
       }
       page=name;render(true);
-      if(failed)warn('Family drivers are unavailable. Reopen Presets to retry.');
+      if(failed)warn('Could not load Family settings. Your draft is still here.');
       b.scrollIntoView({block:'nearest',inline:'nearest'});
     });
     b.prepend(icon(symbol));b.dataset.page=name;nav.append(b);
   }
-  const beforeUnload=e=>{if(changes()){e.preventDefault();e.returnValue=true;}};
+  const beforeUnload=e=>{if(saving||changes()){e.preventDefault();e.returnValue=true;}};
   const foot=block('ed-footer',block('ed-feedback',status,notice),discard,use);
   body.append(nav,content,foot);
   panel.querySelector('.dialogHead').insertBefore(badge,panel.querySelector('#close'));
   render();
   window.addEventListener('beforeunload',beforeUnload);
   return {
-    canClose:()=>!changes()||confirm('Discard pending gameplay changes?'),
+    familyChanged(next){
+      if(!live || (!family && !revision && !reading) || next===(family?.revision??revision))return;
+      stale=true;
+      if(page==='Presets' && !saving)render();
+      warn('Family settings changed. Your draft is intact. Reload Family in Presets to review.');
+    },
+    canClose:()=>!saving && (!changes()||confirm(published?'Family settings are saved. Close without applying them to this game?':'Discard pending gameplay changes?')),
     dispose(){
       live=false;window.removeEventListener('beforeunload',beforeUnload);
       panel.classList.remove('editing');badge.remove();body.replaceChildren();

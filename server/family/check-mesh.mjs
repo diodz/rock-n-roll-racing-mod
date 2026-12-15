@@ -10,7 +10,7 @@ import {once} from 'node:events';
 import {copyFile, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {familyModules} from '../cloudflare/family-modules.mjs';
 import assert from 'node:assert/strict';
 import {makeFamilyServer} from './server.mjs';
 import {digest} from './credentials.mjs';
@@ -45,9 +45,7 @@ try {
     const assets = url;
     const {Miniflare, convertV4MiniflareOptions} = createRequire(import.meta.url)('miniflare');
     worker = new Miniflare(convertV4MiniflareOptions({
-      cf:false, host:'127.0.0.1', modulesRoot:fileURLToPath(new URL('..', import.meta.url)),
-      modules:['../cloudflare/family.mjs','assets.mjs','coordinator.mjs','credentials.mjs']
-        .map(path => ({type:'ESModule',path:fileURLToPath(new URL(path,import.meta.url))})),
+      cf:false, host:'127.0.0.1', ...familyModules(),
       compatibilityDate:'2026-10-01',
       durableObjects:{FAMILY:{className:'Family',useSQLite:true}},
       bindings:{...env, FAMILY_ADMIN_HASH:await digest(server.adminToken)},

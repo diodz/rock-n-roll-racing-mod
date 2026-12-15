@@ -1,6 +1,6 @@
 // Isolated local Worker and R2. No remote API or account is used.
 import {createRequire} from 'node:module';
-import {fileURLToPath} from 'node:url';
+import {familyModules} from './family-modules.mjs';
 import {securitySuite} from '../family/suite.mjs';
 import {teamKey} from '../family/assets.mjs';
 import {digest, secret} from '../family/credentials.mjs';
@@ -10,9 +10,7 @@ const {Miniflare, convertV4MiniflareOptions} = createRequire(import.meta.url)('m
 const bootstrap = secret();
 let issued = 0;
 const worker = new Miniflare(convertV4MiniflareOptions({
-  cf:false, modulesRoot:fileURLToPath(new URL('..', import.meta.url)),
-  modules:['family.mjs','../family/assets.mjs','../family/coordinator.mjs','../family/credentials.mjs']
-    .map(path => ({type:'ESModule',path:fileURLToPath(new URL(path,import.meta.url))})),
+  cf:false, ...familyModules(),
   compatibilityDate:'2026-10-01',
   durableObjects:{FAMILY:{className:'Family',useSQLite:true}},
   bindings:{FAMILY_ADMIN_HASH:await digest(bootstrap), FAMILY_TURN_KEY_ID:'test-key', FAMILY_TURN_API_TOKEN:'test-token',
@@ -44,7 +42,8 @@ try {
   };
   assert.equal(await (await request('/')).text(),'/family/index.html');
   await securitySuite({url, request, connect, bootstrap, sockets, inviteOnly:true, expectTurn:true,
-    putGame:bytes => bucket.put('game/usa-v1.sfc',bytes),putTeam:bytes => bucket.put(teamKey,bytes)});
+    putGame:bytes => bucket.put('game/usa-v1.sfc',bytes),putTeam:bytes => bucket.put(teamKey,bytes),
+    putPortrait:(key,bytes) => bucket.put(key,bytes)});
   assert.equal(issued,1);
   console.log('PASS isolated Worker, Durable Object, private R2 engine and game access, family security checks');
 } finally {

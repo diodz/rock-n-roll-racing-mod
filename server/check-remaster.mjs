@@ -54,14 +54,15 @@ await once(server,'listening');
 const url='http://127.0.0.1:'+server.address().port;
 let browser;
 try{
-  browser=await chromium.launch(timing ? {channel:'chrome',args:['--enable-gpu']} :
+  browser=await chromium.launch(timing || process.env.CHROME_CHANNEL ?
+    {channel:process.env.CHROME_CHANNEL||'chrome',args:['--enable-gpu']} :
     {args:['--enable-unsafe-swiftshader']});
   const page=await browser.newPage({viewport:{width:1400,height:940}});
   page.setDefaultTimeout(18000);
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{
-    if(/Display disabled|INVALID_|GL_INVALID/.test(m.text()))errors.push(m.text());
+    if(/Display disabled|Using canvas lighting|INVALID_|GL_INVALID/.test(m.text()))errors.push(m.text());
   });
   // Capture an isolated worker reference only in this disposable test context.
   await page.addInitScript(()=>{
@@ -133,7 +134,7 @@ try{
       effects.value='medium';effects.dispatchEvent(new Event('change'));
       const sleep=ms=>new Promise(done=>setTimeout(done,ms));
       const positions=Array.from({length:count},()=>new Set());
-      let samples=0,frames=0,painted=0;
+      let samples=0,frames=0,painted=0,copies=0,lightPasses=0;
       const observe=data=>{
         frames++;
         samples+=data.audio.byteLength/4;
@@ -141,7 +142,11 @@ try{
       };
       const game=document.getElementById('game').getContext('2d');
       const put=game.putImageData;
-      game.putImageData=function(...args){painted++;return put.apply(this,args);};
+      game.putImageData=function(...args){copies++;return put.apply(this,args);};
+      const gl=document.querySelector('#stage .presentation:not([hidden])').getContext('webgl2');
+      const draw=gl.drawArrays,instances=gl.drawArraysInstanced;
+      gl.drawArrays=function(...args){painted++;return draw.apply(this,args);};
+      gl.drawArraysInstanced=function(...args){lightPasses++;return instances.apply(this,args);};
       document.getElementById('resume').click();
       const controls=setInterval(()=>{
         const t=Math.floor(lastFrame.frame/18);
@@ -149,19 +154,23 @@ try{
         worker.postMessage({type:'controls',a:pad(0),b:pad(1),c:pad(2),d:count===4?pad(3):0});
       },40);
       await sleep(2000);
-      painted=0;
+      painted=copies=lightPasses=0;
       window.measure=observe;
       const start=performance.now();
       await sleep(10000);
       const seconds=(performance.now()-start)/1000;
       delete window.measure;
       clearInterval(controls);
-      document.getElementById('pause').click();
       delete game.putImageData;
-      return {updates:frames/seconds,display:painted/seconds,pcm:samples/seconds,
+      delete gl.drawArrays;
+      delete gl.drawArraysInstanced;
+      document.getElementById('pause').click();
+      return {updates:frames/seconds,display:painted/seconds,pcm:samples/seconds,copies,lightPasses,
         positions:positions.map(p=>p.size)};
     },count);
     console.log(count+'P timing',result);
+    assert.equal(result.copies,0,'Hidden race canvas was still being repainted');
+    assert(result.lightPasses>50,'Missing GPU lighting draws');
     assert(result.updates>=58 && result.updates<=62 && result.display>=50);
     assert(result.pcm>31000 && result.pcm<33000 && result.positions.every(n=>n>50));
   }
@@ -188,6 +197,78 @@ try{
   });
   assert.deepEqual(lighting,[true,true,0]);
   console.log('PASS: high lighting changes real race pixels and is stationary when the frame is paused.');
+  // Exercise the lazy source with distinct real cameras. Keeping the app
+  // paused would normally refresh its own raw canvases for screenshots.
+  const fallback=await page.evaluate(async()=>{
+    const {presenter}=await import('./display.js');
+    const {remaster}=await import('./remaster.js');
+    const parent=document.createElement('div'),s=document.createElement('canvas');
+    parent.append(s);document.body.append(parent);
+    const first={pixels:lastFrame.cameras[0],view:lastFrame.views[0]};
+    const next={pixels:lastFrame.cameras[1],view:lastFrame.views[1]};
+    s.width=first.view.width;s.height=first.view.height;
+    const ctx=s.getContext('2d',{alpha:false});
+    const matches=({pixels})=>{
+      const bytes=new Uint8Array(pixels);
+      return ctx.getImageData(0,0,s.width,s.height).data.every((b,i)=>i%4===3 || b===bytes[i]);
+    };
+    const p=presenter(s,{plugin:remaster({get:()=>null,entry:()=>null,count:0})});
+    const opt={mode:'remastered',effects:'high',scale:2,smooth:0,sharp:0,crt:0};
+    p.paint(opt,first);
+    const layer=parent.querySelector('.presentation'),gl=layer.getContext('webgl2');
+    const read=()=>{
+      const data=new Uint8Array(layer.width*layer.height*4);
+      gl.readPixels(0,0,layer.width,layer.height,gl.RGBA,gl.UNSIGNED_BYTE,data);
+      return data;
+    };
+    const gpu=read();
+    const deferred=!matches(first) && !layer.hidden;
+    p.paint(opt,first,true);
+    const compare=matches(first) && layer.hidden && !matches(next);
+    p.paint(opt,next);
+    const stream=p.raw()===s && matches(next) && !layer.hidden;
+    p.paint({...opt,mode:'original'},first);
+    const original=matches(first) && layer.hidden;
+    s.hidden=true;
+    p.paint(opt,next);
+    const hidden=matches(first) && p.raw()===s && matches(next);
+    s.hidden=false;
+    p.paint(opt,first);
+    const loss=gl.getExtension('WEBGL_lose_context');
+    const event=name=>new Promise(resolve=>layer.addEventListener(name,resolve,{once:true}));
+    const lost=event('webglcontextlost');
+    loss.loseContext();
+    await lost;
+    const current=matches(first) && layer.hidden && p.failed;
+    p.paint(opt,next);
+    const updating=matches(next);
+    const restored=event('webglcontextrestored');
+    setTimeout(()=>loss.restoreContext(),0);
+    await restored;
+    // Force only the light target to fail after context restoration.
+    // The HD picture should still include the Canvas 2D lights.
+    gl.checkFramebufferStatus=()=>gl.FRAMEBUFFER_UNSUPPORTED;
+    const warn=console.warn;
+    let warned=false;
+    console.warn=(message,...args)=>{
+      if(message==='Using canvas lighting')warned=true;
+      else warn(message,...args);
+    };
+    try{p.paint(opt,first);}
+    finally{delete gl.checkFramebufferStatus;console.warn=warn;}
+    const cpu=read();
+    p.paint({...opt,effects:'off'},first);
+    const unlit=read();
+    let signal=0,difference=0;
+    gpu.forEach((b,i)=>{signal+=Math.abs(b-unlit[i]);difference+=Math.abs(b-cpu[i]);});
+    const lighting=warned && !p.failed && !layer.hidden && signal>0 && difference<signal*.15;
+    const error=gl.getError();
+    parent.remove();
+    return {deferred,compare,stream,original,hidden,current,updating,lighting,error};
+  });
+  assert.deepEqual(fallback,{deferred:true,compare:true,stream:true,original:true,hidden:true,
+    current:true,updating:true,lighting:true,error:0});
+  console.log('PASS: current raw race frame on compare, Original, hidden stream and context loss. HD survives a failed lighting target.');
   await restore(beforePickup,4);
   await page.waitForFunction(f=>lastFrame?.frame===f-1,pickupFrame);
   await page.evaluate(()=>{

@@ -8,12 +8,15 @@ import { parseArgs } from 'node:util';
 import { attachRooms } from './signal.mjs';
 import { createOnline } from './online.mjs';
 import { graphicsLoader } from './graphics.mjs';
-import { maxTeamBytes, teamKey, validTeam } from './family/assets.mjs';
+import { maxTeamBytes, teamKey, validTeam, portraitKey } from './family/assets.mjs';
+import { readPortrait } from './family/portrait-file.mjs';
+import { settingsFile } from './family/settings-file.mjs';
+import { maxSharedBytes, SharedError } from './family/shared-settings.mjs';
 
 const webRoot = fileURLToPath(new URL('../web', import.meta.url));
 const engine = fileURLToPath(new URL('../.local/build/rnr.wasm', import.meta.url));
 const pack = fileURLToPath(new URL('../.local/mods/active.rnrpack', import.meta.url));
-const teamFile = fileURLToPath(new URL('../.local/family/'+teamKey, import.meta.url));
+const familyRoot = fileURLToPath(new URL('../.local/family/', import.meta.url));
 const privateHeaders = {
   'Cache-Control':'no-store', 'Cross-Origin-Resource-Policy':'same-origin',
   'X-Content-Type-Options':'nosniff', 'X-Frame-Options':'DENY',
@@ -82,10 +85,17 @@ async function loadTitle(res,wasm) {
   return res.writeHead(204,privateHeaders).end();
 }
 
-async function loadLocalFile(res,reply,route) {
+async function loadLocalFile(res,reply,route,portrait,buildDir) {
+  if (portrait) {
+    const {status,bytes}=await readPortrait(buildDir,portrait);
+    if (status>=400) return reply(status,{error:'Could not load the local portrait.'});
+    const headers={...privateHeaders,'Cache-Control':'private, no-store'};
+    if (status===204) return res.writeHead(status,headers).end();
+    return res.writeHead(200,{...headers,'Content-Type':'image/png','Content-Length':bytes.length}).end(bytes);
+  }
   // No URL, request body or environment value can select another file.
   const mods=route==='/local/mods',team=route==='/local/team';
-  const path=team?teamFile:mods?pack:engine;
+  const path=team?resolve(buildDir,teamKey):mods?pack:engine;
   const label=team?'family preset':mods?'asset pack':'game build';
   try {
     const invalid=()=>reply(422,{error:'The local '+label+' is invalid. Rebuild it and try again.'});
@@ -109,6 +119,31 @@ async function loadLocalFile(res,reply,route) {
     if(team && error.code==='ENOENT') return res.writeHead(204,privateHeaders).end();
     if(error.code==='ENOENT') return reply(404,{error:'The local '+label+' is missing.'});
     return reply(503,{error:'Could not read the local '+label+'.'});
+  }
+}
+
+async function localSettings(req,reply,store,save) {
+  try {
+    if(!save) return reply(200,await store.read());
+    if(req.headersDistinct['content-type']?.length!==1 ||
+       !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']))
+      return reply(415,{error:'Family settings require JSON.'});
+    const size=Number(req.headers['content-length']);
+    if(!size || req.headers['transfer-encoding'])return reply(400,{error:'Expected a JSON body with a known size.'});
+    if(size>maxSharedBytes)return reply(413,{error:'Family settings are too large.'});
+    const bytes=Buffer.alloc(size);
+    let used=0,data;
+    try {
+      for await(const chunk of req){
+        bytes.set(chunk,used);
+        used+=chunk.length;
+      }
+      data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    } catch { return reply(400,{error:'Invalid Family settings.'}); }
+    return reply(200,await store.save(data));
+  } catch(e) {
+    if(e instanceof SharedError)return reply(e.status,{error:e.message});
+    return reply(503,{error:'Family settings unavailable. Try again.'});
   }
 }
 
@@ -169,9 +204,10 @@ function onlineStartup(server, {port=8091,tunnelFactory}={}) {
   return () => pending ??= start().finally(()=>{pending=undefined;});
 }
 
-export async function makeServer({ root = webRoot, publicOrigin, iceServers = [], online, graphicsRoot } = {}) {
+export async function makeServer({ root = webRoot, publicOrigin, iceServers = [], online, graphicsRoot, buildDir = familyRoot } = {}) {
   root = await fs.realpath(root);
   const loadGraphics=graphicsLoader(graphicsRoot);
+  const settings=settingsFile(buildDir);
   if (publicOrigin) {
     const url = new URL(publicOrigin);
     if (url.protocol !== 'https:' || url.origin !== publicOrigin) {
@@ -193,20 +229,24 @@ export async function makeServer({ root = webRoot, publicOrigin, iceServers = []
       (publicOrigin && origin === publicOrigin));
   };
   const server = createServer((req, res) => {
+    const portrait=req.url.startsWith('/local/portraits/') && portraitKey(req.url.slice('/local/portraits/'.length));
     const graphics=/^\/local\/graphics(?:\/([0-9a-f]{64}))?$/.exec(req.url);
-    const localFile=graphics || req.url==='/local/engine' || req.url==='/local/title' ||
+    const family=req.url==='/local/family-settings';
+    const localFile=family || graphics || portrait || req.url==='/local/engine' || req.url==='/local/title' ||
       req.url==='/local/mods' || req.url==='/local/team';
     if(req.url==='/online/start' || localFile) {
       const reply=(status,body)=>res.writeHead(status,{...privateHeaders,
         'Content-Type':'application/json'}).end(JSON.stringify(body));
       if(req.method!=='POST') return reply(405,{error:'POST required.'});
       if(localFile) {
-        if(root!==webRoot || !localCommand(req,server,publicOrigin,'load'))
+        const save=family && req.headers['x-rnr-command']==='save';
+        if(root!==webRoot || !localCommand(req,server,publicOrigin,save?'save':'load'))
           return reply(403,{error:'This build is only available to the local game.'});
-        if(req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0)!==0)
+        if(!save && (req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0)!==0))
           return reply(400,{error:'No request body is accepted.'});
+        if(family) return localSettings(req,reply,settings,save);
         if(graphics) return loadGraphics(res,reply,privateHeaders,graphics[1]);
-        return loadLocalFile(res,reply,req.url);
+        return loadLocalFile(res,reply,req.url,portrait,buildDir);
       }
       if(server.address()?.port!==8080 || !localCommand(req,server,publicOrigin,'start'))
         return reply(403,{error:'Start online play from the local game on port 8080.'});

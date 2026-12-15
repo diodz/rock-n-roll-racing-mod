@@ -1,7 +1,7 @@
 // Browser-only preferences for future races. Career snapshots, invitations
 // and the imported game are managed separately and never enter this library.
 import {fromPreset, original, validateRules} from './rules.js';
-import {createEditorModel, exportPreset, presetName, valuesFor, toRules} from './editor-model.js';
+import {createEditorModel, exportPreset, presetName, valuesFor, toRules, familyRules, familySettings, useFamily} from './editor-model.js';
 
 const appliedKey = 'family-applied-rules-v2';
 const presetsKey = 'family-gameplay-presets-v1';
@@ -21,13 +21,48 @@ export function parseTeam(text) {
   return team;
 }
 
+export function familySnapshot(model, data) {
+  if(!validRevision(data?.revision))throw Error('Invalid Family settings. Reopen Presets to retry.');
+  const {revision,rules,team}=data;
+  if(rules===null){
+    const seed=parseTeam(team);
+    return {revision,rules:familyRules(model,original(),0,seed),keepDrivers:!seed};
+  }
+  return {revision,rules:familySettings(model,validateRules(rules))};
+}
+
+// The revision is a preference of this browser, never part of the rules
+// that go into an invitation, save, room fingerprint or exported preset.
+const validRevision=value=>typeof value==='string' && /^[\w-]{43}$/.test(value);
+export function decodeChoice(raw) {
+  const {familyRevision,...rules}=JSON.parse(raw);
+  if(familyRevision!==undefined && !validRevision(familyRevision))throw Error('Invalid Family revision.');
+  return {rules:validateRules(rules),revision:familyRevision};
+}
+export function encodeChoice(rules,revision) {
+  if(revision!==undefined && !validRevision(revision))throw Error('Invalid Family revision.');
+  return {...validateRules(rules),...(revision?{familyRevision:revision}:{})};
+}
+export async function refreshChoice(gameBytes, choice, read) {
+  if(!choice.revision)return choice;
+  const data=await read();
+  if(data.revision===choice.revision)return choice;
+  const model=createEditorModel(gameBytes);
+  const snapshot=familySnapshot(model,data);
+  const rules=useFamily(model,choice.rules,valuesFor(model,choice.rules).difficulty,snapshot);
+  return {rules,revision:snapshot.revision};
+}
+
 // Only an explicit editor action can add drivers. A shared preset is never
 // part of the fallback for a new browser, older settings or damaged storage.
 export function readApplied(gameBytes) {
+  return readChoice(gameBytes).rules;
+}
+export function readChoice(gameBytes) {
   try {
     const raw=localStorage.getItem(appliedKey);
-    return raw===null ? readLegacy(gameBytes) : validateRules(JSON.parse(raw));
-  }catch{return original();}
+    return raw===null ? {rules:readLegacy(gameBytes)} : decodeChoice(raw);
+  }catch{return {rules:original()};}
 }
 
 function readLegacy(gameBytes) {
@@ -47,8 +82,8 @@ function readLegacy(gameBytes) {
   } catch { return original(); }
 }
 
-export function setApplied(rules) {
-  write(appliedKey,validateRules(rules));
+export function setApplied(rules,revision) {
+  write(appliedKey,encodeChoice(rules,revision));
 }
 
 export function listPresets() {

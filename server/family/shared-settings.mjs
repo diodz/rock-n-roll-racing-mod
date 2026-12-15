@@ -1,0 +1,81 @@
+import {validateRules,fields} from '../../web/family/rules.js';
+import {validTeam} from './assets.mjs';
+import {digest,secret} from './credentials.mjs';
+
+// Separate from the read-only seed roster, private game and device registry.
+export const sharedKey='presets/family-shared-v1.json';
+export const maxSharedBytes=192*1024;
+export class SharedError extends Error {
+  constructor(status,message) {super(message);this.status=status;}
+}
+
+const difficulty=fields.findIndex(([key])=>key==='difficulty');
+const revisionOK=value=>typeof value==='string' && /^[\w-]{43}$/.test(value);
+const invalid=()=>new SharedError(422,'Invalid saved Family settings.');
+const keys=new Set(['v','speed','circuit','laps','settings','drivers']);
+
+// Share only the gameplay balance and driver roster. Each host still selects
+// their own race, fleet, custom tracks and computer difficulty.
+function sharedRules(rules) {
+  try {
+    if (!rules || Object.keys(rules).some(k=>!keys.has(k))) throw Error();
+    const clean=validateRules(rules);
+    if (clean.speed!==100 || clean.circuit!==0 || clean.laps.length ||
+        (clean.settings && clean.settings[difficulty]!==0)) throw Error();
+    return clean;
+  } catch {
+    throw new SharedError(400,'Invalid Family settings.');
+  }
+}
+
+function decodeDocument(text) {
+  try {
+    if (typeof text!=='string' || new TextEncoder().encode(text).length>maxSharedBytes) throw Error();
+    const saved=JSON.parse(text);
+    if (!revisionOK(saved?.revision) || Object.keys(saved).length!==2) throw Error();
+    return {revision:saved.revision,rules:sharedRules(saved.rules),team:null};
+  } catch {
+    throw invalid();
+  }
+}
+
+export async function readShared({readDocument,readTeam}) {
+  try {
+    const text=await readDocument();
+    if (text!=null) return decodeDocument(text);
+    // A missing document is the only case where the original roster applies.
+    // Its exact content binds the first edit even across server restarts.
+    const bytes=await readTeam();
+    if (bytes!=null && !validTeam(bytes)) throw invalid();
+    const team=bytes==null ? null : new TextDecoder('utf-8',{ignoreBOM:true}).decode(bytes);
+    const revision=await digest(team===null ? 'empty' : 'team\n'+team);
+    return {revision,rules:null,team};
+  } catch (e) {
+    if (e instanceof SharedError) throw e;
+    throw new SharedError(503,'Family settings unavailable. Try again.');
+  }
+}
+
+// The caller serializes compare + write across all writers to this store.
+// Check access again after every read that could have outlived the session.
+export async function saveShared(store,request,check=()=>{}) {
+  check();
+  if (!revisionOK(request?.revision)) throw new SharedError(400,'Invalid Family revision.');
+  if (Object.keys(request).length!==2) throw new SharedError(400,'Invalid Family settings.');
+  const rules=sharedRules(request.rules);
+  const current=await readShared(store);
+  check();
+  if (request.revision!==current.revision)
+    throw new SharedError(409,'Family settings changed. Reload Family before saving again.');
+  const revision=secret();
+  const text=JSON.stringify({revision,rules});
+  if (new TextEncoder().encode(text).length>maxSharedBytes)
+    throw new SharedError(400,'Invalid Family settings.');
+  try {
+    await store.writeDocument(text);
+  } catch (e) {
+    if (e instanceof SharedError) throw e;
+    throw new SharedError(503,'Could not save Family settings. Try again.');
+  }
+  return {revision,rules,team:null};
+}

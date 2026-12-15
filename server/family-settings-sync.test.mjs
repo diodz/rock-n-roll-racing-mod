@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import test from 'node:test';
+import {WebSocket} from 'ws';
+import {makeServer} from './server.mjs';
+import {makeFamilyServer} from './family/server.mjs';
+import {FamilyCoordinator} from './family/coordinator.mjs';
+import {readShared,saveShared} from './family/shared-settings.mjs';
+import {client,generate,signed} from './family/suite.mjs';
+import {fields,original} from '../web/family/rules.js';
+
+async function listen(server) {
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  return 'http://127.0.0.1:'+server.address().port;
+}
+
+async function signIn(server,key) {
+  const origin=await listen(server);
+  async function post(path,data) {
+    const result=await fetch(origin+'/family/'+path,{method:'POST',body:JSON.stringify(data),
+      headers:{Origin:origin,'Content-Type':'application/json'}});
+    assert.equal(result.status,200);
+    return result;
+  }
+  const {challenge}=await (await post('challenge',{})).json();
+  const login=await post('login',{...await signed(key,challenge),name:'Test host',
+    ...(server.adminToken?{kind:'admin',token:server.adminToken}:{})});
+  assert.equal((await login.json()).device.approved,true);
+  const ws=new WebSocket(origin.replace('http:', 'ws:')+'/family/rooms','rnr-family-v1',
+    {origin,headers:{Cookie:login.headers.get('Set-Cookie').split(';')[0]}});
+  await once(ws,'open');
+  return client(ws).rpc;
+}
+
+test('local and Family servers retain the same revision and roster across restart',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'family-sync-'));
+  const options={buildDir:dir,stateDir:dir,env:{}};
+  const local=await makeServer({buildDir:dir});
+  let family;
+  try{
+    const origin=await listen(local);
+    async function settings(update,status=200) {
+      const result=await fetch(origin+'/local/family-settings',{method:'POST',
+        headers:{Origin:origin,'Sec-Fetch-Site':'same-origin','X-RNR-Command':update?'save':'load',
+          'Content-Type':'application/json'},body:JSON.stringify(update)});
+      assert.equal(result.status,status);
+      return result.json();
+    }
+    const key=await generate();
+    family=await makeFamilyServer(options);
+    const host=await signIn(family,key);
+    const initial=await settings();
+    assert.deepEqual(initial,await host('familyRead'));
+    assert.equal(initial.team,null);
+    assert.equal(initial.rules,null);
+    const driver={name:'DRIVER',planet:'EARTH',role:0,bonus:[0,16,8,1],
+      portrait:Buffer.alloc(2080).toString('base64'),voice:''};
+    const rules={...original(),settings:fields.map(([,min])=>min),drivers:[driver]};
+    const first=await host('familySave',{revision:initial.revision,rules});
+    assert.deepEqual(await settings(),first);
+    await settings({revision:initial.revision,rules:original()},409);
+    family.closeFamily();
+    family=await makeFamilyServer(options);
+    assert.equal(family.adminToken,null);
+    const resumed=await signIn(family,key);
+    assert.deepEqual(await resumed('familyRead'),first);
+    rules.settings[0]=72;
+    const second=await settings({revision:first.revision,rules});
+    assert.notEqual(second.revision,first.revision);
+    assert.deepEqual(second.rules,rules);
+    await assert.rejects(resumed('familySave',{revision:first.revision,rules:original()}),/settings changed/);
+    assert.deepEqual(await resumed('familyRead'),second);
+  }finally{
+    family?.closeFamily();
+    await new Promise(resolve=>local.close(resolve));
+    await rm(dir,{recursive:true,force:true});
+  }
+});
+
+test('approval checks protect previews and repeat before a delayed shared write commits',async()=>{
+  const admin={id:'owner',approved:true,admin:true},editor={id:'editor',approved:true};
+  const invited={id:'invited',approved:true};
+  let pause=false,writes=0;
+  const entered=Promise.withResolvers(),release=Promise.withResolvers();
+  const store={
+    readDocument:async()=>{
+      if(pause){entered.resolve();await release.promise;}
+      return null;
+    },
+    readTeam:async()=>null,
+    writeDocument:async()=>{writes++;}
+  };
+  const lobby=new FamilyCoordinator({registry:[admin,editor,invited],sharedSettings:{
+    read:()=>readShared(store),save:(update,check)=>saveShared(store,update,check)
+  }});
+  function attach(device,preview=null) {
+    const session={device,preview,messages:[],key:device.id};
+    lobby.sessions.set(session.key,session);
+    lobby.attach(session,{readyState:1,send:m=>session.messages.push(JSON.parse(m)),close:()=>{}});
+    return session;
+  }
+  const owner=attach(admin),host=attach(editor),joining=attach(invited,{id:'another-room'});
+  const read={type:'familyRead'};
+  const {revision}=await lobby.action(host,read);
+  const save={type:'familySave',revision,rules:original()};
+  for(const action of [read,save])
+    await assert.rejects(lobby.action(joining,action),/action is unavailable/);
+  pause=true;
+  const pending=lobby.action(host,save);
+  await entered.promise;
+  const queued=lobby.action(host,read);
+  await lobby.action(owner,{type:'revoke',id:editor.id});
+  release.resolve();
+  await Promise.all([pending,queued].map(op=>assert.rejects(op,/action is unavailable/)));
+  assert.equal(writes,0);
+  await lobby.action(owner,save);
+  assert.equal(writes,1);
+  assert.ok(!joining.messages.some(m=>m.type==='familyChanged'));
+});

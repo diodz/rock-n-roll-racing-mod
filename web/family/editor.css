@@ -125,6 +125,10 @@ body:has(#panel.editing[open]){overflow:hidden}
 .ed-entry{display:grid;align-items:center;grid-template-columns:minmax(135px,28%) 1fr auto;gap:16px;padding-bottom:10px;border-bottom:1px solid #303753}
 .ed-load{text-align:left;overflow-wrap:anywhere}
 .ed-load[aria-pressed=true]{background:#222f36;color:var(--mint);border-color:#99c661}
+.ed-family{row-gap:8px}
+.ed-family .ed-share{color:var(--mint);border-color:#728953}
+.ed-family .ed-sharing{grid-column:1/-1}
+#body .ed-sharing[role=status]{color:var(--mint)}
 .ed-trash{padding:9px;color:#ffa18d}
 .ed-form{background:#1b203b;border-radius:8px;padding:12px}
 .ed-form span,.ed-form input{flex:1 0 160px;min-width:0;overflow-wrap:anywhere}
@@ -171,6 +175,8 @@ body:has(#panel.editing[open]){overflow:hidden}
   .ed-level .ed-money input[type=number]{width:86px}
   .ed-entry{grid-template-columns:1fr auto;gap:8px}
   .ed-entry p{grid-column:1/-1}
+  .ed-family{grid-template-columns:minmax(0,1fr)}
+  .ed-family .ed-share{width:100%}
   .ed-trash{grid-area:1/2}
 }
 @media(max-width:480px){

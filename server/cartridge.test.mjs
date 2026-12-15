@@ -9,15 +9,18 @@ import {request} from 'node:http';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {makeServer} from './server.mjs';
-import {maxTeamBytes} from './family/assets.mjs';
+import {maxTeamBytes,maxPortraitBytes} from './family/assets.mjs';
+import {portraitFixture} from './family/suite.mjs';
 
 const file=fileURLToPath(new URL('../.local/build/rnr.wasm',import.meta.url));
 const route='/local/engine';
 const title='/local/title';
 const mods='/local/mods';
 const team='/local/team';
+const settings='/local/family-settings';
 const graphics='/local/graphics';
 const hash=data=>createHash('sha256').update(data).digest('hex');
+const portrait='/local/portraits/'+hash('test driver');
 
 async function fixture(t,options) {
   const server=await makeServer(options);
@@ -39,7 +42,7 @@ async function fixture(t,options) {
             digest.update(chunk);
             if(length<=1024 && res.statusCode!==200) error+=chunk;
           }
-          if(path===route || path===title || path===mods || path===team || path===graphics || /^\/local\/graphics\/[0-9a-f]{64}$/.test(path)) {
+          if(path===route || path===title || path===mods || path===team || path===settings || path===graphics || /^\/local\/graphics\/[0-9a-f]{64}$/.test(path)) {
             assert.equal(res.headers['cache-control'],'no-store');
             assert.equal(res.headers['cross-origin-resource-policy'],'same-origin');
             assert.equal(res.headers['x-content-type-options'],'nosniff');
@@ -105,7 +108,7 @@ test('no forwarded, public, cross-site, or file-selecting request reaches the pr
   assert.equal((await send({},'POST','other.rnrpack',mods)).code,400);
   assert.equal((await send({},'GET','',mods)).code,405);
   assert.equal((await send({},'POST','',mods+'?name=other.rnrpack')).code,405);
-  for(const path of [team,graphics,graphics+'/'+hash('asset')]) {
+  for(const path of [team,settings,graphics,graphics+'/'+hash('asset'),portrait]) {
     assert.equal((await proxy.send({},'POST','',path)).code,403);
     assert.equal((await custom.send({},'POST','',path)).code,403);
     assert.equal((await send({origin:null},'POST','',path)).code,403);
@@ -113,9 +116,50 @@ test('no forwarded, public, cross-site, or file-selecting request reaches the pr
     assert.equal((await send({},'POST','content',path)).code,400);
     assert.equal((await send({},'GET','',path)).code,405);
   }
-  for(const path of [team+'?name=x',team+'/other.json',graphics+'?name=x',graphics+'/../manifest.json',graphics+'/%2e%2e',graphics+'/file.png'])
+  for(const path of [team+'?name=x',team+'/other.json',settings+'?name=x',settings+'/other.json',graphics+'?name=x',graphics+'/../manifest.json',graphics+'/%2e%2e',graphics+'/file.png',
+      portrait+'?name=x',portrait.slice(0,-1),portrait+'a',portrait+'.png','/local/portraits/%2e%2e%2f'+hash('test driver')])
     assert.equal((await send({},'POST','',path)).code,405);
   assert.equal(stat.mock.callCount(),0);
+});
+
+test('the local presenter can request only a bounded 6x portrait from the private portrait folder',async t=>{
+  const {send}=await fixture(t);
+  const key='portraits/'+hash('test driver')+'.png';
+  const path=fileURLToPath(new URL('../.local/family/'+key,import.meta.url));
+  const load=()=>send({},'POST','',portrait);
+  for (const url of ['/'+key,'/.local/family/'+key,'/family/'+key,'/local/'+key])
+    assert.equal((await send({},'GET','',url)).code,404);
+  const png=portraitFixture();
+  let size=0,regular=true,canonical=path,bytes=png;
+  t.mock.method(fs,'lstat',async name=>{
+    assert.equal(name,path);
+    if (!size) throw Object.assign(Error('private details'),{code:'ENOENT'});
+    return {size,isFile:()=>regular};
+  });
+  t.mock.method(fs,'realpath',async()=>canonical);
+  const read=t.mock.method(fs,'readFile',async name=>{assert.equal(name,path);return bytes;});
+  assert.equal((await load()).code,204);
+  size=maxPortraitBytes+1;
+  assert.equal((await load()).code,422);
+  size=png.length;
+  regular=false;
+  assert.equal((await load()).code,422);
+  regular=true;
+  canonical='elsewhere';
+  assert.equal((await load()).code,422);
+  assert.equal(read.mock.callCount(),0);
+  canonical=path;
+  size=png.length+1;
+  assert.equal((await load()).code,422);
+  bytes=portraitFixture(128,128);size=bytes.length;
+  assert.equal((await load()).code,422);
+  bytes=png;size=png.length;
+  const result=await load();
+  assert.equal(result.code,200);
+  assert.equal(result.headers['cache-control'],'private, no-store');
+  assert.equal(result.headers['content-type'],'image/png');
+  assert.equal(result.headers['cross-origin-resource-policy'],'same-origin');
+  assert.equal(result.hash,hash(png));
 });
 
 test('the optional family preset only serves its fixed, bounded and valid export',async t=>{

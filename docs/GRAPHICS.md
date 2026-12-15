@@ -51,13 +51,21 @@ The verified library has **6,080 graphics references**. These include shared til
 
 The game accepts replacements for race and shared crash frames, terrain, decals, driver portraits, showroom cars, shop parts, the merchant, six menu labels, HUD symbols and mapped race effects. It also checks title, difficulty flow, hero and planet selection, dealership, showroom, garage, options, password and podium scenes where artwork matches. Floating text, fades and higher-priority objects retain their native pixels. The graphics editor labels unmapped sheets and cinematics **Editor preview only**. Some appearances in the game use a different sheet from the one being edited.
 
+Remastered uses the same custom driver artwork in Select Hero, matchups, the moving podium and the Hall of Heroes. Portraits follow the game's brightness during fades. Only visible portrait pixels are replaced, keeping foreground text and standings readable. Race slowdowns and menu rendering have separate automatic resolution limits. An explicit performance or resolution setting still applies to both.
+
+The built-in 128 × 128 custom portrait appears immediately. An [optional private 384 × 384 illustration](FAMILY-HOSTING.md#optional-6-driver-portraits) supplies full detail at 6× and is resampled directly at smaller sizes. Original mode keeps the game's 64 × 64 portraits.
+
 A useful order for the art pass is to finish the 45 frames of one vehicle first. Review straight, mirrored, turning and jumping poses on all six planets. Compare 2×, 4× and 6× edges, especially around wheels, then validate the dealer animation and a phone stream. Repeat for the other four vehicles before reviewing all portraits, terrain families, menus and transitions. Keep a single light direction, restrained pixel highlights and the original paint colors.
 
 ## Local storage and checks
 
 The host stores immutable PNGs, the manifest and previous versions in `.local/graphics/`. Back up the whole directory. Superseded files may remain on disk. Only active hashes are available through the host's origin-checked local POST requests. Private packs stay out of Git and the guest page. Artwork has its own manifest and does not change the gameplay save key. Gameplay and original asset packs still have their own save slots.
 
-The WebAssembly renderer prepares terrain and vehicle poses from live video memory once per displayed race frame. Each selected camera gets its own pixels, dashboard and pickup feedback. For remastered graphics, the renderer also supplies tile, sprite and effect maps, a list of visible tiles and lighting commands. The browser draws the lighting layer and composes the final picture with WebGL. The [JavaScript reference](../scripts/race-views-reference.mjs) is used only for offline asset tools and regression tests. Assets decode on demand. Missing graphics fall back to the game. The local and online compositors use separate output buffers. The stream omits the host's CRT setting.
+The WebAssembly renderer prepares terrain and vehicle poses from live video memory once per displayed race frame. Each selected camera gets its own pixels, dashboard and pickup feedback. For remastered graphics, the renderer also supplies tile and sprite ownership maps, a list of visible tiles and lighting commands. Local replacement packs can use a separate map of effect addresses. The [JavaScript reference](../scripts/race-views-reference.mjs) is used only for offline asset tools and regression tests. Assets decode on demand. Missing graphics fall back to the game. The local and online compositors use separate output buffers. The stream omits the host's CRT setting.
+
+Phase 6C sends the race pixels directly to WebGL. The presenter keeps the latest frame available for Original mode, comparison, pause, raw streams and recovery from context loss. Menus still use the 2D canvas so browser text and standings appear in the filtered picture.
+
+WebAssembly supplies a tint, accessibility flags and up to 112 lighting commands per camera. Each command contains six floats. WebGL draws the shadows, glows and particles in order into a reusable texture with one instanced draw. It reuses the result on an unchanged frame. If the lighting program or render target fails, Canvas 2D supplies that layer and the HD compositor keeps running. Both paths composite premultiplied colors. Minor differences in antialiasing are expected around shadow edges.
 
 Run these checks from the repository root with the private build and extracted library present. Browser checks need Playwright and its browser binaries as described in [online testing](NETPLAY.md#repeatable-checks).
 
@@ -69,8 +77,12 @@ node scripts/graphics-replay-test.mjs
 python scripts/web.py family
 node scripts/phase3-parity.mjs --tracks --timing
 node server/check-display.mjs
+node server/check-lighting.mjs
+node --test scripts/race-transfer.test.mjs
 node server/check-graphics.mjs
 node server/check-remaster.mjs
+node server/check-portrait-quality.mjs
+node --test scripts/portrait-scenes.test.mjs
 node server/check-setup.mjs
 node server/check-stream.mjs
 node server/check-multiplayer.mjs
@@ -78,6 +90,6 @@ node server/check-mobile.mjs
 node server/check-mobile.mjs --iphone
 ```
 
-To check local split-screen speed, run `node server/check-remaster.mjs --timing` with Chrome installed and hardware acceleration available. After a warm-up, it drives three cars and then four for ten seconds each with Remastered widescreen graphics. It checks that every camera moves and measures game updates, displayed frames and audio samples separately. The Phase 3 timing test above isolates the cost of preparing cameras, excluding simulation, audio, message delivery and GPU presentation. Run it without competing builds or benchmarks. The game targets about 60 updates and 32,040 stereo sample frames per second.
+To check local split-screen speed, run `node server/check-remaster.mjs --timing` with Chrome installed and hardware acceleration available. After a warm-up, it drives three cars and then four for ten seconds each with Remastered widescreen graphics. It checks that every camera moves and counts game updates, first-camera GPU submissions and generated audio samples separately. It also verifies that GPU lighting runs without continually repainting the hidden first-camera canvas. GPU submissions do not measure monitor refresh or network delivery. The Phase 3 timing test above isolates the cost of preparing cameras, excluding simulation, audio, message delivery and GPU presentation. Run it without competing builds or benchmarks. The game targets about 60 updates and 32,040 stereo sample frames per second.
 
 The local checks use temporary ports, simulated controllers and disposable saves or packs. Desktop WebKit with an iPhone preset covers layout and input. Its silent fallback does not verify sound on a physical iPhone. A real phone, real controller and a remote connection are still needed for device latency and audio checks.

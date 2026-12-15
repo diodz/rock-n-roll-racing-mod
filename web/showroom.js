@@ -138,7 +138,7 @@ export function decodeShowroom(bytes,override,custom=[]) {
     tiles:i===7?drivers.at(-1).tiles:portrait(0x4d+i),
     colors:colors(0x54+i)
   });
-  for(const {face,hd} of custom)drivers.push({tiles:face.slice(0,2048),colors:palette(face.subarray(2048)),hd});
+  for(const {face,hd} of custom)drivers.push({tiles:face.subarray(0,2048),colors:palette(face.subarray(2048)),hd,face});
   const models = Array.from({length:5}, (_,i) => ({
     tiles:unpack(bytes,0x26+i), map:unpack(bytes,0x2b+i), images:[]
   }));
@@ -206,6 +206,24 @@ function menuSprites(rom) {
 // The family editor renders the same local resources at their original size.
 export {decodePicture, menuSprites};
 
+// The UI paints the tour bar and fourth-place prize *after* native pixels
+// were matched. Leave those rectangles clear, even as a face slides past.
+export function maskResultLabels(art,standings,prize,family) {
+  function cut({x,y,width,height,mask},left,top,right,bottom) {
+    const start=Math.max(0,left-x),end=Math.min(width,right-x);
+    if(start>=end)return;
+    for(let j=Math.max(0,top-y);j<Math.min(height,bottom-y);j++)
+      mask.fill(0,j*width+start,j*width+end);
+  }
+  for(const item of art){
+    if(standings)cut(item,0,0,256,15);
+    if(prize){
+      if(family)cut(item,60,210,196,224);
+      else cut(item,64,211,192,224);
+    }
+  }
+}
+
 // Identify only native compositions we can verify. The player banners,
 // fading palettes and moving part icons are already in the finished frame.
 // A packed replacement may touch only pixels still owned by its source.
@@ -213,6 +231,7 @@ export function createMenuScenes({drivers,models,paints},rom) {
   const cache=new Map();
   const showroomFrames=new Map();
   let displayedHero;
+  let previousFaces=[];
   let sprites;
   const voices=drivers.map((_,i)=>i<7?rom[0xaf28+i]:i<13?rom[0x4356+i-7]:i<15?25+i-13:40+i-15);
   function visible(art,rgba,id,paint,x,y) {
@@ -224,24 +243,54 @@ export function createMenuScenes({drivers,models,paints},rom) {
     if(!cache.has(ref)) cache.set(ref,decodePicture(src.tiles,src.map,src.colors??paints[paint]));
     return match(art,rgba,key,cache.get(ref),x,y,paint);
   }
-  function match(art,rgba,id,{pixels,width,height},x,y,paint,flip=false) {
-    if(x>=256 || y>=224) return false;
+  function match(art,rgba,id,{pixels,width,height},x,y,paint,flip=false,light) {
+    if(x>=256 || y>=224 || x<=-width || y<=-height) return false;
     const mask=new Uint8Array(pixels.length);
-    let total=0, found=0;
-    for(let j=0;j<height && y+j<224;j++) {
-      for(let i=0;i<width && x+i<256;i++) {
+    let total=0, found=0, lit=0, first=0, varied=false;
+    for(let j=Math.max(0,-y);j<height && y+j<224;j++) {
+      for(let i=Math.max(0,-x);i<width && x+i<256;i++) {
         const at=j*width+i, src=flip ? j*width+width-1-i : at;
         if(!pixels[src]) continue;
         total++;
         if(pixels[src]===rgba[(y+j)*256+x+i]) {
           mask[at]=1;
           found++;
+          if(light && pixels[src]!==0xff000000) {
+            lit++;
+            if(!first) first=pixels[src];
+            else if(pixels[src]!==first) varied=true;
+          }
         }
       }
     }
-    if(!found || found<total*.75) return false;
-    art.push({id,x,y,width,height,paint,mask,flip});
+    // An obscured custom face can still be identified from a large patch
+    // of matching colors. Black alone is never evidence during a fade.
+    if(!found || (light && !lit))return false;
+    if(found<total*.75 && !(varied && lit>=128 && found>=total*.5)) return false;
+    const item={id,x,y,width,height,paint,mask,flip};
+    if(light && light<15)item.brightness=light/15;
+    art.push(item);
     return true;
+  }
+  // Native fades scale each 5-bit channel before expanding it to 8 bits.
+  // Reuse one dimmed reference per driver rather than storing all 15 steps.
+  function faceAt(id,level) {
+    if(!cache.has(id)){
+      const {tiles,colors}=drivers[id];
+      cache.set(id,decodePicture(tiles,null,colors));
+    }
+    const face=cache.get(id);
+    if(level===15)return face;
+    const dim=face.dim??={width:64,height:64,pixels:new Uint32Array(4096)};
+    if(dim.level!==level){
+      const shade=c=>expand(Math.floor(((c>>3)&31)*level/15));
+      for(let i=0;i<face.pixels.length;i++){
+        const c=face.pixels[i];
+        if(c)dim.pixels[i]=0xff000000|shade(c)|shade(c>>8)<<8|shade(c>>16)<<16;
+      }
+      dim.level=level;
+    }
+    return dim;
   }
   // The dealer ($81:8D2C) centers each rotating 48px model in a 64px
   // object. Live rotation and the upload do not always advance together.
@@ -287,9 +336,37 @@ export function createMenuScenes({drivers,models,paints},rom) {
     const model=mode===4 ? r[0xdf5] : mode===6 ? r[0xdf2+r[0x2c8]] : r[0x2a0+slot];
     const paint=mode===4 ? r[0xe30] : mode===6 ? r[0xe2d] : r[0x2a2+slot];
     const art=[];
-    const portrait=(id,p)=>visible(art,rgba,id,undefined,r[p],r[p+1]);
+    const faces=[];
+    function custom(id,x,y,flip) {
+      if(!drivers[id])return false;
+      // The brightness register in work RAM can lead the displayed image
+      // by one step during fade-out. Verify both against the finished pixels.
+      const level=r[0x35f]&15;
+      const at=b=>match(art,rgba,'hero-'+id,faceAt(id,b),x,y,undefined,flip,b);
+      if(!(level && at(level)) && !(level<15 && at(level+1)))return false;
+      faces.push({id,x,y,flip});
+      return true;
+    }
+    function portrait(id,p,rank){
+      const x=r[p],y=r[p+1];
+      if(id<15)return visible(art,rgba,id,undefined,x,y);
+      const flip=!!(r[p+3]&64);
+      if(rank===undefined)return custom(id,x,y,flip);
+      // Podium motion runs one 8-pixel step ahead of the rendered sprite.
+      // Second place enters from the left with a wrapped negative X.
+      // First and third run from 249 to 17 and then snap to 8.
+      const left=rank===1, next=left && x>=192 ? x-256 : x;
+      const moving=left?next-8:next===8?17:next+8;
+      const at=pos=>custom(id,pos,y,flip);
+      return next===(left?184:8) ? at(next)||at(moving) : at(moving)||at(next);
+    }
     let background;
     switch(mode) {
+      case 0:
+        // The game resets its mode (and sometimes the sprite table) while
+        // the departing picture is still visible. Never reuse an old mask.
+        for(const {id,x,y,flip} of previousFaces)custom(id,x,y,flip);
+        break;
       case 12:
         // The menu uses the title mode and clears the illustrated
         // backdrop. OAM entries 18–35 select either numerals or labels.
@@ -338,10 +415,15 @@ export function createMenuScenes({drivers,models,paints},rom) {
         background='scene-84';
         for(let i=0;i<4;i++) {
           const rank=r[0xc39+i];
-          if(rank<3) portrait(voices.indexOf(r[0x20c+i]),0x13fa+4*rank);
+          if(rank<3) portrait(voices.indexOf(r[0x20c+i]),0x13fa+4*rank,rank);
         }
         break;
+      case 34:
+        // The Hall of Heroes loads the winner in the first sprite slot.
+        if(r[0x299]===6 && r[0x26f]>=15)portrait(r[0x26f],0x13fa);
+        break;
     }
+    previousFaces=faces;
     return {mode,player,hero,model,paint,planet:r[0x299],background,scrollX:0,scrollY:0,art};
   };
 }

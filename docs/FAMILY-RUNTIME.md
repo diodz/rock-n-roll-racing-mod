@@ -71,6 +71,8 @@ Phase 6B removes the duplicate Classic picture on normal camera ticks. The worke
 
 Camera smoothing and lighting history are local. They stay out of rollback snapshots, agreement hashes and saves. Replaying inputs requires no camera drawing. The browser applies the requested artwork, lighting and screen filters. Changing graphics quality leaves the shared field of view and simulation alone.
 
+Phase 6C skips the effect address map in Family because this client has no private replacement pack. The worker still sends the finished camera pixels, tile and owner maps, visibility and light commands for HD. This saves two bytes per pixel, or 153,216 bytes per 342 × 224 HD camera per frame, between the worker and the browser on the same device. Network traffic is unchanged. The [graphics checks](GRAPHICS.md) cover the local replacement map, GPU lighting and fallback.
+
 ## Resuming a career
 
 For the earlier family builds listed in `canResume` in [storage.js](../web/family/storage.js), each browser replays the original history from the beginning and verifies its old hash before adopting the current build. The two earliest versions use the legacy career hash. Phase 1, Phase 2, the hero display update and Phase 3 use the same native session hash. A mismatch blocks the resume. The earlier stock build cannot supply custom drivers. Old encrypted checkpoints are cache misses. To support another build, compare the complete journal and the original hashes, register the verified build pair and rerun the migration tests.

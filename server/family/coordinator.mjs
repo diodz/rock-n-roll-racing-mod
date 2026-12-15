@@ -1,5 +1,6 @@
 import {digest, iceConfig, secret, verifyDevice} from './credentials.mjs';
 import {autoGame, headers, validTeam} from './assets.mjs';
+import {SharedError} from './shared-settings.mjs';
 
 const linkTTL = 15 * 60_000, grace = 90_000, sessionTTL = 8 * 3600_000;
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data),
@@ -51,13 +52,15 @@ async function loginPayload(request) {
   } finally { reader.releaseLock(); }
 }
 
-// One coordinator for this private family. Only approved device fingerprints
-// persist. Room state, challenges, links, credentials and leases are ephemeral.
+// One coordinator for this private family. Device approvals and the shared
+// preset persist. Rooms, challenges, links, credentials and leases expire.
 export class FamilyCoordinator {
   constructor({env = {}, registry = [], save = async () => {}, readTeam = async () => null,
-    now = Date.now, inviteOnly = false}) {
+    sharedSettings, now = Date.now, inviteOnly = false}) {
     this.env = env;
     this.readTeam = readTeam;
+    this.sharedSettings = sharedSettings;
+    this.settingsIO = Promise.resolve();
     this.inviteOnly = inviteOnly;
     this.registry = new Map(registry.map(device => [device.id, device]));
     this.save = save;
@@ -96,6 +99,45 @@ export class FamilyCoordinator {
   authorized(session) {
     return Boolean(session && session.expires > this.now() && this.live.get(session.device.id) === session &&
       (this.registry.has(session.device.id) || this.roomFor(session.device.id)));
+  }
+
+  canReadFamily(session) {
+    return !session.preview && session.socket?.readyState === 1 && this.authorized(session) &&
+      this.registry.get(session.device.id)?.approved;
+  }
+
+  async familySettings(session, {type, seq, ...request}) {
+    const save = type === 'familySave';
+    const check = () => {
+      if (!this.canReadFamily(session) || (save && this.roomFor(session.device.id)))
+        throw new SharedError(403,'This action is unavailable.');
+    };
+    check();
+    valid(save || !Object.keys(request).length,'Invalid Family settings.');
+    valid(this.sharedSettings, 'Family settings unavailable. Try again.');
+    // Keep compare-and-save atomic within the lobby while allowing approval
+    // revocations and disconnects to take effect during a storage read.
+    const operation = this.settingsIO.then(async () => {
+      check();
+      const result = save
+        ? await this.sharedSettings.save(request,check)
+        : await this.sharedSettings.read(check);
+      if (save) {
+        for (const peer of this.live.values()) {
+          if (peer !== session && this.canReadFamily(peer))
+            send(peer.socket,{type:'familyChanged',revision:result.revision});
+        }
+      }
+      check();
+      return result;
+    });
+    // The queue only needs completion, not a reference to the last roster.
+    this.settingsIO = operation.then(() => {}, () => {});
+    try { return await operation; }
+    catch (e) {
+      if (e instanceof SharedError) throw e;
+      throw Error('Family settings unavailable. Try again.');
+    }
   }
 
   async endpoint(request, remote) {
@@ -325,6 +367,7 @@ export class FamilyCoordinator {
     const {type, mask, seats, rules = {}} = msg;
     const room = this.roomFor(id);
     if (type === 'ping') return true;
+    if (type === 'familyRead' || type === 'familySave') return this.familySettings(session,msg);
     if (type === 'team') {
       // Room membership alone never grants permission to load the host preset.
       const approved = () => this.authorized(session) && this.registry.get(id)?.approved;

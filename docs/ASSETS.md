@@ -46,7 +46,7 @@ Named presets live in `.local/mods/presets.json`. Applied gameplay changes live 
 
 **Original** restores the 15 built-in drivers and default tuning, including **Match game difficulty**. The ordinary browser game starts here unless you applied other rules. **Play with mods** opens the active desktop pack.
 
-In either browser game, **Family** loads the shared drivers, starting cash and prizes while preserving the current race mode, course, laps, speed, fleet and computer difficulty. Open **Presets** to load the optional private roster. The laptop browser reads it from `.local/family/presets/family-team-v1.json`. The desktop explorer uses the **Family Team** entry in its saved library. Without a shared roster, **Family** keeps your current drivers. Choose **Apply changes** in the desktop explorer or **Use these rules** in the browser game.
+In either browser game, **Family** loads shared drivers and gameplay settings while preserving the current race mode, course, laps, speed, fleet and computer difficulty. Choose **Presets → Save Family settings** to share the current drivers and tuning. Choose **Use these rules** to apply the draft. The [family site and laptop server](FAMILY-HOSTING.md#shared-family-settings) keep separate copies. The desktop explorer uses the **Family Team** entry in its saved library and **Apply changes**.
 
 ## Find and edit files
 
