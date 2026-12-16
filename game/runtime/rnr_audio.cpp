@@ -107,6 +107,18 @@ JSV10_2ApuResult access(JSV10_2Apu *apu, Kind kind, uint64_t clock, uint8_t port
 }
 }
 
+int rnr_audio_install(const uint8_t *data, unsigned address, unsigned length, int start) {
+    // Direct uploads are scene changes, never speculative bus operations.
+    if (candidate || recording) return 0;
+    return sc_static_apu_install(data,address,length,start);
+}
+int rnr_audio_save(void *data, size_t capacity) {
+    return sc_static_apu_rollback_save(data,capacity);
+}
+int rnr_audio_restore(const void *data, size_t size, uint64_t clock) {
+    return sc_static_apu_rollback_load(data,size,clock);
+}
+
 void rnr_audio_reset(void) {
     recording = candidate = nullptr;
     for (auto &frame : history) frame.valid = false;

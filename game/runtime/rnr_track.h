@@ -25,7 +25,7 @@ int rnr_track_stamp(RnrTrack *map, unsigned offset, unsigned record, unsigned fl
 unsigned rnr_track_decorate(RnrTrack *map, unsigned track, unsigned terrain);
 unsigned rnr_track_random(uint8_t seed[10]);
 int rnr_track_pickups(RnrTrack *map, const uint8_t *tables, const uint8_t *ram,
-                      const uint8_t seed[10], uint8_t clones[2400]);
+                      uint8_t seed[10], uint8_t clones[2400]);
 
 /* Each object covers (x,y) and (x+1,y) in the 384 by 114 tile map.
    Keep at least 236 of the 300 temporary strips available during racing. */
@@ -46,6 +46,7 @@ int rnr_track_place_pickups(uint8_t *ram, const uint8_t *tables,
 #ifdef RNR_LIBRARY
 struct JSV10_2Machine;
 void rnr_track_before_step(struct JSV10_2Machine *m);
+int rnr_track_grid(struct JSV10_2Machine *m);
 
 /* Monotonic diagnostics. Read differences before and after a race setup.
    Neither the counters nor any pending prediction belong to a snapshot. */
@@ -53,7 +54,8 @@ enum {
     RNR_MAP_MATCH, RNR_MAP_MISMATCH, RNR_MAP_FAILURE,
     RNR_PICKUP_MATCH, RNR_PICKUP_MISMATCH, RNR_PICKUP_FAILURE,
     RNR_PICKUP_SKIPPED, RNR_MARKERS_NORMAL, RNR_MARKERS_ALTERNATE,
-    RNR_CLONED_STRIPS, RNR_CUSTOM_PLACEMENTS, RNR_TRACK_STAT_COUNT
+    RNR_CLONED_STRIPS, RNR_CUSTOM_PLACEMENTS,
+    RNR_NATIVE_MAPS, RNR_NATIVE_PLACEMENTS, RNR_TRACK_STAT_COUNT
 };
 unsigned rnr_track_stats(unsigned key);
 #endif

@@ -65,7 +65,7 @@ test('family release refuses a private loader, a missing rollback ABI and embedd
   const profiles=nativeMenu+' _rnr_opponents';
   assert.throws(()=>checkLoader(profiles),/Wrong game engine/);
   const race=['_rnr_independent','_rnr_legacy_callouts','_rnr_race_active','_rnr_finish_light','_rnr_ring_stride','_rnr_ring_save','_rnr_ring_load'];
-  const engine=[...race,'_rnr_native_opening','_rnr_opening_active','_rnr_native_menu','_rnr_menu_active','_rnr_native_shop','_rnr_shop_active','_rnr_native_results','_rnr_results_active','_rnr_native_review','_rnr_review_active','_rnr_launch_active','_rnr_champion_active'];
+  const engine=[...race,'_rnr_native_flow','_rnr_native_opening','_rnr_opening_active','_rnr_native_menu','_rnr_menu_active','_rnr_native_shop','_rnr_shop_active','_rnr_native_results','_rnr_results_active','_rnr_native_review','_rnr_review_active','_rnr_launch_active','_rnr_champion_active'];
   const current=profiles+' '+engine.join(' ');
   for(const key of engine)assert.throws(()=>checkLoader(current.replace(key,'')),/Wrong game engine/);
   assert.doesNotThrow(()=>checkLoader(current));

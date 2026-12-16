@@ -46,6 +46,7 @@ test('Family worker transfers only the menu picture and draws HD labels at full 
   const m=await createFamily({wasmBinary:read('family/rnr.wasm')});
   const game=prepare(m,read('build/game.rnrlib'),original());
   // Keep testing the raw compatibility framebuffer used by older saves.
+  game.legacyTitle();
   m._rnr_native_opening(0);
   let frame;
   globalThis.postMessage=(data,list)=>{frame=structuredClone(data,{transfer:list});game.ack();};

@@ -1,4 +1,5 @@
 #include "rnr_opening.h"
+#include "rnr_flow.h"
 #include "rnr_race_host.h"
 #include <emscripten/emscripten.h>
 #include <string.h>
@@ -25,6 +26,7 @@ void rnr_opening_latch(uint16_t held) { menu.held &= held; }
 /* The compatibility entry to the next scene returns through the outer
    title call. Validate the saved wait loop before using that return. */
 static int parked(const JSCPU *cpu, const uint8_t *r) {
+    if (rnr_flow_active(r)) return 1;
     return !cpu->e && cpu->pbr == 0x81 && cpu->dbr == 0x81 &&
            (cpu->pc == 0xf614 || cpu->pc == 0xf617) && cpu->s == 0x1f7 &&
            r[0x1fa] == 0x45 && r[0x1fb] == 0xac;
@@ -102,7 +104,7 @@ static void confirm(uint8_t *r) {
 int rnr_opening_input(JSV10_2Machine *m, uint16_t *a, uint16_t *b) {
     uint8_t *r = m->wram;
     if (!menu.page) {
-        if (!enabled || m->frame_sequence != 1045 || r[0x355] != 12 || r[0x330] ||
+        if ((!rnr_flow_active(r) && (!enabled || m->frame_sequence != 1045)) || r[0x355] != 12 || r[0x330] ||
             !parked(&m->cpu,r)) return 0;
         menu = (RnrOpening){.page=OPEN_TITLE};
     }

@@ -4,6 +4,11 @@
 #include "rnr_app_core.h"
 #include "rnr_session.h"
 #ifdef RNR_INDEPENDENT
+#include "rnr_flow.h"
+#include "rnr_intro12.h"
+#include "rnr_password.h"
+#include "rnr_versus.h"
+#include "rnr_options.h"
 #include "rnr_race_host.h"
 #include "rnr_opening.h"
 #include "rnr_opening_art.h"
@@ -266,10 +271,6 @@ EMSCRIPTEN_KEEPALIVE unsigned rnr_native_polls(void) {
     return js_v10_2_sound_poll_instructions();
 }
 #endif
-EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_pixels(void) {
-    rnr_recomp_require_pixels(game);
-    return rnr_recomp_frame_bgra(game);
-}
 #ifdef RNR_INDEPENDENT
 EMSCRIPTEN_KEEPALIVE int rnr_finish_light(void) {
     const RnrRunning *live = rnr_running();
@@ -287,10 +288,50 @@ EMSCRIPTEN_KEEPALIVE int rnr_finish_light(void) {
         (!r[0x355] && (!r[0x356] || r[0x356] == 6) && !r[0x35f]))) return 0;
     return 15;
 }
+
+int rnr_camera_begin(int wide, int hd, int light);
+const RnrView *rnr_camera_draw(unsigned car);
+
+static void shade(uint32_t *rgba, const uint32_t *source, unsigned light) {
+    for (unsigned i=0; i<RNR_MENU_WIDTH*RNR_MENU_HEIGHT; ++i) {
+        uint32_t c = source[i];
+        rgba[i] = 0xff000000u | (c & 255)*light/15 |
+                  ((c>>8 & 255)*light/15)<<8 | ((c>>16 & 255)*light/15)<<16;
+    }
+}
+
+/* In a native game the camera normally supplies the race picture. A
+   quicksave may also request a single classic-sized still mid-race. */
+static int native_frame(uint32_t *rgba, const uint8_t *r) {
+    const uint8_t *store = rnr_recomp_rom(game);
+    if (rnr_flow_intro(r)) return rnr_intro12(rgba,store,rnr_recomp_current_frame(game));
+    if (rnr_versus_active(r)) return rnr_versus_art(rgba,store,rnr_recomp_art(game),r);
+    if (r[0x355] == 8) return rnr_password_art(rgba,store,r);
+    if (r[0x355] == 12) {
+        int unused;
+        return rnr_opening_art(rgba,store,OPEN_TITLE,0,0,31,0,0,&unused);
+    }
+    if (rnr_running()) {
+        int light = rnr_finish_light();
+        if (!rnr_camera_begin(0,0,0)) return 0;
+        const RnrView *view = rnr_camera_draw(0);
+        if (!view) return 0;
+        shade(rgba,view->pixels,light);
+        return 1;
+    }
+    if (r[0x35f]) return 0;
+    for (unsigned i=0; i<RNR_MENU_WIDTH*RNR_MENU_HEIGHT; ++i) rgba[i] = 0xff000000u;
+    return 1;
+}
 #endif
-static int count_gold;
-EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_menu_pixels(unsigned choice, int locked) {
-    static uint32_t rgba[RNR_MENU_WIDTH * RNR_MENU_HEIGHT];
+
+static const uint32_t *legacy_pixels(void) {
+    rnr_recomp_require_pixels(game);
+    return rnr_recomp_frame_bgra(game);
+}
+
+static const uint32_t *draw_menu(uint32_t *rgba, unsigned choice, int locked, int *gold) {
+    *gold = 0;
 #ifdef RNR_INDEPENDENT
     const RnrOpening *opening = rnr_opening();
     if (opening) {
@@ -299,22 +340,15 @@ EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_menu_pixels(unsigned choice, int locked
         if (opening->page == OPEN_TITLE)
             light = opening->delay && opening->delay < 31 ? opening->delay : 31;
         if (!rnr_opening_art(rgba,rnr_recomp_rom(game),opening->page,r[0x13b8],
-                             r[0x13b6] <= 20,light,choice,locked,&count_gold)) {
+                             r[0x13b6] <= 20,light,choice,locked,gold)) {
             strcpy(error,"Cannot draw the opening menu.");
             return NULL;
         }
-        if (opening->page == OPEN_TITLE && opening->leaving) {
-            for (unsigned i=0; i<RNR_MENU_WIDTH*RNR_MENU_HEIGHT; ++i) {
-                uint32_t c = rgba[i];
-                rgba[i] = 0xff000000u | (c & 255)*r[0x35f]/15 |
-                          ((c>>8 & 255)*r[0x35f]/15)<<8 | ((c>>16 & 255)*r[0x35f]/15)<<16;
-            }
-        }
+        if (opening->page == OPEN_TITLE && opening->leaving) shade(rgba,rgba,r[0x35f]);
         return rgba;
     }
     const RnrReview *review = rnr_review();
     if (review) {
-        count_gold = 0;
         const uint8_t *r = rnr_recomp_ram(game), *store = rnr_recomp_rom(game);
         if (rnr_champion_active()) {
             if (rnr_champion_art(rgba,store,rnr_recomp_art(game),r[0x26f],r[0x35f])) return rgba;
@@ -324,7 +358,6 @@ EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_menu_pixels(unsigned choice, int locked
     }
     const RnrPodium *podium = rnr_podium();
     if (podium) {
-        count_gold = 0;
         const uint8_t *r = rnr_recomp_ram(game);
         int8_t ids[4];
         for (unsigned i = 0; i < 4; ++i) ids[i] = rnr_recomp_voice_driver(game,r[0x20c+i]);
@@ -335,13 +368,14 @@ EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_menu_pixels(unsigned choice, int locked
     }
     const RnrShop *shop = rnr_shop();
     if (shop) {
-        count_gold = 0;
         const uint8_t *r = rnr_recomp_ram(game), *store = rnr_recomp_rom(game);
         if (shop->mode == SHOP_DEALER) {
             RnrShopView view = rnr_dealer_view(r);
             if (rnr_shop_art(rgba,store,&view)) return rgba;
         } else if (shop->mode == SHOP_PARTS) {
             if (rnr_parts_art(rgba,store,r)) return rgba;
+        } else if (shop->mode == SHOP_OPTIONS) {
+            if (rnr_options_art(rgba,store,r)) return rgba;
         } else if (rnr_garage_art(rgba,store,rnr_recomp_art(game),r,shop->player,
                                    shop->rival,shop->cursor,shop->ticks)) return rgba;
         strcpy(error,"Cannot draw the career shop.");
@@ -349,18 +383,43 @@ EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_menu_pixels(unsigned choice, int locked
     }
     const RnrDriverMenu *card = rnr_driver_menu();
     if (card) {
-        count_gold = 0;
         unsigned light = rnr_recomp_ram(game)[0x35f] & 15;
         if (rnr_driver_art(rgba,rnr_recomp_rom(game),rnr_recomp_art(game),
                            card->hero,card->player,light,rnr_driver_left(),card->ticks)) return rgba;
         strcpy(error,"Cannot draw driver selection.");
         return NULL;
     }
+    const uint8_t *r = rnr_recomp_ram(game);
+    if (rnr_flow_active(r)) {
+        if (native_frame(rgba,r)) return rgba;
+        strcpy(error,"Cannot draw the current native scene.");
+        return NULL;
+    }
 #endif
-    const uint32_t *raw = rnr_pixels();
+    const uint32_t *raw = legacy_pixels();
     if (!raw) return NULL;
-    count_gold = rnr_prepare_menu(rgba, raw, choice, locked);
+    *gold = rnr_prepare_menu(rgba,raw,choice,locked);
     return rgba;
+}
+
+static int count_gold;
+EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_menu_pixels(unsigned choice, int locked) {
+    static uint32_t rgba[RNR_MENU_WIDTH * RNR_MENU_HEIGHT];
+    return draw_menu(rgba,choice,locked,&count_gold);
+}
+
+EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_pixels(void) {
+#ifdef RNR_INDEPENDENT
+    if (rnr_flow_active(rnr_recomp_ram(game))) {
+        /* Raw-frame callers expect BGRA without the player-count overlay. */
+        static uint32_t bgra[RNR_MENU_WIDTH * RNR_MENU_HEIGHT];
+        int unused;
+        if (!draw_menu(bgra,0,0,&unused)) return NULL;
+        rnr_convert_pixels(bgra,bgra,RNR_MENU_WIDTH*RNR_MENU_HEIGHT);
+        return bgra;
+    }
+#endif
+    return legacy_pixels();
 }
 EMSCRIPTEN_KEEPALIVE int rnr_count_gold(void) {
     return count_gold;
@@ -426,7 +485,10 @@ EMSCRIPTEN_KEEPALIVE size_t rnr_read_audio(void) {
     return rnr_recomp_audio_read(game, samples, 8192);
 }
 EMSCRIPTEN_KEEPALIVE int rnr_save(void) {
-    rnr_recomp_require_pixels(game);
+#ifdef RNR_INDEPENDENT
+    if (!rnr_flow_active(rnr_recomp_ram(game)))
+#endif
+        rnr_recomp_require_pixels(game);
     return rnr_recomp_snapshot_save(game, "/race.scsnap", error, sizeof(error));
 }
 EMSCRIPTEN_KEEPALIVE int rnr_restore(void) {

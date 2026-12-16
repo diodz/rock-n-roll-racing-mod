@@ -74,6 +74,7 @@ static void progress(RnrRace *r, const RnrGrid *g, unsigned i, uint8_t from, Rnr
             c->reverse = rnr_lap_wrong_way(gate.cursor,m,RNR_GRID_MARKERS);
             c->wrong_way = c->elapsed = c->stalled = 0;
         } else if (cell == m[c->reverse]) {
+            ev->reverse_gate |= 1u << i;
             c->wrong_way = 36;
             c->reverse = rnr_reverse_marker(c->reverse,m,RNR_GRID_MARKERS);
         }
@@ -113,7 +114,7 @@ static void standings(RnrRace *r, const RnrGrid *g) {
     if (r->phase == RACE_GREEN && rnr_finish_ready(r->humans ? r->humans : 4,laps,0)) {
         r->phase = RACE_FINISH;
         /* Measured from the last crossing. Allow about one second for
-           braking and the finish call before fading to the podium.
+           braking before fading to the podium.
            An entirely retired field has no finish to play out. */
         unsigned human_mask = (1u << r->humans)-1;
         r->countdown = g->refined && (human_mask & ~r->retired) ? 35 : 15;

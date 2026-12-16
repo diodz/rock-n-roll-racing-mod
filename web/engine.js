@@ -12,6 +12,7 @@ const period = 1000 / rate;
 let series=null, tourView, fleet;
 function installExtras(rules,independent=true){
   if(independent)m._rnr_independent?.(1);
+  m._rnr_native_flow?.(+independent);
   m._rnr_native_opening?.(+independent);
   m._rnr_native_menu?.(+independent);
   m._rnr_native_shop?.(+independent);
@@ -460,6 +461,18 @@ export function familyEngine(module,base,config,assetPack,independent=true) {
     bootTitle(bytes){
       if(!restoreTitle(bytes,true))advanceToTitle(m);
       save(16);
+    },
+    // Pre-flow journals begin after the compatibility intro. Rebuild that
+    // title with the current rules and leave the fresh title in slot 16.
+    legacyTitle(){
+      m._rnr_native_flow?.(0);
+      try{
+        check(m._rnr_reset());
+        advanceToTitle(m);
+        views.reset();
+      }finally{
+        m._rnr_native_flow?.(+independent);
+      }
     },
     countScreen:()=>!!m._rnr_play_count_screen(),
     dispose:()=>m._free(pool)

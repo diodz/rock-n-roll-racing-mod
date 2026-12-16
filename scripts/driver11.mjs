@@ -169,8 +169,10 @@ async function check(picks,voices){
          ([6,10].includes(mode) && age===140))button=confirm;
       // Keep confirm down across both fade-ins. Accepting after a release
       // must not be suppressed by a parked controller sample.
-      if(seats===2 && mode===24 && turn===selected)button=confirm;
       const pads=pad(turn,button);
+      // New visits start at full brightness. Begin holding on the outgoing
+      // fade, when the next player has no card yet.
+      if(seats===2 && selected<seats && (mode===0 || mode===24))pads[selected]=confirm;
       tick(pads,pads);
     }
     assert.equal(selected,seats);
@@ -205,7 +207,7 @@ async function migrate(){
   const m=await create({wasmBinary});
   const game=prepare(m,library,original());
   try{
-    atCount(game,2);
+    atCount(game,2,false,true);
     m._rnr_native_menu(0);
     const history=new InputLog();
     function step(button=0){

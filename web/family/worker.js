@@ -12,7 +12,7 @@ let game, build, rulesId, activeRules, timeline, journal, seats, owner, session,
 let controls=[0,0,0,0], edges=[0,0,0,0], muted=0, mode='idle';
 let sampledAt;
 let target=0,lastReport=0,frames=0,latest=0,dirty=0,lastSave=0,lastMark;
-let boundary=0, legacyTicks=0, menuTicks=0, shopTicks=0, resultsTicks=0, reviewTicks=0, calloutTicks=0, legacyOpening=false, agreedHash, anchors=[], mismatched=false;
+let boundary=0, legacyTicks=0, menuTicks=0, shopTicks=0, resultsTicks=0, reviewTicks=0, calloutTicks=0, legacyOpening=false, legacyFlow=false, agreedHash, anchors=[], mismatched=false;
 const channel=new MessageChannel();
 let sink, soundEpoch;
 function playback(data){
@@ -57,7 +57,7 @@ function publish(type='checkpoint'){
     if(type==='pausedSave')send('saveUnavailable',{session});
     return;
   }
-  const data={session,log:journal.slice(0,boundary),ticks:boundary,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,hash:agreedHash,build};
+  const data={session,log:journal.slice(0,boundary),ticks:boundary,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow,hash:agreedHash,build};
   send(type,data);
   const anchor=anchors.find(a=>a?.tick===boundary && a.hash===agreedHash);
   if(anchor)void cacheCheckpoint(game,anchor.slot,{...data,owner,seats,rulesId});
@@ -145,9 +145,9 @@ async function align(d){
   const {mask,hd,log,hash,saveBuild}=d;
   if(d.build!==build || d.rulesId!==rulesId)throw Error('Different builds or gameplay settings. Refresh every device.');
   const end=validateRows(log,d.seats);
-  const prefixes=replayPrefixes(saveBuild,end,d.legacyTicks,d.menuTicks,d.shopTicks,d.resultsTicks,d.reviewTicks,d.calloutTicks,d.legacyOpening);
+  const prefixes=replayPrefixes(saveBuild,end,d.legacyTicks,d.menuTicks,d.shopTicks,d.resultsTicks,d.reviewTicks,d.calloutTicks,d.legacyOpening,d.legacyFlow);
   const migrating=saveBuild!==build;
-  if(!canResume({build:saveBuild,rules:activeRules},build) || (hash==null && (end || migrating || prefixes.legacyOpening)))
+  if(!canResume({build:saveBuild,rules:activeRules},build) || (hash==null && (end || migrating || prefixes.legacyFlow)))
     throw Error('This career needs a verified save from a compatible engine.');
   const incoming=new InputLog(log);
   // Never accelerate migrations from a checkpoint. Recreate the full
@@ -156,7 +156,8 @@ async function align(d){
   let anchor;
   if(seats===d.seats && journal && !fromStart && legacyTicks===prefixes.legacyTicks &&
      menuTicks===prefixes.menuTicks && shopTicks===prefixes.shopTicks && resultsTicks===prefixes.resultsTicks &&
-     reviewTicks===prefixes.reviewTicks && calloutTicks===prefixes.calloutTicks && legacyOpening===prefixes.legacyOpening){
+     reviewTicks===prefixes.reviewTicks && calloutTicks===prefixes.calloutTicks && legacyOpening===prefixes.legacyOpening &&
+     legacyFlow===prefixes.legacyFlow){
     for(const a of anchors.filter(Boolean).sort((a,b)=>b.tick-a.tick)){
       if(a.tick>end || a.tick>journal.ticks || a.tick>boundary)continue;
       if(JSON.stringify(journal.slice(0,a.tick))===JSON.stringify(incoming.slice(0,a.tick))){
@@ -172,17 +173,18 @@ async function align(d){
       ()=>generation===token);
   if(token!==generation)return;
   journal=incoming;seats=d.seats;session=d.session;
-  ({legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening}=prefixes);
+  ({legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow}=prefixes);
   anchors=anchor?[anchor]:[];
   game.display(mask,hd);
   if(anchor)game.restore(anchor.slot);
   else if(!cached) {
-    if(seats===loadedSeats && legacyOpening===loadedLegacyOpening)game.restore(17);
+    if(seats===loadedSeats && legacyOpening===loadedLegacyOpening && legacyFlow===loadedLegacyFlow)game.restore(17);
     else {
       loadedSeats=0;
-      atCount(game,seats,legacyOpening);
+      atCount(game,seats,legacyOpening,legacyFlow);
       loadedSeats=seats;
       loadedLegacyOpening=legacyOpening;
+      loadedLegacyFlow=legacyFlow;
     }
   }
   const at=cached ? end : (anchor?.tick||0);
@@ -217,7 +219,7 @@ async function align(d){
   if(activeRules.tour && game.status.champion!==undefined)game.show();
   send('aligned',{session,hash:agreedHash,ticks:end});
 }
-let loadedSeats=0, loadedLegacyOpening=false;
+let loadedSeats=0, loadedLegacyOpening=false, loadedLegacyFlow=false;
 self.onmessage=({data:d})=>{
   try {
     switch(d.type){

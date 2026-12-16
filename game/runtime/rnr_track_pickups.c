@@ -61,8 +61,8 @@ static unsigned choose(uint8_t seed[10], unsigned mask, unsigned limit) {
 }
 
 int rnr_track_pickups(RnrTrack *map, const uint8_t *tables, const uint8_t *ram,
-                      const uint8_t seed[10], uint8_t clones[2400]) {
-    if (!map || map->failed || !tables || !ram || !seed || !clones) return -1;
+                      uint8_t random[10], uint8_t clones[2400]) {
+    if (!map || map->failed || !tables || !ram || !random || !clones) return -1;
     if (ram[0x255]) return 0;  /* Attract mode skips placement. */
     unsigned selector = 3;     /* Versus uses a fixed count row. */
     if (!ram[0x31c]) {
@@ -73,8 +73,6 @@ int rnr_track_pickups(RnrTrack *map, const uint8_t *tables, const uint8_t *ram,
     if (selector >= 4) return -1;
     unsigned row = tables[0x5d1b + selector];
     if (row < 4 || row > 19 || (row-4)%5) return -1;
-    uint8_t random[10];
-    memcpy(random, seed, sizeof random);
     unsigned used = 0;
     for (unsigned kind = 0; kind < 5; ++kind) {
         unsigned pair = tables[0x5d16 + kind];

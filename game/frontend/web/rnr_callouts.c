@@ -1,14 +1,16 @@
 #include "rnr_callouts.h"
 #include "rnr_library.h"
 #include "rnr_pickup.h"
+#include "rnr_podium.h"
 #include "v10_2_audio/dsp/gaussian_table_v10_32.inc"
+#include <stddef.h>
 #include <string.h>
 
 enum {
-    WIPEOUT=0, OUCH=1, HOLY_TOLEDO=2, HOT_FURY=3, WRONG_WAY=6, WARP=7,
-    WHOA=8, POWER_UP=9, SECOND=10, THIRD=11, FIRST_NAME=13, LAST_NAME=27,
-    LAUNCH=28, FIRST=29, HAMMERED=30, LIGHTS=32, TAKES_LEAD=33, SLIPS_BACK=34,
-    LAST_LAP=36, ABOUT_TO_BLOW=37, GREEN_FLAG=38, CARNAGE=39,
+    WIPEOUT=0, OUCH=1, HOLY_TOLEDO=2, HOT_FURY=3, LOST=4, DOMINANT=5, WRONG_WAY=6, WARP=7,
+    WHOA=8, POWER_UP=9, SECOND=10, THIRD=11, FOURTH=12, FIRST_NAME=13, LAST_NAME=27,
+    LAUNCH=28, FIRST=29, HAMMERED=30, MINES=31, LIGHTS=32, TAKES_LEAD=33, SLIPS_BACK=34,
+    SPINOUT=35, LAST_LAP=36, ABOUT_TO_BLOW=37, GREEN_FLAG=38, CARNAGE=39,
     STOCK=40, WORDS=STOCK+RNR_CUSTOM_LIMIT, NONE=255,
     FIRE_PRIORITY=2, WRECK_PRIORITY=4, MINOR_TICKS=24, FIRE_DELAY=9,
     DIRECTORY=0x20b49, AUDIO_END=0x4eb2a, PITCH=1149, STEP=4096
@@ -60,16 +62,34 @@ static void start(RnrCallouts *v, uint8_t id) {
 }
 
 void rnr_callouts_podium(RnrCallouts *v, unsigned car, unsigned rank) {
-    static const uint8_t phrase[] = {FIRST,SECOND,THIRD};
-    if (!v->enabled || car >= 4 || rank >= 3) return;
+    static const uint8_t phrase[] = {FIRST,SECOND,THIRD,FOURTH};
+    if (!v->enabled || car >= 4 || rank >= 4) return;
     uint8_t name = v->name[car];
     start(v,name == NONE ? phrase[rank] : name);
     v->follow = name == NONE ? NONE : phrase[rank];
 }
 
-/* The last crossing changes the race phase before the green-flag queue
-   can see it. Announce the best human finisher of this pass once. */
-void rnr_callouts_place(RnrCallouts *v, const RnrRace *race, unsigned finish) {
+/* The first three names start with their awards. The fourth has no
+   card and waits for the last slide and the preceding phrase ($81:FDDB).
+   Long custom names must not cut off an earlier result. */
+void rnr_callouts_awards(RnrCallouts *v, const uint8_t places[4], unsigned frame, int historical) {
+    if (!v->enabled) return;
+    unsigned rank = v->next_award;
+    if (historical) {
+        for (rank = 0; rank < 3; ++rank)
+            if (frame == rnr_podium_start(rank)) break;
+        if (rank == 3) return;
+    } else {
+        if (rank >= 4 || frame < rnr_podium_start(rank) || v->word != NONE) return;
+        ++v->next_award;
+    }
+    for (unsigned i = 0; i < 4; ++i)
+        if (places[i] == rank) rnr_callouts_podium(v,i,rank);
+}
+
+/* Historical input journals hash the old decoder and queue, including
+   their premature placement calls. Keep both the early and 12A queues for migrated careers. */
+static void replay_place(RnrCallouts *v, const RnrRace *race, unsigned finish) {
     for (unsigned i = 0; i < race->humans; ++i) {
         if ((finish & (1u << i)) && race->cars[i].place < 3) {
             rnr_callouts_podium(v,i,race->cars[i].place);
@@ -81,17 +101,18 @@ void rnr_callouts_place(RnrCallouts *v, const RnrRace *race, unsigned finish) {
 /* A name and its phrase always stay together. At most one more call can
    wait behind them. Expire minor events before they become misleading. */
 static void offer(RnrCallouts *v, unsigned priority, uint8_t name, uint8_t phrase) {
-    int credited = priority == WRECK_PRIORITY && phrase == LIGHTS;
-    if (priority < v->priority || (v->cooldown && priority < WRECK_PRIORITY)) return;
-    if (priority == v->priority && !(credited && v->pending_phrase == WIPEOUT)) return;
+    if (priority <= v->priority || (v->cooldown && priority < WRECK_PRIORITY)) return;
     v->pending_name = name;
     v->pending_phrase = phrase;
     v->priority = (uint8_t)priority;
-    /* A knockout can arrive while Larry is still announcing the shot. */
-    v->expiry = credited ? 240 : priority >= WRECK_PRIORITY ? 120 : MINOR_TICKS;
+    v->expiry = priority >= WRECK_PRIORITY ? 120 : MINOR_TICKS;
 }
 
-void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev, int legacy) {
+void rnr_callouts_replay(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev, int refined, int legacy) {
+    if (refined && r->phase == RACE_FINISH && ev->finish) {
+        replay_place(v,r,ev->finish);
+        return;
+    }
     if (!v->enabled || r->paused) return;
     if (v->expiry && !--v->expiry) v->priority = 0;
     if (v->cooldown) --v->cooldown;
@@ -146,6 +167,148 @@ void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev
         v->cooldown = v->priority >= WRECK_PRIORITY ? 90 : 180;
         v->priority = v->expiry = 0;
     }
+}
+
+/* These are the cartridge's own initialized counters. Reuse their slots
+   so a local save, an input replay and a fast rewind all agree. */
+_Static_assert(offsetof(RnrRaceSpeech,intro) == 32 && sizeof(RnrRaceSpeech) == 34,
+               "Race speech must match the little-endian machine layout");
+
+void rnr_speech_read(RnrRaceSpeech *s, const uint8_t *ram) {
+    memcpy(s,ram+0x216,offsetof(RnrRaceSpeech,intro));
+    s->intro = ram[0x1aed];
+    s->wreck = ram[0x1aee];
+}
+
+void rnr_speech_write(uint8_t *ram, const RnrRaceSpeech *s) {
+    memcpy(ram+0x216,s,offsetof(RnrRaceSpeech,intro));
+    ram[0x1aed] = s->intro;
+    ram[0x1aee] = s->wreck;
+}
+
+/* The cartridge spends a cue's cooldown even if the voice is busy or
+   the car is outside the player view. Never backlog stale race events. */
+static int ready(uint16_t *timer, unsigned delay) {
+    if (*timer) return 0;
+    *timer = (uint16_t)delay;
+    return 1;
+}
+
+static void say(RnrCallouts *v, uint8_t name, uint8_t phrase) {
+    if (!v->enabled || v->word != NONE) return;
+    start(v,name == NONE ? phrase : name);
+    v->follow = name == NONE ? NONE : phrase;
+}
+
+static void positions(RnrCallouts *v, RnrRaceSpeech *s, const RnrRace *r) {
+    unsigned count[4] = {0};
+    for (unsigned i = 0; i < 4; ++i) {
+        unsigned rank = r->cars[i].rank;
+        if (rank < 4) ++count[rank];
+        if (rank != 0) s->first_time[i] = 0;
+        else if (s->first_time[i] < 254) ++s->first_time[i];
+        if (rank != 3) s->last_time[i] = 0;
+        else if (s->last_time[i] < 254) ++s->last_time[i];
+    }
+    /* $92:FC30 checks the cars in slot order, with at most one rank
+       call per update. Both sustained calls check for a sole leader. */
+    int called = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        const RnrRaceCar *c = r->cars+i;
+        int changed = c->rank != v->rank[i];
+        v->rank[i] = c->rank;
+        if (called || !c->laps) continue;
+        uint8_t phrase;
+        if (s->first_time[i] == 254 && count[0] == 1 && ready(&s->dominant,800)) phrase = DOMINANT;
+        else if (s->last_time[i] == 254 && count[0] == 1 && ready(&s->lost,800)) phrase = LOST;
+        else if (changed && !c->rank && count[0] == 1 && ready(&s->lead,200)) phrase = TAKES_LEAD;
+        else if (changed && c->rank == 3 && count[3] == 1 && ready(&s->last,200)) phrase = SLIPS_BACK;
+        else continue;
+        say(v,v->name[i],phrase);
+        called = 1;
+    }
+}
+
+static void racing(RnrCallouts *v, RnrRaceSpeech *s, const RnrRace *r,
+                   const RnrRaceEvents *ev, unsigned frame) {
+    static const uint8_t exclaim[] = {WIPEOUT,OUCH,HOLY_TOLEDO,WHOA};
+    /* The bonus owner wins a simultaneous victim reaction. A CPU
+       finishing a CPU has no named attack call ($92:FB9F). */
+    for (unsigned i = 0; i < r->humans; ++i)
+        if (ev->knockout & (1u << i)) say(v,v->name[i],v->name[i] == NONE ? WIPEOUT : LIGHTS);
+    for (unsigned i = 0; i < 4; ++i) {
+        unsigned bit = 1u << i;
+        if (i < r->humans) {
+            if (ev->hammered & bit) say(v,v->name[i],HAMMERED);
+            if (ev->mine & bit) say(v,v->name[i],MINES);
+        }
+        if (ev->wreck & bit) {
+            s->wreck = (s->wreck+1)&3;
+            if (i < r->humans) say(v,NONE,exclaim[s->wreck]);
+        }
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+        const RnrRaceCar *c = r->cars+i;
+        if (c->laps && (c->height >> 8) >= c->road.height + 48 && ready(&s->launch,600)
+            && i < r->humans) say(v,v->name[i],LAUNCH);
+    }
+    positions(v,s,r);
+    /* $92:FD0C runs BEFORE this update's shots. At the four-update
+       firing interval the counter peaks at 5, 6, 7 and the next poll
+       sees 6. Rear gear shares the sound effect but never adds heat. */
+    for (unsigned i = 0; i < 4; ++i) {
+        unsigned bit = 1u << i;
+        if (s->shots[i]) --s->shots[i];
+        if (s->shots[i] >= 6 && ready(&s->fury,200)) say(v,v->name[i],HOT_FURY);
+        if (ev->forward & bit) s->shots[i] += 5;
+    }
+    for (unsigned i = 0; i < 4; ++i)
+        if ((ev->reverse_gate & (1u << i)) && r->cars[i].hp && ready(&s->wrong,200))
+            say(v,v->name[i],WRONG_WAY);
+    for (unsigned i = 0; i < 4; ++i) {
+        unsigned bit = 1u << i;
+        const RnrRaceCar *c = r->cars+i;
+        if ((ev->lap & bit) && i < r->humans && c->laps == 1) say(v,NONE,LAST_LAP);
+        if ((ev->smoke & bit) && ready(&s->damage,600)) say(v,v->name[i],ABOUT_TO_BLOW);
+        if ((ev->spin & bit) && ready(&s->spin,600) && i < r->humans) say(v,NONE,SPINOUT);
+        if ((ev->warp & bit) && ready(&s->warp,100) && i < r->humans) say(v,v->name[i],WARP);
+    }
+    if (!(frame & 7)) for (int i = (int)r->humans-1; i >= 0; --i) {
+        unsigned laps = r->cars[i].laps;
+        if ((ev->lap & (1u << i)) && (laps == 2 || laps == 3)) say(v,v->name[i],POWER_UP);
+    }
+}
+
+void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev, uint8_t *ram) {
+    /* An old mid-race snapshot can contain a queued or playing finish
+       or single-shot line. Discard that queue on the first live frame. */
+    if (v->rules != 2) {
+        v->rules = 2;
+        v->priority = v->expiry = v->cooldown = 0;
+        if (v->word != NONE) start(v,NONE);
+        v->follow = NONE;
+        for (unsigned i = 0; i < 4; ++i) v->rank[i] = r->cars[i].rank;
+        /* The native grid can also be built without running $80:88D7. */
+        RnrRaceSpeech initial = {.lead=119,.last=119,.intro=ram[0x1aed],.wreck=ram[0x1aee]};
+        rnr_speech_write(ram,&initial);
+    }
+    if (r->paused || r->tick % 3 || r->phase >= RACE_FINISH) return;
+    RnrRaceSpeech s;
+    rnr_speech_read(&s,ram);
+    uint16_t *timers[] = {&s.damage,&s.spin,&s.launch,&s.warp,&s.fury,
+                          &s.wrong,&s.lead,&s.last,&s.dominant,&s.lost};
+    for (unsigned i = 0; i < sizeof timers/sizeof *timers; ++i)
+        if (*timers[i]) --*timers[i];
+    if (r->phase == RACE_GRID) {
+        if (r->countdown == 40) {
+            s.intro ^= 1;
+            say(v,NONE,s.intro ? CARNAGE : GREEN_FLAG);
+        }
+        positions(v,&s,r);
+    } else {
+        racing(v,&s,r,ev,ram[0xf0e] ? 1 : ram[0x127e]+r->tick);
+    }
+    rnr_speech_write(ram,&s);
 }
 
 static int16_t clamp16(int n) {

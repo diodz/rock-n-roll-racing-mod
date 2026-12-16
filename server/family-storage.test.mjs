@@ -176,6 +176,7 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
               if(reviewTicks===undefined)delete entry.result.reviewTicks;
               delete entry.result.calloutTicks;
               delete entry.result.legacyOpening;
+              delete entry.result.legacyFlow;
               index.put(entry.result);
               const key=[prior.id,entry.result.slot], stored=revisions.get(key);
               stored.onsuccess=()=>{
@@ -184,6 +185,7 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
                 if(reviewTicks===undefined)delete stored.result.meta.reviewTicks;
                 delete stored.result.meta.calloutTicks;
                 delete stored.result.meta.legacyOpening;
+                delete stored.result.meta.legacyFlow;
                 revisions.put(stored.result,key);
               };
             };
@@ -192,16 +194,16 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
         const oldIndex=(await s.careers())[0], oldSave=await s.readCareer(prior.id);
         if(!s.canResume(oldIndex,s.openingBuild) || !s.canResume(oldSave,s.openingBuild) ||
            oldSave.legacyTicks!==3 || oldSave.menuTicks!==7 || oldSave.shopTicks!==(shopTicks??9) ||
-           oldSave.resultsTicks!==(resultsTicks??9) || oldSave.reviewTicks!==(reviewTicks??9) || oldSave.calloutTicks!==9 || !oldSave.legacyOpening)
+           oldSave.resultsTicks!==(resultsTicks??9) || oldSave.reviewTicks!==(reviewTicks??9) || oldSave.calloutTicks!==9 || !oldSave.legacyOpening || !oldSave.legacyFlow)
           throw Error('Could not recover a mixed career from the previous build');
         await s.deleteCareer(prior.id);
       }
-      for(const legacyOpening of [false,true]){
-        const empty=await s.saveCareer({name:'Empty',build:s.openingBuild,seats:2,
-          hash:1,rules:input.rules,log:[],legacyOpening});
+      for(const [legacyOpening,legacyFlow] of [[false,false],[false,true],[true,true]]){
+        const empty=await s.saveCareer({name:'Empty',build:s.flowBuild,seats:2,
+          hash:1,rules:input.rules,log:[],legacyOpening,legacyFlow});
         const pass='test empty journal';
         const restored=await s.importCareer(await s.exportCareer(empty.id,pass),pass);
-        if(restored.ticks!==0 || restored.legacyOpening!==legacyOpening)
+        if(restored.ticks!==0 || restored.legacyOpening!==legacyOpening || restored.legacyFlow!==legacyFlow)
           throw Error('Changed opening when exporting empty career');
         await s.deleteCareer(empty.id);
       }
@@ -239,6 +241,7 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       assert.equal(save.reviewTicks,8);
       assert.equal(save.calloutTicks,9);
       assert.equal(save.legacyOpening,true);
+      assert.equal(save.legacyFlow,true);
     }
     assert.equal(result.list[0].count,3);
     assert.equal(result.list[0].ticks,9);

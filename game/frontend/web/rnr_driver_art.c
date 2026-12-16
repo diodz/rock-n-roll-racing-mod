@@ -1,6 +1,7 @@
 #include "rnr_driver_art.h"
 #include "rnr_resource.h"
 #include "rnr_roster.h"
+#include "rnr_shop_art.h"
 #include <math.h>
 #include <string.h>
 
@@ -83,7 +84,7 @@ void rnr_driver_palettes(const uint8_t *store, uint8_t *globe, uint8_t *earth) {
 }
 
 static void label(uint8_t *dst, unsigned x, unsigned y, const char *text) {
-    for (; *text; ++text, x+=8) {
+    for (; *text && x <= WIDTH-8; ++text, x+=8) {
         unsigned tile = (unsigned char)*text - 32u;
         if (tile >= sizeof art.font / 16) continue;
         for (unsigned j = 0; j < 8; ++j) {
@@ -126,14 +127,32 @@ static int face(const uint8_t *store, const RnrAssets *assets, unsigned id,
     return rnr_resource(store, id, dst, size) == size;
 }
 
-int rnr_driver_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets,
-                   unsigned hero, unsigned player, unsigned brightness, int left, unsigned frame) {
+static int selection(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets,
+                     unsigned hero, unsigned player, unsigned brightness, int left, unsigned frame,
+                     int travel) {
     RnrDriverCard card;
     if (!rgba || player >= 4 || brightness > 15 || left < -100 || left > WIDTH ||
         !prepare(store) || !rnr_driver_card(&card, store, assets, hero)) return 0;
     uint8_t portrait[2048], palette[512], screen[WIDTH*HEIGHT];
     memcpy(palette, art.palette, sizeof palette);
-    memcpy(palette, art.homes + 32*card.globe, 32);
+    if (travel) {
+        /* The two selectors share the animated sky. Only the lower panel,
+           globe ramp, portrait and captions change on a planet visit. */
+        static uint8_t worlds[224], backdrop[WIDTH*HEIGHT];
+        static int ready;
+        if (!ready) {
+            uint8_t colors[512];
+            if (rnr_resource(store,0x70,worlds,sizeof worlds) != sizeof worlds ||
+                !rnr_shop_scene(store,0x33,0x34,backdrop,colors)) return 0;
+            ready = 1;
+        }
+        memcpy(palette,worlds+32*(hero-RNR_HEROES),32);
+        memcpy(screen,art.background,WIDTH*SKY);
+        memcpy(screen+WIDTH*SKY,backdrop+WIDTH*SKY,WIDTH*(HEIGHT-SKY));
+    } else {
+        memcpy(palette,art.homes+32*card.globe,32);
+        memcpy(screen,art.background,sizeof screen);
+    }
     const uint8_t *tiles = portrait;
     if (card.driver) {
         tiles = card.driver + 30;
@@ -141,7 +160,6 @@ int rnr_driver_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets
     } else if (!face(store, assets, card.portrait, portrait, sizeof portrait) ||
                !face(store, assets, card.palette, palette + 288, 32)) return 0;
 
-    memcpy(screen, art.background, sizeof screen);
     planet(screen, left, frame);
     for (unsigned y = 0; y < 64; ++y) {
         for (unsigned x = 0; x < 64; ++x) {
@@ -150,13 +168,27 @@ int rnr_driver_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets
             if (n) screen[WIDTH*(PORTRAIT_Y+y)+PORTRAIT_X+x] = (uint8_t)(144+n);
         }
     }
-    char turn[] = "PLAYER 1";
-    turn[7] += (char)player;
-    label(screen, 136, 112, turn);
-    label(screen, 88, 128, card.name);
-    label(screen, 88, 144, card.home);
-    for (unsigned i = 0; i < 3; ++i) label(screen, 88, 152 + 8*i, card.lines[i]);
-    if (frame < 144 && ((frame + 16) & 32) == 0 && player < 2) {
+    if (travel) {
+        const char *text = rnr_shop_text(store,0x93+hero-RNR_HEROES);
+        for (unsigned y=112; y<=176 && *text; y+=8) {
+            char line[21] = {0};
+            unsigned n = 0;
+            while (*text && *text != '\r') {
+                if (n < 20) line[n++] = *text;
+                ++text;
+            }
+            label(screen,88,y,line);
+            if (*text) ++text;
+        }
+    } else {
+        char turn[] = "PLAYER 1";
+        turn[7] += (char)player;
+        label(screen, 136, 112, turn);
+        label(screen, 88, 128, card.name);
+        label(screen, 88, 144, card.home);
+        for (unsigned i = 0; i < 3; ++i) label(screen, 88, 152 + 8*i, card.lines[i]);
+    }
+    if (!travel && frame < 144 && ((frame + 16) & 32) == 0 && player < 2) {
         for (unsigned j = 0; j < 2; ++j) {
             for (unsigned i = 0; i < 14; ++i) {
                 unsigned tile = 0xd0 + j*16 + i + (i >= 12 ? 2*player : 0);
@@ -173,4 +205,15 @@ int rnr_driver_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets
     }
     for (unsigned i = 0; i < sizeof screen; ++i) rgba[i] = colors[screen[i]];
     return 1;
+}
+
+int rnr_driver_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets,
+                   unsigned hero, unsigned player, unsigned brightness, int left, unsigned frame) {
+    return selection(rgba,store,assets,hero,player,brightness,left,frame,0);
+}
+
+int rnr_planet_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets,
+                   unsigned world, unsigned brightness, int left, unsigned frame) {
+    return world < RNR_PLANETS &&
+           selection(rgba,store,assets,world+RNR_HEROES,0,brightness,left,frame,1);
 }

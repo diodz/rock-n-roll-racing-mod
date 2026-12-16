@@ -8,9 +8,10 @@ typedef struct RnrPodium {
     uint8_t state, humans, retired, reserved;
 } RnrPodium;
 
-/* Timings shared by the voice cues, native picture and HD overlay. */
+/* Fourth place has a voice cue only, after the three cards settle. */
+enum { RNR_PODIUM_SETTLED=320 };
 static inline unsigned rnr_podium_start(unsigned rank) {
-    static const unsigned first[] = {1,161,252};
+    static const unsigned first[] = {1,161,252,RNR_PODIUM_SETTLED};
     return first[rank];
 }
 

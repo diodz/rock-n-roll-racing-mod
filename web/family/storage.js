@@ -76,14 +76,14 @@ export class InputLog {
   }
 }
 
-function metadata({id,name,seats,updated,rules,hash,build,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening}) {
+function metadata({id,name,seats,updated,rules,hash,build,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow}) {
   if(typeof id!=='string' || !idPattern.test(id) ||
      typeof name!=='string' || !name.trim() || name.trim().length>64 ||
      /[\x00-\x1f\x7f]/.test(name) || !validSeats(seats) || !epochTime(updated) ||
      !runCount(ticks) || !Number.isInteger(hash) || hash<0 || hash>0xffffffff ||
      typeof build!=='string' || !/^[\da-f]{64}$/i.test(build)) throw Error('Invalid career details.');
   return {id,name:name.trim(),seats,updated,rules:validateRules(rules),hash,build,ticks,
-    ...replayPrefixes(build,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening)};
+    ...replayPrefixes(build,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow)};
 }
 
 // Fixed-width records avoid large JSON input arrays and keep the encrypted
@@ -291,12 +291,13 @@ export const shopBuild='4a4183ac29b3198dc5a0132efba49fff2941f1e55aea90d40e04259a
 export const resultsBuild='4ba59a0a3b2443040dc7496c599c778750160cbbcb2aabbee6233ac1ccc3a3f5';
 export const reviewBuild='59ef74bdcb3525e58a79325f0c6c619abef0031149dda0feb386f35972f37982';
 export const openingBuild='5daaca1553d6e160b0dd478afcbfe6e144c9ed30c2cbf0ae541f703b8d00957b';
+export const flowBuild='4ac6ae86924100ee7362aab6a0488224caf70f33800794f6132a59cc182c93a1';
 // Only the two original engines included the JS career in their hash.
 // The new timeline leaves the native session checksum unchanged.
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild];
 // Each engine switch has its own prefix of historical input. A release
 // before the switch must replay the entire log in the preceding mode.
 // Newer releases keep the original boundary even as the journal grows.
@@ -312,7 +313,7 @@ export function legacyPrefix(build,ticks,legacyTicks) {
 }
 // Older saves lack cutoffs for engines introduced after their release.
 // Keep each existing cutoff while replaying newer features in legacy mode.
-export function replayPrefixes(build,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening) {
+export function replayPrefixes(build,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow) {
   const source=releases.indexOf(build);
   legacyTicks=cutoff(source,independentBuild,ticks,legacyTicks);
   menuTicks=cutoff(source,menuBuild,ticks,menuTicks,legacyTicks);
@@ -326,14 +327,19 @@ export function replayPrefixes(build,ticks,legacyTicks,menuTicks,shopTicks,resul
   const older=source>=0 && source<releases.indexOf(openingBuild);
   if(legacyOpening===undefined)legacyOpening=older;
   if(typeof legacyOpening!=='boolean' || (!legacyOpening && (older || calloutTicks)))throw badLog();
-  return {legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening};
+  // The old and new loaders consume different numbers of ticks. A journal
+  // that began on the earlier loader must keep it through future races.
+  const oldLoader=source>=0 && source<releases.indexOf(flowBuild);
+  if(legacyFlow===undefined)legacyFlow=oldLoader || legacyOpening;
+  if(typeof legacyFlow!=='boolean' || (!legacyFlow && (oldLoader || legacyOpening)))throw badLog();
+  return {legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow};
 }
 export function canResume(save,build){
   if(!save?.rules || typeof build!=='string' || !/^[a-f0-9]{64}$/.test(build))return false;
   if(save.ticks!==undefined || save.legacyTicks!==undefined || save.menuTicks!==undefined ||
      save.shopTicks!==undefined || save.resultsTicks!==undefined || save.reviewTicks!==undefined ||
-     save.calloutTicks!==undefined || save.legacyOpening!==undefined){
-    try { replayPrefixes(save.build,save.ticks,save.legacyTicks,save.menuTicks,save.shopTicks,save.resultsTicks,save.reviewTicks,save.calloutTicks,save.legacyOpening); } catch { return false; }
+     save.calloutTicks!==undefined || save.legacyOpening!==undefined || save.legacyFlow!==undefined){
+    try { replayPrefixes(save.build,save.ticks,save.legacyTicks,save.menuTicks,save.shopTicks,save.resultsTicks,save.reviewTicks,save.calloutTicks,save.legacyOpening,save.legacyFlow); } catch { return false; }
   }
   if(save.build===originalBuild && save.rules.drivers)return false;
   // Newer releases can replay verified predecessors. Unknown builds

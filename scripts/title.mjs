@@ -10,6 +10,8 @@ function check(ok) {
   if(!ok) throw Error(m.UTF8ToString(m._rnr_error()) || 'Could not prepare the title screen.');
 }
 check(m._rnr_boot());
+check(m._rnr_independent(1));
+check(m._rnr_native_flow(1));
 for(let i=0;i<1044;i++) {
   check(m._rnr_step(0,0));
   m._rnr_read_audio();

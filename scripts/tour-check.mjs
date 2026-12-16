@@ -57,7 +57,9 @@ async function run(seats,tour,orders,winner,lateStart=false){
       check(m._rnr_native_results(1) && m._rnr_native_review(1) && m._rnr_native_opening(1));
       m._rnr_independent(0);
     }
-    atCount(game,seats);
+    // This fixture injects standings in the older race runner. Keep
+    // native results and review, including their historical handoffs.
+    atCount(game,seats,false,results);
     globalThis.postMessage=msg=>{
       if(msg.type==='frame'){frame=msg;game.ack();}
     };

@@ -44,13 +44,22 @@ static int prepare(const uint8_t *store) {
     return 1;
 }
 
-static void logo(uint8_t *screen) {
+static void logo(uint8_t *screen, int y) {
     static const unsigned top[] = {64,68,460,72,76};
     static const unsigned body[] = {256,260,264,268,384,388,320,324,328,332,392,396};
     for (unsigned i = 0; i < 5; ++i)
-        rnr_shop_tile(screen,art.sheet,16,top[i],53+32*i,8,32,160,0);
+        rnr_shop_tile(screen,art.sheet,16,top[i],53+32*i,y,32,160,0);
     for (unsigned i = 0; i < 12; ++i)
-        rnr_shop_tile(screen,art.sheet,16,body[i],32+32*(i%6),40+32*(i/6),32,160,0);
+        rnr_shop_tile(screen,art.sheet,16,body[i],32+32*(i%6),y+32+32*(int)(i/6),32,160,0);
+}
+
+int rnr_title_drop(uint32_t *rgba, const uint8_t *store, unsigned light, int y) {
+    if (light > 15 || y < -96 || y > HEIGHT || !prepare(store)) return 0;
+    uint8_t screen[WIDTH*HEIGHT];
+    memcpy(screen,art.title,sizeof screen);
+    if (y > -96) logo(screen,y);
+    rnr_shop_rgba(rgba,screen,art.palette,light);
+    return 1;
 }
 
 static void backdrop(uint8_t *palette, unsigned dark) {
@@ -76,11 +85,11 @@ int rnr_opening_art(uint32_t *rgba, const uint8_t *store, unsigned page, unsigne
         memcpy(palette,art.palette,sizeof palette);
         if (light < 31) backdrop(palette,31-light);
         memcpy(screen,art.title,sizeof screen);
-        logo(screen);
+        logo(screen,8);
         rnr_shop_rgba(rgba,screen,palette,15);
         return 1;
     }
-    logo(screen);
+    logo(screen,8);
     if (page == COUNT) {
         for (unsigned i = 0; i < 2; ++i) {
             rnr_shop_tile(screen,art.sheet,16,452+4*i,64,112+40*i,32,128,0);

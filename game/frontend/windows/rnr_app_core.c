@@ -11,11 +11,16 @@
 
 #ifdef __EMSCRIPTEN__
 #include "sha256.h"
+#ifndef RNR_LIBRARY
 #include "sc_static_apu.h"
+#define rnr_audio_save sc_static_apu_rollback_save
+#define rnr_audio_restore sc_static_apu_rollback_load
+#endif
 #include "rnr_audio.h"
 #ifdef RNR_INDEPENDENT
 #include "rnr_race_host.h"
 #include "rnr_opening.h"
+#include "rnr_flow.h"
 #include "rnr_driver_menu.h"
 #include "rnr_shop.h"
 #include "rnr_podium.h"
@@ -232,6 +237,10 @@ static void audio_sink(void *context, int16_t left, int16_t right) {
     RockNRollRacingRecomp *instance = (RockNRollRacingRecomp *)context;
     size_t index;
     if (!instance || instance->failed) return;
+#ifdef RNR_INDEPENDENT
+    if (rnr_flow_active(instance->machine.wram) && !rnr_running())
+        rnr_flow_mix(instance->machine.wram,&left,&right);
+#endif
     if (instance->audio_frames == RNR_FRONTEND_AUDIO_FIFO_FRAMES) {
         instance->audio_read_index =
             (instance->audio_read_index + 1u) %
@@ -628,7 +637,7 @@ void rnr_recomp_auto_gas(const RockNRollRacingRecomp *instance,
 #ifdef RNR_INDEPENDENT
     const RnrRunning *run = rnr_running();
     if (run) {
-        if (run->race.paused) return;
+        if (run->race.paused || rnr_flow_demo(instance->machine.wram)) return;
         for (unsigned i = 0; i < run->race.humans; ++i) {
             unsigned pad = i + (run->routing & 1);
             if (pad >= seats || !(enabled & (1u << pad))) continue;
@@ -685,6 +694,28 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
         uint64_t sequence = js_v10_2_frame_sequence(&instance->machine);
         uint32_t watchdog = 0u;
 #ifdef RNR_INDEPENDENT
+        if (rnr_flow_active(instance->machine.wram) || (!sequence && rnr_flow_enabled())) {
+            uint16_t pads[] = {input_mask,player2,normalize_pad(instance->mods.pad[0]),
+                              normalize_pad(instance->mods.pad[1])};
+            /* Cache only continuous racing. Direct song uploads at scene
+               boundaries must always execute, even in a muted replay. */
+            int racing = rnr_running() && rnr_running_race()->phase != RACE_PODIUM &&
+                         !rnr_flow_demo(instance->machine.wram);
+#ifdef RNR_FAMILY
+            if (racing) rnr_audio_begin(&instance->machine.apu,sequence,!render_output);
+#endif
+            int ok = rnr_flow_tick(&instance->machine,&instance->mods,instance->opponents,pads);
+#ifdef RNR_FAMILY
+            if (racing) ok &= rnr_audio_end(&instance->machine.apu,audio_sink,instance);
+#endif
+            if (!ok) {
+                instance->failed = 1;
+                set_instance_error(instance,"Unable to advance the native game scene.");
+                return 0;
+            }
+            if (render_output) ++instance->native_frames;
+            continue;
+        }
         if (rnr_running() && rnr_running_race()->phase == RACE_PODIUM) {
             if (!rnr_race_close(&instance->machine,&instance->mods)) return 0;
             input_mask = player2 = 0;
@@ -1040,7 +1071,7 @@ int rnr_recomp_state_write(const RockNRollRacingRecomp *instance, void *data, si
     memcpy(tail, machine + PPU_END, PPU_TAIL);
     memcpy(tail + PPU_TAIL, machine + MACHINE_END, MACHINE_TAIL);
     memset((uint8_t *)data + size - 8, 0, 8);
-    if (!sc_static_apu_rollback_save((uint8_t *)data + APU_OFFSET, size - APU_OFFSET)) return 0;
+    if (!rnr_audio_save((uint8_t *)data + APU_OFFSET, size - APU_OFFSET)) return 0;
     slot->check = state_check(data, size);
     return 1;
 }
@@ -1061,7 +1092,7 @@ int rnr_recomp_state_read(RockNRollRacingRecomp *instance, const void *data, siz
         slot->check != state_check(data, size)) return 0;
     prefix = (const uint8_t *)data + sizeof(*slot);
     if (!valid_machine_prefix(prefix, &master) ||
-        !sc_static_apu_rollback_load((const uint8_t *)data + APU_OFFSET,
+        !rnr_audio_restore((const uint8_t *)data + APU_OFFSET,
                                     js_v10_2_apu_snapshot_size(), master)) return 0;
     assets = instance->mods.assets;
     instance->mods = slot->mods;
@@ -1095,6 +1126,11 @@ int rnr_recomp_valid_opening(const void *data, const RnrOpening *opening) {
     const RnrRollback *slot = (const RnrRollback *)data;
     const uint8_t *machine = (const uint8_t *)(slot+1);
     return rnr_opening_valid(opening,(const JSCPU *)machine,machine + offsetof(JSV10_2Machine,wram));
+}
+
+int rnr_recomp_valid_flow(const void *data, unsigned count) {
+    const RnrRollback *slot = (const RnrRollback *)data;
+    return rnr_flow_valid((const uint8_t *)(slot+1) + offsetof(JSV10_2Machine,wram),count);
 }
 
 int rnr_recomp_valid_card(const void *data, const RnrDriverMenu *card, unsigned count) {
@@ -1139,6 +1175,7 @@ typedef struct {
     JSV10_2Apu apu;
     uint16_t extra[2];
     RnrRunning live;
+    RnrRaceSpeech speech;
 } RaceSlot;
 size_t rnr_recomp_fast_size(void) {
     return (sizeof(RaceSlot) + js_v10_2_apu_snapshot_size() + 7u) & ~(size_t)7u;
@@ -1150,11 +1187,12 @@ int rnr_recomp_fast_write(RockNRollRacingRecomp *game, void *data) {
     slot->apu = game->machine.apu;
     memcpy(slot->extra,game->mods.pad,sizeof slot->extra);
     memcpy(&slot->live,rnr_running(),sizeof slot->live);
-    return sc_static_apu_rollback_save(slot+1,js_v10_2_apu_snapshot_size());
+    rnr_speech_read(&slot->speech,game->machine.wram);
+    return rnr_audio_save(slot+1,js_v10_2_apu_snapshot_size());
 }
 int rnr_recomp_fast_read(RockNRollRacingRecomp *game, const void *data) {
     const RaceSlot *slot = data;
-    if (!rnr_running() || !sc_static_apu_rollback_load(slot+1,js_v10_2_apu_snapshot_size(),
+    if (!rnr_running() || !rnr_audio_restore(slot+1,js_v10_2_apu_snapshot_size(),
                                                        slot->apu.last_master_clock)) return 0;
     game->machine.frame_sequence = slot->sequence;
     game->machine.scheduler.master_clock = slot->apu.last_master_clock;
@@ -1162,6 +1200,7 @@ int rnr_recomp_fast_read(RockNRollRacingRecomp *game, const void *data) {
     memcpy(game->mods.pad,slot->extra,sizeof slot->extra);
     game->audio_frames = game->audio_read_index = game->audio_write_index = 0;
     rnr_race_rewind(&slot->live);
+    rnr_speech_write(game->machine.wram,&slot->speech);
     return 1;
 }
 #endif

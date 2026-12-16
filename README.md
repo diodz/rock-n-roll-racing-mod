@@ -154,7 +154,7 @@ After import, open the launcher and dismiss the welcome guide. Click **Run** or 
 
 ## Development and verification
 
-The project builds on [Junior-Jones’ SNES static recompilation](https://github.com/Junior-Jones/Rock-N-Roll-Racing-SNES-Static-Recomp). [upstream.json](upstream.json) records the imported revision. The browser builds now run races, driver selection, shops, results, division reviews and opening menus in WebAssembly with dedicated C code. Some scenes still use the compatibility engine. See the [runtime guide](docs/FAMILY-RUNTIME.md) for scene coverage and replay compatibility.
+The project builds on [Junior-Jones’ SNES static recompilation](https://github.com/Junior-Jones/Rock-N-Roll-Racing-SNES-Static-Recomp). [upstream.json](upstream.json) records the imported revision. New browser games run in WebAssembly from the intro through the championship, including local Versus. The builds retain a compiled sound driver and use the compatibility engine to recover older saves. See the [runtime guide](docs/FAMILY-RUNTIME.md) for scene coverage and replay compatibility.
 
 With both browser targets built and the private library present, check menu rendering and portrait overlays from the repository root.
 

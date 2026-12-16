@@ -54,7 +54,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
   const meta = await page.evaluate(async () => {
     await catchUp(game,log,0);
     game.save(18);
-    if(game.hash()!==2501915454 || !m._rnr_opening_active())throw Error('Four-seat opening changed');
+    if(game.hash()!==906519973 || !m._rnr_opening_active())throw Error('Four-seat opening changed');
     const copy=game.localCopy(18);
     if(JSON.stringify(copy.state)!=='{"version":2}' || copy.core.length!==game.localSize)
       throw Error('Expected one complete native snapshot');
@@ -109,7 +109,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     const misses = [
       await check({owner:false}),await check({},false),await check({build:'b'.repeat(64)}),
       await check({rulesId:'a'.repeat(64)}),await check({log:[[180,16,0,0,0,0,0,0,0]]}),
-      await check({seats:3}),await check({hash:meta.hash^1}),await check({legacyOpening:true})
+      await check({seats:3}),await check({hash:meta.hash^1}),await check({legacyOpening:true}),await check({legacyFlow:true})
     ];
     const unchanged = game.hash() === original;
     const restored = await check(), hash = game.hash();
@@ -139,12 +139,12 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     return {misses,unchanged,restored,hash,coldHash,old,wasGood,count:entries.length,corrupt,protectedState,
       nativeOnly:encryptedSize===game.localSize+16,cleared:(await record('recent'))?.length ?? 0};
   }, meta);
-  assert.deepEqual(results,{misses:Array(8).fill(false),unchanged:true,restored:true,hash:meta.hash,
+  assert.deepEqual(results,{misses:Array(9).fill(false),unchanged:true,restored:true,hash:meta.hash,
     coldHash:meta.hash,old:false,wasGood:true,count:2,corrupt:false,protectedState:true,nativeOnly:true,cleared:0});
   console.log(useWebKit ? 'WebKit' : 'Chromium', 'verified local hash', results.hash);
   await t.test('one worker can alternate fresh and historical openings at tick zero',async()=>{
     await page.evaluate(async()=>{
-      const {reviewBuild}=await import('/family/storage.js');
+      const {reviewBuild,openingBuild}=await import('/family/storage.js');
       const {original}=await import('/family/rules.js');
       const {worker,exchange}=workerSession();
       try{
@@ -154,10 +154,20 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
           build,rulesId,seats:4,session:crypto.randomUUID(),mask:15,owner:true,
           hash:null,log:[],...change},want);
         const fresh=await align({});
+        // The 12A opening is native, but its intro and transitions used
+        // the compatibility engine. Keep that path on a new export.
+        const opening=await align({saveBuild:openingBuild,hash:2183659335});
+        const snapshot=await exchange({type:'checkpoint'},'checkpoint');
+        if(snapshot.legacyOpening || !snapshot.legacyFlow || snapshot.hash!==opening.hash ||
+           snapshot.ticks || opening.hash===fresh.hash)throw Error('Lost the 12A loader');
+        await align({hash:opening.hash,legacyFlow:false},'mismatch');
+        if((await align({hash:opening.hash,legacyFlow:true})).hash!==opening.hash)
+          throw Error('Could not resume 12A after a fresh game');
+        await align({saveBuild:openingBuild,hash:2501915454,log:[[180,0,0,0,0,0,0,0,0]]});
         // Captured with 11D before any inputs were journaled.
         const old=await align({saveBuild:reviewBuild,hash:634273454});
         const converted=await exchange({type:'checkpoint'},'checkpoint');
-        if(!converted.legacyOpening || converted.ticks || converted.hash!==old.hash ||
+        if(!converted.legacyOpening || !converted.legacyFlow || converted.ticks || converted.hash!==old.hash ||
            converted.build!==build || old.hash===fresh.hash)throw Error('Lost the original opening');
         await align({hash:old.hash,legacyOpening:false},'mismatch');
         if((await align({hash:old.hash,legacyOpening:true})).hash!==old.hash ||
@@ -452,7 +462,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     const histories=await page.evaluate(async({customLog,raceLog,turningLog,secondGrid,garageLog,reviewLog,shortLog,retire8CD,retire8E})=>{
       const storage=await import('/family/storage.js');
       const {original}=await import('/family/rules.js');
-      if(build!==storage.openingBuild)throw Error('Verify the built engine before pinning a migration target');
+      if(build!==storage.flowBuild)throw Error('Verify the built engine before pinning a migration target');
       const driver={name:'NOVA',planet:'EARTH',role:0,bonus:[1,16,0,0],portrait:btoa('\x02'.repeat(2080)),voice:''};
       // Recorded independently against the last JS and first native builds.
       const nativeHash=1525589678, jsHash=2251792515;
@@ -493,6 +503,10 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
         {build:storage.resultsBuild,hash:2685292205,drivers:[driver],opponents:[1,2,9,5],log:reviewLog},
         // The previous engine queued Lights on a firing input at tick 4803.
         {build:storage.reviewBuild,hash:3240059142,drivers:[driver],opponents:[1,2,9,5],
+          log:[...raceLog,[1,16384,0,0,0,16384,0,0,0],[59,0,0,0,0,0,0,0,0]]},
+        // Same driving and firing inputs on 12A. Both the opening and
+        // commentary were native while the rest of the loaders were not.
+        {build:storage.openingBuild,hash:3262188057,drivers:[driver],opponents:[1,2,9,5],
           log:[...raceLog,[1,16384,0,0,0,16384,0,0,0],[59,0,0,0,0,0,0,0,0]]}
       ];
       async function replay({drivers,...source}){
@@ -508,9 +522,11 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
           const align=(s,want='aligned',owner=true,observer=false)=>exchange({type:'align',build,rulesId,seats:4,session:crypto.randomUUID(),observer,
             owner,mask:owner?15:4,fromStart:s.build===build,log:s.log,hash:s.hash,saveBuild:s.build,
             legacyTicks:s.legacyTicks,menuTicks:s.menuTicks,shopTicks:s.shopTicks,resultsTicks:s.resultsTicks,reviewTicks:s.reviewTicks,calloutTicks:s.calloutTicks,
-            legacyOpening:s.legacyOpening},want);
+            legacyOpening:s.legacyOpening,legacyFlow:s.legacyFlow},want);
           const old=await backup(source);
-          const reviewTicks=source.build===storage.reviewBuild?0:old.ticks;
+          const legacyOpening=source.build!==storage.openingBuild;
+          const calloutTicks=legacyOpening?old.ticks:0;
+          const reviewTicks=source.build===storage.reviewBuild?0:calloutTicks;
           const resultsTicks=source.build===storage.resultsBuild?0:reviewTicks;
           const shopTicks=source.build===storage.shopBuild?0:resultsTicks;
           const menuTicks=source.build===storage.menuBuild?0:shopTicks;
@@ -528,7 +544,8 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
           const expected=storage.usesLegacyHash(source.build)?(drivers?nativeHash:1004246068):source.hash;
           if(vote.hash!==next.hash || vote.hash!==expected || next.build!==build ||
              next.legacyTicks!==raceTicks || next.menuTicks!==menuTicks || next.shopTicks!==shopTicks ||
-             next.resultsTicks!==resultsTicks || next.reviewTicks!==reviewTicks || next.calloutTicks!==old.ticks || !next.legacyOpening ||
+             next.resultsTicks!==resultsTicks || next.reviewTicks!==reviewTicks || next.calloutTicks!==calloutTicks ||
+             next.legacyOpening!==legacyOpening || !next.legacyFlow ||
              next.ticks!==old.ticks || JSON.stringify(next.log)!==JSON.stringify(old.log))
             throw Error('Migrated checkpoint changed the input history or native hash');
           if(!drivers){
@@ -551,9 +568,11 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
           const progress=await exchange({type:'checkpoint',kind:'pausedSave'},'pausedSave');
           const restored=await align(await backup(progress));
           if(progress.legacyTicks!==raceTicks || progress.menuTicks!==menuTicks || progress.shopTicks!==shopTicks ||
-             progress.resultsTicks!==resultsTicks || progress.reviewTicks!==reviewTicks || progress.calloutTicks!==old.ticks || !progress.legacyOpening ||
+             progress.resultsTicks!==resultsTicks || progress.reviewTicks!==reviewTicks || progress.calloutTicks!==calloutTicks ||
+             progress.legacyOpening!==legacyOpening || !progress.legacyFlow ||
              restored.hash!==progress.hash || restored.ticks<=old.ticks)
             throw Error('New progress did not survive a second cold resume');
+          if(source.build===storage.openingBuild)await align({...next,legacyFlow:false},'mismatch');
           if(source.build===storage.reviewBuild){
             await align({...next,calloutTicks:4803});
             await align({...next,calloutTicks:4802},'mismatch');
@@ -590,11 +609,14 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
         }finally{worker.terminate();}
       }
       const ticks=[];
-      for(const save of saves)ticks.push(await replay(save));
+      for(const save of saves){
+        try{ticks.push(await replay(save));}
+        catch(e){throw Error('Migration from '+save.build+' failed. '+e.message);}
+      }
       return ticks;
     },{customLog,raceLog,turningLog,secondGrid,garageLog,reviewLog,shortLog:[idle(180)],
       retire8CD:[...twoRetired,idle(39)],retire8E:[...twoRetired,idle(159)]});
-    assert.deepEqual(histories,[180,...Array(14).fill(1260),4800,5400,5640,5760,6000,6000,6000,7380,6900,4860]);
+    assert.deepEqual(histories,[180,...Array(14).fill(1260),4800,5400,5640,5760,6000,6000,6000,7380,6900,4860,4860]);
   });
   if (process.env.RNR_RACE_PROBE === '1') {
     const report = await page.evaluate(async () => {
@@ -603,11 +625,12 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       const {digest} = await import('/family/rules.js');
       game.dispose();
       boot(m,bytes);
-      if(!m._rnr_independent(1) || !m._rnr_native_opening(1) || !m._rnr_native_menu(1) || !m._rnr_native_shop(1) ||
+      if(!m._rnr_independent(1) || !m._rnr_native_flow(1) || !m._rnr_native_opening(1) || !m._rnr_native_menu(1) || !m._rnr_native_shop(1) ||
          !m._rnr_native_results(1) || !m._rnr_native_review(1) || m._rnr_ring_stride()>=m._rnr_state_size()/2)
         throw Error('Missing compact race slots');
       const hashes = [], audio = new Uint8Array(5400 * 600 * 4);
-      let cursor = 0, parked, openingFrames=0, menuFrames=0, shopFrames=0;
+      let cursor = 0, openingFrames=0, menuFrames=0, shopFrames=0;
+      const parked=m._rnr_instructions();
       const size = m._rnr_state_size(), ptr = m._malloc(size);
       const step = (f,render) => {
         const [p1,p2,p3,p4] = f<=5100 ? gridInput(f) : raceInput(f-5101);
@@ -621,13 +644,10 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
         if (f===5389 && !m._rnr_state_write(ptr,size)) throw Error('Capture failed');
         const pcm = step(f,f>5100);
         audio.set(pcm,cursor); cursor += pcm.length;
-        if(m._rnr_opening_active() || m._rnr_menu_active() || m._rnr_shop_active()){
-          if(parked!==undefined && parked!==m._rnr_instructions())throw Error('Legacy instructions in interactive menus');
-          parked=m._rnr_instructions();
-          if(m._rnr_opening_active())openingFrames++;
-          else if(m._rnr_shop_active())shopFrames++;
-          else menuFrames++;
-        }else parked=undefined;
+        if(parked!==m._rnr_instructions())throw Error('Legacy instructions at frame '+f);
+        if(m._rnr_opening_active())openingFrames++;
+        else if(m._rnr_shop_active())shopFrames++;
+        else if(m._rnr_menu_active())menuFrames++;
         if (!(f%60)) hashes.push(m._rnr_state_hash()>>>0);
       }
       if(openingFrames<600)throw Error('Missing independent opening');
@@ -642,9 +662,9 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     });
     console.log(useWebKit ? 'WebKit' : 'Chromium', '5400-frame race probe', report);
     assert.deepEqual(report,{
-      audio:'58fcab6ddde2dc0f9a272d00ff8724ddec4db0d6237673dc115dd65688f7ab27',
-      states:'284dd68fc547bfb26a56db4c4a0faa6981d74b3107a404aa6a0063a1d9a4faaa',
-      end:3145402168
+      audio:'4c0c36f1da03b5a59372f2f65c0b08c9e7ecb8ce2bd72bc1c9eb31d4be207425',
+      states:'22ef1c7e53ccf7542ff5e397cce53f071c069faa88e8aa27b7c8225cbfe4e978',
+      end:1405387572
     });
   }
   assert.deepEqual(denied,[]);

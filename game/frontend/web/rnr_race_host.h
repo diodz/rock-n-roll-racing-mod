@@ -3,8 +3,8 @@
 #include "rnr_grid10.h"
 #include "rnr_callouts.h"
 
-/* Everything mutable between the grid and the final results handoff.
-   The static course and the rendering projection never enter the ring. */
+/* Race model and mixer. The ring also captures the announcer counters in
+   machine memory. The static course and projection stay outside the ring. */
 typedef struct RnrResume {
     RnrRace race;
     RnrCallouts voice;
@@ -17,6 +17,7 @@ const RnrRunning *rnr_running(void);
 int rnr_independent(int enabled);
 int rnr_independent_enabled(void);
 int rnr_race_slots(void);
+int rnr_historical_calls(const uint8_t *ram);
 void rnr_race_options(const RnrMods *mods, const uint8_t profiles[4]);
 void rnr_race_seats(unsigned n);
 void rnr_race_mix(int16_t *left,int16_t *right);

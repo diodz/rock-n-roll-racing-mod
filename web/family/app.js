@@ -579,7 +579,7 @@ function persist(data){
   if(!creator||storedAt===data.ticks || data.hash==null)return;
   const saved={...creator,log:data.log,hash:data.hash,build:data.build,
     legacyTicks:data.legacyTicks,menuTicks:data.menuTicks,shopTicks:data.shopTicks,resultsTicks:data.resultsTicks,reviewTicks:data.reviewTicks,calloutTicks:data.calloutTicks,
-    legacyOpening:data.legacyOpening};
+    legacyOpening:data.legacyOpening,legacyFlow:data.legacyFlow};
   storedAt=data.ticks;
   saveQueue=saveQueue.then(()=>saveCareer(saved)).then(()=>{
     saveError=null;

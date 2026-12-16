@@ -1,6 +1,6 @@
 #include "rnr_driver_menu.h"
 #include "rnr_race_host.h"
-#include "rnr_audio.h"
+#include "rnr_sound.h"
 #include "rnr_roster.h"
 #include <emscripten/emscripten.h>
 #include <string.h>
@@ -107,20 +107,7 @@ int rnr_driver_input(JSV10_2Machine *m, const RnrMods *mods, uint16_t *a, uint16
 }
 
 int rnr_menu_command(JSV10_2Machine *m, unsigned sound, unsigned command) {
-    /* Navigation uses the existing menu click. The port handshake is
-       shared with the announcer when we return to the transition. */
-    if (sound) {
-        uint8_t phase;
-        if (rnr_audio_read(&m->apu,2,&phase)) return 0;
-        if (phase == m->wram[0x1a60]) {
-            m->wram[0x1a60] ^= 0xc0;
-            if (rnr_audio_write(&m->apu,3,sound) ||
-                rnr_audio_write(&m->apu,2,m->wram[0x1a60] | command)) return 0;
-        }
-    }
-    ++m->frame_sequence;
-    m->scheduler.master_clock += 357366;
-    return rnr_audio_sync(&m->apu,m->scheduler.master_clock) == JSV10_2_APU_OK;
+    return rnr_sound_tick(m,m->wram+0x1a60,sound,command);
 }
 
 int rnr_menu_tick(JSV10_2Machine *m, unsigned sound) {

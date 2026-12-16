@@ -27,6 +27,7 @@ if(drivers.length){
   m._free(p);
 }
 check(m._rnr_independent(1));
+check(m._rnr_native_flow(1));
 check(m._rnr_native_menu(1));
 check(m._rnr_native_shop(1));
 check(m._rnr_native_results(1) && m._rnr_native_review(1) && m._rnr_native_opening(1));
@@ -43,8 +44,8 @@ function restore(snapshot){
   m.HEAPU8.set(snapshot,ptr);
   check(m._rnr_state_read(ptr,size));
 }
-function frame([a,b,c,d],replay=false){
-  check(m._rnr_drivers(4,c,d));
+function frame([a,b,c,d],replay=false,seats=4){
+  check(m._rnr_drivers(seats,c,d));
   check(replay?m._rnr_step_replay(a,b):m._rnr_step(a,b));
   const n=m._rnr_read_audio();
   check(n);
@@ -53,7 +54,7 @@ function frame([a,b,c,d],replay=false){
 
 function beforeGrid(){
   for(let t=1;t<=5100;t++){
-    const snapshot=t>4900?save():null;
+    const snapshot=t>4500?save():null;
     frame(gridInput(t),true);
     if(m._rnr_race_active()){
       assert.ok(snapshot,'Independent grid entered before fixture');
@@ -63,23 +64,34 @@ function beforeGrid(){
   throw Error('Independent grid did not start');
 }
 const base=beforeGrid();
-const request=192, duration=348, depth=6;
+const request=192, burst=request+29, duration=402, depth=6;
+const nameIds=[17,15,14,16,22,27,13,24,23,21,18,19,20,25,26];
+const offset=m._rnr_classic_size();
+const ring=m._malloc(16*m._rnr_ring_stride());
+check(ring);
 let rewound=0;
-function render(id,{mute=false,boost=true,rewind=false}={}){
+function render(id,{mute=false,shots=3,boost=false,rewind=false}={}){
   restore(base);
   const r=bytes(m._rnr_career_ram(),0x20000);
   r[0x335]=Number(mute);
-  r[0x20f]=id; // P4's name command is captured at the grid handoff.
+  // Pick a driver and load three forward charges before grid construction.
+  r[0x29c]=id>=40 ? 15+id-40 : nameIds.indexOf(id);
+  r[0xe73]=3;
   frame([0,0,0,0]);
   assert.ok(m._rnr_race_active());
+  assert.equal(r[0x20c],id);
   const pcm=[];
   for(let t=0;t<duration;t+=depth){
-    const before=rewind?save():null;
-    const pads=Array.from({length:depth},(_,j)=>[0,0,0,boost&&t+j===request?0x40:0]);
+    if(rewind)check(m._rnr_ring_save(ring,0));
+    const pads=Array.from({length:depth},(_,j)=>{
+      const k=t+j-request;
+      const shot=k>=0 && k<shots*12 && k%12===0;
+      return [shot?0x4000:boost&&k===0?0x40:0,0,0,0];
+    });
     const frames=pads.map(p=>frame(p));
     if(rewind){
       const expected=m._rnr_state_hash();
-      restore(before);
+      check(m._rnr_ring_load(ring,0));
       pads.forEach((p,i)=>{
         assert.ok(frame(p,true).equals(frames[i]),'Audio diverged at tick '+(t+i));
         rewound++;
@@ -111,21 +123,26 @@ for(const [i,d] of drivers.entries()){
   const length=Buffer.from(d.voice,'base64').length;
   if(length)words.push({id:40+i,length});
 }
-const music=render(17,{mute:true,boost:false});
+const music=render(17,{mute:true,shots:0});
+const turbo=render(17,{mute:true,shots:0,boost:true});
 const effects=render(17,{mute:true});
 assert.ok(level(range(music,0,duration))>200,'Silent race music');
-assert.ok(!range(music,request,250).equals(range(effects,request,250)),'Silent boost');
+assert.ok(!range(music,request,250).equals(range(turbo,request,250)),'Silent boost');
+for(const opts of [{shots:0,boost:true},{shots:1},{shots:2}]){
+  const on=render(17,opts),off=render(17,{...opts,mute:true});
+  assert.ok(range(on,request,duration).equals(range(off,request,duration)),'Unexpected item or single-shot call');
+}
 const names=new Set(), phrases=new Set(), intros=new Set();
 for(const {id,length} of words){
   const pcm=render(id,{rewind:id===17||id===words[15]?.id});
   const intro=range(pcm,0,125);
   assert.ok(!intro.equals(range(effects,0,125)) && level(intro)>1000,'Missing countdown');
   intros.add(digest(intro));
-  assert.ok(range(pcm,156,request).equals(range(effects,156,request)),'Countdown leaked');
+  assert.ok(range(pcm,184,request).equals(range(effects,184,request)),'Countdown leaked');
   const first=pcm.findIndex((block,t)=>t>=request && !block.equals(effects[t]));
-  assert.ok(first>=request && first<request+3,'Missing boost call for word '+id);
-  assert.ok(range(pcm,321,duration).equals(range(effects,321,duration)),'Speech leaked');
-  const source=range(effects,first,321), mix=range(pcm,first,321);
+  assert.equal(first,burst,'Wrong burst timing for word '+id);
+  assert.ok(range(pcm,384,duration).equals(range(effects,384,duration)),'Speech leaked');
+  const source=range(effects,first,384), mix=range(pcm,first,384);
   assert.ok(level(mix)>1000);
   // Remove the music/effects after the 256-sample ducking ramp. The two
   // residual channels must be identical and every name must lead into the
@@ -147,6 +164,27 @@ assert.equal(names.size,words.length);
 assert.equal(phrases.size,1);
 assert.equal(intros.size,1);
 
+// Leave both human cars parked. Watch real rival controls and standings
+// generate a named lead change without injecting any commentary events.
+restore(base);
+check(m._rnr_play_drivers(2));
+const parked=[0,0,0,0];
+frame(parked,true,2);
+const grid=bytes(m._rnr_career_ram(),0x20000);
+assert.deepEqual([...grid.subarray(0xe25,0xe29)],[0,0,1,1]);
+let leader;
+for(let i=1;i<=1500 && !leader;i++){
+  frame(parked,true,2);
+  if(i%3)continue;
+  const state=save().subarray(offset);
+  if(state[2040]!==33)continue;
+  const car=grid.subarray(0x20c,0x210).indexOf(state[2039]);
+  assert.ok(car>=2 && state[92*car+59]===0,'Wrong name for AI leader');
+  leader=state[2039];
+}
+assert.ok(leader,'No named AI lead change');
+console.log('PASS: AI driver took the lead and Larry called the correct name');
+
 // Keep one real finish, including the coast, in the test. Replay the
 // podium once with the announcer off to distinguish speech from music.
 restore(base);
@@ -158,19 +196,39 @@ for(let tick=1;tick<10000 && m._rnr_race_active();tick++){
   frame(racePads(live,route),true);
   if(!m._rnr_race_active())break;
   m._rnr_race_ram();
-  if(!line && live.subarray(0xef1,0xef5).every(n=>!n))line=tick;
-  if(!m._rnr_finish_light())black=tick;
+  const laps=live.subarray(0xef1,0xef5);
+  if(laps.includes(0)){
+    // Both commands count. A driver name can conceal an early placement
+    // phrase for dozens of frames before the second word begins.
+    const state=save();
+    for(const id of state.subarray(offset+2039,offset+2041))
+      assert.ok(![29,10,11,12].includes(id),'Placement during the race at '+tick);
+    if(!line && laps.every(n=>!n))line=tick;
+  }
+  if(!m._rnr_finish_light()){black=tick;break;}
 }
 assert.ok(line && black===line+105,'Finish did not hold through the coast and fade');
+let fourth=0;
 const handoff=save();
 function review(mute){
   restore(handoff);
   const r=bytes(m._rnr_career_ram(),0x20000);
+  // Mute before the results mixer captures the announcer setting.
   r[0x335]=+mute;
   for(let t=0;t<400 && !m._rnr_results_active();t++)frame(idle,true);
   assert.ok(m._rnr_results_active());
   const pcm=[];
-  for(let t=0;t<400;t++){
+  for(let t=0;t<500;t++){
+    const state=save();
+    const id=state[offset+27], follow=state[offset+28];
+    if(!mute && [1,161,252].includes(t)){
+      const rank=[1,161,252].indexOf(t),car=r.subarray(0xc39,0xc3d).indexOf(rank);
+      assert.deepEqual([id,follow],[r[0x20c+car],[29,10,11][rank]]);
+    }
+    if(!mute && follow===12 && !fourth){
+      assert.equal(id,r[0x20c+r.subarray(0xc39,0xc3d).indexOf(3)]);
+      fourth=t;
+    }
     if(t===176){
       const middle=save();
       const chunk=Array.from({length:20},()=>frame(idle));
@@ -189,19 +247,19 @@ function review(mute){
 const quiet=review(true),announced=review(false);
 const ram=bytes(m._rnr_career_ram(),0x20000);
 const samples=id=>Math.ceil(((start(id+1)-start(id))/9*16+4)*4096/1149);
-for(const [rank,first] of [0,160,251].entries()){
+assert.ok(fourth>=320 && fourth<400,'Missing fourth-place call');
+for(const [rank,first] of [0,160,251,fourth-1].entries()){
   const car=ram.subarray(0xc39,0xc3d).indexOf(rank),id=ram[0x20c+car];
-  const next=[160,251,400][rank];
+  const next=[160,251,fourth-1,500][rank];
   const music=range(quiet,first,next),speech=range(announced,first,next);
   assert.ok(level(speech)>1000 && !speech.equals(music),'Missing podium call at '+first);
-  // Each name and phrase has its own sample count. Allow the mixer
-  // exactly 1024 more stereo samples to restore the music volume.
-  const end=(samples(id)+samples([29,10,11][rank])+1024)*4;
-  assert.ok(end<music.length,'Podium call did not fit its slot');
+  const end=(samples(id)+samples([29,10,11,12][rank]))*4;
+  assert.ok(end<=music.length,'Podium call did not fit its slot');
   assert.ok(!music.subarray(end-4096,end).equals(speech.subarray(end-4096,end)));
-  assert.ok(music.subarray(end).equals(speech.subarray(end)),'Podium call leaked into the next slot');
+  assert.ok(music.subarray(end+4096).equals(speech.subarray(end+4096)),'Speech leaked between awards');
 }
-console.log('PASS: coast, three podium announcements, mute and mid-sentence restore');
+console.log('PASS: no finish-line placements, four awards in order, mute and mid-sentence restore');
+m._free(ring);
 m._free(ptr);
-console.log('PASS: race music, boost, countdown, mute, 15 stock and '+(words.length-15)+
+console.log('PASS: music, boost, single shots, rapid burst, 15 stock and '+(words.length-15)+
   ' custom names with matching follow-up, '+rewound+' replay frames matched');

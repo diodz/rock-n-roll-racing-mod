@@ -4,7 +4,7 @@
 #include "rnr_mods.h"
 #include "rnr_race.h"
 
-/* Accept live Career and Versus races only. */
+/* Accept live races and the independent opening's recorded demo. */
 int rnr_grid_eligible(const uint8_t *r);
 
 /* The course loader owns the source data. Capture a value-only grid at

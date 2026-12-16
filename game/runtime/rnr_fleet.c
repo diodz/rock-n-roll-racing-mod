@@ -110,6 +110,13 @@ static void grid(const RnrMods *mods, uint8_t *r, unsigned car) {
     }
 }
 
+void rnr_fleet_grid(const RnrMods *mods, uint8_t *r, unsigned car) {
+    /* Native grids call this only from the human setup path, including
+       local Versus. Keep timed career replay in rnr_fleet_step below. */
+    if (enabled && car < 4 && assigned[car].armor && human(mods,r,car))
+        grid(mods,r,car);
+}
+
 void rnr_fleet_step(const RnrMods *mods, JSV10_2Machine *m) {
     if (!enabled) return;
     JSCPU *cpu = &m->cpu;

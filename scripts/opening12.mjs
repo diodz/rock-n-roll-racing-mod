@@ -177,6 +177,32 @@ try{
   assert.equal(r[0x35f],14,'Attract missed the title timeout');
   wait(()=>!page(),20,'Title never timed out');
   wait(()=>r[0xf0e]===3 && r[0x35f]===15,400,'Missing attract demo');
+  assert.equal(m._rnr_race_active(),1);
+  assert.equal(m._rnr_instructions(),0);
+  const auto=8;
+  for(let i=0;i<180;i++){
+    assert.equal(m._rnr_play_step(auto,auto,0,0,0,0,0,0,1),1);
+    assert.ok(m._rnr_read_audio());
+  }
+  assert.equal(m._rnr_race_active(),1,'Automatic gas skipped the demo');
+  assert.equal(m._rnr_ring_save(game.pool,0),0,'Demo was eligible for prediction');
+  game.save(18);
+  const run=()=>{
+    for(let i=0;i<360;i++)tick();
+    const live=m._rnr_race_ram();
+    assert.ok(live && m.HEAPU8[live+0xc41],'Demo driver made no checkpoint progress');
+    return game.hash();
+  };
+  const demo=run();
+  tick(start);
+  wait(()=>page()===title,10,'Start did not exit the demo');
+  game.restore(18);
+  assert.equal(run(),demo);
+  wait(()=>page()===title,1600,'Attract did not return to title');
+  assert.deepEqual([r[0xbff],r[0x31c],r[0x328],r[0xf0e]],[0,0,0,1]);
+  assert.equal(m._rnr_instructions(),0);
+  tap(start);
+  wait(()=>page()===main,40,'Cannot start after attract');
   console.log('PASS native opening, 1-4 local, 2-4 online, difficulty, Password, Versus, attract and replay');
 }finally{
   game.dispose();

@@ -11,6 +11,10 @@
 #ifdef RNR_INDEPENDENT
 #include "rnr_race_host.h"
 #include "rnr_opening.h"
+#include "rnr_flow.h"
+#include "rnr_versus.h"
+#include "rnr_options.h"
+#include "rnr_password.h"
 #include "rnr_driver_menu.h"
 #include "rnr_shop.h"
 #include "rnr_podium.h"
@@ -185,9 +189,19 @@ EMSCRIPTEN_KEEPALIVE const MenuView *rnr_menu_view(void) {
             rnr_shop_sprites(&view,v.sprites);
         } else if (mode == SHOP_PARTS) {
             rnr_parts_sprites(v.sprites,rnr_recomp_rom(game),r);
-        } else {
+        } else if (mode == SHOP_GARAGE) {
             rnr_garage_sprites(v.sprites,r,shop->ticks);
         }
+    }
+    if (rnr_versus_active(r) && mode == SHOP_GARAGE) {
+        RnrVersus vs;
+        memcpy(&vs,r+RNR_VS_OFFSET,sizeof vs);
+        v.drivers[1] = vs.opponent;
+        rnr_garage_sprites(v.sprites,r,vs.ticks);
+    }
+    if (rnr_versus_active(r) && mode == 24 && !selector) {
+        v.palette_ready = v.hero >= RNR_ROSTER;
+        if (v.palette_ready) rnr_driver_palettes(rnr_recomp_rom(game),v.globe,v.earth);
     }
     const RnrDriverMenu *card = rnr_driver_menu();
     if (card) {
@@ -387,7 +401,11 @@ static int track(unsigned turn) {
         c->results = 0;
         changed = 1;
     }
-    if (tour->mode) changed |= tour_step(c, r);
+    if (tour->mode
+#ifdef RNR_INDEPENDENT
+        && (!rnr_flow_active(r) || rnr_roster_career(r))
+#endif
+    ) changed |= tour_step(c, r);
     if (paid) {
         s.retired = 0;
         if (c->native_count) rnr_career_credit(c, u);
@@ -473,6 +491,11 @@ static int simulate(int replay) {
     rnr_opening_latch(held[0]);
     rnr_driver_latch(held);
     rnr_shop_latch(held);
+    if (rnr_flow_active(r)) {
+        if (rnr_versus_active(r)) rnr_versus_latch(r,held);
+        else if (r[0x355] == 8) rnr_password_latch(r,held);
+        else rnr_options_latch(r,held);
+    }
     rnr_podium_latch(held);
     rnr_review_latch(held);
 #endif
@@ -519,7 +542,7 @@ EMSCRIPTEN_KEEPALIVE int rnr_play_step(uint16_t a, uint16_t b, uint16_t c, uint1
 int rnr_ring_ready(void) {
 #ifdef RNR_INDEPENDENT
     if (rnr_race_slots())
-        return rnr_running() && rnr_running_race()->phase != RACE_PODIUM;
+        return rnr_running() && !rnr_flow_demo(rnr_recomp_ram(game)) && rnr_running_race()->phase != RACE_PODIUM;
 #endif
     return rnr_recomp_render_count(game) != 0;
 }
@@ -707,6 +730,7 @@ int rnr_session_read(const void *data, size_t size) {
                                             rules.hero_count,v->career.champion)) return 0;
     if (podium && !rnr_recomp_valid_podium(data,podium,v->seats)) return 0;
     if (shop && !rnr_recomp_valid_shop(data,shop,rules.hero_count)) return 0;
+    if (!rnr_recomp_valid_flow(data,rules.hero_count)) return 0;
     if (card && !rnr_recomp_valid_card(data,card,rules.hero_count)) return 0;
 #endif
     if (!rnr_recomp_state_read(game,data,base)) return 0;

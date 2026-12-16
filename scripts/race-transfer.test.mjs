@@ -132,11 +132,18 @@ test('a muted four-player finish fades every camera and restores directly into r
   assert.equal(frame.finishLight,1);
   assert.deepEqual(frame.pixels,podium);
   step([0,0,0x8000,0]);
-  for(let n=0;n<30 && game.status.mode===18;n++)step();
-  assert.equal(game.status.mode,0);
-  expectBlack();
-  for(let n=0;n<200 && !m._rnr_shop_active();n++)step();
+  // The native handoff fades the podium itself to black and opens the
+  // garage on the next tick, without an intermediate loading screen.
+  const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
+  for(let light=14;light>=0;light--){
+    assert.equal(game.status.mode,18);
+    assert.equal(ram[0x35f],light);
+    if(!light)expectBlack();
+    step();
+  }
+  assert.equal(game.status.mode,10);
   assert(m._rnr_shop_active(),'Second-round garage stayed on the compatibility path');
+  assert.equal(m._rnr_instructions(),0);
   game.show();
   assert.equal(frame.finishLight,1);
   assert.equal(frame.scene.mode,10);

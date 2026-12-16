@@ -1,6 +1,7 @@
 /* One-way adapter from the browser's course, garage and art loaders.
    Neither the physics clock nor a race snapshot needs the machine. */
 #include "rnr_grid10.h"
+#include "rnr_flow.h"
 #include "rnr_library.h"
 #include "rnr_pickup.h"
 #include "rnr_roster.h"
@@ -150,6 +151,8 @@ static int drivers(RnrGrid *g, const uint8_t *r, const RnrMods *mods, const uint
 int rnr_grid_eligible(const uint8_t *r) {
     if (!r || r[0x328] != 1 || r[0x355] == 0x20 || r[0xe25] ||
         (r[0xbff] == 2 && r[0xe26])) return 0;
+    if (rnr_flow_demo(r))
+        return r[0xf0e] == 3 && r[0xbff] == 1 && !r[0x31c] && !r[0x255] && !r[0x33b];
     if (!r[0x31c]) return rnr_roster_career(r);
     /* A Versus round can have one human and three CPU opponents.
        Never take over title-screen demos or recorded inputs. */
@@ -172,14 +175,15 @@ int rnr_grid_import(RnrGrid *grid, const JSV10_2Machine *m, const RnrMods *mods,
     g.laps = r[0x1f40];
     g.gravity = r[0x1f41];
     g.planet = r[0x299];
-    if (!r[0x31c] && mods->circuit == RNR_SERIES_MODE) {
+    int career = !r[0x31c] && !rnr_flow_demo(r);
+    if (career && mods->circuit == RNR_SERIES_MODE) {
         const RnrRound *round = rnr_series_race(mods->series_round);
         if (!mods->series_busy || !round || round->track != g.track) return 0;
         g.planet = (uint8_t)rnr_series_planet(round->world,g.planet);
     }
     g.difficulty = r[0x336];
-    g.speed_percent = !r[0x31c] && mods->speed_percent ? mods->speed_percent : 100;
-    g.jet_skips = r[0x31c] ? 0 : mods->jet_skips;
+    g.speed_percent = career && mods->speed_percent ? mods->speed_percent : 100;
+    g.jet_skips = career ? mods->jet_skips : 0;
     memcpy(g.grid, r+0x1b00, sizeof g.grid);
     memcpy(g.exits, r+0xa99, sizeof g.exits);
     memcpy(g.markers, r+0xdb5, sizeof g.markers);
@@ -196,9 +200,9 @@ int rnr_grid_import(RnrGrid *grid, const JSV10_2Machine *m, const RnrMods *mods,
     handling_tables(&g,m->rom);
     if (!formation(&g) || !drivers(&g,r,mods,profiles) || !items(&g,r)) return 0;
 #ifdef RNR_PHYSICS_CHECK
-    /* The offline sweep also compares the independent formation and
-       inverse projection to the loader's original grid and sampler. */
-    for (unsigned i = 0; i < 4; ++i) {
+    /* Only the compatibility loader places a separate copy of the
+       starting positions. Validate the contact sampler on both paths. */
+    if (!rnr_flow_active(r)) for (unsigned i = 0; i < 4; ++i) {
         const RnrVehicle *v = &g.cars[i].vehicle;
         if (v->x != 256*(int16_t)word(r+0xdd+3*i) || v->y != 256*(int16_t)word(r+0xef+3*i) ||
             v->heading != r[0xc7a+i]) return 0;

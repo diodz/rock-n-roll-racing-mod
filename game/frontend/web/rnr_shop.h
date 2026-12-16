@@ -3,7 +3,7 @@
 #include "rnr_mods.h"
 #include "rnr_shop_art.h"
 
-enum { SHOP_PARTS=4, SHOP_DEALER=6, SHOP_GARAGE=10 };
+enum { SHOP_PARTS=4, SHOP_DEALER=6, SHOP_GARAGE=10, SHOP_OPTIONS=22 };
 /* Occupies the same checkpoint trailer as the driver card or a race.
    An accepted sale is already paid for throughout the claw animation. */
 typedef struct RnrShop {
@@ -17,6 +17,7 @@ int rnr_native_shop(int enabled);
 int rnr_shop_active(void);
 const RnrShop *rnr_shop(void);
 void rnr_shop_reset(void);
+void rnr_shop_inventory(JSV10_2Machine *m);
 void rnr_shop_restore(const RnrShop *saved);
 int rnr_shop_valid(const RnrShop *saved, const uint8_t *ram, const RnrMenus *u, unsigned count);
 int rnr_shop_entering(const uint8_t *ram);
@@ -33,6 +34,7 @@ unsigned rnr_gear_label(const uint8_t *r, unsigned kind);
 unsigned rnr_part_level(const uint8_t *r, unsigned kind);
 unsigned rnr_part_price(const uint8_t *r, unsigned kind);
 int rnr_parts_art(uint32_t *rgba, const uint8_t *store, const uint8_t *r);
+int rnr_parts_view(uint32_t *rgba, const uint8_t *store, const uint8_t *r, const RnrShop *shop);
 void rnr_parts_sprites(uint8_t *sprites, const uint8_t *store, const uint8_t *r);
 
 #endif

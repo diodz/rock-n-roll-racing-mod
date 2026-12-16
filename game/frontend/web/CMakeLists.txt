@@ -79,6 +79,8 @@ else()
         target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_sources(${target} PRIVATE rnr_grid10.c rnr_race_view.c rnr_race_host.c rnr_callouts.c
           rnr_opening.c rnr_opening_art.c
+          rnr_flow.c rnr_grid12.c rnr_map12.c rnr_sprite12.c rnr_intro12.c
+          rnr_options.c rnr_password.c rnr_versus.c rnr_versus_art.c rnr_sound.c
           rnr_driver_menu.c rnr_driver_art.c
           rnr_shop.c rnr_shop_art.c rnr_garage_art.c rnr_parts_art.c
           rnr_podium.c rnr_results_art.c ../../runtime/rnr_results.c

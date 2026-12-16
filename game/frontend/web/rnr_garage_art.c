@@ -72,6 +72,22 @@ static int vehicle(uint8_t *screen, uint8_t *palette, const uint8_t *store,
 static void labels(uint8_t *screen, const uint8_t *store, const uint8_t *r,
                    unsigned player, unsigned slot, unsigned cursor) {
     char line[20], turn[] = "PLAYER 1";
+    if (r[0x31c]) {
+        rnr_shop_label(screen,88,8,0,"SEL = EXIT");
+        rnr_shop_label(screen,88,24,0,rnr_shop_text(store,0x47));
+        rnr_shop_label(screen,88,32,0,rnr_shop_text(store,0x49+r[0x299]));
+        rnr_shop_label(screen,120,112,0,rnr_shop_text(store,0x85));
+        for (unsigned i=0; i<r[0xbff] && i<2; ++i) {
+            unsigned n = r[0x2ac+2*i] + 256*r[0x2ad+2*i];
+            snprintf(line,sizeof line,"P%u: %X%s",i+1,n,r[0x241+i] ? " OK" : "");
+            rnr_shop_label(screen,88,120+8*i,0,line);
+        }
+        unsigned prompt = r[0x13bb];
+        const char *caption = !prompt ? rnr_shop_text(store,0x8e + cursor) :
+                              prompt == 1 ? "  QUIT? >NO   YES" : "  QUIT?  NO  >YES";
+        rnr_shop_label(screen,24,200,0,caption);
+        return;
+    }
     turn[7] += (char)player;
     rnr_shop_label(screen,96,8,0,turn);
     unsigned cash = 0;
@@ -134,9 +150,17 @@ int rnr_garage_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets
                       128+(obj[3]&14)*8,obj[3]&64);
     }
     static const unsigned borders[] = {0x2d,0x6c,0x6d,0x6e,0x2f};
-    unsigned color = frame%30 < 10 ? 0x03ff : 0x2529;
-    palette[2*borders[cursor]] = (uint8_t)color;
-    palette[2*borders[cursor]+1] = (uint8_t)(color>>8);
+    for (unsigned i=0; i<5; ++i) {
+        if (!r[0x31c] && i != cursor) continue;
+        unsigned color = 0x2529;
+        if (frame%30 < 10) {
+            if (!r[0x31c] || (r[0x13b9] == i && !r[0x241])) color = 0x03ff;
+            if (r[0x31c] && r[0xbff] == 2 && r[0x13ba] == i && !r[0x242])
+                color = color == 0x03ff ? 0x7fff : 0x001f;
+        }
+        palette[2*borders[i]] = (uint8_t)color;
+        palette[2*borders[i]+1] = (uint8_t)(color>>8);
+    }
     labels(screen,store,r,player,slot,cursor);
     rnr_shop_rgba(rgba,screen,palette,r[0x35f]&15);
     return 1;

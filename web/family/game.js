@@ -26,6 +26,8 @@ export function captureTitle(m) {
 }
 export function createTitle(m,library) {
   boot(m,library);
+  m._rnr_independent?.(1);
+  m._rnr_native_flow?.(1);
   advanceToTitle(m);
   return captureTitle(m);
 }
@@ -39,9 +41,13 @@ export function prepare(m,library,rules,title=null,independent=true) {
 const idle=[0,0,0,0];
 // Reproduce the same New Game entry from the local title on every device.
 // This also removes arbitrary waits and input timing from the lobby.
-export function atCount(game,seats,legacyOpening=false) {
+export function atCount(game,seats,legacyOpening=false,legacyFlow=legacyOpening) {
   if(typeof legacyOpening!=='boolean')throw Error('Invalid career opening.');
+  if(typeof legacyFlow!=='boolean' || (legacyOpening && !legacyFlow))throw Error('Invalid career loader.');
   game.restore(16);
+  // Both pre-12A and 12A journals used the compatibility intro. Slot
+  // 16 keeps the neutral native title available for the next new game.
+  if(legacyFlow)game.legacyTitle();
   // Only the first tick after the neutral title can start the new
   // opening. Slot 17 already records which path owns player setup.
   if(legacyOpening)game.module._rnr_native_opening(0);

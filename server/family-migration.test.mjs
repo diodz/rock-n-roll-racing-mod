@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,legacyPrefix,replayPrefixes,saveCareer} from '../web/family/storage.js';
+import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,legacyPrefix,replayPrefixes,saveCareer} from '../web/family/storage.js';
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
@@ -29,11 +29,11 @@ test('the legacy prefix covers all historical input and only that input',async()
 });
 
 test('menu cutoffs encompass older race history and stop at the migrating save',async()=>{
-  assert.deepEqual(replayPrefixes(driverProfilesBuild,39),{legacyTicks:39,menuTicks:39,shopTicks:39,resultsTicks:39,reviewTicks:39,calloutTicks:39,legacyOpening:true});
-  assert.deepEqual(replayPrefixes(independentBuild,109),{legacyTicks:0,menuTicks:109,shopTicks:109,resultsTicks:109,reviewTicks:109,calloutTicks:109,legacyOpening:true});
-  assert.deepEqual(replayPrefixes(independentBuild,109,39),{legacyTicks:39,menuTicks:109,shopTicks:109,resultsTicks:109,reviewTicks:109,calloutTicks:109,legacyOpening:true});
-  assert.deepEqual(replayPrefixes(menuBuild,157,39,109),{legacyTicks:39,menuTicks:109,shopTicks:157,resultsTicks:157,reviewTicks:157,calloutTicks:157,legacyOpening:true});
-  assert.deepEqual(replayPrefixes(menuBuild,157),{legacyTicks:0,menuTicks:0,shopTicks:157,resultsTicks:157,reviewTicks:157,calloutTicks:157,legacyOpening:true});
+  assert.deepEqual(replayPrefixes(driverProfilesBuild,39),{legacyTicks:39,menuTicks:39,shopTicks:39,resultsTicks:39,reviewTicks:39,calloutTicks:39,legacyOpening:true,legacyFlow:true});
+  assert.deepEqual(replayPrefixes(independentBuild,109),{legacyTicks:0,menuTicks:109,shopTicks:109,resultsTicks:109,reviewTicks:109,calloutTicks:109,legacyOpening:true,legacyFlow:true});
+  assert.deepEqual(replayPrefixes(independentBuild,109,39),{legacyTicks:39,menuTicks:109,shopTicks:109,resultsTicks:109,reviewTicks:109,calloutTicks:109,legacyOpening:true,legacyFlow:true});
+  assert.deepEqual(replayPrefixes(menuBuild,157,39,109),{legacyTicks:39,menuTicks:109,shopTicks:157,resultsTicks:157,reviewTicks:157,calloutTicks:157,legacyOpening:true,legacyFlow:true});
+  assert.deepEqual(replayPrefixes(menuBuild,157),{legacyTicks:0,menuTicks:0,shopTicks:157,resultsTicks:157,reviewTicks:157,calloutTicks:157,legacyOpening:true,legacyFlow:true});
   for(const save of [historical,mixed,migrated])assert.ok(canResume(save,menuBuild));
   assert.equal(canResume(migrated,independentBuild),false);
   for(const save of [{...historical,menuTicks:38},{...mixed,menuTicks:108},
@@ -44,9 +44,9 @@ test('menu cutoffs encompass older race history and stop at the migrating save',
 });
 
 test('a shop migration retains all earlier cutoffs without extending them on resume',async()=>{
-  assert.deepEqual(replayPrefixes(shopBuild,193,39,109,157),{legacyTicks:39,menuTicks:109,shopTicks:157,resultsTicks:193,reviewTicks:193,calloutTicks:193,legacyOpening:true});
-  assert.deepEqual(replayPrefixes(shopBuild,193),{legacyTicks:0,menuTicks:0,shopTicks:0,resultsTicks:193,reviewTicks:193,calloutTicks:193,legacyOpening:true});
-  assert.deepEqual(replayPrefixes(shopBuild,193,0,0,157),{legacyTicks:0,menuTicks:0,shopTicks:157,resultsTicks:193,reviewTicks:193,calloutTicks:193,legacyOpening:true});
+  assert.deepEqual(replayPrefixes(shopBuild,193,39,109,157),{legacyTicks:39,menuTicks:109,shopTicks:157,resultsTicks:193,reviewTicks:193,calloutTicks:193,legacyOpening:true,legacyFlow:true});
+  assert.deepEqual(replayPrefixes(shopBuild,193),{legacyTicks:0,menuTicks:0,shopTicks:0,resultsTicks:193,reviewTicks:193,calloutTicks:193,legacyOpening:true,legacyFlow:true});
+  assert.deepEqual(replayPrefixes(shopBuild,193,0,0,157),{legacyTicks:0,menuTicks:0,shopTicks:157,resultsTicks:193,reviewTicks:193,calloutTicks:193,legacyOpening:true,legacyFlow:true});
   for(const save of [historical,mixed,migrated,extended])assert.ok(canResume(save,shopBuild));
   assert.equal(canResume(extended,menuBuild),false);
   for(const save of [{...migrated,shopTicks:156},{...extended,menuTicks:158},
@@ -58,8 +58,8 @@ test('a shop migration retains all earlier cutoffs without extending them on res
 
 test('results migration leaves earlier boundaries intact and rejects partial historical results',async()=>{
   assert.deepEqual(replayPrefixes(resultsBuild,237,39,109,157,193),
-    {legacyTicks:39,menuTicks:109,shopTicks:157,resultsTicks:193,reviewTicks:237,calloutTicks:237,legacyOpening:true});
-  assert.deepEqual(replayPrefixes(resultsBuild,237),{legacyTicks:0,menuTicks:0,shopTicks:0,resultsTicks:0,reviewTicks:237,calloutTicks:237,legacyOpening:true});
+    {legacyTicks:39,menuTicks:109,shopTicks:157,resultsTicks:193,reviewTicks:237,calloutTicks:237,legacyOpening:true,legacyFlow:true});
+  assert.deepEqual(replayPrefixes(resultsBuild,237),{legacyTicks:0,menuTicks:0,shopTicks:0,resultsTicks:0,reviewTicks:237,calloutTicks:237,legacyOpening:true,legacyFlow:true});
   for(const save of [historical,mixed,migrated,extended,current])assert.ok(canResume(save,resultsBuild));
   assert.equal(canResume(current,shopBuild),false);
   for(const save of [{...extended,resultsTicks:192},{...current,shopTicks:194},
@@ -71,8 +71,8 @@ test('results migration leaves earlier boundaries intact and rejects partial his
 
 test('review migration preserves old career transitions and rejects inconsistent cutoffs',async()=>{
   assert.deepEqual(replayPrefixes(reviewBuild,289,39,109,157,193,237),
-    {legacyTicks:39,menuTicks:109,shopTicks:157,resultsTicks:193,reviewTicks:237,calloutTicks:289,legacyOpening:true});
-  assert.deepEqual(replayPrefixes(reviewBuild,289),{legacyTicks:0,menuTicks:0,shopTicks:0,resultsTicks:0,reviewTicks:0,calloutTicks:289,legacyOpening:true});
+    {legacyTicks:39,menuTicks:109,shopTicks:157,resultsTicks:193,reviewTicks:237,calloutTicks:289,legacyOpening:true,legacyFlow:true});
+  assert.deepEqual(replayPrefixes(reviewBuild,289),{legacyTicks:0,menuTicks:0,shopTicks:0,resultsTicks:0,reviewTicks:0,calloutTicks:289,legacyOpening:true,legacyFlow:true});
   for(const save of [historical,mixed,migrated,extended,current,latest])assert.ok(canResume(save,reviewBuild));
   assert.equal(canResume(latest,resultsBuild),false);
   for(const save of [{...current,reviewTicks:236},{...latest,resultsTicks:238},
@@ -101,12 +101,31 @@ test('a career keeps its pre-journal opening across upgrades, even at tick zero'
   }
 });
 
+test('12A keeps the native title and legacy loaders across upgrades and later saves',async()=>{
+  for(const ticks of [0,39]){
+    const old={rules,build:openingBuild,ticks};
+    assert.deepEqual([replayPrefixes(openingBuild,ticks).legacyOpening,
+      replayPrefixes(openingBuild,ticks).legacyFlow],[false,true]);
+    assert.equal(replayPrefixes(flowBuild,ticks).legacyFlow,false);
+    assert.ok(canResume(old,flowBuild));
+    assert.ok(canResume({...old,build:flowBuild,legacyFlow:true},flowBuild));
+    assert.ok(!canResume({...old,build:flowBuild},openingBuild));
+    assert.ok(!canResume({...old,build:flowBuild,legacyFlow:false,legacyOpening:true},flowBuild));
+    for(const legacyFlow of [false,null,1,0,'true',{},[]]){
+      assert.ok(!canResume({...old,legacyFlow},flowBuild));
+      await assert.rejects(saveCareer({...old,legacyFlow,name:'Bad loader',seats:2,
+        hash:1,log:ticks?[row(ticks)]:[]}),/input history/);
+    }
+  }
+});
+
 test('only an older opening bypasses native control before slot 17 and restores it on failure',()=>{
   let enabled=1;
   const calls=[];
   const game={
     module:{_rnr_native_opening(n){enabled=n;}},
-    restore(slot){assert.equal(slot,16);calls.length=0;},
+    restore(slot){assert.equal(slot,16);calls.length=0;this.historical=false;},
+    legacyTitle(){assert.equal(calls.length,0);this.historical=true;},
     advance(pads,edges,replay,tick,mute){
       assert.deepEqual([replay,tick,mute],[true,-1,true]);
       assert.deepEqual(pads,edges);
@@ -116,8 +135,9 @@ test('only an older opening bypasses native control before slot 17 and restores 
     select(n){assert.equal(n,4);},
     save(slot){assert.equal(slot,17);assert.equal(enabled,calls[0][0]);}
   };
-  for(const legacy of [true,false,true]){
-    atCount(game,4,legacy);
+  for(const [legacy,flow] of [[true,true],[false,false],[false,true],[false,false]]){
+    atCount(game,4,legacy,flow);
+    assert.equal(game.historical,flow);
     assert.equal(enabled,1);
     assert.ok(calls.every(([value])=>value===+!legacy));
     assert.deepEqual(calls.filter(([,button])=>button).map(([,button])=>button),[4096,32768]);
@@ -126,6 +146,8 @@ test('only an older opening bypasses native control before slot 17 and restores 
   assert.throws(()=>atCount(game,4,true),/Cannot restore title/);
   assert.equal(enabled,1);
   assert.throws(()=>atCount(game,4,1),/Invalid career opening/);
+  assert.throws(()=>atCount(game,4,true,false),/Invalid career loader/);
+  assert.throws(()=>atCount(game,4,false,null),/Invalid career loader/);
 });
 
 test('a saved commentary boundary includes older inputs and ends before new play',async()=>{
@@ -243,13 +265,13 @@ test('creator and guest agree on the cutoff and reject an altered history',async
   globalThis.document={hidden:false};
   t.after(()=>{delete globalThis.document;});
   const room={id:'race',epoch:2,leader:'A',started:true,seats:2,
-    rules:manifest(openingBuild,rules,'a'.repeat(64)),
+    rules:manifest(flowBuild,rules,'a'.repeat(64)),
     peers:[{id:'A',mask:1,online:true},{id:'B',mask:2,online:true}]};
   const posts=[],wire=[];
   function peer(id){
     const net={room,device:{id},connected:()=>true,send:bytes=>wire.push(bytes),drain:async()=>{}};
     const session=new Session(net,{post:(type,data)=>posts.push({type,...data}),render:()=>{},hd:()=>false});
-    session.loaded={build:openingBuild,rulesId:room.rules.rulesId};
+    session.loaded={build:flowBuild,rulesId:room.rules.rulesId};
     t.after(()=>{clearInterval(session.interval);session.reset();});
     return session;
   }
@@ -266,6 +288,11 @@ test('creator and guest agree on the cutoff and reject an altered history',async
     assert.equal(begin.resultsTicks,save.resultsTicks??save.ticks);
     assert.equal(begin.reviewTicks,save.reviewTicks??save.ticks);
     assert.equal(begin.legacyOpening,true);
+    assert.equal(begin.legacyFlow,true);
+    for(const legacyFlow of [false,'true',null,1]){
+      guest.receive('A',new TextEncoder().encode(JSON.stringify({...begin,legacyFlow})),true);
+      assert.equal(guest.transfer,null);
+    }
     assert.equal(begin.calloutTicks,save.calloutTicks??save.ticks);
     for(const calloutTicks of [begin.reviewTicks-1,save.ticks+1,null,'289',...(save===updated?[]:[save.ticks-1])]){
       guest.receive('A',new TextEncoder().encode(JSON.stringify({...begin,calloutTicks})),true);
@@ -306,22 +333,31 @@ test('creator and guest agree on the cutoff and reject an altered history',async
       assert.equal(message.reviewTicks,begin.reviewTicks);
       assert.equal(message.calloutTicks,begin.calloutTicks);
       assert.equal(message.legacyOpening,begin.legacyOpening);
+      assert.equal(message.legacyFlow,begin.legacyFlow);
       assert.equal(message.saveBuild,save.build);
       assert.deepEqual(message.log,save.log);
     }
   }
   // New rooms use native control. A migrated empty journal has an
   // authenticated hash even though both contain zero controller inputs.
-  for(const save of [{log:[],hash:null,ticks:0},{log:[],hash:1234,ticks:0,legacyOpening:true,build:openingBuild}]){
+  for(const save of [{log:[],hash:null,ticks:0},{log:[],hash:1234,ticks:0,legacyOpening:true,build:openingBuild},
+    {log:[],hash:532,ticks:0,legacyOpening:false,build:openingBuild},
+    {log:[],hash:532,ticks:0,legacyOpening:false,legacyFlow:true,build:flowBuild}]){
     const id=crypto.randomUUID();
     host.id=id;host.phase='restoring';host.save=save;
     await host.transferSave(id,false);
     const begin=JSON.parse(new TextDecoder().decode(wire[0]));
     assert.equal(begin.legacyOpening,!!save.legacyOpening);
+    assert.equal(begin.legacyFlow,save.hash!==null);
+    guest.receive('A',new TextEncoder().encode(JSON.stringify({...begin,legacyFlow:true,hash:null})),true);
+    assert.equal(guest.transfer,null);
     guest.receive('A',new TextEncoder().encode(JSON.stringify({...begin,legacyOpening:true,hash:null})),true);
     assert.equal(guest.transfer,null);
     for(const packet of wire.splice(0))guest.receive('A',packet,true);
     assert.equal(posts.length,2);
-    for(const message of posts.splice(0))assert.equal(message.legacyOpening,!!save.legacyOpening);
+    for(const message of posts.splice(0)){
+      assert.equal(message.legacyOpening,!!save.legacyOpening);
+      assert.equal(message.legacyFlow,begin.legacyFlow);
+    }
   }
 });

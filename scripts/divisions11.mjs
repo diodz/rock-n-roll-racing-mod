@@ -38,6 +38,7 @@ async function run(difficulty){
     // Keep native menus, results and review. The compatibility grid
     // accepts the same shortened finish fixture as results11.mjs.
     assert.ok(m._rnr_native_results(1) && m._rnr_native_review(1));
+    game.legacyTitle();
     m._rnr_independent(0);
     for(let t=1045;t<1600&&!game.countScreen();t++)
       step(t===1200?0x1000:t===1350?confirm:0);

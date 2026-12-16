@@ -80,7 +80,7 @@ for(const nativeReview of [false,true])test('4P custom HD podium, fades and P3 t
   let frame;
   globalThis.postMessage=(d,transfer)=>{frame=structuredClone(d,{transfer});game.ack();};
   t.after(()=>{game.dispose();delete globalThis.postMessage;});
-  atCount(game,4);
+  atCount(game,4,false,true);
   game.display(1,true,5);
   const selected=new Set(),versus=new Set(),positions=[new Set(),new Set(),new Set()];
   const levels=new Map();

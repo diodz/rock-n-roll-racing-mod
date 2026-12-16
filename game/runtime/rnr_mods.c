@@ -129,7 +129,7 @@ static void next_menu(RnrMenus *u, JSV10_2Machine *m, unsigned phase, uint16_t a
                 }
             }
         }
-        m->cpu.pc = again; /* repeat the JSR, with its original stack depth */
+        if (again) m->cpu.pc = again; /* repeat the JSR, with its original stack depth */
     } else {
         u->turn = 0;
         u->phase = phase == 3 ? 0 : (uint8_t)(phase + 1);
@@ -138,6 +138,10 @@ static void next_menu(RnrMenus *u, JSV10_2Machine *m, unsigned phase, uint16_t a
     for (i = 0; i < sizeof(menu_fields)/sizeof(menu_fields[0]); ++i)
         r[menu_fields[i]] = u->bank[next-1][i];
     ++u->revision;
+}
+
+void rnr_menu_rotate(RnrMenus *u, JSV10_2Machine *m, unsigned phase) {
+    if (u->count > 2 && u->count <= 4) next_menu(u,m,phase,0);
 }
 
 static void menu_step(RnrMenus *u, JSV10_2Machine *m) {
@@ -311,17 +315,16 @@ static void trophy_step(RnrMods *mods, JSV10_2Machine *m) {
     }
 }
 
-static void init_profile(const RnrMods *mods, JSV10_2Machine *m) {
+int rnr_mods_grid_profile(const RnrMods *mods, JSV10_2Machine *m, unsigned car) {
     uint8_t *r = m->wram;
-    unsigned car = m->cpu.x;
     const RnrDriverProfile *p;
     unsigned i;
-    if (car < 2 || car >= mods->seats || !two_player_career(r) ||
+    if (car < 2 || car >= 4 || car >= mods->seats || !two_player_career(r) ||
         r[0x0e25] || r[0x0e26] || r[0x0e25u + car] != 1 ||
         r[0x0e31] != car + 2u || r[0x0e32] != car - 2u ||
-        !m->rom || m->rom_size != JSV10_2_ROM_SIZE) return;
+        !m->rom || m->rom_size != JSV10_2_ROM_SIZE) return 0;
     p = &mods->profile[car - 2];
-    if (!p->enabled) return;
+    if (!p->enabled || p->model >= 5) return 0;
 
     /* Use the chosen paint and advance the two opponent counters exactly
        as the ordinary $80:8A68 setup does, even if only P3 is customized. */
@@ -346,10 +349,14 @@ static void init_profile(const RnrMods *mods, JSV10_2Machine *m) {
         r[0x0e6fu + 4u * type + car] = (uint8_t)(type == 2u ? 2u * count : count);
     }
 
+    return 1;
+}
+
+static void init_profile(const RnrMods *mods, JSV10_2Machine *m) {
     /* Take the existing human setup branch at $80:8A51. $80:8ACE sets
        health, $92:E593 computes vehicle performance, and $81:ABBC applies
        hero bonuses. The original palette and sprite loaders use the model. */
-    m->cpu.p |= JS_P_Z;
+    if (rnr_mods_grid_profile(mods,m,m->cpu.x)) m->cpu.p |= JS_P_Z;
 }
 
 void rnr_mods_release_drivers(RnrMods *mods) {

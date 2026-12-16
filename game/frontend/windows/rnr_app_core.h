@@ -40,6 +40,7 @@ struct RnrPodium;
 int rnr_recomp_valid_podium(const void *data, const struct RnrPodium *podium, unsigned seats);
 struct RnrShop;
 int rnr_recomp_valid_shop(const void *data, const struct RnrShop *shop, unsigned count);
+int rnr_recomp_valid_flow(const void *data, unsigned count);
 int rnr_recomp_valid_card(const void *data, const struct RnrDriverMenu *card, unsigned count);
 const struct RnrAssets *rnr_recomp_art(const RockNRollRacingRecomp *game);
 int rnr_recomp_restore_grid(RockNRollRacingRecomp *game, const struct RnrResume *record);

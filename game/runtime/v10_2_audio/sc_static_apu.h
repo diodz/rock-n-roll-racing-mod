@@ -71,6 +71,9 @@ typedef struct SCStaticApuStatus {
 int sc_static_apu_acquire(char *error,size_t error_capacity);
 void sc_static_apu_release(void);
 void sc_static_apu_reset(void);
+#ifdef RNR_LIBRARY
+int sc_static_apu_install(const uint8_t *data, unsigned address, unsigned length, int start);
+#endif
 void sc_static_apu_set_sink(SCStaticAudioSink sink,void *context);
 void sc_static_apu_set_trace_callbacks(const SCStaticTraceCallbacks *callbacks);
 void sc_static_apu_trace_instruction_event(uint16_t pc,uint8_t opcode);

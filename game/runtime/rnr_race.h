@@ -66,6 +66,8 @@ typedef struct {
 typedef struct {
     uint8_t hit, wreck, pickup, fire, boost, jump, lap, finish, return_car, crash;
     uint8_t knockout; /* Human drivers who earned an attack bonus this tick. */
+    /* Keep the shared fire sound separate from the announcer's triggers. */
+    uint8_t forward, warp, spin, mine, hammered, reverse_gate, smoke;
 } RnrRaceEvents; /* car masks, consumed once at the end of this tick */
 
 uint32_t rnr_race_random(RnrRace *race);

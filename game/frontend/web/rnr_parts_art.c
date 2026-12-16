@@ -68,12 +68,14 @@ void rnr_parts_sprites(uint8_t *sprites, const uint8_t *store, const uint8_t *r)
     }
 }
 
-static void description(uint8_t *screen, const uint8_t *store, const uint8_t *r, unsigned index) {
-    const RnrShop *shop = rnr_shop();
+static void description(uint8_t *screen, const uint8_t *store, const uint8_t *r,
+                        unsigned index, const RnrShop *shop) {
     char cash[16];
-    rnr_shop_label(screen,104,16,0,rnr_shop_text(store,0x1f));
-    rnr_shop_money(cash,shop->cash);
-    rnr_shop_label(screen,160,16,0,cash);
+    if (!r[0x31c]) {
+        rnr_shop_label(screen,104,16,0,rnr_shop_text(store,0x1f));
+        rnr_shop_money(cash,shop->cash);
+        rnr_shop_label(screen,160,16,0,cash);
+    }
     if (shop->message == RNR_SHOP_NO_MONEY) {
         rnr_shop_label(screen,104,32,0,rnr_shop_text(store,0xa5));
         rnr_shop_label(screen,104,48,0,rnr_shop_text(store,0x21));
@@ -95,7 +97,10 @@ static void description(uint8_t *screen, const uint8_t *store, const uint8_t *r,
 }
 
 int rnr_parts_art(uint32_t *rgba, const uint8_t *store, const uint8_t *r) {
-    const RnrShop *shop = rnr_shop();
+    return rnr_parts_view(rgba,store,r,rnr_shop());
+}
+
+int rnr_parts_view(uint32_t *rgba, const uint8_t *store, const uint8_t *r, const RnrShop *shop) {
     if (!prepare(store,r[0xdf5])) return 0;
     uint8_t screen[256*224], palette[512], sprites[84] = {0};
     memcpy(screen,art.scene,sizeof screen);
@@ -130,7 +135,7 @@ int rnr_parts_art(uint32_t *rgba, const uint8_t *store, const uint8_t *r) {
         unsigned x = RNR_BUS_DATA(store,0x9a7e + index), y = RNR_BUS_DATA(store,0x9aa3+index);
         rnr_shop_tile(screen,art.icons[1],16,shop->cursor ? 0x88 : 0xc8,x,y,32,240,0);
     }
-    description(screen,store,r,index);
+    description(screen,store,r,index,shop);
     rnr_shop_rgba(rgba,screen,palette,r[0x35f]&15);
     return 1;
 }

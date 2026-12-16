@@ -2,7 +2,8 @@
 #include "rnr_race_view.h"
 #include "rnr_standings.h"
 #include "rnr_podium.h"
-#include "rnr_audio.h"
+#include "rnr_sound.h"
+#include "rnr_flow.h"
 #include <emscripten/emscripten.h>
 #include <string.h>
 
@@ -12,13 +13,22 @@ static int enabled, projected, slots;
 static RnrGrid course;
 static RnrRunning run;
 static JSV10_2Machine view;
-static int versus;
+static int exhibition;
 static int legacy_calls;
 
 #ifdef RNR_FAMILY
 /* Only the historical portion of a muted journal uses the old queue. */
 EMSCRIPTEN_KEEPALIVE void rnr_legacy_callouts(int value) { legacy_calls = !!value; }
 #endif
+int rnr_historical_calls(const uint8_t *ram) {
+#ifdef RNR_FAMILY
+    /* Only earlier Family journals depend on the compatibility loader. */
+    return legacy_calls || (rnr_flow_enabled() && !rnr_flow_active(ram));
+#else
+    (void)ram;
+    return 0;
+#endif
+}
 
 EMSCRIPTEN_KEEPALIVE int rnr_independent(int value) {
     if (value) slots = 1; /* Preserve allocation sizes across migration. */
@@ -36,7 +46,7 @@ void rnr_race_reset(void) { memset(&run,0,sizeof run); projected = 0; }
 
 void rnr_race_options(const RnrMods *mods, const uint8_t profiles[4]) {
     if (!rnr_running()) return;
-    if (!versus) {
+    if (!exhibition) {
         course.speed_percent = mods->speed_percent ? mods->speed_percent : 100;
         course.jet_skips = mods->jet_skips;
     }
@@ -44,7 +54,7 @@ void rnr_race_options(const RnrMods *mods, const uint8_t profiles[4]) {
 }
 
 void rnr_race_seats(unsigned n) {
-    if (!rnr_running() || versus || run.race.humans < 2 || run.race.phase >= RACE_FINISH) return;
+    if (!rnr_running() || exhibition || run.race.humans < 2 || run.race.phase >= RACE_FINISH) return;
     if (run.race.paused > n) run.race.paused = run.race.pause_choice = 0;
     run.race.humans = (uint8_t)n;
 }
@@ -52,7 +62,7 @@ void rnr_race_seats(unsigned n) {
 int rnr_race_open(const JSV10_2Machine *m, const RnrMods *mods, const uint8_t profiles[4], unsigned seats) {
     if (!rnr_grid_import(&course,m,mods,profiles)) return 0;
     rnr_race_reset();
-    versus = m->wram[0x31c];
+    exhibition = m->wram[0x31c] || rnr_flow_demo(m->wram);
     rnr_callouts_init(&run.voice,m,mods);
     course.refined = rnr_results_enabled();
     run.routing = (seats == 1 && m->wram[0x33b]) | (course.refined << 1);
@@ -78,7 +88,7 @@ int rnr_race_reload(const JSV10_2Machine *m, const RnrMods *mods, const uint8_t 
             c->vehicle.heading >= 32 || c->safe_cell >= 64 || c->road.cell >= 64 ||
             c->road.tile > 23 || c->safe_heading >= 32) return 0;
     }
-    versus = m->wram[0x31c];
+    exhibition = m->wram[0x31c] || rnr_flow_demo(m->wram);
     rnr_callouts_bind(m,mods);
     rnr_race_rewind(saved);
     return 1;
@@ -102,26 +112,15 @@ int rnr_race_advance(JSV10_2Machine *m, const uint16_t pads[4]) {
     uint16_t input[4] = {0};
     for (unsigned i = 0; i < run.race.humans; ++i) input[i] = pads[i+(run.routing & 1)];
     rnr_race_tick(&run.race,&course,input,&ev);
-    if (course.refined && run.race.phase == RACE_FINISH && ev.finish)
-        rnr_callouts_place(&run.voice,&run.race,ev.finish);
-    else rnr_callouts_tick(&run.voice,&run.race,&ev,legacy_calls);
+    if (rnr_historical_calls(m->wram))
+        rnr_callouts_replay(&run.voice,&run.race,&ev,course.refined,legacy_calls);
+    else rnr_callouts_tick(&run.voice,&run.race,&ev,m->wram);
     projected = 0;
     /* Clock presentation audio from display frames alone. No audio
        result or port affects the race model. */
     unsigned effect = ev.wreck ? 9 : ev.hit ? 5 : ev.pickup ? 28 : ev.fire ? 11 :
                       ev.jump || ev.boost ? 4 : ev.crash ? 12 : ev.lap ? 28 : 0;
-    if (effect) {
-        uint8_t phase;
-        if (rnr_audio_read(&m->apu,2,&phase)) return 0;
-        if (phase == run.sound_phase) {
-            run.sound_phase ^= 0xc0;
-            if (rnr_audio_write(&m->apu,3,(uint8_t)effect) ||
-                rnr_audio_write(&m->apu,2,run.sound_phase | 2)) return 0;
-        }
-    }
-    ++m->frame_sequence;
-    m->scheduler.master_clock += 357366;
-    return rnr_audio_sync(&m->apu,m->scheduler.master_clock) == JSV10_2_APU_OK;
+    return rnr_sound_tick(m,&run.sound_phase,effect,2);
 }
 
 static void credit(uint8_t *wallet, unsigned dollars) {

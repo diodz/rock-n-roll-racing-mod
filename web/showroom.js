@@ -386,9 +386,10 @@ export function createMenuScenes({drivers,models,paints},rom) {
       case 10:
         background='scene-3b';
         portrait(hero,2);
-        // A human can displace the planet boss. Check the native picture
-        // for the replacement instead of recreating the roster selection.
-        if(!portrait(7+planet,1))
+        // In Versus the other portrait can be any driver, in either
+        // orientation. Career replacements still use the visible match.
+        if(r.drivers?.[1]>=0) face(r.drivers[1],objects[4],objects[5],!!(objects[7]&64));
+        else if(!portrait(7+planet,1))
           for(let i=0;i<drivers.length;i++) if((i<7||i>=15)&&portrait(i,1)) break;
         break;
       case 4:

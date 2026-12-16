@@ -11,7 +11,7 @@
 
 /* Acquire a new visit only at its leading edge. A migrated save may
    still be inside the previous engine's animation or payout routine. */
-enum { ARRIVING=1, OPEN, LEAVING, PAID, SETTLED=320 };
+enum { ARRIVING=1, OPEN, LEAVING, PAID, SETTLED=RNR_PODIUM_SETTLED };
 static RnrPodium menu;
 static int enabled;
 _Static_assert(sizeof(RnrPodium)%4 == 0 && sizeof(RnrPodium) <= sizeof(RnrRunning),
@@ -85,10 +85,10 @@ int rnr_podium_input(JSV10_2Machine *m, const RnrMods *mods, uint16_t *a, uint16
 int rnr_podium_advance(JSV10_2Machine *m) {
     unsigned sound = 0;
     if (menu.frame < SETTLED) ++menu.frame;
+    rnr_callouts_awards(&menu.voice,m->wram+0xc39,menu.frame,
+                        rnr_historical_calls(m->wram));
     for (unsigned rank = 0; rank < 3; ++rank) {
         if (menu.frame == rnr_podium_start(rank)) {
-            for (unsigned car = 0; car < 4; ++car)
-                if (m->wram[0xc39+car] == rank) rnr_callouts_podium(&menu.voice,car,rank);
             sound = 4;
         } else if (menu.frame == rnr_podium_start(rank)+33+(rank != 0)) sound = 11;
     }

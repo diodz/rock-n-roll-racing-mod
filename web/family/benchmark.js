@@ -23,6 +23,7 @@ const percentile = (values, fraction) =>
 // can miss one presentation, but must leave room to advance the next tick.
 export async function qualify(m, progress = () => {}, captureTitle) {
   m._rnr_independent?.(1);
+  m._rnr_native_flow?.(1);
   m._rnr_native_opening?.(1);
   m._rnr_native_menu?.(1);
   m._rnr_native_shop?.(1);

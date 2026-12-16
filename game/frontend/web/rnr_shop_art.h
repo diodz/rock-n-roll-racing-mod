@@ -11,7 +11,7 @@ enum {
 typedef struct {
     uint8_t player, slot, cursor, brightness;
     uint8_t models[3], paints[3];
-    unsigned frame, cash, cost, text_id, animation, banner;
+    unsigned frame, cash, cost, text_id, animation, banner, versus;
 } RnrShopView;
 
 int rnr_shop_art(uint32_t *rgba, const uint8_t *store, const RnrShopView *view);

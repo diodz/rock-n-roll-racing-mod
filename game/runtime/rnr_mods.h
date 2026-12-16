@@ -66,9 +66,13 @@ int rnr_mods_set_drivers(RnrMods *mods, int seats, uint16_t p3, uint16_t p4);
    Changes apply when the next career race initializes the car. */
 int rnr_mods_set_profile(RnrMods *mods, int car_index, int hero, int model,
                          unsigned upgrades);
+/* Install an occupied extra seat on the grid, advancing the paint and
+   vehicle counters shared with CPU cars. Returns zero for unassigned slots. */
+int rnr_mods_grid_profile(const RnrMods *mods, JSV10_2Machine *m, unsigned car);
 /* Current division scores in native units (1 = 100 displayed points).
    The host updates these after settlement and on snapshot restore. */
 int rnr_mods_set_points(RnrMods *mods, int p3, int p4);
+void rnr_menu_rotate(RnrMenus *u, JSV10_2Machine *m, unsigned phase);
 /* Clear held buttons and pending taps on pause, focus loss, reset or load. */
 void rnr_mods_release_drivers(RnrMods *mods);
 int rnr_mods_race_active(const RnrMods *mods, const JSV10_2Machine *machine);

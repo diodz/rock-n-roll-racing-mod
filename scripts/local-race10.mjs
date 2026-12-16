@@ -29,11 +29,14 @@ function step(a=0,b=0) {
   assert.ok(count);
   return bytes(m._rnr_pcm(),4*count);
 }
-function reset() {
+function reset(legacy=false) {
   m._rnr_play_release();
   check(m._rnr_reset());
-  m.FS.writeFile('/race.scsnap',title);
-  check(m._rnr_title());
+  if(legacy) advanceToTitle(m);
+  else{
+    m.FS.writeFile('/race.scsnap',title);
+    check(m._rnr_title());
+  }
   assert.equal(m._rnr_frame(),1045);
   assert.equal(m._rnr_race_active(),0);
   assert.equal(m._rnr_render_count(),0);
@@ -74,7 +77,7 @@ function cameras(seats) {
 const messages=[];
 globalThis.self=globalThis;
 globalThis.postMessage=msg=>messages.push(structuredClone(msg));
-await import('../web/engine.js');
+const {advanceToTitle}=await import('../web/engine.js');
 async function send(type,payload={},rejected=false) {
   messages.length=0;
   await self.onmessage({data:{...payload,type}});
@@ -87,11 +90,12 @@ assert.ok((await send('load',{wasm,title}))('ready'));
 
 // Write an actual classic-sized session before enabling the larger slots.
 // A menu in progress makes a mistaken reset to the title observable.
-reset();
+reset(true);
 for(let f=1045;f<=1410;f++)step(f===1200?0x1000:f===1310||f===1330?0x400:0);
 const legacy=save(), legacyFrame=m._rnr_frame();
 assert.equal(legacy.bytes.length,m._rnr_classic_size());
 check(m._rnr_independent(1));
+check(m._rnr_native_flow(1));
 check(m._rnr_native_menu(1));
 check(m._rnr_native_shop(1));
 check(m._rnr_native_results(1) && m._rnr_native_review(1) && m._rnr_native_opening(1));
@@ -293,7 +297,7 @@ for(const seats of [1,2]) {
     if(!r[0xef1] && (seats===1 || !r[0xef2]))places=Array.from(r.subarray(0xefd,0xf01));
     step(...racePads(r));
   }
-  assert.ok(m._rnr_instructions()>cpu);
+  assert.equal(m._rnr_instructions(),cpu,'Compatibility CPU ran while returning to the podium');
   assert.deepEqual(places?.toSorted(),[0,1,2,3]);
   const r=career(), podium=()=>r[0x355]===18 && r[0x356]===6;
   for(let i=0;i<400 && !podium();i++)step();

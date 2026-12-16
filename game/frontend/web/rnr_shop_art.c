@@ -219,11 +219,14 @@ static void details(uint8_t *screen, const uint8_t *store, const RnrShopView *v)
         rnr_shop_label(screen, 104, 48, 0, line);
         return;
     }
-    rnr_shop_money(money, v->cash);
-    rnr_shop_label(screen, 104, 32, 0, rnr_shop_text(store, 0x1f));
-    rnr_shop_label(screen, 160, 32, 0, money);
+    if (!v->versus) {
+        rnr_shop_money(money, v->cash);
+        rnr_shop_label(screen, 104, 32, 0, rnr_shop_text(store, 0x1f));
+        rnr_shop_label(screen, 160, 32, 0, money);
+    }
     rnr_shop_label(screen, 104, 48, 0, rnr_shop_text(store, 0x46));
     rnr_shop_label(screen, 152, 48, 0, rnr_shop_text(store, 0x19 + v->models[v->slot]));
+    if (v->versus) return;
     rnr_shop_money(money, v->cost);
     rnr_shop_label(screen, 104, 56, 0, rnr_shop_text(store, 0x20));
     rnr_shop_label(screen, 152, 56, 0, money);

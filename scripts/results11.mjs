@@ -74,11 +74,12 @@ async function run(seats,ranks,{edited=false,quit=0}={}){
   }
   try{
     if(seats===1){
+      game.legacyTitle();
       for(let t=1045;t<1500 && !game.countScreen();t++)
         step(t===1200?0x1000:t===1350?accept:0);
       assert.ok(game.countScreen());
       step(accept);
-    }else atCount(game,seats);
+    }else atCount(game,seats,false,true);
     grid();
     const start=balances();
     const expected=start.map((cash,i)=>cash+((quit>>i)&1?0:award[ranks[i]]));

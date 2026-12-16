@@ -9,15 +9,29 @@
 typedef struct {
     int16_t history[4];
     uint16_t sample, phase, duck, cooldown;
-    uint8_t enabled, name[4], rank[4], wrong, last_lap;
-    uint8_t word, follow, pending_name, pending_phrase, priority, expiry;
+    uint8_t enabled, name[4], rank[4], wrong;
+    union { uint8_t last_lap, rules; };
+    uint8_t word, follow, pending_name, pending_phrase;
+    union { uint8_t priority, next_award; };
+    uint8_t expiry;
 } RnrCallouts;
+
+/* The original $0216..$0235 race counters and two persistent selectors
+   live in the machine save. Fast rollback must also restore these bytes. */
+typedef struct {
+    uint16_t damage, spin, launch, warp, fury, wrong, lead, last, dominant, lost;
+    uint8_t first_time[4], last_time[4], shots[4];
+    uint8_t intro, wreck;
+} RnrRaceSpeech;
+void rnr_speech_read(RnrRaceSpeech *s, const uint8_t *ram);
+void rnr_speech_write(uint8_t *ram, const RnrRaceSpeech *s);
 
 void rnr_callouts_bind(const JSV10_2Machine *m, const RnrMods *mods);
 void rnr_callouts_init(RnrCallouts *v, const JSV10_2Machine *m, const RnrMods *mods);
-void rnr_callouts_place(RnrCallouts *v, const RnrRace *race, unsigned finish);
 void rnr_callouts_podium(RnrCallouts *v, unsigned car, unsigned rank);
-void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev, int legacy);
+void rnr_callouts_awards(RnrCallouts *v, const uint8_t places[4], unsigned frame, int historical);
+void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev, uint8_t *ram);
+void rnr_callouts_replay(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev, int refined, int legacy);
 void rnr_callouts_mix(RnrCallouts *v, int16_t *left, int16_t *right);
 
 #endif

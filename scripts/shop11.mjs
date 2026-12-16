@@ -15,7 +15,7 @@ const dealer=6,garage=10,shop=4;
 const cash=(ram,at)=>[...ram.slice(at,at+4)].reverse()
   .reduce((sum,pair)=>sum*100+(pair>>4)*10+(pair&15),0);
 
-async function play(seats,rules,route){
+async function play(seats,rules,route,legacyFlow=false){
   const m=await create({wasmBinary});
   const game=prepare(m,library,rules);
   const history=new InputLog();
@@ -131,7 +131,7 @@ async function play(seats,rules,route){
         step(t===1200?0x1000:t===1350?buy:0);
       assert.ok(game.countScreen());
       step(buy);
-    }else atCount(game,seats);
+    }else atCount(game,seats,false,legacyFlow);
     for(let t=0;t<1800 && game.status.mode!==dealer;t++)
       step(t===70 || m._rnr_menu_active()?buy:0);
     assert.equal(game.status.mode,dealer);
@@ -309,4 +309,4 @@ await play(2,original(),async({m,game,history,step,wait,active,menu,replay})=>{
   await replay(cutoff);
   assert.ok(active());
   console.log('PASS legacy dealer to native P2, replay boundary',cutoff);
-});
+},true);

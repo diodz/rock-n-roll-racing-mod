@@ -161,6 +161,21 @@ extern "C" int sc_static_apu_acquire(char *error,size_t cap){
   g_acquired=1;sc_static_apu_reset();copy_error(error,cap,"");return 1;
 }
 extern "C" void sc_static_apu_release(void){g_acquired=0;g_sink=nullptr;g_sink_context=nullptr;std::memset(&g_trace,0,sizeof(g_trace));}
+#ifdef RNR_LIBRARY
+// The verified bank loader replaces the IPL upload dialogue. Switching
+// scores preserves the DSP history, running effects and fractional clock.
+extern "C" int sc_static_apu_install(const uint8_t *data, unsigned address, unsigned length, int start) {
+  if (!g_acquired || !data || !length || address >= 65536 || length > 65536 - address) return 0;
+  auto &s = SC_STATIC_SNES::smp;
+  std::memcpy(s.apuram + address, data, length);
+  if (start) {
+    s.regs.pc = 0x0400;
+    s.status.iplrom_enable = false;
+  }
+  return 1;
+}
+#endif
+
 extern "C" void sc_static_apu_reset(void){
 #ifdef __EMSCRIPTEN__
   // A second boot reuses the global audio processor. Reset the temporary

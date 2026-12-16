@@ -93,21 +93,22 @@ static void pickups(void) {
 static void hazards(void) {
     RnrRaceCar *c = setup(2);
     step(RACE_A);
-    CHECK(e.fire == 1 && c->charges[1] == 2 && r.drops[0].tile == RNR_TILE_HAZARD);
+    CHECK(e.fire == 1 && !e.forward && c->charges[1] == 2 && r.drops[0].tile == RNR_TILE_HAZARD);
     CHECK(r.drops[0].cell == 58 && r.drops[0].u == 110 && r.drops[0].v == 97);
     step(0);
-    CHECK(e.hit == 2 && !r.drops[0].tile && c->hp == 6 && c[1].hp == 4 && c[1].air);
+    CHECK(e.hit == 2 && !e.mine && !r.drops[0].tile && c->hp == 6 && c[1].hp == 4 && c[1].air);
 
     c = setup(2);
     c[1].hp = 1;
     step(RACE_A);
     step(0);
-    CHECK(e.wreck == 2 && !e.knockout && !c->bonus);
+    CHECK(e.wreck == 2 && e.mine == 2 && !e.hammered && !e.knockout && !c->bonus);
 
     c = setup(1);
     g.cars[0].equipment[1] = 2;
     c->vehicle.speed = 10;
     step(RACE_A);
+    CHECK(e.fire && !e.forward && !e.spin);
     wait_ticks(4);
     step(RACE_A);
     CHECK(!e.fire && c->charges[1] == 2 && !c->vehicle.slip);
@@ -117,6 +118,15 @@ static void hazards(void) {
 
     c = setup(1);
     g.grid[58*16+14] = 2;
+    g.grid[58*16+15] = 1;
+    c->vehicle.speed = 10;
+    step(0);
+    CHECK(e.spin == 1 && !e.warp);
+    step(0);
+    CHECK(!e.spin);
+    g.grid[58*16+15] = 3;
+    step(0);
+    CHECK(e.warp == 1 && !e.boost);
     g.grid[58*16+15] = 7;
     step(0);
     CHECK(e.hit == 1 && c->hp == 5);
@@ -134,7 +144,7 @@ static void effects(void) {
     r.pressed[1] = r.pressed[3] = RACE_X;
     g.cars[3].equipment[2] = 7;
     step(RACE_X);
-    CHECK(e.boost == 3 && e.jump == 8 && c->boost == 20 && c[3].jet && c[3].air);
+    CHECK(!e.forward && !e.warp && e.boost == 3 && e.jump == 8 && c->boost == 20 && c[3].jet && c[3].air);
     CHECK(c[3].vz == 32 && c[3].height == 13*256+127);
     for (unsigned i = 0; i < 21; ++i) step(RACE_X);
     CHECK(!c->boost && c->charges[2] == 2 && c[1].charges[2] == 2);
@@ -148,11 +158,12 @@ static void effects(void) {
         r.objects[i].life = 10;
     }
     step(RACE_Y);
-    CHECK(!e.fire && c->charges[0] == 3 && !c->item_delay);
+    CHECK(!e.fire && !e.forward && c->charges[0] == 3 && !c->item_delay);
 
     c = setup(1);
     g.cars[0].equipment[1] = 5;
     step(RACE_A);
+    CHECK(e.fire && !e.forward);
     CHECK(r.objects[0].x == 65*256 && r.objects[0].y == 186*256);
     c->vehicle.x += 100*256;
     wait_ticks(10);
@@ -173,7 +184,7 @@ static void recovery(void) {
     c[1].vehicle.x = 20*256;
     c[1].vehicle.y = 164*256;
     step(RACE_Y);
-    CHECK(e.fire == 1 && r.objects[0].x == 44*256 && r.objects[0].y == 183*256);
+    CHECK(e.fire == 1 && e.forward == 1 && r.objects[0].x == 44*256 && r.objects[0].y == 183*256);
     CHECK(!e.knockout);
     CHECK(r.objects[0].vx == -4078 && r.objects[0].vy == -1901);
     step(0);
@@ -205,14 +216,21 @@ static void credit(void) {
         RnrRaceObject hit = {.x=56*256,.y=188*256,.kind=1,.life=5,.owner=1};
         r.objects[0] = hit;
         step(0);
-        CHECK(e.hit == 1 && !e.wreck && !e.knockout && !c[1].bonus);
+        CHECK(e.hit == 1 && !e.hammered && !e.wreck && !e.knockout && !c[1].bonus);
         hit.owner = 2;
         hit.z = c[0].height >> 8;
         r.objects[0] = hit;
         step(0);
+        CHECK(!e.hammered && !e.mine);
         CHECK(e.wreck == 1 && e.knockout == (humans >= 3 ? 4 : 0));
         CHECK(!c[0].bonus && !c[1].bonus && c[2].bonus == (humans >= 3 ? 1000 : 0));
     }
+    RnrRaceCar *c = setup(2);
+    r.humans = 1;
+    c->hp = 1;
+    r.objects[0] = (RnrRaceObject){.x=56*256,.y=188*256,.kind=1,.life=5,.owner=1};
+    step(0);
+    CHECK(e.hammered == 1 && e.wreck == 1 && !e.knockout && !c->bonus);
 }
 
 static void rollback(void) {

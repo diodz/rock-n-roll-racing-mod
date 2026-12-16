@@ -135,8 +135,8 @@ function promoted(expected,seat=0,count=2){
   assert.equal(m._rnr_event(5),0,'Premature championship');
 }
 
-function firstGarage(seats){
-  atCount(game,seats);
+function firstGarage(seats,legacyFlow=false){
+  atCount(game,seats,false,legacyFlow);
   for(let t=0;t<6000 && game.status.mode!==10;t++)
     step(t===70 || m._rnr_menu_active() || m._rnr_shop_active()?confirm:0);
   garage(0);
@@ -145,7 +145,7 @@ function team(){
   // A short finish fixture gives each driver a distinct wallet and score.
   // The next garage lends P2's slot to P3 and P4 in turn.
   m._rnr_independent(0);
-  firstGarage(4);
+  firstGarage(4,true);
   for(let seat=1;seat<4;seat++){
     step(confirm);
     garage(seat);

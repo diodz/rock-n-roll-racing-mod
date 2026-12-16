@@ -91,7 +91,7 @@ static void wreck(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
 }
 
 static void strike(RnrRace *r, const RnrGrid *g, RnrRaceEvents *e,
-                   unsigned i, uint8_t amount, unsigned owner, int rotate) {
+                   unsigned i, uint8_t amount, unsigned owner, int projectile) {
     RnrRaceCar *c = &r->cars[i];
     if (!active(c) || c->invincible) return;
     e->hit |= 1u << i;
@@ -100,9 +100,13 @@ static void strike(RnrRace *r, const RnrGrid *g, RnrRaceEvents *e,
         if (owner != i && owner < r->humans) {
             r->cars[owner].bonus += 1000;
             e->knockout |= 1u << owner;
+        } else if (projectile && owner == 1 && r->humans == 1 && i == 0) {
+            /* $81:80CC skips the entire call for owners 2 and 3.
+               Only the second slot can be a CPU at $92:FB9F. */
+            e->hammered |= 1u << i;
         }
         wreck(r,g,i,e);
-    } else if (rotate) {
+    } else if (projectile) {
         c->air = 1;
         c->vz = rnr_damage_lift(c->vz);
         c->vehicle.heading = rnr_damage_heading(c->vehicle.heading,2);
@@ -223,6 +227,7 @@ static void pickup(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
         c->vz = rnr_damage_lift(c->vz);
         c->air = 1;
         strike(r,g,e,i,RNR_HAZARD_DAMAGE,NO_OWNER,0);
+        if (!c->hp) e->mine |= 1u << i;
     } else {
         if (tile == RNR_TILE_REPAIR) c->hp = rnr_pickup_repair(base->armor,base->hp,NULL);
         else if (tile == RNR_TILE_CHARGE) {
@@ -306,8 +311,10 @@ static void surface(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) 
     if (road.u < b[0] || road.u >= b[1] || road.v < b[2] || road.v >= b[3]) return;
     switch (cell[15]) {
     case 1:
-        if (!v->slip && g->cars[i].model != 1 && (uint8_t)v->speed >= 10)
+        if (!v->slip && g->cars[i].model != 1 && (uint8_t)v->speed >= 10) {
             v->slip = (uint8_t)(v->speed < 0 ? -v->speed : v->speed);
+            e->spin |= 1u << i;
+        }
         break;
     case 2:
         v->vx = cap_road_speed(v->vx);
@@ -316,6 +323,7 @@ static void surface(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) 
     case 3: case 4:
         c->terrain_direction = (uint8_t)(road.tile - 4 + (cell[15] == 4 ? 2 : 0));
         c->terrain_time = 10;
+        e->warp |= 1u << i;
         break;
     case 7:
         if (!c->damage_delay && !c->invincible) {
@@ -633,6 +641,7 @@ static void action(RnrRace *r, const RnrGrid *g, unsigned i, uint16_t pad, RnrRa
         (gear[0] == PLASMA || gear[0] == ROGUE || gear[0] == SUNDOG) && launch(r,i,gear[0])) {
         --c->charges[0];
         c->item_delay = gear[0] == ROGUE ? 5 : 4;
+        e->forward |= 1u << i;
         e->fire |= 1u << i;
     }
     if ((edge & RACE_A) && c->charges[1] && !c->rear_delay &&
@@ -652,8 +661,14 @@ static void action(RnrRace *r, const RnrGrid *g, unsigned i, uint16_t pad, RnrRa
         }
     }
     if (c->boost && !(c->boost & 1)) exhaust(r,c);
-    if (c->hp <= 3 && (c->vehicle.vx || c->vehicle.vy) && (r->tick & 1)) {
-        smoke(r,c->vehicle.x+8*256,c->vehicle.y+15*256,(c->height >> 8)+1,&c->vehicle);
+    if (c->hp <= 3 && (r->tick & 1)) {
+        /* The original damage warning tests the smoke budget even at rest.
+           Leave the existing moving trail and object allocation untouched. */
+        unsigned used = 0;
+        for (unsigned k = 0; k < RNR_OBJECT_SLOTS; ++k) used += !!r->objects[k].kind;
+        if (used < RNR_EFFECT_LIMIT) e->smoke |= 1u << i;
+        if (c->vehicle.vx || c->vehicle.vy)
+            smoke(r,c->vehicle.x+8*256,c->vehicle.y+15*256,(c->height >> 8)+1,&c->vehicle);
     }
 }
 

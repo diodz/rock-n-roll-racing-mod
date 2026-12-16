@@ -1,6 +1,5 @@
-/* Library build only. Keep the generated execution for its exact bus timing,
-   interrupts and scratch work. Hand off the finished planes at the boundary
-   before the game converts the original course records to driving cells. */
+/* Both the independent grid and the compatibility verifier use the same
+   road, scenery and pickup passes before converting cells for driving. */
 #ifdef RNR_LIBRARY
 #include "rnr_track.h"
 #include "rnr_series.h"
@@ -30,8 +29,9 @@ static unsigned word(const uint8_t *p) {
     return (unsigned)p[0] | (unsigned)p[1] << 8;
 }
 
-/* Diagnostic prediction only. A restore into the middle of placement can
-   skip the start hook. Nothing here is ever read into simulation state. */
+/* Reusable scratch. The independent loader always starts a fresh pass.
+   A restore midway through the timed verifier can skip its start hook,
+   so pending predictions are compared only and never installed. */
 static struct {
     RnrTrack map;
     uint8_t clones[2400];
@@ -45,7 +45,7 @@ static int same_planes(const RnrTrack *map, const uint8_t *ram) {
            !memcmp(ram + FOREGROUND, map->front, sizeof map->front);
 }
 
-static void build_planes(JSV10_2Machine *m) {
+static int build_planes(JSV10_2Machine *m, int verify) {
     uint8_t *ram = m->wram;
     uint8_t bank[0x8000];
     unsigned track = ram[0x13bf], terrain = ram[0x1f44];
@@ -54,18 +54,18 @@ static void build_planes(JSV10_2Machine *m) {
     rnr_library_copy(m->rom, 0x90000, bank, sizeof bank);
     if (!rnr_track_roads(&map, ram + 0x1b00, terrain)) {
         ++counters[RNR_MAP_FAILURE];
-        return;
+        return 0;
     }
     unsigned handler = rnr_track_decorate(&map, track, terrain);
     if (!handler) {
         ++counters[RNR_MAP_FAILURE];
-        return;
+        return 0;
     }
     /* The dispatch selector doubles as two bytes of the pickup seed.
        Keep the timed result intact on any unverified map or selector. */
-    if (word(ram + 0x1f47) != handler || !same_planes(&map, ram)) {
+    if (verify && (word(ram + 0x1f47) != handler || !same_planes(&map, ram))) {
         ++counters[RNR_MAP_MISMATCH];
-        return;
+        return 0;
     }
     memcpy(ram + BACKGROUND, map.back, sizeof map.back);
     memcpy(ram + FOREGROUND, map.front, sizeof map.front);
@@ -73,7 +73,8 @@ static void build_planes(JSV10_2Machine *m) {
     ram[0x1f48] = (uint8_t)(handler >> 8);
     counters[RNR_MARKERS_NORMAL] += map.markers[0];
     counters[RNR_MARKERS_ALTERNATE] += map.markers[1];
-    ++counters[RNR_MAP_MATCH];
+    ++counters[verify ? RNR_MAP_MATCH : RNR_NATIVE_MAPS];
+    return 1;
 }
 
 static void pickup_tables(const JSV10_2Machine *m, uint8_t *tables) {
@@ -115,20 +116,21 @@ int rnr_track_check_course(const uint8_t *store, const RnrCourse *course,
     return 1;
 }
 
-static void place_pickups(JSV10_2Machine *m, const RnrCourse *course) {
+static int place_pickups(JSV10_2Machine *m, const RnrCourse *course) {
     uint8_t tables[0x63a3] = {0};
     pickup_tables(m, tables);
     int used = rnr_track_place_pickups(m->wram, tables, course->pickups, course->pickup_count);
     if (used < 0) {
         ++counters[RNR_PICKUP_FAILURE];
-        return;
+        return 0;
     }
     ++counters[RNR_CUSTOM_PLACEMENTS];
     counters[RNR_CLONED_STRIPS] += (unsigned)used;
+    return 1;
 }
 
-static void predict_pickups(const JSV10_2Machine *m) {
-    const uint8_t *ram = m->wram;
+static int stock_pickups(JSV10_2Machine *m, int verify) {
+    uint8_t *ram = m->wram;
     uint8_t tables[0x63a3] = {0};
     RnrTrack *map = &prediction.map;
     prediction.track = 0;
@@ -138,14 +140,48 @@ static void predict_pickups(const JSV10_2Machine *m) {
     memcpy(map->back, ram + BACKGROUND, sizeof map->back);
     memcpy(map->front, ram + FOREGROUND, sizeof map->front);
     map->failed = 0;
-    int count = rnr_track_pickups(map, tables, ram, ram + 0x1f45, prediction.clones);
+    uint8_t seed[10];
+    memcpy(seed, ram + 0x1f45, sizeof seed);
+    int count = rnr_track_pickups(map, tables, ram, seed, prediction.clones);
     if (count < 0 || (unsigned)count > sizeof prediction.clones / 8) {
         ++counters[RNR_PICKUP_FAILURE];
-        return;
+        return 0;
     }
-    prediction.track = ram[0x13bf];
-    prediction.terrain = ram[0x1f44];
-    prediction.used = (unsigned)count;
+    if (verify) {
+        prediction.track = ram[0x13bf];
+        prediction.terrain = ram[0x1f44];
+        prediction.used = (unsigned)count;
+    } else {
+        memcpy(ram + 0x1f45, seed, sizeof seed);
+        memcpy(ram + BACKGROUND, map->back, sizeof map->back);
+        memcpy(ram + STRIP_DATA, prediction.clones, 8 * count);
+        unsigned index = FIRST_STRIP + 2 * count, next = FIRST_STRIP + 8 * count;
+        ram[0x1264] = (uint8_t)index;
+        ram[0x1265] = (uint8_t)(index >> 8);
+        ram[0x1266] = (uint8_t)next;
+        ram[0x1267] = (uint8_t)(next >> 8);
+        ++counters[RNR_NATIVE_PLACEMENTS];
+        counters[RNR_CLONED_STRIPS] += (unsigned)count;
+    }
+    return 1;
+}
+
+/* The independent grid has no timed placement pass. Build directly from
+   the selected layout, then publish the strip pool and post-pickup RNG. */
+int rnr_track_grid(JSV10_2Machine *m) {
+    uint8_t *ram = m->wram;
+    ram[0x1f45] = ram[0x13bf];
+    if (!build_planes(m, 0)) return 0;
+    ram[0x1264] = ram[0x1266] = 0;
+    ram[0x1265] = ram[0x1267] = FIRST_STRIP >> 8;
+    for (unsigned i = 0; i < sizeof prediction.clones / 8; ++i) {
+        ram[STRIP_INDEX + 2*i] = (uint8_t)(8*i);
+        ram[STRIP_INDEX + 2*i+1] = (uint8_t)((FIRST_STRIP + 8*i) >> 8);
+    }
+    memset(ram + STRIP_DATA, 0, sizeof prediction.clones);
+    const RnrCourse *course = rnr_series_course(ram[0x13bf]);
+    if (course && !ram[0x255]) return place_pickups(m, course);
+    return stock_pickups(m, 0);
 }
 
 static int same_pool(const uint8_t *ram) {
@@ -181,8 +217,8 @@ void rnr_track_before_step(JSV10_2Machine *m) {
        changed their selection for the next race or restored mid-load. */
     const RnrCourse *course = rnr_series_course(m->wram[0x13bf]);
     switch (m->cpu.pc) {
-    case 0xc258: build_planes(m); break;
-    case 0xdcbf: if (!course) predict_pickups(m); break;
+    case 0xc258: build_planes(m, 1); break;
+    case 0xdcbf: if (!course) stock_pickups(m, 1); break;
     case 0xdce5:
         /* STA $13AF stores the random count for each item type. A zero
            count leaves the strip pool clean for authored placements. */

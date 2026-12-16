@@ -32,6 +32,10 @@
 | `game/runtime/rnr_results.c`, `game/frontend/web/rnr_podium.c`, `rnr_results_art.c` | [Phase 11C race finishes and career results](FAMILY-RUNTIME.md#phase-11c-race-finishes-and-career-results), podium animation, prizes, qualification and promotion |
 | `game/frontend/web/rnr_review.c`, `rnr_review_art.c` | [Phase 11D division reviews and planet travel](FAMILY-RUNTIME.md#phase-11d-division-reviews-and-planet-travel), solo decisions, launch and Hall of Heroes |
 | `game/frontend/web/rnr_opening.c`, `rnr_opening_art.c` | [Phase 12A title and player setup](FAMILY-RUNTIME.md#phase-12a-title-and-player-setup), main menu, seat selection, difficulty and old career replay |
+| `game/frontend/web/rnr_options.c`, `rnr_password.c` | [Phase 12B options and alternate starts](FAMILY-RUNTIME.md#phase-12b-options-and-alternate-starts), sound controls, previews and password entry |
+| `game/frontend/web/rnr_versus.c`, `rnr_versus_art.c` | [Phase 12C local Versus](FAMILY-RUNTIME.md#phase-12c-local-versus), shared garage, setup, scoring and rematches |
+| `game/frontend/web/rnr_flow.c`, `rnr_intro12.c`, `rnr_grid12.c`, `rnr_map12.c`, `rnr_sprite12.c` | [Phase 12D startup and grid preparation](FAMILY-RUNTIME.md#phase-12d-startup-and-grid-preparation), scene transitions, demo, tracks and drivers |
+| `game/frontend/web/rnr_sound.c`, `game/runtime/rnr_audio.cpp`, `scripts/flow13.mjs` | [Phase 13 audio and drawing](FAMILY-RUNTIME.md#phase-13-audio-and-drawing), music, effects, replay and career verification |
 | `game/frontend/web/rnr_menu_pixels.h` | Classic color conversion and player count overlay for both browser builds |
 | `web/career.js`, `web/pit.js`, `web/showroom.js` | Profile labels, car and part display, podium cards and garage art |
 | `web/engine.js`, `web/audio.js` | Simulation worker, graphics transfer and stereo audio worklet |

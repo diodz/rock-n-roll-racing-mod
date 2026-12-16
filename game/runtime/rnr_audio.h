@@ -7,6 +7,9 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+int rnr_audio_install(const uint8_t *data, unsigned address, unsigned length, int start);
+int rnr_audio_save(void *data, size_t capacity);
+int rnr_audio_restore(const void *data, size_t size, uint64_t clock);
 void rnr_audio_reset(void);
 void rnr_audio_begin(JSV10_2Apu *apu, uint64_t frame, int replay);
 void rnr_audio_sample(int16_t left, int16_t right);
