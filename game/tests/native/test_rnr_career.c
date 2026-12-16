@@ -50,17 +50,17 @@ static int garage(void) {
     PRESS(1,BACK);
     PRESS(0,OK);
     PRESS(1,OK);
-    CHECK(!c.menu_count && !rnr_career_complete(&c,&rules,ram));
+    CHECK(!c.menu_count && !rnr_career_complete(&c,&rules,ram,0));
     ram[0x355] = 0x12;
     ram[0x356] = 6;
     ram[0xc39] = 2;
     ram[0xc3a] = 3;
-    CHECK(!rnr_career_complete(&c,&rules,ram)); /* repeated first place */
+    CHECK(!rnr_career_complete(&c,&rules,ram,0)); /* repeated first place */
     ram[0xc3c] = 1;
     p3->bonus = 5000;
     p3->cash += p3->bonus;
-    CHECK(rnr_career_complete(&c,&rules,ram));
-    CHECK(!rnr_career_complete(&c,&rules,ram));
+    CHECK(rnr_career_complete(&c,&rules,ram,0));
+    CHECK(!rnr_career_complete(&c,&rules,ram,0));
     CHECK(p3->cash == 17000 && p3->points == 4 && p3->wins == 1 && p3->last_bonus == 5000);
     CHECK(p4->cash == 9000 && p4->total == 2 && p4->races == 1);
     rnr_career_begin(&c,&rules,4,ram);
@@ -92,7 +92,7 @@ static int garage(void) {
     rnr_career_resize(&c,&rules,3,NULL);
     CHECK(c.menu_count == 1);
     PRESS(0,OK);
-    CHECK(!c.menu_count && rnr_career_complete(&c,&rules,ram));
+    CHECK(!c.menu_count && rnr_career_complete(&c,&rules,ram,0));
     CHECK(p4->races == 1 && p4->cash == 9000);
     rnr_career_begin(&c,&rules,4,ram);
     CHECK(p4->model == 3 && c.menus[1].page == RNR_PAGE_GARAGE);
@@ -155,9 +155,16 @@ static int bank_and_rules(void) {
     ram[0x355] = 0x12;
     ram[0x356] = 6;
     for (unsigned i = 0; i < 4; ++i) ram[0xc39+i] = (uint8_t)i;
-    CHECK(rnr_career_complete(&c,&rules,ram));
+    CHECK(rnr_career_complete(&c,&rules,ram,0));
     CHECK(p4->cash == 14000 && p4->points == 0 && p4->last_prize == 4000);
     CHECK(rnr_career_valid(&c,&rules));
+    /* Both extra seats retire. P3 still scores third-place points,
+       and even a custom fourth-place prize must be withheld. */
+    const unsigned before3 = p3->cash, before4 = p4->cash, points3 = p3->points;
+    c.entrants = 4;
+    CHECK(rnr_career_complete(&c,&rules,ram,12));
+    CHECK(p3->cash == before3 && p4->cash == before4 && !p3->last_prize && !p4->last_prize);
+    CHECK(p3->points == points3 + 1 && p3->last_points == 1);
     p4->levels[0] = 4;
     CHECK(!rnr_career_valid(&c,&rules));
     p4->levels[0] = 1;
@@ -183,9 +190,9 @@ static int tours(void) {
     t->humans = 4;
     t->phase = RNR_TOUR_GRID;
     t->drivers[2].hero = 22;
-    CHECK(!rnr_tour_score(t,&c,ram)); /* unfinished permutation */
+    CHECK(!rnr_tour_score(t,&c,ram,0)); /* unfinished permutation */
     memcpy(ram+0xc39, (uint8_t[]){0,2,1,3}, 4);
-    CHECK(rnr_tour_score(t,&c,ram) && !rnr_tour_score(t,&c,ram));
+    CHECK(rnr_tour_score(t,&c,ram,0) && !rnr_tour_score(t,&c,ram,0));
     CHECK(t->races == 1 && t->leader == 1 && !t->winner && t->drivers[0].bonus == 0);
     CHECK(rnr_tour_valid(t,23,-1) && !rnr_tour_valid(t,22,-1));
     rnr_tour_finish(t,&c);
@@ -195,7 +202,7 @@ static int tours(void) {
     ram[0xe08] = 0x99;
     t->phase = RNR_TOUR_GRID;
     memcpy(ram+0xc39, (uint8_t[]){1,3,0,2}, 4);
-    CHECK(rnr_tour_score(t,&c,ram));
+    CHECK(rnr_tour_score(t,&c,ram,0));
     CHECK(t->leader == 3 && t->drivers[2].points == 6 && t->drivers[0].points == 6);
     CHECK(t->drivers[2].bonus == 5000 && t->drivers[2].streak == 2);
     CHECK(c.drivers[0].cash == 25000 && c.drivers[0].last_bonus == 5000);
@@ -213,13 +220,22 @@ static int tours(void) {
     for (unsigned race = 0; race < 45; ++race) {
         for (unsigned i = 0; i < 4; ++i) ram[0xc39+i] = (uint8_t)((i+1+race)%4);
         t->phase = RNR_TOUR_GRID;
-        CHECK(rnr_tour_score(t,&c,ram) && rnr_tour_valid(t,23,-1));
+        CHECK(rnr_tour_score(t,&c,ram,0) && rnr_tour_valid(t,23,-1));
         rnr_tour_finish(t,&c);
         CHECK(t->winner == (race == 44 ? 4u : 0u));
         CHECK(rnr_tour_valid(t,23,c.champion));
     }
     CHECK(t->drivers[0].bonus > 0 && !t->drivers[1].bonus && !t->drivers[2].bonus &&
           !t->drivers[3].bonus && t->drivers[3].wins == 12);
+    CHECK(rnr_tour_start(1,3));
+    t->humans = 4;
+    t->phase = RNR_TOUR_GRID;
+    memcpy(ram+0xc39,(uint8_t[]){0,1,2,3},4);
+    CHECK(rnr_tour_score(t,&c,ram,0) && t->drivers[2].streak == 1);
+    rnr_tour_finish(t,&c);
+    t->phase = RNR_TOUR_GRID;
+    CHECK(rnr_tour_score(t,&c,ram,12) && !t->drivers[2].streak);
+    CHECK(t->drivers[2].points == 2 && !t->drivers[2].bonus);
     CHECK(rnr_tour_start(0,0) && !t->winner && !t->races);
     return 0;
 }

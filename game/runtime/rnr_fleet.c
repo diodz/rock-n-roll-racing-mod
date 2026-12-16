@@ -67,6 +67,13 @@ static int human(const RnrMods *mods, const uint8_t *r, unsigned car) {
     return r[0xbff] == 2 && car < mods->seats && mods->profile[car-2].enabled;
 }
 
+/* Only active human profiles use the Fleet armor curve. A CPU car can
+   occupy a configured seat without owning the player's design. */
+unsigned rnr_fleet_human_hp(const RnrMods *mods, const uint8_t *r, unsigned car) {
+    if (!enabled || car >= 4 || !rnr_roster_career(r) || !human(mods,r,car)) return 0;
+    return rnr_fleet_hp(car,r[0xdfe + car]);
+}
+
 static void dealer(const RnrMods *mods, uint8_t *r) {
     /* The native garage borrows the second wallet during extra turns.
        Supply its three equipment labels before it stores the IDs. Thus

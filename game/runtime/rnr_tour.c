@@ -53,7 +53,7 @@ static int ahead(unsigned mode, const RnrStanding *a, const RnrStanding *b,
     return rank_a < rank_b;
 }
 
-int rnr_tour_score(RnrTour *t, RnrCareer *c, uint8_t *ram) {
+int rnr_tour_score(RnrTour *t, RnrCareer *c, uint8_t *ram, unsigned retired) {
     static const uint8_t points[] = {4,2,1,0};
     if (!t->mode || t->phase != RNR_TOUR_GRID || !rnr_career_podium(ram)) return 0;
     const uint8_t *rank = ram + 0xc39;
@@ -61,10 +61,10 @@ int rnr_tour_score(RnrTour *t, RnrCareer *c, uint8_t *ram) {
     for (unsigned i = 0; i < 4; ++i) {
         RnrStanding *d = &t->drivers[i];
         d->points += points[rank[i]];
+        /* Retirements retain official points but cannot extend a streak.
+           The two controller ports report quits through the menu adapter. */
+        int quit = i < t->humans && (i < 2 ? ram[0xe1c+i] : (retired >> i) & 1u);
         d->wins += rank[i] == 0;
-        /* If both native players quit, one can still be officially third.
-           Keep placement points but require a finish for the podium streak. */
-        int quit = i < 2 && i < t->humans && ram[0xe1c+i];
         d->streak = rank[i] < 3 && !quit ? d->streak+1 : 0;
         if (d->streak >= 2 && i < t->humans) {
             d->bonus += STREAK_PRIZE;

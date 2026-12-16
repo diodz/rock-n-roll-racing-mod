@@ -7,7 +7,8 @@ import {fieldUnit} from '../characters.js';
 import {openTrackEditor,cupLabel} from '../track-editor.js';
 import {SERIES} from '../track-data.js';
 import {coursePreview} from '../courses.js';
-import {circuits,original,shortcutOptions,validTrack,validateRules} from './rules.js';
+import {circuits,original,shortcutOptions,validTrack,validateRules,
+  opponentStyles,opponentSkills,opponentSummary} from './rules.js';
 import {createEditorModel,familySettings,useFamily,presetRules,toRules,valuesFor} from './editor-model.js';
 import {listPresets,savePreset,deletePreset,savedLabel,parsePreset,familySnapshot,serializePreset,maxPresetBytes} from './editor-presets.js';
 import {editorArt} from './editor-art.js';
@@ -84,6 +85,8 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   try{saved=listPresets();}catch{/* Show the storage error in Presets. */}
   let values={...initial},speed=applied.speed,circuit=applied.circuit,lapText=formatLaps(applied.laps);
   let jetSkips=applied.jetSkips??0;
+  const profiles=rules=>rules.opponents?.slice()??[0,0,0,0];
+  let opponents=profiles(applied);
   let series=applied.series, fleet=structuredClone(applied.fleet),tour=applied.tour;
   let custom=structuredClone(applied.drivers??[]);
   let family,reading,navigation=0,selectedPreset=revision?'Family':undefined;
@@ -107,9 +110,11 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   }
   function draftRace(){
     return {...original(),speed,circuit,laps:circuit===SERIES?[]:readLaps(lapText),...(jetSkips?{jetSkips}:{}),
+      ...(opponents.some(Boolean)?{opponents}:{}),
       ...(circuit===SERIES?{series}:{}),...(custom.length?{drivers:custom}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{})};
   }
   const current=()=>toRules(model,values,draftRace());
+  const keepComputers=rules=>presetRules(model,rules,values.difficulty,opponents);
   const familyDraft=()=>useFamily(model,draftRace(),values.difficulty,family);
   function matchesFamily(next){
     if(!next)return false;
@@ -121,6 +126,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   function changes(){
     let total=keys.filter(k=>initial[k]!==values[k]).length+Number(speed!==applied.speed)+Number(circuit!==applied.circuit);
     total+=Number(jetSkips!==(applied.jetSkips??0));
+    total+=opponents.filter((code,i)=>code!==(applied.opponents?.[i]??0)).length;
     try{total+=Number(!same(circuit===SERIES?[]:readLaps(lapText),applied.laps));}catch{total++;}
     return total+Number(!same(fleet,applied.fleet))+Number(!same(tour,applied.tour))+Number(circuit===SERIES && !same(series,applied.series))+Number(!same(custom,applied.drivers??[]));
   }
@@ -128,6 +134,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     selectedPreset=selection;
     published=false;
     values=valuesFor(model,next);
+    opponents=profiles(next);
     custom=structuredClone(next.drivers??[]);
     series=next.series;fleet=structuredClone(next.fleet);tour=next.tour;
     speed=next.speed;jetSkips=next.jetSkips??0;circuit=next.circuit;lapText=formatLaps(next.laps);render();
@@ -179,9 +186,9 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   function refresh(){
     const problem=validate(),count=changes();
     const next=problem?null:current();
-    const matches=next ? saved.filter(p=>same(presetRules(model,p.rules,values.difficulty),next))
+    const matches=next ? saved.filter(p=>same(keepComputers(p.rules),next))
       .map(p=>savedLabel(p.name,saved)) : [];
-    if(same(next,original()))matches.unshift('Original');
+    if(next && same(next,keepComputers(original())))matches.unshift('Original');
     if(matchesFamily(next))matches.push('Family');
     else published=false;
     const active=matches.includes(selectedPreset)?selectedPreset:matches[0];
@@ -267,6 +274,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       block('ed-line',el('span','','Starting cash'),el('strong','',cash(values.startingCash))),
       block('ed-line',el('span','','First prize'),el('strong','',cash(values['prize.1']))),
       block('ed-line',el('span','','Computer drivers'),el('strong','',values.difficulty?rivals[values.difficulty]:'Game difficulty')));
+    if(opponents.some(Boolean))preview.append(hint('Computer seats · '+opponentSummary(opponents).join(' / ')));
     const formats=choices('Game mode',tourNames.map((n,i)=>[i,n]),tour?.mode??0,n=>{
       tour=n?{mode:n,target:n===1&&circuit===SERIES?series.rounds.length:3}:undefined;
       render();
@@ -379,14 +387,42 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       'Bonuses are totals above base performance. They must stay the same or increase at each level.'));
   }
   function difficulty(){
-    const opponents=choices('Computer drivers',rivals.map((n,i)=>[i,n]),values.difficulty,n=>{values.difficulty=n;refresh();});
-    opponents.id='field-difficulty';
+    const level=choices('Computer drivers',rivals.map((n,i)=>[i,n]),values.difficulty,n=>{values.difficulty=n;refresh();});
+    level.id='field-difficulty';
+    const reset=button('Reset',()=>{values.difficulty=0;opponents=[0,0,0,0];render();},'ed-reset');
+    reset.setAttribute('aria-label','Reset computer drivers');
+    const seats=block('ed-opponents',block('ed-opponent ed-columns',
+      el('span','','Seat'),el('span','','Driving style'),el('span','','Skill')));
+    const styles=['Original',...opponentStyles].map((name,i)=>[i,name]);
+    const skills=opponentSkills.map((name,i)=>[i,name]);
+    opponents.forEach((code,i)=>{
+      const seat='P'+(i+1);
+      const style=choices(seat+' driving style',styles,Math.ceil(code/3),update);
+      const skill=choices(seat+' skill',skills,code?(code-1)%3:1,update);
+      const inactive=new Option('—','');
+      inactive.disabled=true;
+      skill.add(inactive);
+      const row=block('ed-opponent',el('strong','',seat),style,skill);
+      function sync(){
+        skill.disabled=!opponents[i];
+        if(skill.disabled)skill.value='';
+        row.classList.toggle('ed-changed',!!opponents[i]);
+      }
+      function update(){
+        if(skill.value==='')skill.value='1';
+        opponents[i]=+style.value ? 1+(+style.value-1)*3+(+skill.value) : 0;
+        sync();refresh();
+      }
+      sync();seats.append(row);
+    });
     const table=el('div','ed-table');
     planets.forEach((name,i)=>table.append(block('ed-world',el('strong','',name),
       field('points.solo.'+i,name+' solo points',{short:'Solo'}),
       field('points.multi.'+i,name+' multiplayer points',{short:'2–4 players'}))));
-    content.append(labeled('Computer drivers',opponents),
-      hint('By default, opponents follow the difficulty you choose in the game. A manual override changes only the opponents.'),
+    content.append(block('ed-row',title('Computer drivers'),reset),
+      labeled('Opponent difficulty',level),
+      hint('Original follows the difficulty you choose in the game unless you override it here. Profiles apply only when the computer drives that seat.'),
+      seats,hint('Choose a style to set skill. Cautious drivers leave more space. Aggressive drivers carry more speed into turns.'),
       heading('Qualifying points',k=>k.startsWith('points.')),table,
       hint('Use steps of 100 points. A win earns 400. With three or four players, one qualifying driver advances the group.'));
   }
@@ -396,7 +432,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   }
   async function reloadFamily(){
     if(saving)return;
-    if((changes() || custom.length) && !confirm('Replace the drivers and tuning in your draft with the latest Family settings? Your race setup and computer difficulty will stay the same.'))return;
+    if((changes() || custom.length) && !confirm('Replace the drivers and tuning in your draft with the latest Family settings? Your race setup and computer driver settings will stay the same.'))return;
     const visit=++navigation;
     status.textContent='Loading Family settings…';
     let fresh;
@@ -415,7 +451,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const replacement=family.rules.drivers && !shared.drivers ?
       'This removes all custom drivers from Family.\n\n':'';
     if(!confirm('Save Family settings for '+audience+'?\n\n'+replacement+
-      names+'\n'+cash(values.startingCash)+' per driver\n\nThis shares the driver roster, portraits, voices and gameplay tuning. Race setup and computer difficulty stay local. Existing careers keep their rules.'))return;
+      names+'\n'+cash(values.startingCash)+' per driver\n\nThis shares the driver roster, portraits, voices and gameplay tuning. Race setup and computer driver settings stay local. Existing careers keep their rules.'))return;
     saving=true;published=false;refresh();nav.inert=content.inert=true;
     status.textContent='Saving Family settings…';
     try{
@@ -440,7 +476,10 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
         const raw=await selected.text();
         if(!live||!file.isConnected)return;
         const parsed=parsePreset(raw,draftRace());
-        replace(presetRules(model,parsed,values.difficulty));
+        const importProfiles=parsed.opponents && !same(parsed.opponents,opponents) &&
+          confirm('Use the computer driver profiles in this file?\n\n'+opponentSummary(parsed.opponents).join('\n')+
+            '\n\nOther seats return to Original. Choose Cancel to keep your current profiles.');
+        replace(presetRules(model,parsed,values.difficulty,importProfiles?parsed.opponents:opponents));
       }catch(e){warn(e);}
       finally{file.value='';}
     };
@@ -477,7 +516,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       list.append(row);
       return row;
     }
-    entry('Original',original,'Restore the 15 built-in drivers and reset all race settings.');
+    entry('Original',()=>keepComputers(original()),'Restore the 15 built-in drivers and reset race options. Keep computer driver settings.');
     if(family){
       const names=family.rules.drivers?.map(d=>d.name).join(', ');
       const row=entry('Family',familyDraft,
@@ -489,7 +528,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       const detail=hint(stale?'Family changed on another device. Reload to review the latest version.':
         published?'Saved. Choose “Use these rules” to play with this version.':
         (localServer?'Share drivers and tuning on this laptop. ':'Share drivers and tuning with approved devices. ')+
-        'Race setup and computer difficulty stay local.');
+        'Race setup and computer driver settings stay local.');
       detail.classList.add('ed-sharing');
       if(published || stale)detail.setAttribute('role','status');
       if(stale)row.firstChild.disabled=true;
@@ -500,12 +539,12 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     for(const personal of saved){
       const {name,rules:r}=personal;
       const s=valuesFor(model,r);
-      entry(savedLabel(name,saved),()=>presetRules(model,r,values.difficulty),cash(s.startingCash)+' to start · '+r.speed+'% speed'+
+      entry(savedLabel(name,saved),()=>keepComputers(r),cash(s.startingCash)+' to start · '+r.speed+'% speed'+
         (r.jetSkips?' · Jet-assisted ('+r.jetSkips+')':'')+
         (r.drivers?' · '+r.drivers.map(d=>d.name).join(', '):''),personal);
     }
     content.append(block('ed-row',title('Presets'),tools),form,list,
-      hint('Choose “New preset” to save a personal copy in this browser. Choose “Use these rules” to play with your draft.'));
+      hint('Presets keep your current computer driver settings. Choose “Use these rules” to play with your draft.'));
   }
   const state={index:0,angle:29};
   function garage(){

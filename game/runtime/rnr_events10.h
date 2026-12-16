@@ -1,0 +1,11 @@
+#ifndef RNR_EVENTS10_H
+#define RNR_EVENTS10_H
+
+#include "rnr_race.h"
+
+/* Run after movement and before the checkpoint pass. All timers are in
+   vehicle updates. The caller delivers the resulting per-seat masks once. */
+void rnr_events_tick(RnrRace *race, const RnrGrid *grid, const uint16_t pads[4],
+                     RnrRaceEvents *events);
+
+#endif

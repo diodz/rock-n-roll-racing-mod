@@ -5,8 +5,8 @@ import {Session,manifest,verify} from './session.js';
 import {Diagnostics} from './diagnostics.js';
 import {readGame,importGame,downloadGame,removeGame,persistentStorage,careers,saveCareer,readCareer,
         deleteCareer,exportCareer,importCareer,canResume} from './storage.js';
-import {fromPreset,validateRules,describe,details} from './rules.js';
-import {readChoice,refreshChoice,setApplied} from './editor-presets.js';
+import {original,validateRules,describe,details} from './rules.js';
+import {parsePreset,readChoice,refreshChoice,setApplied} from './editor-presets.js';
 import {openEditor} from './editor.js';
 import * as input from '../input.js';
 import {frameLoop,idleAudio} from '../lifecycle.js';
@@ -577,7 +577,8 @@ function rememberCreator(room){
 }
 function persist(data){
   if(!creator||storedAt===data.ticks || data.hash==null)return;
-  const saved={...creator,log:data.log,hash:data.hash,build:data.build};
+  const saved={...creator,log:data.log,hash:data.hash,build:data.build,
+    legacyTicks:data.legacyTicks,menuTicks:data.menuTicks,shopTicks:data.shopTicks};
   storedAt=data.ticks;
   saveQueue=saveQueue.then(()=>saveCareer(saved)).then(()=>{
     saveError=null;
@@ -856,7 +857,10 @@ async function main(){
   if(location.hash.startsWith('#preset=')){
     const raw=location.hash.slice(8);history.replaceState(null,'',location.pathname+location.search);
     if(raw.length>384*1024)throw Error('Invalid editor preset.');
-    rules=fromPreset(JSON.parse(decodeURIComponent(raw)));
+    // Desktop tuning links carry no race options. Keep any per-seat
+    // profiles selected on this device when opening one of those links.
+    const {opponents}=readChoice().rules;
+    rules=parsePreset(decodeURIComponent(raw),opponents?{...original(),opponents}:undefined);
     hostChoice={rules};
   }
   const current=await net.connect(localStorage.getItem('family-name')||'Driver');

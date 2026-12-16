@@ -22,7 +22,10 @@ const percentile = (values, fraction) =>
 // for JavaScript, cameras and presentation. Occasional four-tick corrections
 // can miss one presentation, but must leave room to advance the next tick.
 export async function qualify(m, progress = () => {}, captureTitle) {
-  const size = m._rnr_state_size();
+  m._rnr_independent?.(1);
+  m._rnr_native_menu?.(1);
+  m._rnr_native_shop?.(1);
+  const size = m._rnr_ring_stride?.() ?? m._rnr_state_size();
   const ring = size && m._malloc(size * slots);
   const fail = reason => ({pass:false, reason, attempts:0, normalMs:null,
     replayMs:null, correctionMs:null});
@@ -30,8 +33,8 @@ export async function qualify(m, progress = () => {}, captureTitle) {
   const check = value => {
     if (!value) throw Error(m.UTF8ToString(m._rnr_error()) || 'Race simulation failed.');
   };
-  const save = i => check(m._rnr_state_write(ring + i * size, size));
-  const restore = i => check(m._rnr_state_read(ring + i * size, size));
+  const save = i => check(m._rnr_ring_save?.(ring,i) ?? m._rnr_state_write(ring + i * size, size));
+  const restore = i => check(m._rnr_ring_load?.(ring,i) ?? m._rnr_state_read(ring + i * size, size));
   function step([a,b,c,d], replay) {
     check(m._rnr_drivers(4,c,d));
     check(replay ? m._rnr_step_replay(a,b) : m._rnr_step(a,b));

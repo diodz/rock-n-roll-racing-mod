@@ -4,20 +4,20 @@ import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {InputLog,validateRows,importGame,importCareer,saveCareer,canResume,unifiedBuild,
-  rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,usesLegacyHash} from '../web/family/storage.js';
+  rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,usesLegacyHash} from '../web/family/storage.js';
 import {original} from '../web/family/rules.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256} from '../web/library.js';
 
 const h=[32768,512,0,0], taps=[16384,0,0,0], idle=[0,0,0,0];
 const a=[4,...h,...idle], b=[2,...h,...taps], c=[3,...idle,...idle];
-const build='f'.repeat(64), rules=original();
+const build='e'.repeat(64), rules=original();
 const record={name:'Friday game',seats:2,build,rules,log:[a,b,c],hash:42};
 test('cross-build replay is restricted to verified releases and their original roster capabilities',()=>{
   const previous='9d9c49032af332e4754fdf92e831f111023703337701677a2c92634aa07edb52';
   const roster='7ca5c05724a5c0792d7d497964f29eb0fab9db931596d5aa51c018a60be2cff5';
   const custom={...record,rules:{...rules,drivers:[{}]}};
   assert.ok(canResume(record,build));
-  const releases=[previous,roster,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild];
+  const releases=[previous,roster,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild];
   assert.equal(new Set(releases).size,releases.length);
   for(const [index,source] of releases.entries()){
     assert.equal(usesLegacyHash(source),index<2);
@@ -29,6 +29,10 @@ test('cross-build replay is restricted to verified releases and their original r
     }
   }
   const cup={...record,rules:{...rules,series:{}}};
+  const profiled={...record,rules:{...rules,opponents:[0,0,2,9]}};
+  assert.equal(canResume({...profiled,build:nativeProgressBuild},driverProfilesBuild),false);
+  assert.equal(canResume({...profiled,build:driverProfilesBuild},driverProfilesBuild),true);
+  assert.equal(canResume({...profiled,build:driverProfilesBuild},nativeProgressBuild),false);
   const jets={...record,rules:{...rules,jetSkips:6}};
   assert.equal(canResume({...jets,build:nativeRaceBuild},jetBuild),false);
   assert.equal(canResume({...jets,build:jetBuild},jetBuild),true);
@@ -151,6 +155,34 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       const s=await import('/storage.js');
       const initial=await s.readGame();
       const reject=async f=>{ try { await f(); return false; } catch { return true; } };
+      // A Phase 11A device can have a mixed career in both IndexedDB
+      // stores. The on-disk metadata predates shopTicks in each.
+      const prior=await s.saveCareer({...input,build:s.menuBuild,shopTicks:undefined});
+      await new Promise((resolve,reject)=>{
+        const open=indexedDB.open('rnr-family');
+        open.onerror=()=>reject(open.error);
+        open.onsuccess=()=>{
+          const db=open.result, tx=db.transaction(['index','revisions'],'readwrite');
+          tx.oncomplete=()=>{db.close();resolve();};
+          tx.onabort=()=>{db.close();reject(tx.error);};
+          const index=tx.objectStore('index'), revisions=tx.objectStore('revisions');
+          const entry=index.get(prior.id);
+          entry.onsuccess=()=>{
+            delete entry.result.shopTicks;
+            index.put(entry.result);
+            const key=[prior.id,entry.result.slot], stored=revisions.get(key);
+            stored.onsuccess=()=>{
+              delete stored.result.meta.shopTicks;
+              revisions.put(stored.result,key);
+            };
+          };
+        };
+      });
+      const oldIndex=(await s.careers())[0], oldSave=await s.readCareer(prior.id);
+      if(!s.canResume(oldIndex,s.shopBuild) || !s.canResume(oldSave,s.shopBuild) ||
+         oldSave.legacyTicks!==3 || oldSave.menuTicks!==7 || oldSave.shopTicks!==9)
+        throw Error('Could not recover a mixed career from the previous build');
+      await s.deleteCareer(prior.id);
       const save=await s.saveCareer({...input,token:'do not export',rom:[1,2,3]});
       for(let hash=43;hash<=46;hash++) await s.saveCareer({...save,hash});
       const list=await s.careers();
@@ -175,8 +207,13 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       const afterDelete=await s.careers();
       return {initial,list,revisions,restored,beforeSave,afterDelete,rejectedSmall,rejectedBad,
         rejectedDamage,differentSalts,noPlaintext};
-    },record);
+    },{...record,build:shopBuild,legacyTicks:3,menuTicks:7,shopTicks:8});
     assert.equal(result.initial,null);
+    for(const save of [result.list[0],...result.revisions.slice(0,3),result.restored,result.afterDelete[0]]){
+      assert.equal(save.legacyTicks,3);
+      assert.equal(save.menuTicks,7);
+      assert.equal(save.shopTicks,8);
+    }
     assert.equal(result.list[0].count,3);
     assert.equal(result.list[0].ticks,9);
     assert.equal('log' in result.list[0],false);

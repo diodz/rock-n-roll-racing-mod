@@ -61,14 +61,27 @@ static void confirm(uint32_t tick, const RnrFrameInput *frame) {
     }
     if ((tick+1) % RNR_PERIOD == 0 || run_count == RNR_PERIOD) rnr_timeline_flush();
 }
-static int racing(void) { return rnr_render_count() != 0; }
+/* Qualification and profiling use the same compact ring operations as
+   live correction. Slots stay inside the worker, never in network data. */
+static int valid_ring(void *base, unsigned index) {
+    size_t bytes = RNR_RING*rnr_ring_stride(), end = emscripten_get_heap_size();
+    return base && index < RNR_RING && !((uintptr_t)base & 7u) &&
+           bytes <= end && (uintptr_t)base <= end-bytes;
+}
+EMSCRIPTEN_KEEPALIVE int rnr_ring_save(uint8_t *base, unsigned index) {
+    return valid_ring(base,index) && rnr_ring_ready() &&
+           rnr_ring_write(base+index*rnr_ring_stride());
+}
+EMSCRIPTEN_KEEPALIVE int rnr_ring_load(uint8_t *base, unsigned index) {
+    return valid_ring(base,index) && rnr_ring_ready() &&
+           rnr_ring_read(base+index*rnr_ring_stride());
+}
+static int racing(void) { return rnr_ring_ready(); }
 static int save(unsigned slot) {
-    size_t size = rnr_session_size();
-    return rnr_session_write(pool+slot*size,size);
+    return rnr_ring_write(pool+slot*rnr_ring_stride());
 }
 static int restore(unsigned slot) {
-    size_t size = rnr_session_size();
-    return rnr_session_read(pool+slot*size,size);
+    return rnr_ring_read(pool+slot*rnr_ring_stride());
 }
 static int execute(const uint32_t *held, const uint32_t *tap, int replay) {
     int flags = rnr_play_step(held[0],held[1],held[2],held[3],tap[0],tap[1],tap[2],tap[3],replay);
@@ -131,7 +144,7 @@ static int advance(const RnrFrameInput *frame, int replay, uint32_t tick) {
         unsigned slot = RNR_RING + 2 + (((tick+1)/RNR_PERIOD) & 1);
         size_t size = rnr_session_size();
         /* The anchor's outer checksum is the vote for this exact tick. */
-        if (!rnr_session_write_hashed(pool+slot*size,size,&last_hash)) return 0;
+        if (!rnr_session_write_hashed(pool+RNR_RING*rnr_ring_stride()+(slot-RNR_RING)*size,size,&last_hash)) return 0;
         on_anchor(tick+1,slot,last_hash);
     }
     return 1;
@@ -161,7 +174,7 @@ static const RnrTimelineHost synthetic = {
 EMSCRIPTEN_KEEPALIVE const RnrTimelineStatus *rnr_timeline_open(
         uint8_t *slots, unsigned seats, unsigned local, uint32_t start, unsigned delay,
         unsigned window, unsigned menu_delay, int observer, int adaptive, int batch_audio) {
-    size_t bytes = (RNR_RING+4) * rnr_session_size(), end = emscripten_get_heap_size();
+    size_t bytes = RNR_RING*rnr_ring_stride() + 4*rnr_session_size(), end = emscripten_get_heap_size();
     if (slots && (((uintptr_t)slots & 7u) || bytes > end || (uintptr_t)slots > end-bytes)) return NULL;
     if (!rnr_timeline_init(slots ? &live : &synthetic,seats,local,start,delay,window,
                            menu_delay,observer,adaptive)) return NULL;

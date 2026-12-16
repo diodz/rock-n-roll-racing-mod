@@ -2,7 +2,7 @@ import createRacer from './build/rnr.js';
 import {boot,captureTitle,createTitle,prepare,atCount,catchUp} from './game.js';
 import {qualify} from './benchmark.js';
 import {RollbackTimeline} from './timeline.js';
-import {InputLog,validateRows,canResume,usesLegacyHash} from './storage.js';
+import {InputLog,validateRows,canResume,usesLegacyHash,replayPrefixes} from './storage.js';
 import {digest,fingerprint,validateRules} from './rules.js';
 import {cacheTitle,readTitle,cacheCheckpoint,restoreCheckpoint} from './checkpoint.js';
 
@@ -12,7 +12,7 @@ let game, build, rulesId, activeRules, timeline, journal, seats, owner, session,
 let controls=[0,0,0,0], edges=[0,0,0,0], muted=0, mode='idle';
 let sampledAt;
 let target=0,lastReport=0,frames=0,latest=0,dirty=0,lastSave=0,lastMark;
-let boundary=0, agreedHash, anchors=[], mismatched=false;
+let boundary=0, legacyTicks=0, menuTicks=0, shopTicks=0, agreedHash, anchors=[], mismatched=false;
 const channel=new MessageChannel();
 let sink, soundEpoch;
 function playback(data){
@@ -57,7 +57,7 @@ function publish(type='checkpoint'){
     if(type==='pausedSave')send('saveUnavailable',{session});
     return;
   }
-  const data={session,log:journal.slice(0,boundary),ticks:boundary,hash:agreedHash,build};
+  const data={session,log:journal.slice(0,boundary),ticks:boundary,legacyTicks,menuTicks,shopTicks,hash:agreedHash,build};
   send(type,data);
   const anchor=anchors.find(a=>a?.tick===boundary && a.hash===agreedHash);
   if(anchor)void cacheCheckpoint(game,anchor.slot,{...data,owner,seats,rulesId});
@@ -145,6 +145,7 @@ async function align(d){
   const {mask,hd,log,hash,saveBuild}=d;
   if(d.build!==build || d.rulesId!==rulesId)throw Error('Different builds or gameplay settings. Refresh every device.');
   const end=validateRows(log,d.seats);
+  const prefixes=replayPrefixes(saveBuild,end,d.legacyTicks,d.menuTicks,d.shopTicks);
   const migrating=saveBuild!==build;
   if(!canResume({build:saveBuild,rules:activeRules},build) || (hash==null && (end || migrating)))
     throw Error('This career needs a verified save from a compatible engine.');
@@ -153,7 +154,8 @@ async function align(d){
   // journal and check the source engine's hash on every peer first.
   const fromStart=d.fromStart || migrating;
   let anchor;
-  if(seats===d.seats && journal && !fromStart){
+  if(seats===d.seats && journal && !fromStart && legacyTicks===prefixes.legacyTicks &&
+     menuTicks===prefixes.menuTicks && shopTicks===prefixes.shopTicks){
     for(const a of anchors.filter(Boolean).sort((a,b)=>b.tick-a.tick)){
       if(a.tick>end || a.tick>journal.ticks || a.tick>boundary)continue;
       if(JSON.stringify(journal.slice(0,a.tick))===JSON.stringify(incoming.slice(0,a.tick))){
@@ -165,10 +167,11 @@ async function align(d){
   // checkpoint can accelerate only the creator's own browser on reload.
   // Never cache or accept machine data from another participant.
   const cached=!anchor && !fromStart && d.owner===true && end>0 &&
-    await restoreCheckpoint(game,{owner:true,build,rulesId,seats:d.seats,ticks:end,hash,log},
+    await restoreCheckpoint(game,{owner:true,build,rulesId,seats:d.seats,ticks:end,...prefixes,hash,log},
       ()=>generation===token);
   if(token!==generation)return;
   journal=incoming;seats=d.seats;session=d.session;
+  ({legacyTicks,menuTicks,shopTicks}=prefixes);
   game.display(mask,hd);
   if(anchor)game.restore(anchor.slot);
   else if(!cached) {
@@ -180,7 +183,7 @@ async function align(d){
   if(end>at)await catchUp(game,incoming.slice(at),at,t=>{
     if(token!==generation)throw Error('Recovery was interrupted.');
     send('progress',{session,message:'Restoring race',percent:Math.round(100*(t-at)/(end-at))});
-  },()=>generation===token);
+  },()=>generation===token,legacyTicks,menuTicks,shopTicks);
   if(token!==generation)return;
   boundary=lastSave=end; agreedHash=game.hash();dirty=0;lastMark=null;
   if(hash!=null && hash!==(usesLegacyHash(saveBuild)?game.legacyHash():agreedHash)) {send('mismatch',{session,boundary});return;}

@@ -1,0 +1,254 @@
+#include "rnr_shop_art.h"
+#include "rnr_resource.h"
+#include <string.h>
+
+enum { WIDTH = 256, HEIGHT = 224 };
+
+/* Only the common sheets are immutable across verified libraries. Resolve
+   paint, poses, text and prices again on each presentation after a restore. */
+static struct {
+    uint8_t tiles[0x76c0], font[0x800];
+    uint8_t scene[WIDTH * HEIGHT], palette[512], merchant[2048], crane[8192];
+    int shared, ready;
+} shop;
+
+static unsigned pixel(const uint8_t *tile, unsigned x, unsigned y, int four) {
+    const uint8_t *p = tile + 2*y;
+    unsigned s = 7-x;
+    unsigned n = (p[0] >> s & 1) | (p[1] >> s & 1) << 1;
+    if (four) n |= (p[16] >> s & 1) << 2 | (p[17] >> s & 1) << 3;
+    return n;
+}
+
+int rnr_shop_scene(const uint8_t *store, unsigned map, unsigned colors,
+                   uint8_t *screen, uint8_t *palette) {
+    if (!shop.shared) {
+        if (rnr_resource(store, 0x18, shop.tiles, sizeof shop.tiles) != sizeof shop.tiles ||
+            rnr_resource(store, 0x31, shop.font, sizeof shop.font) != sizeof shop.font) return 0;
+        shop.shared = 1;
+    }
+    memset(palette, 0, 512);
+    if (rnr_resource(store, colors, palette, 256) != 256) return 0;
+    palette[0] = palette[1] = 0;
+    if (!map) {
+        memset(screen, 0, WIDTH*HEIGHT);
+        return 1;
+    }
+    uint8_t cells[0x800];
+    if (rnr_resource(store, map, cells, sizeof cells) != sizeof cells) return 0;
+    for (unsigned y = 0; y < HEIGHT; ++y) {
+        for (unsigned x = 0; x < WIDTH; ++x) {
+            unsigned cell = rnr_resource_word(cells + (y>>3)*64 + (x>>3)*2);
+            unsigned tile = cell & 1023;
+            if (tile >= sizeof shop.tiles / 32) return 0;
+            unsigned u = (cell & 0x4000) ? 7-(x&7) : x&7;
+            unsigned v = (cell & 0x8000) ? 7-(y&7) : y&7;
+            unsigned n = pixel(shop.tiles + 32*tile, u, v, 1);
+            screen[y*WIDTH+x] = (uint8_t)(n ? ((cell>>6)&112)+n : 0);
+        }
+    }
+    return 1;
+}
+
+/* Draw an OBJ rectangle from a 4-plane sheet with caller-selected stride.
+   A car can cross the right edge before the screen goes dark. */
+void rnr_shop_tile(uint8_t *screen, const uint8_t *sheet, unsigned columns,
+                   unsigned tile, int x, int y, unsigned size, unsigned bank, int flip) {
+    for (unsigned j = 0; j < size; ++j) {
+        if ((unsigned)y+j >= HEIGHT) continue;
+        for (unsigned i = 0; i < size; ++i) {
+            if ((unsigned)x+i >= WIDTH) continue;
+            unsigned u = flip ? size-1-i : i;
+            unsigned index = tile + (j>>3)*columns + (u>>3);
+            unsigned n = pixel(sheet + 32*index, u&7, j&7, 1);
+            if (n) screen[((unsigned)y+j)*WIDTH+(unsigned)x+i] = (uint8_t)(bank+n);
+        }
+    }
+}
+
+void rnr_shop_label(uint8_t *screen, unsigned x, unsigned y, unsigned bank, const char *text) {
+    unsigned start = x;
+    for (; *text && y <= HEIGHT-8; ++text) {
+        if (*text == '\r') { x = start; y += 8; continue; }
+        if (x > WIDTH-8) continue;
+        unsigned tile = (unsigned char)*text - 32u;
+        if (tile < sizeof shop.font / 16) {
+            for (unsigned j = 0; j < 8; ++j) {
+                for (unsigned i = 0; i < 8; ++i) {
+                    unsigned n = pixel(shop.font + 16*tile, i, j, 0);
+                    if (n) screen[(y+j)*WIDTH+x+i] = (uint8_t)(bank+n);
+                }
+            }
+        }
+        x += 8;
+    }
+}
+
+const char *rnr_shop_text(const uint8_t *store, unsigned id) {
+    if (id > 0xaf) return "";
+    unsigned offset = rnr_resource_word(RNR_TABLE(store, 0xdfb6 + 2*id));
+    if (offset < 0xdfb6 || offset >= 0xf454) return "";
+    return (const char *)RNR_TABLE(store, offset);
+}
+
+void rnr_shop_money(char out[16], unsigned dollars) {
+    char digits[14];
+    unsigned n = 0;
+    do {
+        if ((n&3) == 3) digits[n++] = ',';
+        digits[n++] = (char)('0' + dollars%10);
+        dollars /= 10;
+    } while (dollars);
+    *out++ = '$';
+    while (n) *out++ = digits[--n];
+    *out = 0;
+}
+
+static unsigned channel(unsigned c, unsigned brightness) {
+    unsigned n = (c&31)*brightness/15;
+    return (n << 3) | (n >> 2);
+}
+
+void rnr_shop_rgba(uint32_t *rgba, const uint8_t *screen, const uint8_t *palette, unsigned brightness) {
+    uint32_t colors[256];
+    for (unsigned i = 0; i < 256; ++i) {
+        unsigned c = rnr_resource_word(palette + 2*i);
+        colors[i] = 0xff000000u | channel(c, brightness) | channel(c>>5, brightness)<<8 |
+                    channel(c>>10, brightness)<<16;
+    }
+    for (unsigned i = 0; i < WIDTH*HEIGHT; ++i) rgba[i] = colors[screen[i]];
+}
+
+static int prepare(const uint8_t *store) {
+    if (shop.ready) return 1;
+    if (!rnr_shop_scene(store, 0x1a, 0x1b, shop.scene, shop.palette) ||
+        rnr_resource(store, 0x1c, shop.merchant, sizeof shop.merchant) != sizeof shop.merchant ||
+        rnr_resource(store, 0x1d, shop.palette+352, 32) != 32 ||
+        rnr_resource(store, 0x1e, shop.crane, sizeof shop.crane) != sizeof shop.crane ||
+        rnr_resource(store, 0x1f, shop.palette+384, 64) != 64) return 0;
+    rnr_shop_tile(shop.scene, shop.merchant, 8, 0, 16, 8, 64, 176, 0);
+    shop.ready = 1;
+    return 1;
+}
+
+typedef struct {
+    int x, y, flip;
+    unsigned pose;
+} DisplayCar;
+
+/* Lower the claw, close it around the selected model, lift and travel to
+   the exit. Both the raster and the HD mask use these same coordinates. */
+static unsigned lift(const RnrShopView *v) {
+    if (v->text_id != RNR_SHOP_SUCCESS || v->animation <= 36) return 0;
+    return v->animation < 70 ? v->animation-36 : 34;
+}
+static unsigned travel(const RnrShopView *v) {
+    if (v->text_id != RNR_SHOP_SUCCESS || v->animation <= 73) return 0;
+    return 2*(v->animation-73);
+}
+
+static DisplayCar display_car(const RnrShopView *v, unsigned slot) {
+    static const unsigned x[] = {65,121,176};
+    DisplayCar car = {(int)x[slot], 141, 1, 2};
+    if (slot == v->slot) {
+        unsigned age = v->frame;
+        if (v->text_id == RNR_SHOP_SUCCESS && age >= v->animation) age -= v->animation;
+        unsigned phase = (age/4 + 23) % 24;
+        car.flip = phase > 12;
+        car.pose = car.flip ? 24-phase : phase;
+        car.x += (int)travel(v);
+        car.y -= (int)lift(v);
+    }
+    return car;
+}
+
+void rnr_shop_sprites(const RnrShopView *view, uint8_t *sprites) {
+    for (unsigned i = 0; i < 3; ++i) {
+        DisplayCar car = display_car(view, i);
+        uint8_t *obj = sprites + 4*(2+i);
+        obj[0] = (uint8_t)(car.x > 255 ? 255 : car.x);
+        obj[1] = (uint8_t)car.y;
+        obj[3] = (uint8_t)(car.flip ? 64 : 0);
+    }
+    sprites[40] = 16;
+    sprites[41] = 8;
+}
+
+static void crane(uint8_t *screen, const RnrShopView *v) {
+    static const uint8_t fingers[][2] = {{0,0x44},{4,0x48},{8,0x4c},{12,0x80},{0x40,0x84}};
+    int x = 84 + 56*v->slot + (int)travel(v), y = 104;
+    unsigned grip = 0;
+    if (v->text_id == RNR_SHOP_SUCCESS) {
+        unsigned t = v->animation;
+        y += t > 35 ? 34 - (int)lift(v) : t ? (int)t-1 : 0;
+        grip = t > 37 ? 2 : t < 12 ? 0 : t < 17 ? 1 : t < 22 ? 2 : t < 27 ? 3 : 4;
+    }
+    /* The cable ends at the rail. During pickup the two segments move
+       with the hook, and the rail masks the portion above its bottom. */
+    for (int row = 104; row < y; ++row) {
+        unsigned vrow = (unsigned)(row - y) & 31;
+        for (unsigned i = 0; i < 32 && (unsigned)x+i < WIDTH; ++i) {
+            unsigned tile = 0x8c + (vrow>>3)*16 + (i>>3);
+            unsigned shade = pixel(shop.crane + tile*32, i&7, vrow&7, 1);
+            if (shade) screen[row*WIDTH+x+i] = (uint8_t)(192+shade);
+        }
+    }
+    rnr_shop_tile(screen, shop.crane, 16, 0xc0, x, 88, 32, 192, 0);
+    rnr_shop_tile(screen, shop.crane, 16, fingers[grip][1], x+12, y+11, 32, 192, 0);
+    rnr_shop_tile(screen, shop.crane, 16, 0x88, x, y, 32, 192, 0);
+    rnr_shop_tile(screen, shop.crane, 16, fingers[grip][0], x-12, y+11, 32, 192, 0);
+}
+
+static void details(uint8_t *screen, const uint8_t *store, const RnrShopView *v) {
+    char player[] = "PLAYER 1", money[16];
+    player[7] += (char)v->player;
+    rnr_shop_label(screen, 104, 16, 0, player);
+    unsigned msg = v->text_id;
+    if (msg != RNR_SHOP_NORMAL && msg != RNR_SHOP_SUCCESS) {
+        rnr_shop_label(screen, 104, 32, 0, rnr_shop_text(store, 0xa7));
+        const char *line = msg == RNR_SHOP_PAINT_TAKEN ? "COLOR IN USE" :
+            rnr_shop_text(store, msg == RNR_SHOP_NO_MONEY ? 0x21 : msg == RNR_SHOP_OWNED ? 0x3e : 0x3d);
+        rnr_shop_label(screen, 104, 48, 0, line);
+        return;
+    }
+    rnr_shop_money(money, v->cash);
+    rnr_shop_label(screen, 104, 32, 0, rnr_shop_text(store, 0x1f));
+    rnr_shop_label(screen, 160, 32, 0, money);
+    rnr_shop_label(screen, 104, 48, 0, rnr_shop_text(store, 0x46));
+    rnr_shop_label(screen, 152, 48, 0, rnr_shop_text(store, 0x19 + v->models[v->slot]));
+    rnr_shop_money(money, v->cost);
+    rnr_shop_label(screen, 104, 56, 0, rnr_shop_text(store, 0x20));
+    rnr_shop_label(screen, 152, 56, 0, money);
+}
+
+int rnr_shop_art(uint32_t *rgba, const uint8_t *store, const RnrShopView *view) {
+    if (!rgba || !store || !view || view->player >= 4 || view->slot >= 3 ||
+        view->cursor >= 7 || view->brightness > 15 || view->text_id > RNR_SHOP_SUCCESS ||
+        view->animation > 155 || !prepare(store)) return 0;
+    uint8_t screen[WIDTH*HEIGHT], palette[512];
+    memcpy(screen, shop.scene, sizeof screen);
+    memcpy(palette, shop.palette, sizeof palette);
+    for (unsigned i = 0; i < 3; ++i) {
+        unsigned paint = view->paints[i], model = view->models[i];
+        if (paint >= 9 || model >= 5) return 0;
+        uint8_t *ramp = palette + 256 + i*32;
+        memcpy(ramp, RNR_TABLE(store, 0x590d + 32*paint), 32);
+        if (paint >= 6) memcpy(ramp+12, RNR_TABLE(store, 0x590d+12), 20);
+        DisplayCar car = display_car(view, i);
+        unsigned offset = 0x50000 + (45*model + car.pose)*0x480;
+        rnr_shop_tile(screen, RNR_TABLE(store, offset), 6, 0, car.x+8, car.y+8, 48, 128+16*i, car.flip);
+    }
+    if (view->text_id != RNR_SHOP_SUCCESS) {
+        unsigned y = RNR_BUS_DATA(store, 0x926f + view->cursor);
+        rnr_shop_tile(screen, shop.crane, 16, 0xc4, 20, (int)y, 32, 208, 0);
+    }
+    crane(screen, view);
+    details(screen, store, view);
+    if (view->banner && view->player < 2 && view->frame < 120 && ((view->frame+16)&32) == 0 &&
+        view->text_id == RNR_SHOP_NORMAL) {
+        rnr_shop_label(screen, 96, 104, 0, rnr_shop_text(store, 0x8a));
+        rnr_shop_label(screen, 192, 104, 0, rnr_shop_text(store, 0x8b + view->player));
+    }
+    rnr_shop_rgba(rgba, screen, palette, view->brightness);
+    return 1;
+}

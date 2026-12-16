@@ -5,6 +5,16 @@ import {validateDrivers,driverBytes,talentNames} from '../characters.js';
 import {extraCourses} from '../course-catalog.js';
 import {SERIES,validateSeries,trackName,worlds} from '../track-data.js';
 export const original=()=>({v:1,speed:100,circuit:0,settings:null,laps:[]});
+export const opponentStyles=['Balanced','Cautious','Aggressive'];
+export const opponentSkills=['Beginner','Skilled','Expert'];
+// Zero keeps the original computer driver. Codes 1–9 group three skill
+// levels under each driving style. Seat numbers never follow finishing order.
+export function opponentSummary(opponents){
+  if(!opponents)return [];
+  return opponents.flatMap((code,i)=>code?[
+    'P'+(i+1)+' · '+opponentStyles[Math.floor((code-1)/3)]+' · '+opponentSkills[(code-1)%3]
+  ]:[]);
+}
 export const shortcutOptions=[[0,'Original'],...[6,5,4,3,2].map(n=>[n,'Jet-assisted · '+n+' checkpoints'])];
 export const fields=[];
 const add=(name,min,max,step=1)=>fields.push([name,min,max,step]);
@@ -25,6 +35,8 @@ add('difficulty',0,3);
   for(let n=0;n<4;n++) add('upgrade.'+name+'.'+n,Number(i===5),i===5||n?[6,20,14,3,12,12][i]:0);
 });
 const integer=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+export const validOpponents=codes=>Array.isArray(codes)&&codes.length===4&&
+  Array.from(codes).every(n=>integer(n,0,9));
 // Circuit 1–4 are relative to the planet. Extra circuits use their track ID.
 // Lap overrides always use absolute track IDs, including all 36 stock tracks.
 const extraTracks=new Map(extraCourses.map(({id,name})=>[id,name]));
@@ -32,11 +44,14 @@ export const circuits=new Map([[0,'Original order'],...[1,2,3,4].map(n=>[n,'Circ
 export const validTrack=id=>integer(id,1,36)||extraTracks.has(id);
 export function validateRules(r) {
   const jets=r && Object.hasOwn(r,'jetSkips');
+  const ai=r && Object.hasOwn(r,'opponents');
   if(!r || r.v!==1 || (!circuits.has(r.circuit) && r.circuit!==SERIES) ||
     Object.hasOwn(r,'series')!==(r.circuit===SERIES) || ![75,100,110].includes(r.speed) ||
     (jets && !integer(r.jetSkips,2,6)) ||
-    !Array.isArray(r.laps) || r.laps.length>36+extraTracks.size || Object.keys(r).length!==5+Number(jets)+Number(Object.hasOwn(r,'drivers'))+Number(r.circuit===SERIES)+Number(Object.hasOwn(r,'fleet'))+Number(Object.hasOwn(r,'tour')))
+    !Array.isArray(r.laps) || r.laps.length>36+extraTracks.size || Object.keys(r).length!==5+Number(jets)+Number(ai)+Number(Object.hasOwn(r,'drivers'))+Number(r.circuit===SERIES)+Number(Object.hasOwn(r,'fleet'))+Number(Object.hasOwn(r,'tour')))
     throw Error('Unsupported race settings.');
+  if(ai && !validOpponents(r.opponents))
+    throw Error('Check the four computer driver profiles.');
   if(r.circuit===SERIES && r.laps.length)throw Error('Use the lap count for each round of the championship.');
   const s=r.settings;
   if(s!==null){
@@ -57,7 +72,8 @@ export function validateRules(r) {
   const fleet=Object.hasOwn(r,'fleet')?validateFleet(r.fleet):null;
   const tour=Object.hasOwn(r,'tour')?validateTour(r.tour):null;
   const result={v:1,speed:r.speed,circuit:r.circuit,settings:s?.slice()??null,laps,
-    ...(jets?{jetSkips:r.jetSkips}:{}),...(drivers.length?{drivers}:{}),...(series?{series}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{})};
+    ...(jets?{jetSkips:r.jetSkips}:{}),...(drivers.length?{drivers}:{}),...(series?{series}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{}),
+    ...(ai && r.opponents.some(Boolean)?{opponents:r.opponents.slice()}:{})};
   // Preview excludes driver media. It must validate under the smaller
   // rules-only limit before a guest can claim the invitation.
   if((series||fleet) && JSON.stringify({...result,drivers:undefined}).length>19800 ||
@@ -75,11 +91,12 @@ export function fromPreset(preset){
   })});
 }
 export function describe(rules,previewNames,previewAbilities){
-  const {settings:s,circuit,speed,laps,jetSkips,drivers,series,fleet,tour}=validateRules(rules);
+  const {settings:s,circuit,speed,laps,jetSkips,drivers,series,fleet,tour,opponents}=validateRules(rules);
   const names=drivers?.map(d=>d.name)??previewNames;
-  const edited=s || fleet || tour || jetSkips || speed!==100 || circuit || laps.length || names?.length;
+  const edited=s || opponents || fleet || tour || jetSkips || speed!==100 || circuit || laps.length || names?.length;
   const lines=[edited?'Edited rules':'Original rules',speed+'% speed',series?.name??circuits.get(circuit)];
   if(jetSkips)lines.push('Jet-assisted shortcuts · skip up to '+jetSkips+' checkpoints');
+  if(opponents)lines.push('Computer-controlled seats only',...opponentSummary(opponents));
   lines.push(...meetSummary({tour,fleet}));
   series?.rounds.forEach(({track,laps,world},i)=>lines.push(
     (i+1)+'. '+trackName(series,track)+' · '+worlds[world]+' · '+laps+(laps===1?' lap':' laps')));

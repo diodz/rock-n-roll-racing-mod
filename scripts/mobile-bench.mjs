@@ -1,5 +1,5 @@
 // One local camera, four simulated cars. Run from the checkout with
-// node scripts/mobile-bench.mjs [--reference DIR] [--rounds 6] [--stdin]
+// node scripts/mobile-bench.mjs [--reference DIR] [--rounds 6] [--stdin] [--opponents]
 // On a test phone, pipe the verified library to stdin to avoid a file copy.
 // This measures the worker's CPU-side preparation, excluding WebGL and I/O.
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ import {LIBRARY_SHA256} from '../web/library.js';
 import {createRaceViews} from '../web/race-views.js';
 
 const {values}=parseArgs({options:{reference:{type:'string',default:'.local/family'},
-  rounds:{type:'string',default:'6'},stdin:{type:'boolean'}}});
+  rounds:{type:'string',default:'6'},stdin:{type:'boolean'},opponents:{type:'boolean'}}});
 const rounds=Number(values.rounds);
 assert.ok(Number.isInteger(rounds) && rounds>=1 && rounds<=60,'Use 1–60 ten-second rounds.');
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -33,8 +33,23 @@ console.log(JSON.stringify({wasm:sha(wasmBinary),qualify:result}));
 assert.ok(result.pass,result.reason);
 assert.equal(m._rnr_render_count(),4);
 m._rnr_native_race(1);
-const size=m._rnr_state_size(),base=m._malloc(size*17);
+const size=m._rnr_state_size(),stride=m._rnr_ring_stride?.()??size;
+const base=m._malloc(size*4+16*stride),ring=base+4*size;
+const save=i=>assert.ok(m._rnr_ring_save?.(ring,i)??m._rnr_state_write(ring+i*size,size));
+const restore=i=>assert.ok(m._rnr_ring_load?.(ring,i)??m._rnr_state_read(ring+i*size,size));
+console.log(JSON.stringify({checkpointBytes:size,rewindBytes:stride}));
 assert.ok(base);
+const seats=values.opponents?2:4;
+if(values.opponents){
+  // Keep the normal four-human qualification above. Switch to P1 local,
+  // P2 remote, P3 Aggressive Expert, P4 Cautious Skilled on the same grid.
+  assert.ok(m._rnr_opponents(0,0,9,5));
+  for(let i=0;i<12;i++){
+    const [a,b]=raceInput(i+60);
+    assert.ok(m._rnr_drivers(2,0,0) && m._rnr_step_replay(a,b) && m._rnr_read_audio());
+  }
+  assert.equal(m._rnr_render_count(),2);
+}
 assert.ok(m._rnr_state_write(base,size));
 const period=1000*655171/39375000;
 const wait=new Int32Array(new SharedArrayBuffer(4));
@@ -55,8 +70,8 @@ for(let round=1;round<=rounds;round++){
   const start=performance.now();
   for(let i=0;i<600;i++){
     const [a,b,c,d]=raceInput(i+72),t=performance.now();
-    assert.ok(m._rnr_state_write(base+size*(1+(i%16)),size));
-    assert.ok(m._rnr_drivers(4,c,d) && m._rnr_step(a,b));
+    save(i%16);
+    assert.ok(m._rnr_drivers(seats,seats===4?c:0,seats===4?d:0) && m._rnr_step(a,b));
     const frames=m._rnr_read_audio(),pcm=m._rnr_pcm();
     assert.ok(frames);
     const drew=performance.now(),extras=[];
@@ -82,4 +97,41 @@ for(let round=1;round<=rounds;round++){
 }
 console.log(JSON.stringify({frames:active.length,activeMs:summary(active),
   simulationMs:summary(simulation),cameraMs:summary(camera),overBudget:active.filter(t=>t>period).length}));
+if(values.opponents){
+  // Discard an incorrect remote input and compare with a clean run. Include
+  // ring writes and audio reads in each four-tick correction time.
+  const corrections=[];
+  let diverged=0;
+  function advance(i,predicted){
+    const [a,b]=raceInput(i+72);
+    assert.ok(m._rnr_drivers(2,0,0) && m._rnr_step_replay(a,predicted?0:b));
+    const frames=m._rnr_read_audio();
+    assert.ok(frames);
+    return Buffer.from(m.HEAPU8.buffer,m._rnr_pcm(),4*frames);
+  }
+  assert.ok(m._rnr_state_read(base,size));
+  const expected=base+size,actual=expected+size;
+  const slot=ptr=>Buffer.from(m.HEAPU8.buffer,ptr,size);
+  for(let i=0;i<240;i+=4){
+    save(0);
+    const pcm=Array.from({length:4},(_,j)=>Buffer.from(advance(i+j,false)));
+    assert.ok(m._rnr_state_write(expected,size));
+    restore(0);
+    for(let j=0;j<4;j++)advance(i+j,true);
+    assert.ok(m._rnr_state_write(actual,size));
+    if(!slot(expected).equals(slot(actual)))diverged++;
+    const t=performance.now();
+    restore(0);
+    for(let j=0;j<4;j++){
+      save(j);
+      const audio=advance(i+j,false);
+      assert.ok(audio.equals(pcm[j]),'Corrected audio');
+    }
+    corrections.push(performance.now()-t);
+    assert.ok(m._rnr_state_write(actual,size));
+    assert.ok(slot(expected).equals(slot(actual)),'Corrected rollback slot');
+  }
+  assert.ok(diverged,'Incorrect prediction never changed the race');
+  console.log(JSON.stringify({seats,corrections:corrections.length,diverged,correctedMs:summary(corrections)}));
+}
 m._free(base);

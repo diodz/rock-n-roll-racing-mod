@@ -29,10 +29,10 @@ export function createTitle(m,library) {
   advanceToTitle(m);
   return captureTitle(m);
 }
-export function prepare(m,library,rules,title=null) {
+export function prepare(m,library,rules,title=null,independent=true) {
   const base=boot(m,library), pack=rulePack(rules);
   if(pack) bytes(m,pack,m._rnr_assets);
-  const game=familyEngine(m,base,rules,pack);
+  const game=familyEngine(m,base,rules,pack,independent);
   game.bootTitle(title);
   return game;
 }
@@ -52,21 +52,50 @@ export function atCount(game,seats) {
 
 // An input journal is portable between approved browsers. Never interpret a
 // remote game's CPU registers, pointers, RAM, audio or native state blobs.
-export async function catchUp(game,rows,start,onProgress=()=>{},current=()=>true) {
+export async function catchUp(game,rows,start,onProgress=()=>{},current=()=>true,
+                              legacyTicks=0,menuTicks=legacyTicks,shopTicks=menuTicks) {
   let t=start, at=performance.now();
-  for(const [count,...bits] of rows){
-    // Bound each muted Wasm call so interrupted recoveries can yield.
-    for(let i=0;i<count;i+=32) {
-      const n=Math.min(32,count-i);
-      game.replayRun(bits,n);
-      t+=n;
-      if(performance.now()-at>180){
-        onProgress(t);
-        await new Promise(resolve=>setTimeout(resolve,0));
-        if(!current())throw Error('Recovery was interrupted.');
-        at=performance.now();
+  const m=game.module;
+  let legacy=false, oldMenus=false, oldShop=false;
+  function release(){
+    if(legacy){m._rnr_independent(1);legacy=false;}
+    if(oldMenus){m._rnr_native_menu(1);oldMenus=false;}
+    if(oldShop){m._rnr_native_shop(1);oldShop=false;}
+  }
+  try {
+    for(const [count,...bits] of rows){
+      // A saved boundary can fall inside a single merged input run.
+      // Split the muted Wasm calls there as well as at each 32-tick limit.
+      for(let left=count;left>0;) {
+        if(legacy!==(t<legacyTicks)){
+          legacy=t<legacyTicks;
+          m._rnr_independent(legacy?0:1);
+        }
+        if(oldMenus!==(t<menuTicks)){
+          oldMenus=t<menuTicks;
+          m._rnr_native_menu(oldMenus?0:1);
+        }
+        if(oldShop!==(t<shopTicks)){
+          oldShop=t<shopTicks;
+          m._rnr_native_shop(oldShop?0:1);
+        }
+        const n=Math.min(32,left,legacy?legacyTicks-t:Infinity,
+                         oldMenus?menuTicks-t:Infinity,oldShop?shopTicks-t:Infinity);
+        game.replayRun(bits,n);
+        t+=n;
+        left-=n;
+        if(performance.now()-at>180){
+          // Release all overrides before a different alignment can start.
+          release();
+          onProgress(t);
+          await new Promise(resolve=>setTimeout(resolve,0));
+          if(!current())throw Error('Recovery was interrupted.');
+          at=performance.now();
+        }
       }
     }
+    return t;
+  } finally {
+    release();
   }
-  return t;
 }

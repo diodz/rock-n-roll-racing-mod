@@ -5,7 +5,13 @@
 
 /* One running game per WebAssembly module, with local or timeline inputs. */
 int rnr_session_init(RockNRollRacingRecomp *instance, int restart);
+struct RnrCareerRules;
+const struct RnrCareerRules *rnr_session_rules(void);
 size_t rnr_session_size(void);
+size_t rnr_ring_stride(void);
+int rnr_ring_ready(void);
+int rnr_ring_write(void *slot);
+int rnr_ring_read(const void *slot);
 int rnr_session_write(void *data, size_t size);
 int rnr_session_write_hashed(void *data, size_t size, uint32_t *hash);
 int rnr_session_read(const void *data, size_t size);

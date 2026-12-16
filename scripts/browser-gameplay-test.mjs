@@ -201,6 +201,8 @@ await send('save');
 const {saved}=states;
 assert.equal(saved.version,2);
 assert.equal(saved.seats,4);
+// The current worker allocates a race trailer even for an imported legacy slot.
+assert.ok(m._rnr_independent(1));
 assert.equal(saved.bytes.length,m._rnr_state_size());
 assert.equal(saved.pixels.length,256*224*4);
 assert(!Object.hasOwn(saved,'career'));

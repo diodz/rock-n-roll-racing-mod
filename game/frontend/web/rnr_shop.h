@@ -1,0 +1,38 @@
+#ifndef RNR_SHOP_H
+#define RNR_SHOP_H
+#include "rnr_mods.h"
+#include "rnr_shop_art.h"
+
+enum { SHOP_PARTS=4, SHOP_DEALER=6, SHOP_GARAGE=10 };
+/* Occupies the same checkpoint trailer as the driver card or a race.
+   An accepted sale is already paid for throughout the claw animation. */
+typedef struct RnrShop {
+    uint32_t ticks, cash;
+    uint16_t held;
+    uint8_t mode, player, cursor, slot, paint, rival;
+    uint8_t state, message, timer, animation;
+} RnrShop;
+
+int rnr_native_shop(int enabled);
+int rnr_shop_active(void);
+const RnrShop *rnr_shop(void);
+void rnr_shop_reset(void);
+void rnr_shop_restore(const RnrShop *saved);
+int rnr_shop_valid(const RnrShop *saved, const uint8_t *ram, const RnrMenus *u, unsigned count);
+int rnr_shop_entering(const uint8_t *ram);
+void rnr_shop_transition(const JSV10_2Machine *m, const RnrMods *mods,
+                         int entering, uint16_t a, uint16_t b);
+void rnr_shop_latch(const uint16_t held[4]);
+int rnr_shop_input(JSV10_2Machine *m, const RnrMods *mods, uint16_t *a, uint16_t *b);
+int rnr_shop_advance(JSV10_2Machine *m, int action);
+
+RnrShopView rnr_dealer_view(const uint8_t *r);
+unsigned rnr_part_index(const uint8_t *store, unsigned model, unsigned cursor);
+unsigned rnr_part_kind(const uint8_t *store, unsigned index);
+unsigned rnr_gear_label(const uint8_t *r, unsigned kind);
+unsigned rnr_part_level(const uint8_t *r, unsigned kind);
+unsigned rnr_part_price(const uint8_t *r, unsigned kind);
+int rnr_parts_art(uint32_t *rgba, const uint8_t *store, const uint8_t *r);
+void rnr_parts_sprites(uint8_t *sprites, const uint8_t *store, const uint8_t *r);
+
+#endif

@@ -93,6 +93,17 @@ async function apply(p,rules) {
   await ready(p,rules,count+1);
 }
 
+async function resetComputers(p,level) {
+  await click(p,'Difficulty');
+  assert.equal(await input(p,'Computer drivers').inputValue(),String(level));
+  await click(p,'Reset computer drivers');
+  assert.equal(await input(p,'Computer drivers').inputValue(),'0');
+  for(let i=1;i<=4;i++){
+    assert.equal(await input(p,'P'+i+' driving style').inputValue(),'0');
+    assert.ok(await input(p,'P'+i+' skill').isDisabled());
+  }
+}
+
 async function shot(p,name) {
   const panel=p.locator('#panel');
   const fit=await panel.evaluate(el=>{
@@ -154,11 +165,17 @@ try {
   await click(p,'Difficulty');
   assert.equal(await input(p,'Computer drivers').inputValue(),'0');
   await input(p,'Computer drivers').selectOption('3');
+  assert.ok(await input(p,'P3 skill').isDisabled());
+  await input(p,'P3 driving style').selectOption({label:'Aggressive'});
+  assert.equal(await input(p,'P3 skill').inputValue(),'1');
+  await input(p,'P3 skill').selectOption({label:'Expert'});
   await click(p,'Presets');
   await click(p,'Family');
   await click(p,'Difficulty');
   assert.equal(await input(p,'Computer drivers').inputValue(),'3');
-  await input(p,'Computer drivers').selectOption('0');
+  assert.equal(await input(p,'P3 driving style').inputValue(),'3');
+  assert.equal(await input(p,'P3 skill').inputValue(),'2');
+  await resetComputers(p,3);
 
   // Visit every tunable including every car, driver and equipment group.
   const seen=new Set();
@@ -218,6 +235,10 @@ try {
   await click(p,'Difficulty');
   await collect();
   await input(p,'Computer drivers').selectOption('2');
+  await input(p,'P4 driving style').selectOption({label:'Cautious'});
+  await input(p,'P4 skill').selectOption({label:'Beginner'});
+  const opponents=[0,0,0,4];
+  await shot(p,'desktop-computer-drivers');
   await fill(p,'points.multi.0',1200);
   const missing=fields.filter(([key,lo,hi])=>lo!==hi&&!seen.has(key)).map(([key])=>key);
   assert.deepEqual(missing,[],'Missing editable controls');
@@ -239,12 +260,12 @@ try {
   assert.ok(data.length<65536 && !data.includes(game) && !data.includes(token));
   const preset=JSON.parse(data);
   assert.deepEqual(Object.keys(preset).sort(),['race','values','version']);
-  assert.deepEqual(preset.race,{speed:110,circuit:3,laps:[[1,3],[36,5]]});
+  assert.deepEqual(preset.race,{speed:110,circuit:3,laps:[[1,3],[36,5]],opponents});
   assert.equal(Object.keys(preset.values).length,152);
   for(const [key,value] of Object.entries({startingCash:62000,'prize.4':6000,'car.2.price':25000,
     'car.2.topSpeed':39,'driver.14.topSpeed':4,'driver.14.jump':9,'upgrade.health.1':9,'price.nitro':17000,
     'points.multi.0':1200,difficulty:2}))assert.equal(preset.values[key],value,key);
-  const edited={...fromPreset(preset),speed:110,circuit:3,laps:[[1,3],[36,5]]};
+  const edited={...fromPreset(preset),speed:110,circuit:3,laps:[[1,3],[36,5]],opponents};
   await apply(p,edited);
   await p.reload();
   await ready(p,edited);
@@ -253,6 +274,10 @@ try {
   assert.equal(await input(p,'Circuit').inputValue(),'3');
   await click(p,'Presets');
   await click(p,'Original');
+  await click(p,'Difficulty');
+  assert.equal(await input(p,'P4 driving style').inputValue(),'2');
+  assert.equal(await input(p,'P4 skill').inputValue(),'0');
+  await resetComputers(p,2);
   await apply(p,original());
   await open(p);
   await click(p,'Presets');
@@ -260,7 +285,8 @@ try {
   assert.equal(await button(p,name).getAttribute('aria-pressed'),'true');
   await click(p,'Difficulty');
   assert.equal(await input(p,'Computer drivers').inputValue(),'0');
-  const follow={...fromPreset({version:1,values:{...preset.values,difficulty:0}}),...preset.race};
+  assert.ok(await input(p,'P4 skill').isDisabled(),'Personal presets must keep the host profiles');
+  const follow={...fromPreset({version:1,values:{...preset.values,difficulty:0}}),speed:110,circuit:3,laps:[[1,3],[36,5]]};
   await apply(p,follow);
 
   await open(p);
@@ -279,6 +305,8 @@ try {
   await importPreset(p,data);
   await click(p,'Difficulty');
   assert.equal(await input(p,'Computer drivers').inputValue(),'0');
+  assert.equal(await input(p,'P4 driving style').inputValue(),'2');
+  assert.equal(await input(p,'P4 skill').inputValue(),'0');
   await click(p,'Race');
   assert.equal(await input(p,'Speed').inputValue(),'110');
   assert.equal(await input(p,'Circuit').inputValue(),'3');
@@ -421,6 +449,9 @@ try {
   await open(phone);
   await phone.setViewportSize({width:320,height:640});
   await click(phone,'Difficulty');
+  await input(phone,'P2 driving style').selectOption({label:'Balanced'});
+  await input(phone,'P2 skill').selectOption({label:'Expert'});
+  assert.ok(await phone.locator('.ed-opponents').evaluate(el=>el.scrollWidth===el.clientWidth));
   await shot(phone,'phone-compact');
   await fill(phone,'points.multi.5',1400);
   await click(phone,'Discard');
@@ -476,6 +507,7 @@ try {
   assert.equal(await button(phone,'Family (saved)').getAttribute('aria-pressed'),'true');
   assert.equal(await button(phone,'Family').getAttribute('aria-pressed'),'false');
   await click(phone,'Original');
+  await resetComputers(phone,2);
   await apply(phone,original());
   await phone.reload();
   await ready(phone,original());
@@ -547,6 +579,7 @@ try {
   await open(p);
   await click(p,'Presets');
   await click(p,'Original');
+  await resetComputers(p,3);
   await apply(p,original());
   await p.reload();
   await ready(p,original());

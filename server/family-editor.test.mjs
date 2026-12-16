@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {createEditorModel, exportPreset, familyRules, presetName, presetRules, toRules, valuesFor} from '../web/family/editor-model.js';
-import {readApplied, setApplied, listPresets, savePreset, deletePreset, savedLabel,
+import {createEditorModel, exportPreset, familyRules, familySettings, presetName, presetRules, toRules, valuesFor} from '../web/family/editor-model.js';
+import {readApplied, setApplied, listPresets, savePreset, deletePreset, savedLabel, readChoice, refreshChoice,
   parseTeam, parsePreset, serializePreset} from '../web/family/editor-presets.js';
 import {fromPreset, original, rulePack} from '../web/family/rules.js';
 import {exampleSeries,SERIES} from '../web/track-data.js';
@@ -154,6 +154,35 @@ test('previous Family night host defaults follow the game, custom rules and subs
   assert.equal(data.get(key),JSON.stringify(legacy));
   setApplied(legacy);
   assert.deepEqual(readApplied(fixture.bytes),legacy);
+});
+
+test('computer seats belong to the host and survive presets, files and shared refreshes',synthetic,async t=>{
+  storage(t);
+  const model=createEditorModel(fixture.bytes);
+  const opponents=[1,0,5,9];
+  const own={...original(),speed:75,opponents};
+  const edited=toRules(model,{...model.original,difficulty:3},own);
+  const saved=toRules(model,{...model.presets.Family,difficulty:1},{...original(),opponents:[9,9,9,9]});
+  savePreset('Race night',saved);
+  const [entry]=listPresets();
+  assert.deepEqual(entry.rules,saved);
+  const next=presetRules(model,entry.rules,3,opponents);
+  assert.deepEqual(next.opponents,opponents);
+  assert.equal(valuesFor(model,next).difficulty,3);
+  assert.equal(presetRules(model,saved,0).opponents,undefined);
+  assert.deepEqual(presetRules(model,original(),3,opponents),{...edited,speed:100});
+  const shared=familySettings(model,next);
+  assert.equal(shared.opponents,undefined);
+  assert.equal(valuesFor(model,shared).difficulty,0);
+  assert.deepEqual(parsePreset(serializePreset(model,edited)),edited);
+  assert.deepEqual(parsePreset(JSON.stringify(exportPreset(model.original)),edited).opponents,opponents);
+  const revision='a'.repeat(43);
+  setApplied(edited,revision);
+  const current=readChoice(fixture.bytes);
+  assert.deepEqual(current,{revision,rules:edited});
+  const fresh=await refreshChoice(fixture.bytes,current,async()=>({revision:'b'.repeat(43),rules:shared}));
+  assert.deepEqual(fresh.rules,{...next,speed:75});
+  assert.deepEqual(readChoice(fixture.bytes),current);
 });
 
 test('shared drivers require an explicit choice and Original restores a stock game',synthetic,t=>{

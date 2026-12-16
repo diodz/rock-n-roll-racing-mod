@@ -1,4 +1,4 @@
-// node scripts/auto-gas.mjs [--local | --family | --physics | --physics-native]
+// node scripts/auto-gas.mjs [--local | --family | --physics | --physics-native] [--independent]
 // Two independent instances per target. Compare the assisted controls with
 // explicit gas and coast inputs at every tick, including after a restore.
 import assert from 'node:assert/strict';
@@ -9,6 +9,7 @@ import {raceInput} from '../web/family/benchmark.js';
 
 const gas=0x8000, assist=8, idle=[0,0,0,0];
 const read=f=>readFileSync(new URL('../.local/'+f,import.meta.url));
+const independent=process.argv.includes('--independent');
 
 async function check(local,seats,physics){
   async function engine(probe){
@@ -18,6 +19,7 @@ async function check(local,seats,physics){
     const m=await create({wasmBinary});
     if(local) assert(m._rnr_boot());
     else boot(m,read('build/game.rnrlib'));
+    if(independent)assert.ok(m._rnr_independent(1));
     m._rnr_native_race(+!local);
     advanceToTitle(m);
     const size=m._rnr_state_size(),slot=m._malloc(size);
@@ -71,6 +73,7 @@ async function check(local,seats,physics){
     compare(pads,pads.map(b=>f%3?b|assist:b),idle,true);
   }
   assert.equal(m._rnr_render_count(),seats);
+  if(independent)for(const e of pair)assert.ok(e.m._rnr_race_active(),'Expected independent race');
   const flagged=idle.map(()=>assist);
   const race=(t,replay=false)=>{
     const inputs=raceInput(t),expected=idle.slice(),pads=idle.slice(),edges=idle.slice();
@@ -86,6 +89,59 @@ async function check(local,seats,physics){
   };
   for(let t=0;t<240;t++)race(t);
   for(const e of pair)e.save();
+  if(independent){
+    // The compatibility RAM is frozen at the grid. Drive through real
+    // inputs and sample the presentation copy for movement and laps.
+    const live=()=>m.HEAPU8.subarray(m._rnr_race_ram(),m._rnr_race_ram()+0x20000);
+    const positions=()=>live().slice(0xdc,0xfa);
+    const initial=positions(), history=[];
+    const cpu=pair.map(e=>e.m._rnr_instructions());
+    for(let i=0;i<54;i++){race(240+i);history.push(manual.hash());}
+    assert.notDeepEqual(positions(),initial,'Car positions stayed at the grid');
+    for(const e of pair)e.restore();
+    assert.deepEqual(positions(),initial,'Restore lost car positions');
+    for(let i=0;i<history.length;i++){
+      race(240+i,true);
+      assert.equal(auto.hash(),history[i],'Rewind changed the independent race');
+    }
+    if(!local){
+      // Held preference and coast samples also survive compressed journal runs.
+      const words=new Uint32Array(auto.m.HEAPU8.buffer,auto.m._rnr_timeline_controls(),8);
+      for(const coast of [false,true,false]){
+        words.set([...flagged.map(p=>coast?p|gas:p),...idle]);
+        assert(auto.m._rnr_timeline_replay(9));
+        for(let i=0;i<9;i++)manual.step(coast?idle:idle.map(()=>gas),idle,true);
+        assert.equal(auto.hash(),manual.hash(),'Assist lost during journal replay');
+      }
+    }
+    const start=0x1000, down=0x400;
+    const press=(seat,button,paused=false)=>{
+      const laps=live().slice(0xef1,0xef5);
+      const buttons=idle.map((_,i)=>i===seat?button:0);
+      compare(buttons.map((p,i)=>!paused && i<seats && laps[i]?p|gas:p),buttons.map(p=>p|assist));
+    };
+    press(seats-1,start);
+    const paused=positions();
+    for(let t=0;t<36;t++)compare(idle,flagged);
+    assert.deepEqual(positions(),paused,'Assisted throttle advanced or resumed pause');
+    press(seats-1,start,true);
+    for(let t=0;t<18;t++)press(0,0);
+    assert.notDeepEqual(positions(),paused,'Assist did not resume after Start');
+    // Retire one driver at a time so a coast tap after finishing cannot
+    // affect another driver's gas or turn into a menu confirmation.
+    for(let i=seats-1;i>=0;i--){
+      press(i,start);
+      press(i,down,true);
+      press(i,start,true);
+      assert.equal(live()[0xef1+i],0,'Retirement did not finish P'+(i+1));
+      compare(idle.map((_,j)=>j<i?gas:0),flagged,idle.map((_,j)=>j===i?gas:0));
+    }
+    assert.deepEqual(pair.map(e=>e.m._rnr_instructions()),cpu,'Legacy race CPU advanced');
+    for(let i=0;i<800 && ram[0x355]!==18;i++)compare(idle,flagged);
+    assert.equal(ram[0x355],18,'Independent podium timeout');
+    console.log('PASS independent',local?'Local':'Family',seats+'P,',frame,'ticks matched manual controls and audio.');
+    return;
+  }
   // A demo uses the race loop too. Simulate its mode flag at a known
   // driving frame and confirm a silent pad remains silent.
   for(const e of pair)e.ram[0x255]=1;
@@ -156,6 +212,7 @@ async function check(local,seats,physics){
 
 const physics=process.argv.includes('--physics-native')?'physics-native':
   process.argv.includes('--physics')?'physics':undefined;
+assert.ok(!independent || !physics,'Use --independent with --local or --family; physics diagnostics use the classic race.');
 const local=process.argv.includes('--local'),family=physics||process.argv.includes('--family');
 if(!local || family)await check(false,4,physics);
 if(!family || local)await check(true,1);

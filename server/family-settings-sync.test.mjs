@@ -60,6 +60,7 @@ test('local and Family servers retain the same revision and roster across restar
     const driver={name:'DRIVER',planet:'EARTH',role:0,bonus:[0,16,8,1],
       portrait:Buffer.alloc(2080).toString('base64'),voice:''};
     const rules={...original(),settings:fields.map(([,min])=>min),drivers:[driver]};
+    await settings({revision:initial.revision,rules:{...rules,opponents:[0,1,5,9]}},400);
     const first=await host('familySave',{revision:initial.revision,rules});
     assert.deepEqual(await settings(),first);
     await settings({revision:initial.revision,rules:original()},409);

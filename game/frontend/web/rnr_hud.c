@@ -1,4 +1,8 @@
 #include "rnr_hud.h"
+#ifdef RNR_INDEPENDENT
+#include "rnr_race_host.h"
+#include <string.h>
+#endif
 
 /* BG3 uses a high-priority font with space as the first character. */
 static void label(RnrRaster *r, int x, int y, const char *text) {
@@ -6,6 +10,75 @@ static void label(RnrRaster *r, int x, int y, const char *text) {
         if (*text != ' ') rnr_hud_tile(r, x, y, 0x2000u + (unsigned char)*text - 32u);
     }
 }
+
+#ifdef RNR_INDEPENDENT
+/* Use the loaded track palette and the same BG3 lettering as the rest
+   of the dashboard. Clear replacement IDs as well as the visible pixel,
+   so HD vehicle and terrain layers cannot paint over a signal. */
+static void rect(RnrRaster *r, int x, int y, int w, int h, unsigned color) {
+    for (int j = y; j < y+h; ++j) {
+        int k = j*r->width+x;
+        for (int i = 0; i < w; ++i, ++k) {
+            r->output[k] = r->palette[color];
+            r->depth[k] = 11;
+            rnr_overlay_cell(r,k,0,UINT16_MAX);
+        }
+    }
+}
+
+static void panel(RnrRaster *r, int x, int y, int w, int h, unsigned accent) {
+    rect(r,x+1,y+1,w,h,2);
+    rect(r,x,y,w,h,3);
+    rect(r,x+1,y+1,w-2,h-2,24);
+    rect(r,x+2,y+2,w-4,h-4,25);
+    rect(r,x+2,y+2,w-4,1,accent);
+}
+
+static void banner(RnrRaster *r, int y, const char *text, unsigned color) {
+    int w = 8*(int)strlen(text), x = (r->width-w)/2;
+    panel(r,x-6,y-5,w+12,17,color);
+    label(r,x,y,text);
+}
+
+static void race_signals(RnrRaster *r, const RnrRace *race, int car, int player) {
+    const RnrRaceCar *driver = &race->cars[car];
+    int mid = r->width/2;
+    if (race->paused) {
+        /* Only the seat that opened the menu can resume or retire.
+           In a P2 solo turn that seat still controls the first car. */
+        unsigned owner = race->humans == 1 ? (unsigned)player+1 : race->paused;
+        char title[] = "P1 PAUSED";
+        title[1] = (char)('0' + owner);
+        int top = (r->height-58)/2;
+        panel(r,mid-76,top,152,58,8);
+        label(r,mid-36,top+6,title);
+        rect(r,mid-38,top+17+12*(race->pause_choice != 0),76,11,12);
+        label(r,mid-32,top+19,race->pause_choice ? "  RESUME" : "> RESUME");
+        label(r,mid-32,top+31,race->pause_choice ? "> RETIRE" : "  RETIRE");
+        label(r,mid-60,top+45,"START TO SELECT");
+    } else if (race->phase == RACE_GRID || (race->phase == RACE_GREEN && race->tick < 180)) {
+        unsigned lit = race->phase == RACE_GRID ?
+            (race->countdown > 32 ? 1 : race->countdown > 16 ? 2 : 3) : 0;
+        int x = mid-52;
+        panel(r,x,47,104,20,lit ? 8 : 6);
+        for (unsigned i = 0; i < 3; ++i) {
+            unsigned lamp = !lit ? 6 : i < lit ? 14 : 22;
+            int at = x+6+12*(int)i;
+            rect(r,at,52,10,10,2);
+            rect(r,at+1,53,8,8,lamp);
+            rect(r,at+2,54,3,1,lamp == 22 ? 3 : 1);
+        }
+        static const char *const countdown[] = {"GO!", "READY 3", "READY 2", "READY 1"};
+        label(r,x+(lit ? 44 : 60),53,countdown[lit]);
+    } else if (race->retired & (1u << car)) {
+        banner(r,53,"RETIRED",8);
+    } else if (!driver->laps || race->phase >= RACE_FINISH) {
+        banner(r,53,"RACE FINISHED",6);
+    } else if (driver->wrong_way && driver->hp) {
+        banner(r,53,"WRONG WAY",14);
+    }
+}
+#endif
 
 static void cell_at(RnrRaster *r, int x, int y, int address) {
     unsigned cell = r->vram[address] | ((unsigned)r->vram[address + 1] << 8);
@@ -83,6 +156,10 @@ void rnr_hud(RnrRaster *r, int car, int seats, int x, int y, int max_hp,
     out[10] = seats;
     out[11] = grid;
     out[12] = player;
+#ifdef RNR_INDEPENDENT
+    const RnrRace *race = rnr_running_race();
+    if (race) race_signals(r,race,car,player);
+#endif
     if (!out[0] && out[1] < 4) {
         label(r, 192 + extra, 8, "FINISH");
         label(r, 204 + extra, 16, places[out[1]]);

@@ -2,6 +2,10 @@
 #include "rnr_rom_audit.h"
 #include "rnr_dispatch.h"
 #include "rnr_audio.h"
+#ifdef RNR_PHYSICS_NATIVE
+#include "rnr_object_motion.h"
+#include "rnr_object_life.h"
+#endif
 #include <string.h>
 
 /* V10.2 owns one monotonic SNES machine timeline around the exact generated
@@ -522,6 +526,119 @@ unsigned js_v10_2_elevation_shift(JSV10_2Machine *m) {
     else cpu->pc = 0x9d6c;
     sound_finish(&b, m, 0xf7);
     return 4;
+}
+/* These race-object spans are entirely in bank 81, including low RAM
+   through its mirror. Reserve the whole span before changing anything.
+   The next ordinary instruction always refreshes the timing record. */
+static inline void object_fetch(SoundBus *b, const JSV10_2Scheduler *s, unsigned pc,
+                                unsigned bytes, unsigned idle) {
+    for (unsigned i = 0; i < bytes; ++i) sound_event(b,s,0x810000u + pc + i,0);
+    b->time += idle;
+}
+
+static inline void object_access(SoundBus *b, const JSV10_2Scheduler *s, unsigned pc,
+                                 unsigned address, unsigned bytes, int write) {
+    /* All indexed accesses in these spans have a fixed pre-data idle. */
+    object_fetch(b,s,pc,3,6);
+    for (unsigned i = 0; i < bytes; ++i) sound_event(b,s,0x810000u + address + i,write);
+}
+
+static uint16_t object_word(const uint8_t *p) {
+    return (uint16_t)(p[0] | (unsigned)p[1] << 8);
+}
+
+unsigned js_v10_2_object_span(JSV10_2Machine *m) {
+    JSCPU *cpu = &m->cpu;
+    JSV10_2Scheduler *s = &m->scheduler;
+    uint8_t *r = m->wram;
+    unsigned pc = cpu->pc, x = cpu->x, y = cpu->y;
+    if (!batch_bus || m->memsel || cpu->e || cpu->pbr != 0x81 || cpu->dbr != 0x81 ||
+        (cpu->p & (JS_P_M | JS_P_X | JS_P_D)) || r[0x328] != 1 || m->pending_bus_stop ||
+        s->cpu_stop || s->irq_source || s->nmi_pending || s->nmi_signal) return 0;
+    SoundBus b = {.digest=s->event_digest};
+    if (pc == 0x8078) {
+        /* Advance to the next live handler or close one vacant iteration.
+           At an event boundary leave the entire iteration to single steps. */
+        unsigned next = (uint16_t)(x+2);
+        if (!y || y > RNR_OBJECT_SLOTS || next != 2*(RNR_OBJECT_SLOTS-y)) return 0;
+        uint16_t type = object_word(r+0xf11+next);
+        unsigned clocks = type ? 9*8+3*6 : 12*8+(y == 1 ? 5 : 6)*6;
+        if (!quiet_span(m,clocks)) return 0;
+        object_fetch(&b,s,0x8078,1,6);
+        object_fetch(&b,s,0x8079,1,6);
+        object_access(&b,s,0x807a,0xf11+next,2,0);
+        object_fetch(&b,s,0x807d,2,type ? 0 : 6);
+        cpu->x = (uint16_t)next;
+        js_op_load_a(cpu,type,16);
+        if (type) {
+            cpu->pc = 0x807f;
+            sound_finish(&b,m,0x05);
+            return 4;
+        }
+        object_fetch(&b,s,0x8084,1,6);
+        object_fetch(&b,s,0x8085,2,y == 1 ? 0 : 6);
+        js_op_load_y(cpu,(uint16_t)(y-1),16);
+        cpu->pc = y == 1 ? 0x8087 : 0x8078;
+        sound_finish(&b,m,0xf1);
+        return 6;
+    }
+    if (x >= 2*RNR_OBJECT_SLOTS || (x & 1) || x != object_word(r+0x1257) ||
+        y != 2*x || y != object_word(r+0x1259)) return 0;
+    if (pc == 0x8280) {
+        uint16_t height = object_word(r+0x1031+x), vz = object_word(r+0x10c1+x);
+        RnrObjectHeight z = rnr_object_elevate(height,vz);
+        if (!quiet_span(m,z.clamped ? 21*8+4*6 : 18*8+5*6)) return 0;
+        object_access(&b,s,0x8280,0x10c1+x,2,0);
+        object_fetch(&b,s,0x8283,1,6);
+        object_access(&b,s,0x8284,0x1031+x,2,0);
+        object_fetch(&b,s,0x8287,2,z.clamped ? 0 : 6);
+        if (z.clamped) object_fetch(&b,s,0x8289,3,0);
+        object_access(&b,s,0x828c,0x1031+x,2,1);
+        /* Clamping replaces NZ and preserves carry and overflow. */
+        cpu->a = vz;
+        cpu->p &= (uint8_t)~JS_P_C;
+        js_op_adc(cpu,height,16);
+        js_op_load_a(cpu,z.height,16);
+        r[0x1031+x] = (uint8_t)z.height;
+        r[0x1032+x] = (uint8_t)(z.height >> 8);
+        cpu->pc = 0x828f;
+        sound_finish(&b,m,r[0x1032+x]);
+        return z.clamped ? 6 : 5;
+    }
+    if (pc != 0x822a && pc != 0x8255) return 0;
+    int vertical = pc == 0x8255;
+    unsigned speed = (vertical ? 0x1091 : 0x1061)+x;
+    unsigned pos = (vertical ? 0xfd2 : 0xf72)+y;
+    uint16_t velocity = object_word(r+speed);
+    int negative = (velocity & 0x8000) != 0;
+    /* Both signs have one taken branch. The positive path also fetches
+       the two bytes of the unconditional branch after the high store. */
+    if (!quiet_span(m,(negative ? 30u : 32u)*8+8*6)) return 0;
+    object_access(&b,s,pc,speed,2,0);
+    object_fetch(&b,s,pc+3,2,negative ? 6 : 0);
+    unsigned start = pc+(negative ? 24 : 5);
+    object_fetch(&b,s,start,1,6);
+    object_access(&b,s,start+1,pos,2,0);
+    object_access(&b,s,start+4,pos,2,1);
+    object_fetch(&b,s,start+7,2,6);
+    object_access(&b,s,start+9,pos+2,1,0);
+    object_fetch(&b,s,start+12,2,0);
+    object_access(&b,s,start+14,pos+2,1,1);
+    if (!negative) object_fetch(&b,s,start+17,2,6);
+
+    unsigned lo = object_word(r+pos), hi = r[pos+2];
+    uint32_t next = rnr_object_coordinate(lo | hi << 16,velocity);
+    /* Only the high-byte addition leaves flags. The middle byte of the
+       new position remains in the high half of the accumulator. */
+    cpu->p = (uint8_t)((cpu->p & ~JS_P_C) | JS_P_M | (lo+velocity > 65535 ? JS_P_C : 0));
+    cpu->a = (uint16_t)((next & 0xff00) | hi);
+    js_op_adc(cpu,negative ? 255 : 0,8);
+    r[pos] = (uint8_t)next;
+    r[pos+1] = (uint8_t)(next >> 8);
+    r[pos+2] = (uint8_t)(next >> 16);
+    cpu->pc = vertical ? 0x827e : 0x8253;
+    sound_finish(&b,m,negative ? r[pos+2] : 0x11);
+    return negative ? 9 : 10;
 }
 #endif
 #endif

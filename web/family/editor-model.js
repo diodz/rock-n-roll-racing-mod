@@ -83,8 +83,10 @@ export function toRules(model, values, baseRules=original()) {
 
 // Named presets never override the host's current computer driver choice.
 // Treat older saved presets the same way without rewriting their contents.
-export function presetRules(model, rules, difficulty) {
-  return toRules(model,{...valuesFor(model,rules),difficulty},rules);
+export function presetRules(model, rules, difficulty, opponents) {
+  const {opponents:stored,...race}=rules;
+  return toRules(model,{...valuesFor(model,rules),difficulty},
+    opponents ? {...race,opponents} : race);
 }
 
 // Before the first shared save, the private seed supplies only the roster.

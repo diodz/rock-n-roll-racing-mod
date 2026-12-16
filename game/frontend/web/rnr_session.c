@@ -8,6 +8,13 @@
 #include "rnr_mods.h"
 #include "rnr_roster.h"
 #include "rnr_tour.h"
+#ifdef RNR_INDEPENDENT
+#include "rnr_race_host.h"
+#include "rnr_driver_menu.h"
+#include "rnr_shop.h"
+#include "rnr_garage_art.h"
+#include "rnr_driver_art.h"
+#endif
 
 /* The immutable presentation view in new-game.js mirrors this word layout.
    Input samples are consumed each tick. Only input gates survive a restore. */
@@ -15,7 +22,12 @@ typedef struct {
     RnrCareer career;
     uint32_t events[6];
     uint32_t choice, seats, setup, locked, confirm_frames, awaiting_neutral;
-    uint32_t disarmed[4], has_pre_grid;
+    uint32_t disarmed[4];
+    /* Keep word 85 in the existing little-endian browser layout. The
+       upper bytes used to be zero. P3/P4 need their own retirement flags
+       between the confirmed handoff and the final podium permutation. */
+    uint8_t has_pre_grid, retired;
+    uint16_t reserved;
 } Session;
 typedef struct {
     uint32_t check, version;
@@ -25,6 +37,7 @@ _Static_assert(sizeof(RnrCareer) == 69 * 4 && sizeof(SessionSlot) == 88 * 4,
                "Update browser session ABI and snapshot version");
 static RockNRollRacingRecomp *game;
 static RnrCareerRules rules;
+const RnrCareerRules *rnr_session_rules(void) { return &rules; }
 static Session s;
 static uint16_t held[4], tapped[4];
 /* A held input preference, never a console button or a press edge. */
@@ -70,8 +83,12 @@ EMSCRIPTEN_KEEPALIVE const Session *rnr_play_view(void) { return &s; }
    never serialized, and cannot advance a race or consume input. */
 EMSCRIPTEN_KEEPALIVE unsigned rnr_play_status(void) {
     const uint8_t *r = rnr_recomp_ram(game), *u = rnr_recomp_menu(game);
+    unsigned hero = r[0x2b0];
+#ifdef RNR_INDEPENDENT
+    if (rnr_driver_menu()) hero = rnr_driver_menu()->hero;
+#endif
     return (u[1] ? u[1] : r[0x33c]) | (unsigned)r[0x355] << 8 |
-           (unsigned)r[0x2b0] << 16 | (unsigned)u[2] << 24;
+           hero << 16 | (unsigned)u[2] << 24;
 }
 
 EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_play_milestone(void) {
@@ -144,6 +161,36 @@ EMSCRIPTEN_KEEPALIVE const MenuView *rnr_menu_view(void) {
     memcpy(v.sprites,r+0x13fa,sizeof v.sprites);
     memcpy(v.globe,r+0x35c0,sizeof v.globe);
     memcpy(v.earth,r+0x3500,sizeof v.earth);
+#ifdef RNR_INDEPENDENT
+    const RnrShop *shop = rnr_shop();
+    if (shop) {
+        v.player = shop->player;
+        if (mode == SHOP_DEALER) {
+            RnrShopView view = rnr_dealer_view(r);
+            v.paint = shop->paint;
+            v.model = view.models[shop->slot];
+            memcpy(v.models,view.models,3);
+            memcpy(v.paints,view.paints,3);
+            rnr_shop_sprites(&view,v.sprites);
+        } else if (mode == SHOP_PARTS) {
+            rnr_parts_sprites(v.sprites,rnr_recomp_rom(game),r);
+        } else {
+            rnr_garage_sprites(v.sprites,r,shop->ticks);
+        }
+    }
+    const RnrDriverMenu *card = rnr_driver_menu();
+    if (card) {
+        v.hero = card->hero;
+        v.player = card->player;
+        v.globe_phase = 0;
+        v.globe_left = rnr_driver_left();
+        v.sprites[4] = 15;
+        v.sprites[5] = 118;
+        v.sprites[7] = 0x32;
+        v.palette_ready = v.hero >= RNR_ROSTER;
+        if (v.palette_ready) rnr_driver_palettes(rnr_recomp_rom(game),v.globe,v.earth);
+    }
+#endif
     return &v;
 }
 
@@ -223,7 +270,7 @@ EMSCRIPTEN_KEEPALIVE int rnr_play_select(unsigned n) {
 static int resize(void) {
     const uint8_t *r = rnr_recomp_ram(game);
     rnr_career_resize(&s.career, &rules, s.seats, r);
-    if (rnr_recomp_race(game) && !r[0xbfe]) s.career.entrants = s.seats;
+    if (r[0xbff] == 2 && !r[0x31c] && rnr_recomp_race(game) && !r[0xbfe]) s.career.entrants = s.seats;
     return sync_profiles();
 }
 
@@ -258,7 +305,7 @@ static int tour_step(RnrCareer *c, uint8_t *r) {
         return 1;
     }
     if (tour->phase == RNR_TOUR_GRID) {
-        if (!rnr_roster_career(r) || !rnr_tour_score(tour, c, r)) return 0;
+        if (!rnr_roster_career(r) || !rnr_tour_score(tour, c, r, s.retired)) return 0;
         c->results = 1;
         return 1;
     }
@@ -277,7 +324,7 @@ static int track(unsigned turn) {
     if (now[0] != s.events[0]) {
         rnr_career_init(c, &rules);
         if (tour->mode) rnr_tour_start(tour->mode, tour->target);
-        s.has_pre_grid = 0;
+        s.has_pre_grid = s.retired = 0;
         memset(u, 0, sizeof(RnrMenus));
         if (s.seats > 2) {
             u[0] = c->native_count = s.seats;
@@ -302,6 +349,7 @@ static int track(unsigned turn) {
         changed = 1;
     }
     if (now[1] != s.events[1]) {
+        s.retired = 0;
         rnr_career_begin(c, &rules, s.seats, r);
         s.has_pre_grid = 1;
         memset(s.disarmed, 0, sizeof(s.disarmed));
@@ -320,7 +368,7 @@ static int track(unsigned turn) {
         }
     }
     memcpy(s.events, now, sizeof(now));
-    int paid = rnr_career_complete(c, &rules, r);
+    int paid = rnr_career_complete(c, &rules, r, s.retired);
     if (paid) {
         c->results = 1;
         changed = 1;
@@ -329,7 +377,10 @@ static int track(unsigned turn) {
         changed = 1;
     }
     if (tour->mode) changed |= tour_step(c, r);
-    if (paid && c->native_count) rnr_career_credit(c, u);
+    if (paid) {
+        s.retired = 0;
+        if (c->native_count) rnr_career_credit(c, u);
+    }
     if (!changed) return 0;
     return sync_profiles() ? CHANGED : -1;
 }
@@ -365,6 +416,16 @@ static int simulate(int replay) {
     uint16_t pads[4];
     for (unsigned i = 0; i < 4; ++i) pads[i] = held[i] | tapped[i];
     if (auto_gas) rnr_recomp_auto_gas(game, auto_gas, pads, s.seats);
+#ifdef RNR_INDEPENDENT
+    if (rnr_running() && rnr_running_race()->phase != RACE_PODIUM) {
+        if (s.seats > 2 && !rnr_recomp_drivers(game,s.seats,pads[2],pads[3])) return -1;
+        int ok = replay ? rnr_recomp_replay(game,pads[0],pads[1]) :
+                          rnr_recomp_advance_two_player(game,pads[0],pads[1],1,NULL);
+        return ok ? ADVANCED : -1;
+    }
+    if (rnr_running() && c->entrants > 2)
+        s.retired = rnr_running_race()->retired & 12u;
+#endif
     uint16_t a = pads[0], b = pads[1];
     if (rnr_play_count_screen()) {
         choose_count(r);
@@ -397,6 +458,10 @@ static int simulate(int replay) {
     if (!(replay ? rnr_recomp_replay(game,a,b) :
                    rnr_recomp_advance_two_player(game,a,b,1,NULL))) return -1;
 
+#ifdef RNR_INDEPENDENT
+    rnr_driver_latch(held);
+    rnr_shop_latch(held);
+#endif
     int flags = ADVANCED;
     if (rnr_play_count_screen()) {
         if (!s.choice) s.choice = default_count();
@@ -435,11 +500,57 @@ EMSCRIPTEN_KEEPALIVE int rnr_play_step(uint16_t a, uint16_t b, uint16_t c, uint1
     return result;
 }
 
+/* The final podium and the first menu tick require confirmed input.
+   This keeps the menu and career immutable while any fast slot is live. */
+int rnr_ring_ready(void) {
+#ifdef RNR_INDEPENDENT
+    if (rnr_race_slots())
+        return rnr_running() && rnr_running_race()->phase != RACE_PODIUM;
+#endif
+    return rnr_recomp_render_count(game) != 0;
+}
+
+EMSCRIPTEN_KEEPALIVE size_t rnr_ring_stride(void) {
+#ifdef RNR_INDEPENDENT
+    if (rnr_race_slots()) return rnr_recomp_fast_size();
+#endif
+    return rnr_session_size();
+}
+
+int rnr_ring_write(void *slot) {
+#ifdef RNR_INDEPENDENT
+    if (rnr_race_slots()) return rnr_recomp_fast_write(game,slot);
+#endif
+    return rnr_session_write(slot,rnr_session_size());
+}
+
+int rnr_ring_read(const void *slot) {
+#ifdef RNR_INDEPENDENT
+    if (rnr_race_slots()) {
+        clear_samples();
+        return rnr_recomp_fast_read(game,slot);
+    }
+#endif
+    return rnr_session_read(slot,rnr_session_size());
+}
+
 /* Append a fixed, pointer-free record to the existing machine slot. The
    outer checksum binds the session to this exact machine and rules pack.
    Keep the inner format intact to verify input journals from older builds. */
-size_t rnr_session_size(void) {
+EMSCRIPTEN_KEEPALIVE size_t rnr_classic_size(void) {
     return rnr_recomp_state_size() + sizeof(SessionSlot) + (tour->mode ? sizeof(RnrTour) : 0);
+}
+
+size_t rnr_session_size(void) {
+    size_t size = rnr_classic_size();
+#ifdef RNR_INDEPENDENT
+    _Static_assert(sizeof(RnrShop) <= sizeof(RnrRunning) && sizeof(RnrShop)%4 == 0,
+                   "Shop turn must fit in the existing race trailer");
+    _Static_assert(sizeof(RnrDriverMenu) <= sizeof(RnrRunning) && sizeof(RnrDriverMenu)%4 == 0,
+                   "Driver selection must fit in the existing race trailer");
+    if (rnr_race_slots()) size += (sizeof(RnrRunning)+7u) & ~(size_t)7u;
+#endif
+    return size;
 }
 
 static uint32_t hash_words(uint32_t hash, const void *value, size_t size) {
@@ -459,8 +570,18 @@ static uint32_t session_check(uint32_t hash, const Session *value, const RnrTour
     return tour->mode ? hash_words(hash, v, sizeof(*v)) : hash;
 }
 
+static uint32_t slot_check(uint32_t hash, const Session *value, const RnrTour *v) {
+    uint32_t check = session_check(hash,value,v);
+#ifdef RNR_INDEPENDENT
+    if (rnr_running()) check = hash_words(check,rnr_running(),sizeof(RnrRunning));
+    else if (rnr_shop()) check = hash_words(check,rnr_shop(),sizeof(RnrShop));
+    else if (rnr_driver_menu()) check = hash_words(check,rnr_driver_menu(),sizeof(RnrDriverMenu));
+#endif
+    return check;
+}
+
 uint32_t rnr_session_hash(void) {
-    return session_check(rnr_recomp_state_hash(game), &s, tour);
+    return slot_check(rnr_recomp_state_hash(game), &s, tour);
 }
 
 int rnr_session_write(void *data, size_t size) {
@@ -474,25 +595,78 @@ int rnr_session_write_hashed(void *data, size_t size, uint32_t *hash) {
     slot->value = s;
     slot->version = tour->mode ? 3 : 2;
     if (tour->mode) memcpy(slot+1, tour, sizeof(*tour));
-    slot->check = session_check(*(const uint32_t *)data, &s, tour);
+#ifdef RNR_INDEPENDENT
+    if (size > rnr_classic_size()) {
+        uint8_t *record = (uint8_t *)data + rnr_classic_size();
+        memset(record,0,size-rnr_classic_size());
+        if (rnr_running()) {
+            slot->version += 2;
+            memcpy(record,rnr_running(),sizeof(RnrRunning));
+        } else if (rnr_driver_menu()) {
+            slot->version += 4; /* v6 standard, v7 tour */
+            memcpy(record,rnr_driver_menu(),sizeof(RnrDriverMenu));
+        } else if (rnr_shop()) {
+            slot->version += 6; /* v8 standard, v9 tour */
+            memcpy(record,rnr_shop(),sizeof(RnrShop));
+        }
+    }
+#endif
+    slot->check = slot_check(*(const uint32_t *)data, &s, tour);
     if (hash) *hash = slot->check;
     return 1;
 }
 
 int rnr_session_read(const void *data, size_t size) {
     size_t base = rnr_recomp_state_size();
-    if (!data || ((uintptr_t)data & 7u) || size != rnr_session_size()) return 0;
+    if (!data || ((uintptr_t)data & 7u) || (size != rnr_session_size() && size != rnr_classic_size())) return 0;
     const SessionSlot *slot = (const SessionSlot *)((const uint8_t *)data + base);
     const Session *v = &slot->value;
     const RnrTour *saved = (const RnrTour *)(slot+1);
-    if (slot->version != (tour->mode ? 3u : 2u) ||
-        slot->check != session_check(*(const uint32_t *)data, v, saved) ||
+    uint32_t check = session_check(*(const uint32_t *)data,v,saved);
+    unsigned version = tour->mode ? 3u : 2u;
+#ifdef RNR_INDEPENDENT
+    const RnrRunning *record = NULL;
+    const RnrDriverMenu *card = NULL;
+    const RnrShop *shop = NULL;
+    if (size > rnr_classic_size()) {
+        const uint8_t *start = (const uint8_t *)data + rnr_classic_size();
+        size_t used = 0;
+        if (slot->version == version+2) {
+            version += 2;
+            record = (const RnrRunning *)start;
+            used = sizeof(*record);
+            check = hash_words(check,record,used);
+        } else if (slot->version == version+4) {
+            version += 4;
+            card = (const RnrDriverMenu *)start;
+            used = sizeof(*card);
+            check = hash_words(check,card,used);
+        } else if (slot->version == version+6) {
+            version += 6;
+            shop = (const RnrShop *)start;
+            used = sizeof(*shop);
+            check = hash_words(check,shop,used);
+        }
+        for (; used < size-rnr_classic_size(); ++used) if (start[used]) return 0;
+    }
+#endif
+    if (slot->version != version || slot->check != check ||
         (tour->mode && !rnr_tour_valid(saved, rules.hero_count, v->career.champion)) ||
         v->choice > 4 || v->seats < 2 || v->seats > 4 || v->setup > 1 ||
         v->locked > 1 || v->confirm_frames > 3 || v->awaiting_neutral > 15 ||
-        v->has_pre_grid > 1 || !rnr_career_valid(&v->career, &rules)) return 0;
+        v->has_pre_grid > 1 || v->reserved || (v->retired & ~12u) ||
+        !rnr_career_valid(&v->career, &rules) || (v->retired >> v->career.entrants)) return 0;
     for (unsigned i = 0; i < 4; ++i) if (v->disarmed[i] > 1) return 0;
+#ifdef RNR_INDEPENDENT
+    if (shop && !rnr_recomp_valid_shop(data,shop,rules.hero_count)) return 0;
+    if (card && !rnr_recomp_valid_card(data,card,rules.hero_count)) return 0;
+#endif
     if (!rnr_recomp_state_read(game,data,base)) return 0;
+#ifdef RNR_INDEPENDENT
+    if (!rnr_recomp_restore_grid(game,record)) return 0;
+    rnr_driver_restore(card);
+    rnr_shop_restore(shop);
+#endif
     s = *v;
     if (tour->mode) *tour = *saved;
     clear_samples();
@@ -507,7 +681,7 @@ EMSCRIPTEN_KEEPALIVE unsigned rnr_play_settings(void) {
 }
 
 EMSCRIPTEN_KEEPALIVE int rnr_play_resume(const void *data, size_t size, unsigned seats) {
-    if (size != rnr_session_size() || !data || ((uintptr_t)data & 7u) ||
+    if ((size != rnr_session_size() && size != rnr_classic_size()) || !data || ((uintptr_t)data & 7u) ||
         size > emscripten_get_heap_size() || (uintptr_t)data > emscripten_get_heap_size()-size) return 0;
     const SessionSlot *slot = (const SessionSlot *)((const uint8_t *)data + rnr_recomp_state_size());
     unsigned locked = s.locked;
@@ -539,11 +713,17 @@ EMSCRIPTEN_KEEPALIVE int rnr_play_import(unsigned choice, unsigned seats, int ci
         legacy.menus.phase > 3 || !rnr_career_valid(&legacy.career, &rules)) return 0;
     char error[256];
     if (!rnr_recomp_snapshot_load(game,"/race.scsnap",error,sizeof(error))) return 0;
+#ifdef RNR_INDEPENDENT
+    rnr_race_reset();
+    rnr_driver_reset();
+    rnr_shop_reset();
+#endif
     s.seats = seats;
     rnr_recomp_set_mods(game,circuit,speed);
     rnr_recomp_release_drivers(game);
     rnr_recomp_drivers(game,s.seats,0,0);
     s.career = legacy.career;
+    s.retired = 0;
     memcpy(rnr_recomp_menu(game), &legacy.menus, sizeof(legacy.menus));
     s.setup = s.confirm_frames = s.awaiting_neutral = 0;
     s.choice = rnr_play_count_screen() ? choice : 0;

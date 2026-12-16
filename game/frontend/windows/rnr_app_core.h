@@ -27,6 +27,19 @@ void rnr_recomp_native_race(RockNRollRacingRecomp *instance, int enabled);
 unsigned rnr_recomp_native_frames(const RockNRollRacingRecomp *instance);
 void rnr_recomp_require_pixels(RockNRollRacingRecomp *instance);
 int rnr_recomp_replay(RockNRollRacingRecomp *instance, uint16_t p1, uint16_t p2);
+#ifdef RNR_INDEPENDENT
+struct RnrResume;
+struct RnrAssets;
+struct RnrDriverMenu;
+struct RnrShop;
+int rnr_recomp_valid_shop(const void *data, const struct RnrShop *shop, unsigned count);
+int rnr_recomp_valid_card(const void *data, const struct RnrDriverMenu *card, unsigned count);
+const struct RnrAssets *rnr_recomp_art(const RockNRollRacingRecomp *game);
+int rnr_recomp_restore_grid(RockNRollRacingRecomp *game, const struct RnrResume *record);
+size_t rnr_recomp_fast_size(void);
+int rnr_recomp_fast_write(RockNRollRacingRecomp *game, void *data);
+int rnr_recomp_fast_read(RockNRollRacingRecomp *game, const void *data);
+#endif
 size_t rnr_recomp_state_size(void);
 int rnr_recomp_state_write(const RockNRollRacingRecomp *instance, void *data, size_t size);
 int rnr_recomp_state_read(RockNRollRacingRecomp *instance, const void *data, size_t size);
@@ -46,6 +59,9 @@ unsigned rnr_recomp_settings(const RockNRollRacingRecomp *instance);
 #ifdef RNR_LIBRARY
 int rnr_recomp_title_load(RockNRollRacingRecomp *instance, const char *path,
                           char *error, size_t error_capacity);
+#if defined(RNR_PHYSICS_NATIVE) || defined(RNR_PHYSICS_CHECK)
+int rnr_recomp_opponents(RockNRollRacingRecomp *instance, const unsigned choices[4]);
+#endif
 int rnr_recomp_fleet(RockNRollRacingRecomp *instance, const uint8_t *data, size_t size);
 int rnr_recomp_series(RockNRollRacingRecomp *instance, const uint8_t *data, size_t size);
 int rnr_recomp_series_round(const RockNRollRacingRecomp *instance);

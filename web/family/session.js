@@ -1,10 +1,10 @@
-import {validateRows,canResume} from './storage.js';
+import {validateRows,canResume,replayPrefixes} from './storage.js';
 import {validateRules,fingerprint} from './rules.js';
 
 const protocol='rnr-sync-v1', encoder=new TextEncoder(), decoder=new TextDecoder();
 const uint=n=>Number.isInteger(n)&&n>=0&&n<=0xffffffff;
-function validSource({saveBuild,hash,ticks},{build,rules}){
-  return canResume({build:saveBuild,rules},build) &&
+function validSource({saveBuild,hash,ticks,legacyTicks,menuTicks,shopTicks},{build,rules}){
+  return canResume({build:saveBuild,rules,ticks,legacyTicks,menuTicks,shopTicks},build) &&
     (uint(hash) || (hash===null && !ticks && saveBuild===build));
 }
 export function manifest(build,rules,rulesId) {
@@ -128,7 +128,8 @@ export class Session {
     const ticks=validateRows(log,this.room.seats);
     const worst=Math.max(0,...this.rtts.values(),...this.remoteWorst.values());
     const saveBuild=this.save.build ?? (ticks?null:this.loaded.build);
-    const info={type:'begin',id,saveBuild,hash:this.save.hash,ticks,rows:log.length,
+    const prefixes=replayPrefixes(saveBuild,ticks,this.save.legacyTicks,this.save.menuTicks,this.save.shopTicks);
+    const info={type:'begin',id,saveBuild,hash:this.save.hash,ticks,...prefixes,rows:log.length,
       delay:worst>190?3:2,window:worst>190?12:10,repair};
     if(!validSource(info,this.room.rules))throw Error('Incompatible career history.');
     this.render('Synchronizing drivers…');
@@ -148,6 +149,7 @@ export class Session {
     if(validateRows(log,this.room.seats)!==info.ticks)throw Error('Incomplete race history.');
     this.post('align',{...this.loaded,session:info.id,mask:this.me.mask,owner:this.leader,
       seats:this.room.seats,observer:this.room.peers.some(p=>!p.mask),log,hash:info.hash,saveBuild:info.saveBuild,
+      legacyTicks:info.legacyTicks,menuTicks:info.menuTicks,shopTicks:info.shopTicks,
       delay:info.delay,window:info.window,fromStart:!!info.repair,hd:this.hd()});
   }
   vote(id,hash){

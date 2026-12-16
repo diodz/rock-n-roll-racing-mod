@@ -65,7 +65,8 @@ test('4P custom career keeps HD through every moving podium position, fades and 
   const {default:createFamily}=await import('../.local/family/rnr.js');
   const m=await createFamily({wasmBinary:read('family/rnr.wasm')});
   const drivers=Array.from({length:4},(_,n)=>driver(n));
-  const game=prepare(m,read('build/game.rnrlib'),{...original(),drivers});
+  // This animation fixture forces specific podium places through the legacy result table.
+  const game=prepare(m,read('build/game.rnrlib'),{...original(),drivers},null,false);
   const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
   let frame;
   globalThis.postMessage=(d,transfer)=>{frame=structuredClone(d,{transfer});game.ack();};

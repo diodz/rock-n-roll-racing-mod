@@ -44,7 +44,8 @@ async function run(seats,tour,orders,winner,lateStart=false){
       m._rnr_read_audio();
     }
   }else{
-    game=prepare(m,library,rules);
+    // Scripted results below edit the legacy result table to force ties and promotions.
+    game=prepare(m,library,rules,null,false);
     atCount(game,seats);
     globalThis.postMessage=msg=>{
       if(msg.type==='frame'){frame=msg;game.ack();}

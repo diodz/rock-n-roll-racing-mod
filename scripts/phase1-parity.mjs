@@ -60,7 +60,8 @@ async function run(dir,seats){
   const m=await createRacer({wasmBinary:readFileSync(resolve(dir,'.local/family/rnr.wasm'))});
   // Older comparison checkouts predate the resource library.
   const data=m._rnr_track_stats ? (await load('web/library.js')).packLibrary(rom) : rom;
-  const game=prepare(m,data,rules);
+  // Exercise historical journals, including the old RAM-based podium fixture.
+  const game=prepare(m,data,rules,null,false);
   const bytes=(p,n)=>m.HEAPU8.subarray(p,p+n);
   const ram=bytes(m._rnr_career_ram(),0x20000), bank=bytes(m._rnr_menu(),82);
   const legacy=()=>game.legacyHash?.()??game.hash();

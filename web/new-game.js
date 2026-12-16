@@ -50,7 +50,7 @@ export function sessionView(m,gameplay,fleet) {
     const c={drivers,menus,round:round(),entrants:w[62]};
     if(gameplay) c.gameplay=gameplay;
     if(w[64]) Object.assign(c,{nativeCount:w[64],turn:w[65],phase:w[66]});
-    if(w[85]) c.preGrid=!!w[63];
+    if(w[85]&1) c.preGrid=!!w[63];
     if((w[67]|0)>=0) c.results=!!w[67];
     if((w[68]|0)>=0) c.champion=w[68];
     return c;

@@ -198,20 +198,21 @@ int rnr_career_podium(const uint8_t *ram) {
     return 1;
 }
 
-int rnr_career_complete(RnrCareer *c, const RnrCareerRules *rules, const uint8_t *ram) {
+int rnr_career_complete(RnrCareer *c, const RnrCareerRules *rules, const uint8_t *ram, unsigned retired) {
     static const uint8_t points[] = {4,2,1,0};
     if (c->entrants < 2 || c->entrants > 4 || !rnr_career_podium(ram)) return 0;
     for (unsigned car = 2; car < c->entrants; ++car) {
         RnrCareerDriver *d = &c->drivers[car-2];
         unsigned rank = ram[0xc39+car];
-        d->cash += rules->prizes[rank];
+        unsigned quit = (retired >> car) & 1u;
+        d->last_prize = quit ? 0 : rules->prizes[rank];
+        d->cash += d->last_prize;
         d->total += points[rank];
         d->points += points[rank];
         d->wins += (rank == 0);
         ++d->races;
         d->has_last = 1;
         d->last_rank = rank;
-        d->last_prize = rules->prizes[rank];
         d->last_points = points[rank];
         d->last_bonus = d->bonus;
     }

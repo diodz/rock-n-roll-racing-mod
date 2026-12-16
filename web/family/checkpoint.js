@@ -51,9 +51,9 @@ async function localKey() {
     };
   });
 }
-async function identity({build,rulesId,seats,ticks,hash,log}) {
+async function identity({build,rulesId,seats,ticks,legacyTicks=0,menuTicks=0,shopTicks=0,hash,log}) {
   const history = await digest(encoder.encode(JSON.stringify(log)));
-  return digest(encoder.encode(JSON.stringify(['local-v2',build,rulesId,seats,ticks,hash,history])));
+  return digest(encoder.encode(JSON.stringify(['local-v5',build,rulesId,seats,ticks,legacyTicks,menuTicks,shopTicks,hash,history])));
 }
 function params(id,iv) {
   return {name:'AES-GCM',iv,additionalData:encoder.encode(id),tagLength:128};

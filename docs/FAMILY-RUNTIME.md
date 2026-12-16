@@ -42,7 +42,9 @@ The [browser adapter](../web/family/timeline.js) validates JSON types and the ro
 
 `tick`, `confirmed` and `agreed` are exclusive boundaries. At tick N the machine has processed inputs through N−1. Confirmed inputs are final on this device. The native host compresses them into runs, flushing every 60 ticks and on pause. Each 60-tick state hash needs matching votes from all participating devices, including an observing host. Only the contiguous agreed prefix can become a portable save. The timeline retains up to 64 outstanding votes and stops on overflow. Recovery starts a fresh timeline. The input ring, votes and device-specific delays stay outside the shared state hash.
 
-The native state includes the CPU, scheduler, RAM, PPU registers and video memory, sound processors, extra drivers, input latches, menu banks, bonuses, counters and active pickup feedback. Version 2 adds 352 bytes for career progress, menus, event counters and input gates. The checksum binds these fields to the same machine state. The ring uses 16 history slots and four extra slots for the title, player selection and two recent synchronization points. Each slot in this build is 384,936 bytes, about 7.34 MiB for all 20. Always use the value returned by `_rnr_state_size()`.
+The live pool uses two sizes. Allocate 16 slots using `_rnr_ring_stride()` and four full checkpoints using `_rnr_state_size()`. The last four hold the title, player selection and two recent synchronization points. The timeline only predicts while an independent race can still be rewound. The final return to the career, menus, purchases and a race resumed on the previous engine all wait for confirmed inputs.
+
+For a standard Family game each speculative slot is 121,328 bytes, down from 384,936. It keeps the mutable race, input latches, frame number, announcer and sound processor state. The course, menus and career stay in place. A full checkpoint uses 386,984 bytes and includes the original machine, session and space for the race record. A custom competition adds its own record. Only full checkpoints can be restored outside the current race. These sizes are build dependent.
 
 | Worker call | Contract |
 | --- | --- |
@@ -50,6 +52,7 @@ The native state includes the CPU, scheduler, RAM, PPU registers and video memor
 | `_rnr_timeline_packet()`, `_rnr_timeline_accept(mask)` | Fill one fixed packet and pass the authenticated seat mask separately. |
 | `_rnr_timeline_controls()`, `_rnr_timeline_step_frame(tapped)` | Write four held and four tap words. One clock call can correct multiple ticks. Bit zero signals advancement, higher bits count replayed ticks. A negative result indicates failure. |
 | `_rnr_timeline_stop()`, `_rnr_timeline_replay(count)` | Discard speculation and flush confirmed runs on pause. Replay a validated run in muted chunks of 1–32 ticks during alignment. |
+| `_rnr_ring_save(base, index)`, `_rnr_ring_load(base, index)` | Exercise the live rollback path during qualification and benchmarks. The pool belongs to the local worker. |
 | `_rnr_state_write(ptr, size)` | Save at a completed tick after audio has been drained. Use an 8-byte aligned WASM allocation and the exact slot size. |
 | `_rnr_state_read(ptr, size)` | Restore a local slot. Returns zero for incompatible or damaged data. Pointers are cleared on capture and rebound to the local instance. |
 | `_rnr_state_hash() >>> 0` | Check for divergence across the entire session. This check has no authentication role. |
@@ -57,7 +60,7 @@ The native state includes the CPU, scheduler, RAM, PPU registers and video memor
 | `_rnr_play_input(a,b,c,d)`, `_rnr_play_local()` | Accumulate local controller samples, then process one tick with the same native rules. |
 | `_rnr_step_replay(p1,p2)` | Low-level machine step for the introduction, qualification and diagnostic tests. |
 
-Phone testing uses one local seat and one camera while all four drivers remain in the simulation. Replay skips drawing but still computes sprite overflow flags. The browser dispatch cache checks the complete CPU context key. Both browser builds combine short bus intervals only between observable events and discards the timing shortcut on frame entry and device accesses.
+Phone testing uses one local seat and one camera with four simulated drivers. During an independent race, replay skips the camera projection. The introduction, menu screens and older input histories still use the original dispatch cache and sprite overflow checks.
 
 ## Phase 6D audio and rollback
 
@@ -97,11 +100,11 @@ Before rebuilding, keep the previous `rnr.js` and `rnr.wasm` pairs under `.cache
 
 ## Phase 8A vehicle movement
 
-The [vehicle model](../game/runtime/rnr_vehicle.c) implements steering, grip, acceleration, braking, drag, slope response, boost, speed limits, position updates and return-to-track movement in fixed-point C. The Family release and two private diagnostic builds use this model.
+The [vehicle model](../game/runtime/rnr_vehicle.c) implements steering, grip, acceleration, braking, drag, slope response, boost, speed limits, position updates and return-to-track movement in fixed-point C. Both browser builds and two private diagnostic builds use this model.
 
-- `.local/family` **controls the cars**. The [handoff code](../game/frontend/web/rnr_physics_check.c) supplies steering, speed limits, handling and displacement before the game stores the results. The position step reads the latest velocity so impacts between steps survive. Both the world and follow camera consume the resulting displacement.
+- `.local/family` and the embedded browser launcher **control the cars**. The [handoff code](../game/frontend/web/rnr_physics_check.c) supplies steering, speed limits, handling and displacement before the game stores the results. The position step reads the latest velocity so impacts between steps survive. Both the world and follow camera consume the resulting displacement.
 - `.local/physics` observes the original instruction-driven simulation. It predicts each operation from the car's starting state and checks the resulting fields without changing them.
-- `.local/physics-native` enables the same controls as Family. It compares native decisions with the displaced values and supports one-shot test inputs. Comparison results never select which model to run.
+- `.local/physics-native` uses the same race decisions with local diagnostics. It supports one-shot test inputs. Comparison results never select which model to run.
 
 The [scheduler](../game/runtime/v10_2_machine.c) batches five instructions per eligible displacement shift when no hardware event can intervene. The new path still runs much of the older arithmetic for timing and comparison. This is a correctness experiment. It makes no performance guarantee.
 
@@ -115,19 +118,19 @@ Family covers three kinds of contact. The [contact code](../game/frontend/web/rn
 
 In the Family release, the existing instruction stream still supplies timing, fixed separation steps, individual damage stores, wreck cleanup and sound events. A collision can occur between steering and position integration. Each decision reads the current checkpoint data at the point of use, so rewinding across an impact requires no extra saved state.
 
-All persistent inputs come from the existing checkpoint. No diagnostic counters, pending calculations or test input flags enter a save. A restore clears pending test inputs. The Family release omits diagnostics and test overrides. The Family preflight rejects both diagnostic loaders. The separate embedded launcher retains the earlier movement path.
+All persistent inputs come from the existing checkpoint. No diagnostic counters, pending calculations or test input flags enter a save. A restore clears pending test inputs. The Family release omits diagnostics and test overrides. The Family preflight rejects both diagnostic loaders.
 
 ## Phase 8C terrain and jumps
 
-In Family and `.local/physics-native`, [the elevation handoff](../game/frontend/web/rnr_elevation.c) supplies the road and flight results to the simulation. The read-only build checks those results independently.
+In both browser builds and `.local/physics-native`, [the elevation handoff](../game/frontend/web/rnr_elevation.c) supplies the road and flight results to the simulation. The read-only build checks those results independently.
 
 - [Terrain](../game/runtime/rnr_terrain.c) projects world coordinates onto the two road axes and samples the live course grid for cars and track objects. Each straight has six segments. The model interpolates the floor and projects the car's horizontal movement onto the slope, rounding each component separately. If the row or column falls outside the course, the model preserves the same partial coordinate updates as the reference.
 - [Air motion](../game/runtime/rnr_air.c) decides when a car loses contact, chooses its launch height, integrates the fractional and whole height, and applies gravity. The 8B landing decision sees the new speed before the final clamp. Every step reads current machine state, including after a rollback into a jump.
-- Both native builds batch four instructions per eligible vertical shift. The scheduler checks the time to the next hardware event first. Most of the timed instruction stream still runs, so this phase does not establish a speed improvement.
+- The native builds batch four instructions per eligible vertical shift. The scheduler checks the time to the next hardware event first. Most of the timed instruction stream still runs, so this phase does not establish a speed improvement.
 
 ## Phase 8D opponent driving and targeting
 
-In Family and `.local/physics-native` the C models control the following decisions. The read-only build checks these decisions against the original game. The embedded launcher retains its existing opponent logic.
+In both browser builds and `.local/physics-native` the C models control the following decisions. The read-only build checks these decisions against the original game.
 
 - [Navigation](../game/runtime/rnr_navigation.c) chooses the heading from the live course exits, respects delays and holds the approach direction across a crossing. After the road sample, it updates the previous, current and next cells. P3 and P4 keep their route history when a human takes over. Only computer-controlled cars receive automatic steering, pedals, target selection and boost decisions.
 - [Driving](../game/runtime/rnr_bot.c) sets the corner speed limit, applies throttle or brakes, handles the wait and recovery when moving backwards, and steers toward the lane or the next bend. At a junction it checks the intended exit.
@@ -135,7 +138,128 @@ In Family and `.local/physics-native` the C models control the following decisio
 
 The original instruction stream still advances the clock, updates the random seed and applies action effects. The models use the existing checkpoint data. Restoring a slot discards pending predictions and test overrides. No extra data is sent to peers or stored in careers.
 
-### Verify vehicle movement, contacts, elevation and opponents
+## Phase 8E race progress and results
+
+Both browser builds and `.local/physics-native` supply race progress decisions to the timed stores and branches. The read-only `.local/physics` build compares the same decisions without changing them. All builds use the existing checkpoint format.
+
+- [Checkpoints and laps](../game/runtime/rnr_lap.c) use the current course markers. A match at the next marker earns one credit. Matching the following marker can earn two. A jet shortcut credits the intermediate gates before the normal scan. Reaching the end marker arms the line. Crossing requires the correct incoming tile and a position inside the line along that tile's axis. The reverse marker advances separately, even when the wrong-way warning is already playing.
+- [Standings](../game/runtime/rnr_standings.c) compare cumulative checkpoint credits, then time since the last credit. A live tie shares a rank. When several cars finish in one pass, the first car processed takes the first available place. Each car earns a place only when its remaining laps reach zero. Retired drivers keep their assigned places. The podium fills vacancies using each remaining car's checkpoint cursor on its current lap, with the lower car index winning a tie. The game then stores both the rank of each car and the car in each rank.
+- [Race end](../game/runtime/rnr_finish.c) waits for all active humans, including extra controllers latched at the last input pass. Solo races wait for P1. A race with no controllers uses the first group of finishers. The countdown pauses for pending events, using the value sampled before the branch. An interrupt that clears the queue after that read cannot shorten the countdown. A bot may still have laps left when the race ends.
+
+The [lap](../game/frontend/web/rnr_lap_check.c), [placement](../game/frontend/web/rnr_standings_check.c) and [finish](../game/frontend/web/rnr_finish_check.c) handoffs read current machine state at each decision. The timed instruction stream still runs, including the individual credit increments, event queues and transitions. The existing career and tour code consumes the completed podium. No timing improvement is assumed.
+
+## Phase 8F pickups, damage and recovery
+
+Both browser builds and `.local/physics-native` control these decisions. With Original opponents, `.local/physics` checks them without changing the simulation.
+
+- [Pickup detection](../game/runtime/rnr_pickup.c) samples the live course strips under and around a car. The [pickup handoff](../game/frontend/web/rnr_pickup_check.c) checks height, both tile halves, oil spin, wallet carry, charge limits, repair capacity, sound cues and removal. Existing player hooks apply extra-seat credit, Pit Crew and Reserve bonuses, and the 60-tick pickup notification.
+- [Damage](../game/runtime/rnr_damage.c) accounts for the separate health subtractions in a collision and the later clamp to zero. The [impact handoff](../game/frontend/web/rnr_damage_check.c) also handles track hazards, repeated terrain damage, object hits, knockout credit and wreck initiation.
+- [Recovery](../game/runtime/rnr_respawn.c) covers both a stationary wreck and a fall off the road. The [recovery handoff](../game/frontend/web/rnr_respawn_check.c) advances the explosion and return timers, uses the existing random draws for debris, and restores the car's heading, motion and armor. A return from a fall holds the delay until the car reaches the road, then brings it back above the surface.
+
+Each handoff reads the current machine state. The instruction stream still schedules the passes, advances the random generator and runs event queues and audio playback.
+
+## Phase 8G race objects
+
+Both browser builds supply inputs to the object handlers and can run parts of the update directly. The observer checks the results before individual branches and stores.
+
+- [Placement](../game/runtime/rnr_object_spawn.c) preserves the fractional part of the driver's position for moving objects. Smoke starts on a whole pixel. A split copies the parent's live position and assigns separate velocities to the three new objects.
+- [Movement](../game/runtime/rnr_object_motion.c) advances signed velocities on two wrapping 24-bit axes. It also handles tracking, road clearance, height, gravity and the first bounce of a fragment. A second landing retires that fragment.
+- [Contact](../game/runtime/rnr_object_hit.c) checks ownership, health, remaining laps and the distance along each axis. Touching the outer edge counts as a miss. A tracking object keeps a valid target. When acquiring a new one, equal distances favor the later seat.
+- [Lifetime](../game/runtime/rnr_object_life.c) covers the 24-slot pool, a lower limit of 17 for smoke, timers, ownership changes, splits, impact and expiry frames, and race position markers. A newly allocated slot later in the scan can run immediately. An earlier slot waits until the next pass.
+
+The [scheduler](../game/runtime/v10_2_machine.c) can advance a slot scan, a horizontal coordinate or the object's height in a single call. It accounts for the original bus events, register flags and clocks. It falls back to timed steps if a hardware event could occur, the machine state is unexpected or a test override is pending. The original dispatcher still orders active objects and calls their handlers. The counters record work done directly and do not measure a frame rate improvement.
+
+Building `physics-native` also runs the [scheduler comparison](../game/tests/native/test_rnr_object_span.c) under Node. It uses synthetic memory across all 24 slots, compares 15,360 updates against individual instructions, and checks that a rejected update leaves the machine untouched. Only the temporary instruction timing record may differ until the next ordinary step, after which the entire machine must match.
+
+## Phase 8H browser integration
+
+The embedded browser launcher and Family both use the native physics, race progress, recovery and object models. The slot scan batches four instructions for a live slot or six for an empty one, including the loop branch. The timing test compares both paths across all 24 slots, including the last iteration. The browser release omits comparison counters and input overrides. Family preflight requires the opponent interface and rejects diagnostics and embedded game data.
+
+## Phase 9 computer drivers
+
+Open **Gameplay editor → Difficulty → Computer drivers**. Select a driving style for a seat to enable its skill selector. Each seat defaults to **Original** and uses the existing in-game difficulty unless you change it in the editor. Balanced, Cautious and Aggressive each offer Beginner, Skilled and Expert. Styles affect target speed, braking distance and passing clearance. Skill affects pace, anticipation and drift correction. The selected vehicle and upgrades still set the physical limits.
+
+The [planner](../game/runtime/rnr_opponent.c) takes an integer sample of the road, ordered checkpoints and cars. It follows the approach through junctions, looks beyond gaps, steers away from marked hazards and chooses a passing lane using relative velocity. A missing entrance can be recovered from the next checkpoint. The [adapter](../game/frontend/web/rnr_opponent_driver.c) applies direction and pedals just before the car reads them. It checks which seats are computer controlled on the current input pass. Humans always retain their controls. The planner skips demos, countdowns, falls, recovery and finished cars. The existing game handles item use, recovery timing, sounds and race transitions.
+
+The optional `opponents` array has four seat codes. Zero selects Original. Codes 1–9 use `1 + 3 * style + skill` with zero-based positions in the lists above. All-zero arrays are omitted, preserving earlier fingerprints. The settings travel with the invitation and career. The game checks them against each rollback slot without increasing its size. The planner has no persistent state outside the input sample.
+
+Changing presets preserves the host's difficulty and profiles. They stay local when publishing shared Family tuning. An exported race file includes them, guests see them before joining, and local quicksaves use separate slots for different choices. Reset computer drivers to return all seats to Original.
+
+For a one-camera phone check, run `node scripts/mobile-bench.mjs --opponents --rounds 2` against the Family build. After normal qualification it uses one local controller, simulated remote inputs and two custom computer drivers. Each of 60 trials discards four ticks of wrong remote input, replays the correction, and compares every stereo sample and the full rollback slot to a clean run. Timing includes restoring the slot, capturing the ring and reading audio. Browser compositing and network delay are outside the test.
+
+## Phase 10 independent races
+
+Both browser builds start new races in WebAssembly. Career supports one to four human drivers. Local Versus supports one or two. Attract demos and pre-migration races use the compatibility engine. The standalone Windows launcher keeps its existing behavior.
+
+1. [Grid import](../game/frontend/web/rnr_grid10.c) reads the prepared track, garage, rules and private library once. It derives starting positions, terrain, checkpoint order, items and driver configuration. Each worker keeps the course separate from mutable race data.
+2. [Race control](../game/runtime/rnr_race.c) latches buttons every display tick, advances the world every third tick and owns the countdown, pause, retirement, progress, standings and finish. [Movement](../game/runtime/rnr_motion10.c) and [events](../game/runtime/rnr_events10.c) handle steering, jumps, collisions, pickups, drops, damage and recovery. These modules take typed data and inputs. They never read console addresses or wait for a CPU instruction.
+3. [The host](../game/frontend/web/rnr_race_host.c) sends one set of cues per tick to the announcer and sound processor. [The view](../game/frontend/web/rnr_race_view.c) builds a separate read-only picture for the existing cameras on demand. Rendering and audio never drive physics. At the end, the host transfers places, laps, credits, retirements and bonuses once before the existing podium and career screens take over.
+
+Expect some handling differences from earlier releases. Applying throttle helps cars climb and clear powered ramps. The Original drivers keep the difficulty setting and pedal logic and use the route planner for steering. Optional driving profiles remain per seat. Menus, audio playback and resource loading still use compatibility code.
+
+## Phase 11A independent driver selection
+
+New careers in both browser builds enter the [WebAssembly selector](../game/frontend/web/rnr_driver_menu.c) when a driver's card finishes fading in. The compatibility CPU stops during the choice. Left and right skip drivers taken by earlier players. A held direction moves once, and distinct taps on adjacent ticks both count. The active controller alone can confirm. The selected ID returns to the existing announcer, profile storage and transition code once per turn. An earlier career already on an interactive card finishes that choice using its original controls.
+
+The [renderer](../game/frontend/web/rnr_driver_art.c) reads the local library and installed driver pack. It draws the portrait, name, home, bonuses and rotating globe without needing a previous video frame. The globe slides into place over 14 ticks without locking the controls. Texture sampling differs slightly from the original. The browser still applies HD masks and the custom coastal landscapes. The selector clocks the existing sound processor for music and navigation clicks. The compatibility engine handles the fade and the handoff to the next screen.
+
+Run these checks after building the local and Family targets.
+
+```powershell
+node scripts/driver11.mjs
+node scripts/local-race10.mjs
+node --test server/family-migration.test.mjs scripts/rollback-qualification.test.mjs
+```
+
+The [driver test](../scripts/driver11.mjs) covers one to four players, all 15 standard slots and eight custom slots, save and restore during movement and fade-out, HD masks, sound samples, assigned grid voices and a change of menu engine between players. The offline worker test also checks that the restored card redraws correctly and an invalid driver cannot replace live state.
+
+## Phase 11B independent career shops
+
+Both browser builds use the [WebAssembly shop](../game/frontend/web/rnr_shop.c) for the career dealership, garage hub and equipment counter. Each visit takes control at full brightness. Only the current player can browse or confirm, including players three and four during their turns. The compatibility CPU stays parked during browsing, upgrades and the animated pickup of a purchased car. The menu advances the existing audio clock every tick.
+
+* The [dealer](../game/frontend/web/rnr_shop_art.c) shows the three local models. Left and right select a car. Up and down select Exit, Buy or a paint color. Confirm applies paint to the preview. A color already reserved by another driver is unavailable. Buying the same model in a new color counts as a full replacement and resets its upgrades.
+* The [garage](../game/frontend/web/rnr_garage_art.c) shows the current driver and rival, both vehicles, credits, division progress and equipment. Left and right cycle between racing, buying equipment, changing planet, buying a car and options. Returning from a shop leaves its icon selected.
+* The [equipment screen](../game/frontend/web/rnr_parts_art.c) uses each chassis's directional layout. A purchase applies the next available level or adds one charge. The limits are three upgrades and seven total charges. The rules pack supplies prices and the assigned Fleet design supplies the equipment.
+
+A sale commits the new car, loadout and balance once, before animating the claw. The transition receives only an exit request. The working balance also supports an older career whose garage has pending charges. Each renderer rebuilds the picture and HD mask positions from the saved state and the verified local resources. The new rotation, claw and cursor timing differs slightly from the original.
+
+Screen setup, fades, menu handoffs, planet travel, options, results and championship screens still use the compatibility engine. Versus has its own shared menu flow. The separate late-join garage continues to use the career module.
+
+Run these checks with both browser builds installed.
+
+```powershell
+node scripts/shop11.mjs
+node scripts/fleet-check.mjs
+node scripts/tour-check.mjs
+node scripts/local-race10.mjs
+```
+
+The [shop checks](../scripts/shop11.mjs) cover held directions, consecutive taps, paint reservations, insufficient funds, edited prices, replacement, upgrade limits and independent wallets. They restore a purchase during the claw animation and again during the exit fade, then compare the result with an uninterrupted run. A separate replay crosses from an earlier shop version to the new one between player turns. The offline worker rejects a nonexistent showroom slot even with a matching checksum. The browser checkpoint test compares a partially completed sale on the creator's device with replay by a guest.
+
+## Verify independent races
+
+Build the three targets one at a time with the private library installed. Run the following from the repository root.
+
+```powershell
+python -X utf8 scripts/web.py family
+python -X utf8 scripts/web.py build
+python -X utf8 scripts/web.py physics-native
+node scripts/grid10.mjs
+node scripts/race10.mjs --all
+node scripts/local-race10.mjs
+node scripts/career10.mjs
+node scripts/race-audio.mjs
+node scripts/auto-gas.mjs --independent
+node scripts/family-simulation-test.mjs --full-race --objects --auto-gas --verify-audio
+node scripts/family-simulation-test.mjs --full-race --tour --switchback --verify-audio
+node scripts/family-simulation-test.mjs --full-race --championship --opponents --verify-audio
+```
+
+The grid check covers four start directions, the HUD, item pairs, effects and rewind. The full race check runs 36 stock and four additional layouts with each human count, verifies that the CPU instruction count stays fixed throughout active racing, then checks the handoff and podium. Use `--shard=1/4` through `--shard=4/4` for parallel runs. The local worker check covers Versus, quicksave recovery and pause ownership. The career check replays two consecutive races across a mid-race migration and verifies both extra drivers' records. It restores a second finish after all four drivers retire and checks that the extra seats receive placement points without prize money or a podium streak. The multiplayer tests compare workers under simulated packet loss, delay and seat changes.
+
+## Verify race simulation
+
+The following historical diagnostics intentionally exercise the compatibility path. Use them to check input journals and the earlier native models. The independent race tests above cover new gameplay.
 
 With the private game library installed, run the following from the repository root.
 
@@ -147,12 +271,14 @@ node scripts/physics-parity.mjs --tracks --long --races
 node scripts/physics-parity.mjs --bot-tracks
 node scripts/physics-parity.mjs --native --tracks --long --races
 node scripts/physics-parity.mjs --native --bot-tracks
+node scripts/physics-parity.mjs --all-races --both
+node scripts/opponent-races.mjs --all
 node scripts/auto-gas.mjs --physics-native
 node scripts/jet-shortcuts.mjs --physics-native
 python -B scripts/dev.py test
 ```
 
-[The comparison](../scripts/physics-parity.mjs) checks the Family release against the read-only reference by default. Use `--native` to compare the diagnostic native build with that reference and run seventeen deliberate input changes in an isolated module. Each change must alter the expected outcome and disappear on restore.
+[The comparison](../scripts/physics-parity.mjs) checks the Family release against the read-only reference by default. Use `--native` to compare the diagnostic native build with that reference and run 40 deliberate input changes in an isolated module. Each change must alter the expected outcome and disappear on restore.
 
 Both comparisons check stereo samples and rollback state byte for byte at each tick. They cover speed settings, tuned extra seats, signed velocity boundaries, recovery and slopes. [Contact fixtures](../scripts/physics-contact-cases.mjs) include near misses, unequal masses, fatal hits, a four-car pileup, wall and jump thresholds, and the landing exception on tile 23. The harness discards a different input history and replays 12 ticks across a head-on collision, rebound, hard landing and fall.
 
@@ -160,6 +286,16 @@ Both comparisons check stereo samples and rollback state byte for byte at each t
 
 [Bot fixtures](../scripts/physics-bot-cases.mjs) cover all 32 headings, recovery timers, target order, random draws and boost lookahead. [Navigation fixtures](../scripts/physics-navigation-cases.mjs) switch between two, three and four human drivers, predict an incorrect seat assignment and replay the corrected inputs. Six native input changes exercise the pedals, target eligibility, boost path, steering, heading and crossing exit.
 
+[Progress fixtures](../scripts/physics-progress-cases.mjs) cover marker order, duplicate credit, line edges, ties, simultaneous finishes and missing podium places. They also retire both players through the pause menu. Nine isolated input changes force different outcomes for a checkpoint, a reverse marker, a crossing, a lap count, a live rank, a finish rank, a vacant podium place, the decision to wait for another driver and the countdown.
+
+[Effect fixtures](../scripts/physics-effects-cases.mjs) isolate all four pickup owners, check replacement and expiry of messages, and compare camera pixels, HD maps, lights, sprites and HUD data at selected frames. They replay rewards, a fatal collision, terrain and object impacts, a fall and both recovery paths. Six deliberate changes veto a pickup, override repair health, reduce collision damage, veto a wreck, change respawn health and delay recovery.
+
+[Object fixtures](../scripts/physics-object-cases.mjs) cover simultaneous launches, both capacity limits, first-free allocation, slot reuse, smoke, boost trails, exact contact edges, retargeting, splits and bounce timing. Eight deliberate changes affect horizontal motion, altitude, a hit, the chosen driver, expiry, a flash frame, the launch position and the center of an impact. Selected frames also compare the full rendered view.
+
+With `--races`, a separate pair of engines loads an edited armor table, two Fleet assignments and custom drivers. The test removes a road cell under all four cars and checks their staggered returns. It also compares 96 combinations of driver seat, armor level, ability and event, including replay across each cash pickup, repair or respawn.
+
+- `--all-races` compares complete races on the 36 originals, Switchback and Skyline. It checks every tick's stereo output and full rollback slot. It also tests corrections at lap changes and at the podium. The two test drivers start with level-three engines and suspension on 25, 27 and 36 for the double jumps. After the grid, only controller inputs drive them. Add `--both` for the native diagnostic and Family release together, or `--reference=DIR` to include a preserved release. Use `--shard=1/6` through `--shard=6/6` to partition the work.
+- [Opponent races](../scripts/opponent-races.mjs) parks the human cars so both bots have time to finish. It checks every lap and gate count, replays a changed prediction and verifies human ownership. On tracks 4 and 13 it also requires a pursuing computer car to move from behind to at least 16 units ahead while both keep moving on the same straight. The full sweep adds Solar Bend and a 64-cell route to the 38 courses. The same shard syntax works here.
 - `--tracks` samples all 36 original layouts, Switchback 37 and Skyline. It also compares 2,178 one-tick cases across 18 road cell types using temporary in-memory changes.
 - `--bot-tracks` samples the same 38 layouts with two controller inputs and two bots for 420 ticks each, then replays a 12-tick window.
 - `--long` extends a two-player, two-bot race segment to 5,400 ticks.
@@ -167,9 +303,14 @@ Both comparisons check stereo samples and rollback state byte for byte at each t
 
 The [jet shortcut test](../scripts/jet-shortcuts.mjs) checks landings, checkpoint limits and lap credit with two cars. It reloads a midair snapshot and repeats the landing from a rollback slot.
 
-Run the [network simulation](../scripts/family-simulation-test.mjs) to exercise the browser rollback timeline with delayed, dropped and duplicated packets, a pause, a journal replay and a change of seats. One worker runs native movement, another plays remotely on the regular Family engine and an additional Family instance verifies the native worker's restored bytes and corrected audio. The full-race test waits for both peers to confirm a shared checkpoint after the podium. Network delivery is simulated locally.
+The [network simulation](../scripts/family-simulation-test.mjs) exercises the browser rollback timeline with delayed, dropped and duplicated packets, a pause, a journal replay and a change of seats. Network delivery is simulated locally. A full race waits for a shared checkpoint after the podium appears. Each peer replays the agreed input history from the player count screen, checks the podium hash and leaves the results screen to verify awards.
+
+Use `--opponents` on a current build to exercise driving profiles during rollback, seat changes, journal replay and prize settlement. Add `--objects` to any full-race command below to send staggered item and boost presses from each human seat. With `--physics-native`, this mode requires actual launches, movement, collision scans, releases and direct scheduler updates during the race.
+
+For a release comparison, preserve the previous verified Family pair (`rnr.js` and `rnr.wasm`) in a private directory before rebuilding. Pass that directory as `--reference` to run the previous build as the second peer and as an independent check of rollback bytes and corrected audio. The measured peer uses the current Family build. Use `--physics-native` for the measured peer's diagnostic counters or `--verify-audio` to check audio with all instances on the current release.
 
 ```powershell
+node scripts/family-simulation-test.mjs --reference .cache/phase8/8e-release --full-race --tour --auto-gas
 node scripts/family-simulation-test.mjs --physics-native --full-race --auto-gas
 node scripts/family-simulation-test.mjs --physics-native --full-race --two --switchback --auto-gas
 node scripts/family-simulation-test.mjs --physics-native --full-race --three --championship
@@ -178,11 +319,23 @@ node scripts/family-simulation-test.mjs --physics-native --full-race --tour --au
 
 ## Resuming a career
 
+Phase 10 records the length of the original history in `legacyTicks`. For a supported earlier build the entire saved journal is the legacy prefix. Replay splits a run at that exact boundary, even if the buttons stay held. Any race already underway finishes on its original engine. The next grid uses the independent one. The boundary survives export, import, guest alignment and local checkpoint recovery. New careers start with a zero prefix.
+
+Phase 11A adds `menuTicks` for the part of the journal recorded with the older selector. A Phase 10 career can already include both race engines, so it keeps its own `legacyTicks` and uses the full saved length for `menuTicks`. New careers start with both values at zero. The worker checks that the race cutoff falls at or before the menu cutoff and that neither exceeds the journal. Both values travel with backups and guest synchronization and identify the local cache entry.
+
+Phase 11B adds `shopTicks` for the original shop controls. A Phase 11A save retains both earlier cutoffs and uses the whole recorded length for `shopTicks`. New careers use zero for all three. The worker enforces `legacyTicks <= menuTicks <= shopTicks <= ticks` on replay. A visit already open at the boundary finishes on its original engine. The next new visit can use the WebAssembly shop. The three cutoffs travel with exports and guest synchronization and identify the device cache entry.
+
+Full checkpoints use versions 4 and 5 for active races, 6 and 7 for driver cards and 8 and 9 for shop visits, with the higher version in each pair reserved for custom competitions. All three states use the same space, so the checkpoint and rollback buffer sizes stay unchanged. The previous version 2 and 3 records remain readable. Restoring an active checkpoint rebuilds its course from local data and discards the cached view.
+
+The Phase 9 build also verifies a 5,760-tick Phase 8E journal. Earlier saves keep their original driver behavior. A journal claiming to include custom profiles on a build that predates them is rejected.
+
+The 8E migration includes a 5,640-tick [8C/D career](../scripts/rollback-checkpoint.test.mjs) with a custom driver. P1 and P2 retired through the pause menu, leaving P3 and P4 on the track. The browser must reconstruct the saved hash, continue beyond that tick, export and reload the new progress, and let a guest reconstruct the same original result.
+
 For the earlier family builds listed in `canResume` in [storage.js](../web/family/storage.js), each browser replays the original history from the beginning and verifies its old hash before adopting the current build. The two earliest versions use the legacy career hash. Phase 1, Phase 2, the hero display update and Phase 3 use the same native session hash. A mismatch blocks the resume. The earlier stock build cannot supply custom drivers. Old encrypted checkpoints are cache misses. To support another build, compare the complete journal and the original hashes, register the verified build pair and rerun the migration tests.
 
 The portable save contains settings, a validated controller history and an agreed hash. A joining device reconstructs the game by replaying the history. A long career can take time to restore on another device. A live worker can resume from a recent matching point. A repair requested after a disagreement bypasses these shortcuts.
 
-The creator's browser can retain **two encrypted local checkpoints** in the separate `rnr-family-resume` IndexedDB database. Only an agreed boundary with a matching local slot is eligible. The cache uses AES-GCM with a non-exportable browser key. Its authentication data binds the build, rules, seat count, exact input history, tick and agreed hash. On reload, the worker verifies the record before passing it to the native reader, checks the restored game hash and falls back to a full input replay on failure. The cache can be unavailable or evicted without losing a portable save.
+The creator's browser can retain **two encrypted local checkpoints** in the separate `rnr-family-resume` IndexedDB database. Only an agreed boundary with a matching local slot is eligible. The cache uses AES-GCM with a non-exportable browser key. Its authentication data binds the build, rules, seat count, exact input history, legacy boundary, tick and agreed hash. On reload, the worker verifies the record before passing it to the native reader, checks the restored game hash and falls back to a full input replay on failure. The cache can be unavailable or evicted without losing a portable save.
 
 Guest sessions do not write these records. The cache never travels in room messages or career exports. Deleting the local game or a saved career clears the disposable cache. Clearing site data can also remove the actual game, careers and device registration. Export a career backup first.
 

@@ -1,0 +1,28 @@
+#ifndef RNR_RACE_HOST_H
+#define RNR_RACE_HOST_H
+#include "rnr_grid10.h"
+#include "rnr_callouts.h"
+
+/* Everything mutable between the grid and the final results handoff.
+   The static course and the rendering projection never enter the ring. */
+typedef struct RnrResume {
+    RnrRace race;
+    RnrCallouts voice;
+    uint8_t port, sound_phase;
+} RnrRunning;
+const RnrRace *rnr_running_race(void);
+const RnrRunning *rnr_running(void);
+int rnr_independent(int enabled);
+int rnr_independent_enabled(void);
+int rnr_race_slots(void);
+void rnr_race_options(const RnrMods *mods, const uint8_t profiles[4]);
+void rnr_race_seats(unsigned n);
+void rnr_race_mix(int16_t *left,int16_t *right);
+void rnr_race_reset(void);
+int rnr_race_open(const JSV10_2Machine *m, const RnrMods *mods, const uint8_t profiles[4], unsigned seats);
+int rnr_race_reload(const JSV10_2Machine *m, const RnrMods *mods, const uint8_t profiles[4], const RnrRunning *saved);
+void rnr_race_rewind(const RnrRunning *saved);
+const JSV10_2Machine *rnr_projection(const JSV10_2Machine *m);
+int rnr_race_advance(JSV10_2Machine *m, const uint16_t pads[4]);
+int rnr_race_close(JSV10_2Machine *m, RnrMods *mods);
+#endif

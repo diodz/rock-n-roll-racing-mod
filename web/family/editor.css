@@ -121,6 +121,10 @@ body:has(#panel.editing[open]){overflow:hidden}
 .ed-level .ed-field{flex-direction:column;gap:3px;font-size:15px}
 .ed-world{grid-template-columns:1fr 1fr 1.3fr}
 .ed-world .ed-field{justify-content:flex-end}
+.ed-opponent{display:grid;grid-template-columns:58px minmax(0,1fr) minmax(0,1fr);align-items:center;gap:12px;padding:6px 0}
+.ed-opponent.ed-columns{font-size:15px;color:var(--muted);padding-top:0}
+.ed-opponent.ed-changed strong{color:var(--mint)}
+#body .ed-opponent select{width:100%;min-width:0;max-width:none}
 .ed-list{display:grid;gap:10px}
 .ed-entry{display:grid;align-items:center;grid-template-columns:minmax(135px,28%) 1fr auto;gap:16px;padding-bottom:10px;border-bottom:1px solid #303753}
 .ed-load{text-align:left;overflow-wrap:anywhere}
@@ -180,6 +184,8 @@ body:has(#panel.editing[open]){overflow:hidden}
   .ed-trash{grid-area:1/2}
 }
 @media(max-width:480px){
+  .ed-opponent{grid-template-columns:32px minmax(0,1.14fr) minmax(0,1fr);gap:6px}
+  #body .ed-opponent select{padding-inline:5px;font-size:16px}
   .ed-feedback{flex-basis:100%}
   .ed-footer button{flex:1}
   .ed-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:5px 10px}

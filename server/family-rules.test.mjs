@@ -88,6 +88,29 @@ test('pre-expansion stock and custom driver fingerprints are unchanged without n
 
 const fleetFixture=()=>({seats:[1,0,3,2],cars:structuredClone(designs)});
 
+test('computer profiles validate four seats, authenticate invitations and omit the unedited default',async()=>{
+  const base=original(),none={...base,opponents:[0,0,0,0]};
+  assert.deepEqual(validateRules(none),base);
+  assert.equal(await fingerprint(none),await fingerprint(base));
+  assert.deepEqual(describe(none),describe(base));
+  for(const opponents of [null,{},'1234',[],[1,2,3],[1,2,3,4,5],new Array(4),
+    ...[-1,10,1.1,'3',true,null,NaN,Infinity].map(n=>[0,n,1,2])])
+    assert.throws(()=>validateRules({...base,opponents}));
+  const opponents=[0,1,5,9],rules={...base,opponents};
+  const id=await fingerprint(rules);
+  assert.notEqual(id,await fingerprint(base));
+  const room=manifest('a'.repeat(64),rules,id);
+  opponents[0]=9;
+  assert.deepEqual((await verify(room)).opponents,[0,1,5,9]);
+  assert.deepEqual(describe(room.rules).slice(-4),['Computer-controlled seats only',
+    'P2 · Balanced · Beginner','P3 · Cautious · Skilled','P4 · Aggressive · Expert']);
+  assert.equal(rulePack(room.rules),null);
+  for(let n=1;n<=9;n++){
+    const changed={...base,opponents:[n,1,5,9]};
+    await assert.rejects(verify({...room,rules:changed}));
+  }
+});
+
 test('fleet seat references, names, body, paint, tuning, armor and equipment are checked before packing',()=>{
   function invalid(fleet){
     assert.throws(()=>validateRules({...original(),fleet}));

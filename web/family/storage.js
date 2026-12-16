@@ -76,13 +76,14 @@ export class InputLog {
   }
 }
 
-function metadata({id,name,seats,updated,rules,hash,build,ticks}) {
+function metadata({id,name,seats,updated,rules,hash,build,ticks,legacyTicks,menuTicks,shopTicks}) {
   if(typeof id!=='string' || !idPattern.test(id) ||
      typeof name!=='string' || !name.trim() || name.trim().length>64 ||
      /[\x00-\x1f\x7f]/.test(name) || !validSeats(seats) || !epochTime(updated) ||
      !runCount(ticks) || !Number.isInteger(hash) || hash<0 || hash>0xffffffff ||
      typeof build!=='string' || !/^[\da-f]{64}$/i.test(build)) throw Error('Invalid career details.');
-  return {id,name:name.trim(),seats,updated,rules:validateRules(rules),hash,build,ticks};
+  return {id,name:name.trim(),seats,updated,rules:validateRules(rules),hash,build,ticks,
+    ...replayPrefixes(build,ticks,legacyTicks,menuTicks,shopTicks)};
 }
 
 // Fixed-width records avoid large JSON input arrays and keep the encrypted
@@ -282,18 +283,49 @@ export const autoGasBuild='7c466c6684586a23619d5507bafdd3a51e871db05d2dd62c24ff8
 export const nativeMenuBuild='758694b7909b10c937a12448b5b170df9289ed931a4d7a436fc598d0eb03d808';
 export const nativePhysicsBuild='a65ff57cfb2315246a057eedba64b80d6234265a511862fa1da478cad8e69975';
 export const nativeOpponentsBuild='753876c1c224f410f4bdbe62e40211524ec7058fc3e4a549f4628ea68d8fbe14';
+export const nativeProgressBuild='9d0d381135deb961bb97ed52e61ce953cb8725591242276f5b442d48b27c59a1';
+export const driverProfilesBuild='96ffa506ef1a947d89299fb28029b009625760153638c1d8b135a83e842184ee';
+export const independentBuild='7afd166d28dac5c15fbec91ccdeb05ee05732e16ed4905516cbd7a66a28b9b60';
+export const menuBuild='84ec22e2a054e441ecc35598222a538f1db0654d5bce6a40ebebe3b5f702c82a';
+export const shopBuild='4a4183ac29b3198dc5a0132efba49fff2941f1e55aea90d40e04259abfdc4aa9';
 // Only the two original engines included the JS career in their hash.
 // The new timeline leaves the native session checksum unchanged.
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild];
+// Each engine switch has its own prefix of historical input. A release
+// before the switch must replay the entire log in the preceding mode.
+// Newer releases keep the original boundary even as the journal grows.
+function cutoff(source,firstBuild,ticks,prefix,minimum=0) {
+  const historical=source>=0 && source<releases.indexOf(firstBuild);
+  if(prefix===undefined)prefix=historical?ticks:0;
+  if(!runCount(ticks) || !runCount(prefix) || prefix<minimum || prefix>ticks ||
+     (historical && prefix!==ticks))throw badLog();
+  return prefix;
+}
+export function legacyPrefix(build,ticks,legacyTicks) {
+  return cutoff(releases.indexOf(build),independentBuild,ticks,legacyTicks);
+}
+// A Phase 11A save can already have separate race and driver menu
+// cutoffs. It still used the original shop for every tick.
+export function replayPrefixes(build,ticks,legacyTicks,menuTicks,shopTicks) {
+  const source=releases.indexOf(build);
+  legacyTicks=cutoff(source,independentBuild,ticks,legacyTicks);
+  menuTicks=cutoff(source,menuBuild,ticks,menuTicks,legacyTicks);
+  shopTicks=cutoff(source,shopBuild,ticks,shopTicks,menuTicks);
+  return {legacyTicks,menuTicks,shopTicks};
+}
 export function canResume(save,build){
   if(!save?.rules || typeof build!=='string' || !/^[a-f0-9]{64}$/.test(build))return false;
+  if(save.ticks!==undefined || save.legacyTicks!==undefined || save.menuTicks!==undefined || save.shopTicks!==undefined){
+    try { replayPrefixes(save.build,save.ticks,save.legacyTicks,save.menuTicks,save.shopTicks); } catch { return false; }
+  }
   if(save.build===originalBuild && save.rules.drivers)return false;
   // Newer releases can replay verified predecessors. Unknown builds
   // can only open saves of their own exact version.
   const source=releases.indexOf(save.build);
+  if(save.rules.opponents && source>=0 && source<releases.indexOf(driverProfilesBuild))return false;
   if(save.rules.jetSkips && source>=0 && source<releases.indexOf(jetBuild))return false;
   if(save.rules.series && source>=0 && source<releases.indexOf(seriesBuild))return false;
   if(source>=0 && source<releases.indexOf(modularBuild)){

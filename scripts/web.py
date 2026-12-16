@@ -175,12 +175,17 @@ def build(jobs, family=False, audit=False, physics=False, native_physics=False):
                     f"-DCMAKE_MAKE_PROGRAM={Path(ninja).as_posix()}",
                     "-DRNR_ROM_AUDIT=" + ("ON" if audit else "OFF"),
                     "-DRNR_PHYSICS_CHECK=" + ("ON" if physics else "OFF"),
-                    "-DRNR_PHYSICS_NATIVE=" + ("ON" if family and not audit and
+                    "-DRNR_PHYSICS_NATIVE=" + ("ON" if not audit and
                                               (native_physics or not physics) else "OFF")],
                    env=env, cwd=out, check=True)
-    target = "rnr_family" if family else "rnr"
-    subprocess.run([cmake, "--build", out, "--target", target, "-j", str(jobs)],
+    targets = ["rnr_family" if family else "rnr"]
+    if native_physics:
+        targets.append("test_rnr_object_span")
+    subprocess.run([cmake, "--build", out, "--target", *targets, "-j", str(jobs)],
                    env=env, cwd=out, check=True)
+    if native_physics:
+        subprocess.run(["node", out / "frontend/web/test_rnr_object_span.js"],
+                       env=env, cwd=out, check=True)
     if family:
         # Never pull from the private output directory, even if a previous
         # embedded build exists. No title snapshot, ROM import or public copy.

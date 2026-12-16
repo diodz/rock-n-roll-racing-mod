@@ -3,6 +3,13 @@
 #include <string.h>
 #include "rnr_app_core.h"
 #include "rnr_session.h"
+#ifdef RNR_INDEPENDENT
+#include "rnr_race_host.h"
+#include "rnr_driver_menu.h"
+#include "rnr_shop.h"
+#include "rnr_garage_art.h"
+#include "rnr_driver_art.h"
+#endif
 #include "rnr_views.h"
 #include "rnr_menu_pixels.h"
 #include "rnr_rom_audit.h"
@@ -61,6 +68,11 @@ EMSCRIPTEN_KEEPALIVE int rnr_step_replay(uint16_t p1, uint16_t p2) {
 }
 #ifdef RNR_LIBRARY
 EMSCRIPTEN_KEEPALIVE int rnr_title(void) {
+#ifdef RNR_INDEPENDENT
+    rnr_race_reset();
+    rnr_driver_reset();
+    rnr_shop_reset();
+#endif
     return rnr_recomp_title_load(game, "/race.scsnap", error, sizeof(error));
 }
 #endif
@@ -116,6 +128,11 @@ EMSCRIPTEN_KEEPALIVE int rnr_step(uint16_t p1, uint16_t p2) {
     error[0] = 0;
     return rnr_recomp_advance_two_player(game, p1, p2, 1, NULL);
 }
+#if defined(RNR_PHYSICS_NATIVE) || defined(RNR_PHYSICS_CHECK)
+EMSCRIPTEN_KEEPALIVE int rnr_opponents(unsigned a, unsigned b, unsigned c, unsigned d) {
+    return rnr_recomp_opponents(game, (unsigned[]){a,b,c,d});
+}
+#endif
 EMSCRIPTEN_KEEPALIVE int rnr_mods(int circuit, int speed_percent, int jet_skips) {
     return rnr_recomp_set_race(game, circuit, speed_percent, jet_skips);
 }
@@ -247,6 +264,31 @@ EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_pixels(void) {
 static int count_gold;
 EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_menu_pixels(unsigned choice, int locked) {
     static uint32_t rgba[RNR_MENU_WIDTH * RNR_MENU_HEIGHT];
+#ifdef RNR_INDEPENDENT
+    const RnrShop *shop = rnr_shop();
+    if (shop) {
+        count_gold = 0;
+        const uint8_t *r = rnr_recomp_ram(game), *store = rnr_recomp_rom(game);
+        if (shop->mode == SHOP_DEALER) {
+            RnrShopView view = rnr_dealer_view(r);
+            if (rnr_shop_art(rgba,store,&view)) return rgba;
+        } else if (shop->mode == SHOP_PARTS) {
+            if (rnr_parts_art(rgba,store,r)) return rgba;
+        } else if (rnr_garage_art(rgba,store,rnr_recomp_art(game),r,shop->player,
+                                   shop->rival,shop->cursor,shop->ticks)) return rgba;
+        strcpy(error,"Cannot draw the career shop.");
+        return NULL;
+    }
+    const RnrDriverMenu *card = rnr_driver_menu();
+    if (card) {
+        count_gold = 0;
+        unsigned light = rnr_recomp_ram(game)[0x35f] & 15;
+        if (rnr_driver_art(rgba,rnr_recomp_rom(game),rnr_recomp_art(game),
+                           card->hero,card->player,light,rnr_driver_left(),card->ticks)) return rgba;
+        strcpy(error,"Cannot draw driver selection.");
+        return NULL;
+    }
+#endif
     const uint32_t *raw = rnr_pixels();
     if (!raw) return NULL;
     count_gold = rnr_prepare_menu(rgba, raw, choice, locked);
@@ -321,5 +363,10 @@ EMSCRIPTEN_KEEPALIVE int rnr_save(void) {
 }
 EMSCRIPTEN_KEEPALIVE int rnr_restore(void) {
     rnr_recomp_release_drivers(game);
+#ifdef RNR_INDEPENDENT
+    rnr_race_reset();
+    rnr_driver_reset();
+    rnr_shop_reset();
+#endif
     return rnr_recomp_snapshot_load(game, "/race.scsnap", error, sizeof(error));
 }

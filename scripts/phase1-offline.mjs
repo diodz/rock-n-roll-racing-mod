@@ -84,6 +84,7 @@ assert.deepEqual(after.bytes,saved.bytes,'failed load changed the valid save');
 // until a neutral sample, then exactly one purchase consumes the money.
 const m=await createRacer({wasmBinary:wasm});
 assert.ok(m._rnr_boot());
+assert.ok(m._rnr_independent(1));
 const view=sessionView(m);
 const size=m._rnr_state_size(), p=m._malloc(size);
 assert.equal(saved.bytes.length,size);

@@ -1,3 +1,4 @@
+import {validOpponents} from './family/rules.js';
 import {SERIES,installSeries,trackName} from './track-data.js';
 import {installMotorsport} from './coachwork.js';
 import {createRaceViews} from './race-views.js';
@@ -9,7 +10,15 @@ import {LIBRARY_SIZE,libraryView} from './library.js';
 const rate = 39375000 / 655171;
 const period = 1000 / rate;
 let series=null, tourView, fleet;
-function installExtras(rules){
+function installExtras(rules,independent=true){
+  if(independent)m._rnr_independent?.(1);
+  m._rnr_native_menu?.(+independent);
+  m._rnr_native_shop?.(+independent);
+  const opponents=rules.opponents??[0,0,0,0];
+  if(!validOpponents(opponents))
+    throw Error('Invalid computer driver choices.');
+  if(m._rnr_opponents ? !m._rnr_opponents(...opponents) : opponents.some(Boolean))
+    throw Error('Update the game to use custom computer drivers.');
   installMotorsport(m,rules);
   fleet=rules.fleet;
   tourView=rules.tour?new Uint32Array(m.HEAPU8.buffer,m._rnr_tour_view(),28):null;
@@ -69,7 +78,7 @@ function publishCareer() {
   postMessage({type:'career',career:session.career()});
 }
 function useCameras() {
-  return !!(graphics.wide || graphics.hd || session.seats>2 || individual || series || fleet);
+  return !!(m._rnr_race_active?.() || graphics.wide || graphics.hd || session.seats>2 || individual || series || fleet);
 }
 function paint(audio, force=false) {
   // A second buffer lets us produce the next frame while Chrome displays
@@ -278,7 +287,7 @@ async function offlineMessage({data}) {
         postMessage({type:'reset'});
         break;
       case 'save': {
-        // Local quicksaves use the very same native slot as the rewind ring.
+        // Local quicksaves use a complete checkpoint, including the race if active.
         // Keep only the displayed image alongside it for a paused restore.
         const size=m._rnr_state_size(), ptr=m._malloc(size);
         check(ptr);
@@ -296,8 +305,9 @@ async function offlineMessage({data}) {
         const next=installSeries(m,data.version===2?data.series:null);
         try {
           if(data.version===2) {
-            const size=m._rnr_state_size();
-            if(!(data.bytes instanceof Uint8Array) || data.bytes.length!==size ||
+            const size=data.bytes?.length;
+            if(!(data.bytes instanceof Uint8Array) ||
+                (size!==m._rnr_state_size() && size!==m._rnr_classic_size?.()) ||
                !(data.pixels instanceof Uint8Array) || data.pixels.length!==frameBytes)
               throw Error('Invalid local save.');
             const ptr=m._malloc(size);
@@ -336,7 +346,7 @@ if(typeof self!=='undefined') self.onmessage=offlineMessage;
 
 // Each online device runs one worker. Only trusted slots allocated by this
 // worker may restore native state. Remote messages supply controller bits.
-export function familyEngine(module,base,config,assetPack) {
+export function familyEngine(module,base,config,assetPack,independent=true) {
   m=module;
   // Family supports driver art and lighting, but never loads the private
   // replacement sprite sheets that need a per-pixel effect atlas address.
@@ -345,7 +355,7 @@ export function familyEngine(module,base,config,assetPack) {
   gameplay=readGameplay(m,rom);
   menuScene=createMenuScenes(decodeShowroom(rom,()=>null,loadDrivers(assetPack)),rom);
   views=createRaceViews(m);
-  installExtras(config);
+  installExtras(config,independent);
   series=installSeries(m,config.series);
   check(setRace(config));
   individual=true;
@@ -353,11 +363,12 @@ export function familyEngine(module,base,config,assetPack) {
   outstanding=0;
   session=sessionView(m,gameplay,fleet);
   const size=m._rnr_state_size(), slots=20;
-  const pool=m._malloc(size*slots);
+  const ringBytes=16*(m._rnr_ring_stride?.()??size);
+  const pool=m._malloc(ringBytes+4*size);
   if(!pool) throw Error('Insufficient memory for multiplayer. Close other tabs and retry.');
   function address(i) {
-    if(!Number.isInteger(i) || i<0 || i>=slots) throw Error('Invalid rollback slot.');
-    return pool+size*i;
+    if(!Number.isInteger(i) || i<16 || i>=slots) throw Error('Invalid checkpoint slot.');
+    return pool+ringBytes+size*(i-16);
   }
   function save(i) {
     check(m._rnr_state_write(address(i),size));
@@ -404,8 +415,7 @@ export function familyEngine(module,base,config,assetPack) {
     hash:()=>m._rnr_state_hash()>>>0,
     legacyHash:session.legacyHash,
     get career(){return session.career();},
-    // Local-only, authenticated resume data for the worker. Slot zero may
-    // be reused during alignment while the correction ring is idle.
+    // Local authenticated resume data for the worker.
     localSize:size,
     localCopy(i){
       if(i!==18 && i!==19)throw Error('Only agreed boundaries can be cached.');
@@ -414,10 +424,10 @@ export function familyEngine(module,base,config,assetPack) {
     localRestore(core,c){
       if(!(core instanceof Uint8Array) || core.length!==size || c?.version!==2)
         throw Error('Invalid device checkpoint.');
-      // Alignment runs with the timeline stopped. Slot 0 is overwritten by
-      // the first speculative tick that uses it after this new epoch starts.
+      // Alignment runs with the timeline stopped. Borrow the ring as scratch.
       m.HEAPU8.set(core,pool);
-      restore(0);
+      check(m._rnr_state_read(pool,size));
+      views.reset();
     },
     show:()=>paint(new ArrayBuffer(0),true),
     ack:()=>{outstanding=Math.max(0,outstanding-1);},

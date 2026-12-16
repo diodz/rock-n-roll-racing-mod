@@ -18,9 +18,17 @@
 | `game/runtime/rnr_pair.c`, `game/runtime/rnr_wall.c`, `game/frontend/web/rnr_contact.c` | [Phase 8B contacts](FAMILY-RUNTIME.md#phase-8b-contacts), including vehicle impacts, track edges and hard landings |
 | `game/runtime/rnr_terrain.c`, `game/runtime/rnr_air.c`, `game/frontend/web/rnr_elevation.c` | [Phase 8C terrain and jumps](FAMILY-RUNTIME.md#phase-8c-terrain-and-jumps) in Family |
 | `game/runtime/rnr_navigation.c`, `game/runtime/rnr_bot.c`, `game/runtime/rnr_rival.c` | [Phase 8D opponent driving and targeting](FAMILY-RUNTIME.md#phase-8d-opponent-driving-and-targeting) in Family |
+| `game/runtime/rnr_lap.c`, `game/runtime/rnr_standings.c`, `game/runtime/rnr_finish.c` | [Phase 8E race progress and results](FAMILY-RUNTIME.md#phase-8e-race-progress-and-results) in Family |
+| `game/runtime/rnr_pickup.c`, `game/runtime/rnr_damage.c`, `game/runtime/rnr_respawn.c` | [Phase 8F pickups, damage and recovery](FAMILY-RUNTIME.md#phase-8f-pickups-damage-and-recovery) in both browser builds |
+| `game/runtime/rnr_object_*.c`, `game/frontend/web/rnr_object_*_check.c`, `game/runtime/v10_2_machine.c` | [Phase 8G race objects](FAMILY-RUNTIME.md#phase-8g-race-objects) in both browser builds |
+| `game/runtime/rnr_opponent.c`, `game/frontend/web/rnr_opponent_driver.c`, `scripts/opponent-races.mjs` | [Phase 9 computer drivers](FAMILY-RUNTIME.md#phase-9-computer-drivers), seat selection, navigation, traffic and replay checks |
+| `game/runtime/rnr_race.c`, `rnr_motion10.c`, `rnr_events10.c` | [Phase 10 independent races](FAMILY-RUNTIME.md#phase-10-independent-races), fixed tick, movement, events, lap progress and finish order |
+| `game/frontend/web/rnr_grid10.c`, `rnr_race_host.c`, `rnr_race_view.c` | Course import, audio cues, camera projection and results handoff |
 | `game/runtime/rnr_timeline.c`, `game/frontend/web/rnr_rollback.c` | Family input history, prediction, corrections, pacing, state agreement and replay |
 | `web/family/timeline.js`, `web/family/worker.js` | WebRTC packet conversion, browser clock, sound and picture delivery, career journal and local checkpoints |
 | `game/frontend/web/rnr_session.c`, `web/new-game.js` | Native menu and session views, browser presentation and legacy save conversion |
+| `game/frontend/web/rnr_driver_menu.c`, `rnr_driver_art.c`, `scripts/driver11.mjs` | [Phase 11A driver selection](FAMILY-RUNTIME.md#phase-11a-independent-driver-selection), turn ownership, portrait rendering, HD masks and restore checks |
+| `game/frontend/web/rnr_shop.c`, `rnr_shop_art.c`, `rnr_garage_art.c`, `rnr_parts_art.c` | [Phase 11B career shops](FAMILY-RUNTIME.md#phase-11b-independent-career-shops), vehicle purchases, paint, balances, equipment and HD masks |
 | `game/frontend/web/rnr_menu_pixels.h` | Classic color conversion and player count overlay for both browser builds |
 | `web/career.js`, `web/pit.js`, `web/showroom.js` | Profile labels, car and part display, podium cards and garage art |
 | `web/engine.js`, `web/audio.js` | Simulation worker, graphics transfer and stereo audio worklet |

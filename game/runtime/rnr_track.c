@@ -5,6 +5,7 @@
 #include "rnr_track.h"
 #include "rnr_series.h"
 #include "rnr_library.h"
+#include "rnr_resource.h"
 #include "v10_2_machine.h"
 #include <string.h>
 #ifdef __EMSCRIPTEN__
@@ -80,42 +81,6 @@ static void pickup_tables(const JSV10_2Machine *m, uint8_t *tables) {
     rnr_library_copy(m->rom, 0x638f, tables + 0x638f, 0x14);
 }
 
-/* The title screen has no live terrain dictionaries. Decode the two small
-   resources directly from the verified library for course registration.
-   The 4 KiB LZSS history starts at zero and permits overlapping copies. */
-static unsigned dictionary(const uint8_t *store, unsigned id, uint8_t *out, unsigned capacity) {
-    if (id >= 24) return 0;
-    const uint8_t *base = RNR_TABLE(store, 0x98000);
-    const uint8_t *entry = base + 4*id;
-    unsigned begin = word(entry) + 0x8000*word(entry+2);
-    unsigned end = word(entry+4) + 0x8000*word(entry+6);
-    if (begin + 2 >= end || end > 0xfd9a3 - 0x98000) return 0;
-    unsigned length = word(base + begin), pos = begin + 2, n = 0;
-    if (!length || length > capacity) return 0;
-    while (n < length) {
-        if (pos == end) return 0;
-        unsigned flags = base[pos++];
-        for (unsigned bit = 1; bit <= 128 && n < length; bit <<= 1) {
-            if (flags & bit) {
-                if (pos == end) return 0;
-                out[n++] = base[pos++];
-            } else {
-                if (pos + 2 > end) return 0;
-                unsigned pair = word(base + pos);
-                pos += 2;
-                unsigned distance = ((n - pair - 1) & 4095) + 1;
-                unsigned count = 3 + (pair >> 12);
-                if (n + count > length) return 0;
-                while (count--) {
-                    out[n] = n < distance ? 0 : out[n-distance];
-                    ++n;
-                }
-            }
-        }
-    }
-    return pos == end ? n : 0;
-}
-
 /* Preflight the exact map and both tiles of every authored pickup on
    all six planets. This path never touches live RAM or prediction state. */
 int rnr_track_check_course(const uint8_t *store, const RnrCourse *course,
@@ -137,8 +102,9 @@ int rnr_track_check_course(const uint8_t *store, const RnrCourse *course,
         if (!course->pickup_count) continue;
         unsigned rows = word(RNR_TABLE(store, 0x4332 + 2*planet));
         unsigned groups = word(RNR_TABLE(store, 0x4326 + 2*planet));
-        if (dictionary(store, rows, ram + 0x15dc0, 5320) != 5320 ||
-            !dictionary(store, groups, ram + 0x189c0, 6064)) return 0;
+        if (rows >= 24 || groups >= 24 ||
+            rnr_resource(store, rows, ram + 0x15dc0, 5320) != 5320 ||
+            !rnr_resource(store, groups, ram + 0x189c0, 6064)) return 0;
         memcpy(ram + BACKGROUND, map.back, sizeof map.back);
         memcpy(ram + FOREGROUND, map.front, sizeof map.front);
         ram[0x1264] = ram[0x1266] = 0;

@@ -1,0 +1,143 @@
+#include "rnr_garage_art.h"
+#include "rnr_resource.h"
+#include "rnr_roster.h"
+#include "rnr_shop_art.h"
+#include <stdio.h>
+#include <string.h>
+
+/* Only common library graphics are retained. Portrait packs and the
+   selected vehicles can change between careers on the same device. */
+static struct {
+    uint8_t scene[256*224], palette[512], globe[2048], icons[2560];
+    int ready;
+} hub;
+
+static int prepare(const uint8_t *store) {
+    if (hub.ready) return 1;
+    if (!rnr_shop_scene(store,0x3b,0x3c,hub.scene,hub.palette) ||
+        rnr_resource(store,0x3d,hub.icons,sizeof hub.icons) != sizeof hub.icons ||
+        rnr_resource(store,0x3e,hub.palette+384,64) != 64 ||
+        rnr_resource(store,0x5c,hub.globe,sizeof hub.globe) != sizeof hub.globe) return 0;
+    hub.ready = 1;
+    return 1;
+}
+
+/* The two faces can belong to any member of the roster, including a
+   custom driver who displaced a regular planet rival. */
+static int portrait(uint8_t *screen, uint8_t *palette, const uint8_t *store, const RnrAssets *assets,
+                    unsigned hero, const uint8_t *obj) {
+    RnrDriverCard card;
+    if (!rnr_driver_card(&card,store,assets,hero)) return 0;
+    unsigned bank = 128 + (obj[3] & 14)*8;
+    uint8_t buffer[2048], *colors = palette + bank*2;
+    const uint8_t *tiles;
+    if (card.driver) {
+        tiles = card.driver+30;
+        memcpy(colors,card.driver+2078,32);
+    } else {
+        tiles = assets ? assets->resource[card.portrait] : NULL;
+        if (!tiles) {
+            if (rnr_resource(store,card.portrait,buffer,sizeof buffer) != sizeof buffer) return 0;
+            tiles = buffer;
+        }
+        if (assets && assets->resource[card.palette]) memcpy(colors,assets->resource[card.palette],32);
+        else if (rnr_resource(store,card.palette,colors,32) != 32) return 0;
+    }
+    rnr_shop_tile(screen,tiles,8,0,obj[0],obj[1],64,bank,obj[3]&64);
+    return 1;
+}
+
+void rnr_garage_sprites(uint8_t *sprites, const uint8_t *r, unsigned frame) {
+    /* The hub initializes the alignment of each face separately. Keep
+       those offsets identical in the native and HD portrait layers. */
+    memcpy(sprites,r+0x13fa,21*4);
+    unsigned flip = frame/4%24 <= 12 ? 64 : 0;
+    sprites[15] = (uint8_t)(0x36|flip);
+    sprites[31] = (uint8_t)(0x35|flip);
+}
+
+static int vehicle(uint8_t *screen, uint8_t *palette, const uint8_t *store,
+                   const uint8_t *obj, unsigned model, unsigned paint, unsigned frame) {
+    if (model >= 5 || paint >= 9) return 0;
+    unsigned bank = 128 + (obj[3]&14)*8, pose = frame/4%24;
+    if (pose > 12) pose = 24-pose;
+    uint8_t *ramp = palette + bank*2;
+    memcpy(ramp,RNR_TABLE(store,0x590d+32*paint),12);
+    memcpy(ramp+12,RNR_TABLE(store,0x590d+32*model+12),20);
+    unsigned offset = 0x50000 + (45*model + pose)*0x480;
+    rnr_shop_tile(screen,RNR_TABLE(store,offset),6,0,obj[0]+8,obj[1]+8,48,bank,obj[3]&64);
+    return 1;
+}
+
+static void labels(uint8_t *screen, const uint8_t *store, const uint8_t *r,
+                   unsigned player, unsigned slot, unsigned cursor) {
+    char line[20], turn[] = "PLAYER 1";
+    turn[7] += (char)player;
+    rnr_shop_label(screen,96,8,0,turn);
+    unsigned cash = 0;
+    for (int i = 3; i >= 0; --i) {
+        unsigned pair = r[0x13bb+i];
+        cash = cash*100 + (pair>>4)*10 + (pair&15);
+    }
+    rnr_shop_label(screen,88,24,0,rnr_shop_text(store,0x1f));
+    rnr_shop_money(line,cash);
+    rnr_shop_label(screen,88,32,0,line);
+    rnr_shop_label(screen,88,56,0,rnr_shop_text(store,0x49+r[0x299]));
+    rnr_shop_label(screen,88,64,0,r[0x29a] ? "DIVISION B" : "DIVISION A");
+    rnr_shop_label(screen,88,80,0,rnr_shop_text(store,0x3f));
+    snprintf(line,sizeof line,"%2u OF %u",(unsigned)r[0x29b],(unsigned)RNR_BUS_DATA(store,0x29e + r[0x299]));
+    rnr_shop_label(screen,96,88,0,line);
+    rnr_shop_label(screen,128,112,0,rnr_shop_text(store,0x85));
+    snprintf(line,sizeof line,"NEED:%4u",100u*r[0x2ab]);
+    rnr_shop_label(screen,88,120,0,line);
+    snprintf(line,sizeof line,"HAVE:%4u",100u*r[0x2a8+slot]);
+    rnr_shop_label(screen,88,128,0,line);
+    rnr_shop_label(screen,24,200,0,rnr_shop_text(store,0x56+cursor));
+}
+
+int rnr_garage_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets,
+                   const uint8_t *r, unsigned player, unsigned rival,
+                   unsigned cursor, unsigned frame) {
+    if (!rgba || !store || !r || player > 3 || cursor > 4 || r[0x299] >= RNR_PLANETS ||
+        !prepare(store)) return 0;
+    uint8_t screen[256*224], palette[512], sprites[21*4];
+    memcpy(screen,hub.scene,sizeof screen);
+    memcpy(palette,hub.palette,sizeof palette);
+    rnr_garage_sprites(sprites,r,frame);
+    unsigned slot = r[0x33c]&1;
+    if (rnr_resource(store,0x5d+r[0x299],palette+256,32) != 32) return 0;
+    rnr_shop_tile(screen,hub.globe,8,0,sprites[0],sprites[1],64,128,0);
+    if (!portrait(screen,palette,store,assets,r[0x29c+slot],sprites+8) ||
+        !portrait(screen,palette,store,assets,rival,sprites+4) ||
+        !vehicle(screen,palette,store,sprites+12,r[0x2a0+slot],r[0x2a2+slot],frame) ||
+        !vehicle(screen,palette,store,sprites+28,r[0xdf4],r[0xe2f],frame)) return 0;
+
+    /* Each gauge slides two adjacent sprites beneath the raised metal
+       frame. Only the rightmost 4 pixels per installed charge are exposed. */
+    for (unsigned row = 0; row < 3; ++row) {
+        int right = sprites[(9+row*2)*4]+16;
+        if (right < 217 || right > 245 || (right-213)%4) continue;
+        int y = 160+row*20;
+        for (int x = right-8; x >= 209; x -= 8)
+            rnr_shop_tile(screen,hub.icons,16,0x28,x,y,8,192,0);
+        if ((right-213)%8) for (int j = 0; j < 8; ++j) {
+            unsigned at = (y+j)*256+209;
+            memcpy(screen+at,hub.scene+at,4);
+        }
+    }
+    for (unsigned i = 4; i <= 20; ++i) {
+        if (i >= 7 && i <= 13) continue;
+        if (i >= 14 && (r[0x2d0] != 2 || player >= 2 || frame >= 136 || frame%52 >= 32)) continue;
+        const uint8_t *obj = sprites + i*4;
+        if (obj[2] < 0x20 || obj[2] > 0x5e) continue;
+        rnr_shop_tile(screen,hub.icons,16,obj[2]-0x20,obj[0],obj[1],16,
+                      128+(obj[3]&14)*8,obj[3]&64);
+    }
+    static const unsigned borders[] = {0x2d,0x6c,0x6d,0x6e,0x2f};
+    unsigned color = frame%30 < 10 ? 0x03ff : 0x2529;
+    palette[2*borders[cursor]] = (uint8_t)color;
+    palette[2*borders[cursor]+1] = (uint8_t)(color>>8);
+    labels(screen,store,r,player,slot,cursor);
+    rnr_shop_rgba(rgba,screen,palette,r[0x35f]&15);
+    return 1;
+}

@@ -1,0 +1,280 @@
+#include "rnr_shop.h"
+#include "rnr_career.h"
+#include "rnr_driver_menu.h"
+#include "rnr_fleet.h"
+#include "rnr_library.h"
+#include "rnr_race_host.h"
+#include "rnr_roster.h"
+#include "rnr_session.h"
+#include <emscripten/emscripten.h>
+#include <string.h>
+
+enum { OPEN=1, SOLD, LEAVING, LEFT=512, RIGHT=256, UP=2048, DOWN=1024, CONFIRM=0xd0c0 };
+enum { QUIET=1, MOVE, ACCEPT, DENY, PAINT, GRIP=7, LOWER=8, SLIDE=28 };
+static RnrShop menu;
+static int enabled;
+
+EMSCRIPTEN_KEEPALIVE int rnr_native_shop(int value) {
+    /* Old input journals keep their original timing up to the cutoff.
+       A shop already in progress keeps its current owner until it exits. */
+    return enabled = value && rnr_race_slots();
+}
+EMSCRIPTEN_KEEPALIVE int rnr_shop_active(void) { return menu.state == OPEN; }
+const RnrShop *rnr_shop(void) { return menu.state ? &menu : NULL; }
+void rnr_shop_reset(void) { memset(&menu,0,sizeof menu); }
+void rnr_shop_restore(const RnrShop *saved) {
+    if (saved) menu = *saved;
+    else rnr_shop_reset();
+}
+void rnr_shop_latch(const uint16_t held[4]) {
+    if (rnr_shop_active()) menu.held &= held[menu.player];
+}
+
+static unsigned player(const uint8_t *r, const RnrMenus *u) {
+    return u->turn ? u->turn : r[0xbff] == 1 && r[0x33b] ? 1 : r[0x33c];
+}
+
+static int shopping(const uint8_t *r) {
+    unsigned mode = r[0x355];
+    return (mode == SHOP_DEALER || mode == SHOP_PARTS || mode == SHOP_GARAGE) &&
+           r[0x356] == 4 && r[0x33c] < 2 && r[0x299] < RNR_PLANETS && rnr_roster_career(r);
+}
+
+static unsigned dollars(const uint8_t *p) {
+    unsigned cash = 0;
+    for (int i=3; i>=0; --i) cash = 100*cash + 10*(p[i]>>4) + (p[i]&15);
+    return cash;
+}
+
+static void pay(uint8_t *r, unsigned price) {
+    menu.cash -= price;
+    unsigned cash = menu.cash;
+    for (unsigned i=0; i<4; ++i, cash/=100) r[0x13bb+i] = ((cash/10%10)<<4) | (cash%10);
+    memcpy(r+0xe06+4*r[0x33c],r+0x13bb,4);
+}
+
+/* Equipment labels are ordered differently from both the editor's price
+   rows and the profile's inventory. Use one mapping for all three views. */
+static const uint8_t gear_id[] = {5,4,3,1,2,0,7,6};
+static const uint8_t part_id[] = {0,2,1,3};
+unsigned rnr_gear_label(const uint8_t *r, unsigned kind) {
+    return r[0x2bd+kind-4] + (kind == 6 ? 6 : 0);
+}
+
+unsigned rnr_part_index(const uint8_t *store, unsigned model, unsigned cursor) {
+    return RNR_BUS_DATA(store,0x9a72+model) + cursor;
+}
+
+unsigned rnr_part_kind(const uint8_t *store, unsigned index) {
+    return RNR_BUS_DATA(store,0x9b5c+index);
+}
+
+unsigned rnr_part_level(const uint8_t *r, unsigned kind) {
+    return kind < 4 ? r[0x2e1+kind] : r[0x2b5+rnr_gear_label(r,kind)];
+}
+
+unsigned rnr_part_price(const uint8_t *r, unsigned kind) {
+    const RnrCareerRules *rules = rnr_session_rules();
+    if (kind >= 4) return rules->charges[gear_id[rnr_gear_label(r,kind)]];
+    unsigned level = rnr_part_level(r,kind);
+    return level < 3 ? rules->costs[part_id[kind]][level] : 0;
+}
+
+int rnr_shop_valid(const RnrShop *v, const uint8_t *r, const RnrMenus *u, unsigned count) {
+    static const uint8_t choices[] = {7,6,8,8,8};
+    if (!v || !shopping(r) || v->mode != r[0x355] || v->state < OPEN || v->state > LEAVING ||
+        v->player > 3 || v->player != player(r,u) || v->rival >= count ||
+        v->cash > 99999999 || v->cash != dollars(r+0x13bb) ||
+        (v->state != LEAVING && (r[0x35f] != 15 || v->cursor != r[0x13b8])) ||
+        v->slot > 2 || v->paint > 8 || v->animation > 140 || v->timer > 90 ||
+        v->message > RNR_SHOP_SUCCESS || (v->state == SOLD && v->message != RNR_SHOP_SUCCESS) ||
+        (v->message == RNR_SHOP_SUCCESS && (v->mode != SHOP_DEALER || v->state == OPEN))) return 0;
+    if (v->mode == SHOP_DEALER) {
+        if (v->message == RNR_SHOP_SUCCESS) {
+            if (v->cursor != 1 || v->timer || v->paint != r[0x2a2+r[0x33c]] ||
+                r[0xdf2+v->slot] != r[0x2a0+r[0x33c]] ||
+                (v->state == SOLD ? v->animation >= 140 : v->animation != 140)) return 0;
+        } else if (v->animation) return 0;
+        return v->cursor <= 6 && v->slot == r[0x2c8] && v->paint == r[0xe2d] &&
+               r[0xdf2]<5 && r[0xdf3]<5 && r[0xdf4]<5;
+    }
+    if (v->state == SOLD || v->animation || r[0x2bd]>=6 || r[0x2be]>=6 || r[0x2bf]>=2) return 0;
+    if (v->mode == SHOP_GARAGE)
+        return v->cursor < 5 && r[0x29c+r[0x33c]] < count && r[0x2a0+r[0x33c]] < 5 &&
+               r[0x2a2+r[0x33c]] < 9 && r[0xdf4] < 5 && r[0xe2f] < 9;
+    if (r[0xdf5] >= 5 || r[0xe30] > 8 || v->cursor >= choices[r[0xdf5]]) return 0;
+    for (unsigned i=0; i<7; ++i) {
+        if (rnr_part_level(r,i) > (i < 4 ? 3 : 7)) return 0;
+    }
+    return 1;
+}
+
+int rnr_shop_entering(const uint8_t *r) {
+    return enabled && !menu.state && r[0x35f] == 14 && shopping(r);
+}
+
+void rnr_shop_transition(const JSV10_2Machine *m, const RnrMods *mods,
+                         int entering, uint16_t a, uint16_t b) {
+    const uint8_t *r = m->wram;
+    if (menu.state == LEAVING && (!shopping(r) || r[0x355] != menu.mode)) rnr_shop_reset();
+    if (!entering || r[0x35f] != 15 || !shopping(r)) return;
+    unsigned seat = player(r,&mods->menus), mode = r[0x355];
+    RnrShop next = {.mode=mode,.player=seat,.state=OPEN,.held=seat ? b : a,
+                    .cash=dollars(r+0x13bb),.cursor=r[0x13b8]};
+    if (mode == SHOP_DEALER) {
+        next.slot = r[0x2c8];
+        next.paint = r[0xe2d];
+    } else if (mode == SHOP_GARAGE) {
+        next.rival = rnr_roster_rival(mods,r,RNR_HEROES+r[0x299]);
+    }
+    if (rnr_shop_valid(&next,r,&mods->menus,rnr_roster_size(mods))) menu = next;
+}
+
+RnrShopView rnr_dealer_view(const uint8_t *r) {
+    RnrShopView view = {.player=menu.player,.slot=menu.slot,.cursor=menu.cursor,
+                        .brightness=r[0x35f]&15,.frame=menu.ticks,.cash=menu.cash,
+                        .text_id=menu.message,.animation=menu.animation,.banner=r[0x2d0]==2};
+    memcpy(view.models,r+0xdf2,3);
+    memset(view.paints,menu.paint,3);
+    view.cost = rnr_session_rules()->prices[view.models[view.slot]];
+    if (menu.state == LEAVING && menu.message == RNR_SHOP_SUCCESS)
+        view.animation = 155-view.brightness;
+    return view;
+}
+
+static int reject(unsigned message) {
+    menu.message = message;
+    menu.timer = 90;
+    return DENY;
+}
+
+static int reserved(const uint8_t *r, const RnrMenus *u, unsigned paint) {
+    if (r[0xbff] == 1) return 0;
+    if (paint == r[0x2a2+(r[0x33c]^1)]) return 1;
+    for (unsigned i=1; i<u->count && i<4; ++i)
+        if (i != menu.player && u->bank[i-1][2] < 5 && u->bank[i-1][3] == paint) return 1;
+    return 0;
+}
+
+static int dealer(JSV10_2Machine *m, const RnrMods *mods, unsigned edge) {
+    uint8_t *r = m->wram;
+    unsigned slot = r[0x33c];
+    if (edge & CONFIRM) {
+        if (!menu.cursor) return r[0x298] ? reject(RNR_SHOP_NO_WHEELS) : 0;
+        if (menu.cursor > 1) {
+            static const uint8_t colors[] = {2,0,4,5,3};
+            unsigned paint = colors[menu.cursor-2];
+            if (reserved(r,&mods->menus,paint)) return reject(RNR_SHOP_PAINT_TAKEN);
+            memset(r+0xe2d,paint,3);
+            menu.paint = paint;
+            return PAINT;
+        }
+        unsigned model = r[0xdf2+menu.slot];
+        if (model == r[0x2a0+slot] && menu.paint == r[0x2a2+slot])
+            return reject(RNR_SHOP_OWNED);
+        unsigned price = rnr_session_rules()->prices[model];
+        if (price > menu.cash) return reject(RNR_SHOP_NO_MONEY);
+        /* Install once, before the first frame of the sale. Only an EXIT
+           is sent to the transition code, never another BUY. */
+        pay(r,price);
+        r[0x2a0+slot] = r[0xdf5] = model;
+        r[0x2a2+slot] = r[0xe30] = menu.paint;
+        for (unsigned i=0; i<4; ++i) r[0xdf6+4*i+slot] = 0;
+        for (unsigned i=0; i<8; ++i) r[0xe6f+4*i+slot] = r[0x2b5+i] = 1;
+        for (unsigned i=0; i<3; ++i) {
+            unsigned offset = i == 2 ? 6 : 0;
+            unsigned stock = RNR_BUS_DATA(m->rom,0x21b1+5*i+model) + offset;
+            unsigned type = rnr_fleet_gear(menu.player,i,stock);
+            r[0xe33+4*i+slot] = type-offset;
+            r[0x2bd+i] = RNR_BUS_DATA(m->rom,0xaf18+type);
+        }
+        menu.state = SOLD;
+        menu.message = RNR_SHOP_SUCCESS;
+        return LOWER;
+    }
+    if (edge & (UP|DOWN)) {
+        menu.cursor = (menu.cursor + (edge & UP ? 6 : 1)) % 7;
+        return MOVE;
+    }
+    if ((edge & LEFT && menu.slot) || (edge & RIGHT && menu.slot < 2)) {
+        menu.slot += edge & LEFT ? -1 : 1;
+        r[0x2c8] = menu.slot;
+        return SLIDE;
+    }
+    return QUIET;
+}
+
+static int parts(JSV10_2Machine *m, unsigned edge) {
+    uint8_t *r = m->wram;
+    unsigned index = rnr_part_index(m->rom,r[0xdf5],menu.cursor);
+    if (!(edge & CONFIRM)) {
+        /* Some chassis have no tires or shocks. The layout supplies four
+           directional neighbours for each visible socket, including EXIT. */
+        unsigned base = edge & UP ? 0x9ac8 : edge & DOWN ? 0x9aed : edge & LEFT ? 0x9b12 : 0x9b37;
+        unsigned next = RNR_BUS_DATA(m->rom,base+index);
+        if (next == 255) return QUIET;
+        menu.cursor = next;
+        return MOVE;
+    }
+    if (!menu.cursor) return 0;
+    unsigned kind = rnr_part_kind(m->rom,index);
+    if (kind > 6) return QUIET;
+    unsigned level = rnr_part_level(r,kind), slot = r[0x33c];
+    if (level >= (kind < 4 ? 3 : 7)) return reject(RNR_SHOP_OWNED);
+    unsigned price = rnr_part_price(r,kind);
+    if (price > menu.cash) return reject(RNR_SHOP_NO_MONEY);
+    pay(r,price);
+    if (kind < 4) {
+        r[0xdf6+4*part_id[kind]+slot] = ++r[0x2e1+kind];
+    } else {
+        unsigned t = rnr_gear_label(r,kind);
+        r[0xe6f+4*gear_id[t]+slot] = ++r[0x2b5+t];
+    }
+    return ACCEPT;
+}
+
+static int navigate(JSV10_2Machine *m, const RnrMods *mods, unsigned edge) {
+    if (menu.state == SOLD) {
+        ++menu.animation;
+        if (menu.animation == 140) return 0;
+        if (menu.animation == 36) return GRIP;
+        if (menu.animation == 73) return SLIDE;
+        return QUIET;
+    }
+    if (menu.timer && !--menu.timer) menu.message = RNR_SHOP_NORMAL;
+    if (!(edge & (CONFIRM|UP|DOWN|LEFT|RIGHT))) return QUIET;
+    menu.message = RNR_SHOP_NORMAL;
+    menu.timer = 0;
+    if (menu.mode == SHOP_DEALER) return dealer(m,mods,edge);
+    if (menu.mode == SHOP_PARTS) return parts(m,edge);
+    if (edge & CONFIRM) return 0;
+    if (!(edge & (LEFT|RIGHT))) return QUIET;
+    menu.cursor = (menu.cursor + (edge & LEFT ? 4 : 1)) % 5;
+    return MOVE;
+}
+
+int rnr_shop_input(JSV10_2Machine *m, const RnrMods *mods, uint16_t *a, uint16_t *b) {
+    if (!menu.state) return 0;
+    if (menu.state == LEAVING) { *a = *b = 0; return 0; }
+    uint16_t pad = menu.player ? *b : *a;
+    unsigned edge = pad & ~menu.held;
+    menu.held = pad;
+    int action = navigate(m,mods,edge);
+    uint8_t *r = m->wram;
+    r[0x13b8] = menu.cursor;
+    if (action) return action;
+    if (menu.state == SOLD) {
+        r[0x298] = 0; /* Wheels installed, release the mandatory first visit. */
+        r[0x13b8] = 0;
+    }
+    memset(r+0x33d,0,4);
+    *a = menu.player ? 0 : 0x8000;
+    *b = menu.player ? 0x8000 : 0;
+    menu.state = LEAVING;
+    return 0;
+}
+
+int rnr_shop_advance(JSV10_2Machine *m, int action) {
+    ++menu.ticks;
+    return rnr_menu_tick(m,action-QUIET);
+}

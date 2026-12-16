@@ -92,7 +92,7 @@ static void install(const RnrMods *mods, JSV10_2Machine *m, unsigned id, unsigne
    order. This is a pure function of the human lineup. A division replay,
    save/load or visit to the garage cannot reroll the boss. During an extra
    player's native turn the second SNES slot is on loan to that player. */
-static unsigned opponent(const RnrMods *mods, const uint8_t *r, unsigned id) {
+unsigned rnr_roster_rival(const RnrMods *mods, const uint8_t *r, unsigned id) {
     const RnrMenus *u = &mods->menus;
     unsigned i, next = 0;
     uint8_t used[256] = {0};
@@ -133,7 +133,7 @@ void rnr_roster_grid(const RnrMods *mods, JSV10_2Machine *m) {
     }
     if (m->cpu.pc != 0x8a51) return;
     role = car == first ? RNR_HEROES + r[0x299] : RNR_RIP + car - first - 1;
-    r[0x20c + car] = rnr_voice(m, opponent(mods, r, role));
+    r[0x20c + car] = rnr_voice(m, rnr_roster_rival(mods, r, role));
 }
 
 static unsigned text_start(const uint8_t *rom, unsigned id) {
@@ -159,22 +159,8 @@ static unsigned points(char *text, unsigned value, unsigned unit) {
 /* Legacy cards keep the original raw increments in the queue and VRAM.
    These bytes participate in saved career hashes. Special abilities share
    the same three rows, combining acceleration and jump if space is tight. */
-static void hero_bonuses(const RnrMods *mods, JSV10_2Machine *m, unsigned id, unsigned first) {
-    const uint8_t *g = mods->assets ? mods->assets->gameplay : NULL;
-    const uint8_t *b;
-    unsigned i, n = 0, base = rnr_ability(id), ability = 0;
-    char lines[3][16] = {{0}};
-    const uint8_t *driver = custom(mods,id);
-    if (driver) {
-        b = driver + 26;
-        ability = rnr_driver_ability(driver);
-    } else {
-        if (!g || !rnr_roster_career(m->wram) || id >= RNR_ROSTER) return;
-        b = g + RNR_GAMEPLAY_HEROES + id * 4;
-        for (i = 0; i < 4; ++i)
-            if (b[i] != RNR_BYTE(m->rom, 0xabed + 7*i + base, RNR_DIRECT)) break;
-        if (i == 4) return;
-    }
+static void bonus_lines(char lines[3][16], const uint8_t *b, unsigned ability, int display) {
+    unsigned n = 0;
     if (b[0] && b[3] && (ability || (b[1] && b[2]))) {
         snprintf(lines[n++], 16, "+%u SPD  +%u TURN", (unsigned)b[0], (unsigned)b[3]);
     } else {
@@ -194,13 +180,76 @@ static void hero_bonuses(const RnrMods *mods, JSV10_2Machine *m, unsigned id, un
             memcpy(row+a, jump, j);
             row[a+j] = 'J';
         }
+    } else if (display) {
+        if (b[1]) {
+            char *row = lines[n++];
+            unsigned count = points(row, b[1], 16);
+            if (count == 2) memcpy(row + count, " ACCELERATION", 13);
+            else memcpy(row + count, " ACCEL", 6);
+        }
+        if (b[2]) {
+            char *row = lines[n++];
+            memcpy(row + points(row, b[2], 8), " JUMPING", 8);
+        }
     } else {
         if (b[1]) snprintf(lines[n++], 16, "+%u ACCEL", (unsigned)b[1]);
         if (b[2]) snprintf(lines[n++], 16, "+%u JUMPING", (unsigned)b[2]);
     }
     if (ability) memcpy(lines[n++], ability == RNR_PIT_CREW ? "PIT CREW" : "RESERVE", 8);
     if (!n) memcpy(lines[0], "NO BONUSES", 10);
-    for (i = 0; i < 3; ++i) {
+}
+
+static const uint8_t *edited_bonuses(const uint8_t *rom, const uint8_t *g, unsigned id) {
+    if (!g || id >= RNR_ROSTER) return NULL;
+    unsigned base = rnr_ability(id);
+    const uint8_t *b = g + RNR_GAMEPLAY_HEROES + id * 4;
+    for (unsigned i = 0; i < 4; ++i)
+        if (b[i] != RNR_BYTE(rom, 0xabed + 7*i + base, RNR_DIRECT)) return b;
+    return NULL;
+}
+
+#ifdef RNR_LIBRARY
+/* Keep original wording and line positions for unedited drivers. The
+   native picker has no text queue and never stages a raw bonus value. */
+int rnr_driver_card(RnrDriverCard *card, const uint8_t *store, const RnrAssets *assets, unsigned id) {
+    if (!card || !store || id >= RNR_ROSTER + RNR_CUSTOM_LIMIT) return 0;
+    memset(card, 0, sizeof *card);
+    card->globe = id < RNR_HEROES ? id : id < RNR_RIP ? id - RNR_HEROES : 6;
+    if (id >= RNR_ROSTER) {
+        if (!assets || id - RNR_ROSTER >= assets->custom_count) return 0;
+        const uint8_t *d = assets->custom[id - RNR_ROSTER];
+        if (!d) return 0;
+        card->driver = d;
+        memcpy(card->name, d, 15);
+        memcpy(card->home, d + 15, 10);
+        bonus_lines(card->lines, d + 26, rnr_driver_ability(d), 1);
+        return 1;
+    }
+    card->portrait = portrait(id);
+    card->palette = palette(id);
+    const uint8_t *name = RNR_TABLE(store, text_start(store, name_id(id)));
+    for (unsigned i = 0; i < 15 && name[i]; ++i) card->name[i] = (char)name[i];
+    const uint8_t *text = RNR_TABLE(store, text_start(store, 0x11 + rnr_ability(id)));
+    if (id < RNR_HEROES) memcpy(card->home, text + 16, 10);
+    else if (id < RNR_RIP) {
+        const uint8_t *home = RNR_TABLE(store, text_start(store, 0x93 + id - RNR_HEROES));
+        for (unsigned i = 0; i < 10 && home[i] && home[i] != 13; ++i) card->home[i] = (char)home[i];
+    } else memcpy(card->home, "RIVAL", 5);
+    const uint8_t *b = edited_bonuses(store, assets ? assets->gameplay : NULL, id);
+    if (b) bonus_lines(card->lines, b, 0, 1);
+    else for (unsigned i = 0; i < 3; ++i) memcpy(card->lines[i], text + 27 + i * 16, 15);
+    return 1;
+}
+#endif
+
+static void hero_bonuses(const RnrMods *mods, JSV10_2Machine *m, unsigned id, unsigned first) {
+    const uint8_t *driver = custom(mods,id);
+    if (!driver && (!mods->assets || !rnr_roster_career(m->wram))) return;
+    const uint8_t *b = driver ? driver + 26 : edited_bonuses(m->rom, mods->assets->gameplay, id);
+    if (!b) return;
+    char lines[3][16] = {{0}};
+    bonus_lines(lines, b, driver ? rnr_driver_ability(driver) : 0, 0);
+    for (unsigned i = 0; i < 3; ++i) {
         for (unsigned j = 0; j < 15; ++j) {
             char ch = lines[i][j];
             m->wram[0xdb00 + ((first + 27 + 16*i + j) & 1023)] = (uint8_t)(ch ? ch - 32 : 0);
@@ -336,7 +385,7 @@ void rnr_roster_menu(const RnrMods *mods, JSV10_2Machine *m) {
         break;
     case 0xb3cb:
         if (rnr_roster_career(r) && planet < RNR_PLANETS) {
-            unsigned rival = opponent(mods,r,RNR_HEROES + planet);
+            unsigned rival = rnr_roster_rival(mods,r,RNR_HEROES + planet);
             if (rival >= RNR_ROSTER)
                 cpu->a = (uint16_t)(0xbc + RNR_BYTE(m->rom, 0xb62a+planet, RNR_DIRECT));
             else if (rival < RNR_HEROES)
@@ -345,7 +394,7 @@ void rnr_roster_menu(const RnrMods *mods, JSV10_2Machine *m) {
         break;
     case 0xb409: case 0xb40e: case 0xb420:
         if (r[0x31c] && r[0xbff] == 2) id = r[0x29d];
-        else if (rnr_roster_career(r) && planet < RNR_PLANETS) id = opponent(mods,r,RNR_HEROES + planet);
+        else if (rnr_roster_career(r) && planet < RNR_PLANETS) id = rnr_roster_rival(mods,r,RNR_HEROES + planet);
         else break;
         if (cpu->pc != 0xb409) install(mods,m,id,cpu->pc == 0xb40e ? 0x2200 : 0x2120);
         else if (id < rnr_roster_size(mods)) {

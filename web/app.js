@@ -16,7 +16,7 @@ import {openTrackEditor,cupLabel} from './track-editor.js';
 import {drawStandings} from './standings.js';
 import {openEditor} from './family/editor.js';
 import {decodeChoice,encodeChoice,refreshChoice} from './family/editor-presets.js';
-import {original,rulePack,fingerprint,shortcutOptions} from './family/rules.js';
+import {original,rulePack,fingerprint,shortcutOptions,opponentSummary} from './family/rules.js';
 import {tourTitle} from './motorsport.js';
 import {worldEffects} from './world-fx.js';
 const el = id => document.getElementById(id);
@@ -342,9 +342,10 @@ async function dispatch({data:d}) {
         el('shortcuts').value=localRules.jetSkips??0;
         el('track').value=localRules.circuit;
         showCircuit();
-        const {tour,fleet,drivers}=localRules;
+        const {tour,fleet,drivers,opponents}=localRules;
         el('rulesInfo').textContent=[tour?tourTitle(tour):'Career',
-          ...[fleet?.cars.map(c=>c.name),drivers?.map(d=>d.name)].filter(Boolean).map(names=>names.join(', '))].join(' · ');
+          ...[fleet?.cars.map(c=>c.name),drivers?.map(d=>d.name)].filter(Boolean).map(names=>names.join(', ')),
+          ...opponentSummary(opponents).map(label=>'CPU '+label)].join(' · ');
       }
       if(localWarning)tell(localWarning);
       loaded=true;fatal=false;canvas.hidden=false;
@@ -469,9 +470,10 @@ async function load(skipRules=false) {
         if(bytes){setCharacters(bytes);pack=bytes.buffer;}
         // As with desktop packs, changing the active build never overwrites
         // a stock quicksave. Speed, shortcuts and circuit live inside that save.
-        if(pack||localRules.tour||localRules.fleet)
+        if(pack||localRules.tour||localRules.fleet||localRules.opponents)
           customKey='rules:'+await fingerprint({...original(),settings:localRules.settings,laps:localRules.laps,
             ...(localRules.drivers?{drivers:localRules.drivers}:{}),
+            ...(localRules.opponents?{opponents:localRules.opponents}:{}),
             ...(localRules.tour?{tour:localRules.tour}:{}),...(localRules.fleet?{fleet:localRules.fleet}:{})});
       }
       title=await localFile('/local/title').then(r=>r.status===200?r.arrayBuffer():null).catch(()=>null);

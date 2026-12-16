@@ -168,6 +168,7 @@ unsigned js_v10_2_sound_poll_instructions(void);
 #ifdef RNR_PHYSICS_NATIVE
 unsigned js_v10_2_vehicle_shift(JSV10_2Machine *m);
 unsigned js_v10_2_elevation_shift(JSV10_2Machine *m);
+unsigned js_v10_2_object_span(JSV10_2Machine *m);
 #endif
 #endif
 #endif

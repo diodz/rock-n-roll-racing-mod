@@ -33,6 +33,9 @@ static struct {
 
 EMSCRIPTEN_KEEPALIVE const Statistics *rnr_physics_stats(void) { return &stats; }
 
+static uint32_t object_batch[6];
+EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_physics_object_batch(void) { return object_batch; }
+
 #ifdef RNR_PHYSICS_NATIVE
 EMSCRIPTEN_KEEPALIVE int rnr_physics_native(void) { return 1; }
 void rnr_physics_count_shift(unsigned instructions) { stats.shifts += instructions; }
@@ -41,7 +44,7 @@ void rnr_physics_count_shift(unsigned instructions) { stats.shifts += instructio
    only, never the machine or its saved state. */
 static unsigned test_input;
 EMSCRIPTEN_KEEPALIVE int rnr_physics_test_input(unsigned operation) {
-    if (test_input || operation < DRIVE || operation > TEST_CROSSING) return 0;
+    if (test_input || operation < DRIVE || operation > TEST_OBJECT_FRAME) return 0;
     test_input = operation;
     return 1;
 }
@@ -71,6 +74,18 @@ void rnr_physics_reset(void) {
     rnr_bot_reset();
     rnr_rival_reset();
     rnr_navigation_reset();
+    rnr_lap_reset();
+    rnr_standings_reset();
+    rnr_finish_reset();
+    rnr_pickup_reset();
+    rnr_damage_reset();
+    rnr_respawn_reset();
+    rnr_object_motion_reset();
+    rnr_object_hit_reset();
+    rnr_object_life_reset();
+    rnr_opponent_reset();
+    rnr_object_spawn_reset();
+    memset(object_batch, 0, sizeof object_batch);
     memset(&stats, 0, sizeof stats);
 }
 #endif
@@ -305,13 +320,71 @@ static void native_position(JSV10_2Machine *m, unsigned i) {
 }
 #endif
 
-void rnr_physics_before_step(JSV10_2Machine *m, const RnrMods *mods) {
-    if (m->cpu.pbr != 0x80 || m->cpu.e || m->wram[0x328] != 1 ||
-        m->scheduler.cpu_stop != JSV10_2_CPU_RUNNING ||
+#ifdef RNR_PHYSICS_NATIVE
+unsigned rnr_physics_object_step(JSV10_2Machine *m) {
+    unsigned pc = m->cpu.pc;
+    if (pc != 0x8078 && pc != 0x822a && pc != 0x8255 && pc != 0x8280) return 0;
+#ifdef RNR_PHYSICS_CHECK
+    /* Overrides need access to individual stores. */
+    if (test_input) return 0;
+#endif
+    unsigned advanced = js_v10_2_object_span(m);
+#ifdef RNR_PHYSICS_CHECK
+    if (advanced) {
+        object_batch[4] += advanced;
+        if (pc == 0x8078) {
+            int live = advanced == 4;
+            ++object_batch[live ? 5 : 0];
+            rnr_object_count_slot(live);
+        } else {
+            ++object_batch[pc == 0x822a ? 1 : pc == 0x8255 ? 2 : 3];
+            rnr_object_count_axis(m,pc,advanced);
+        }
+    }
+#endif
+    return advanced;
+}
+#endif
+
+/* Object routines share a bank with the active standings pass. Check
+   their own branches and stores independently, including on a replay
+   that starts partway through processing an occupied slot. */
+static void object_step(JSV10_2Machine *m, const RnrMods *mods, unsigned pc) {
+    if ((pc >= 0x8116 && pc <= 0x8139) || (pc >= 0x8227 && pc <= 0x828f) ||
+        (pc >= 0x8387 && pc <= 0x841c) || (pc >= 0x85c2 && pc <= 0x85e4) ||
+        (pc >= 0x8918 && pc <= 0x894a))
+        rnr_object_motion_before_step(m,mods);
+    if (pc >= 0x813a && pc <= 0x8904) rnr_object_hit_before_step(m,mods);
+    if (pc == 0x807d || (pc >= 0x8297 && pc <= 0x8c6b)) rnr_object_life_before_step(m,mods);
+    if ((pc >= 0x8660 && pc <= 0x86b2) || (pc >= 0x87e5 && pc <= 0x885d))
+        rnr_object_spawn_before_step(m);
+}
+
+void rnr_physics_before_step(JSV10_2Machine *m, const RnrMods *mods, const uint8_t opponents[4]) {
+    unsigned bank = m->cpu.pbr, pc = m->cpu.pc;
+    if (bank != 0x80 && bank != 0x81 && bank != 0x92) return;
+    if (m->cpu.e || m->scheduler.cpu_stop != JSV10_2_CPU_RUNNING ||
         m->scheduler.nmi_pending || m->scheduler.nmi_signal ||
         (m->scheduler.irq_source && !(m->cpu.p & JS_P_I))) return;
+    /* The active field is ranked in bank 81. The finish sequence returns
+       there after leaving the race loop to fill any unclaimed places. */
+    if (bank != 0x80) {
+        if (bank == 0x92) {
+            if (m->wram[0x328] == 1 && pc >= 0xfb65 && pc <= 0xfb8a) rnr_lap_before_step(m);
+        } else if (m->wram[0x328] == 1 && pc >= 0xc585 && pc <= 0xc594) rnr_lap_before_step(m);
+        else if ((pc >= 0x89df && pc <= 0x8a26) ||
+                 (pc >= 0xfcd9 && pc <= 0xfd54)) rnr_standings_before_step(m);
+        else if (m->wram[0x328] == 1 && ((pc >= 0x80a5 && pc <= 0x8113) ||
+                 (pc >= 0xc39f && pc <= 0xc3a5) || (pc >= 0xc46b && pc <= 0xc492)))
+            rnr_damage_before_step(m,mods);
+        if (bank == 0x81 && pc >= 0x807d && pc <= 0x8c6b && m->wram[0x328] == 1)
+            object_step(m,mods,pc);
+        return;
+    }
+    if (m->wram[0x328] != 1) return;
     unsigned i = m->cpu.x;
-    unsigned pc = m->cpu.pc;
+    if (pc == 0x8b12 && i < 4 && opponents[i] && rnr_physics_automatic(m,mods,i))
+        rnr_opponent_drive(m,i,opponents[i]);
     if ((pc >= 0xfd22 && pc <= 0xfe4a) || (pc >= 0x9b5c && pc <= 0x9bb5) ||
         (pc >= 0xa457 && pc <= 0xabc4)) rnr_contact_before_step(m);
     if (pc == 0x9339 || (pc >= 0x9ae6 && pc <= 0x9b50) || pc == 0x9bd0 ||
@@ -320,6 +393,24 @@ void rnr_physics_before_step(JSV10_2Machine *m, const RnrMods *mods) {
     else if (pc >= 0xb3b8 && pc <= 0xb559) rnr_rival_before_step(m,mods);
     else if (pc == 0xaf63 || pc == 0x9083 || (pc >= 0xb65a && pc <= 0xb694) ||
              (pc >= 0xf8b0 && pc <= 0xf8ce)) rnr_navigation_before_step(m,mods);
+    else if ((pc >= 0xb5e0 && pc <= 0xb656) || (pc >= 0xb75a && pc <= 0xb7af) ||
+        pc == 0x92c3) rnr_lap_before_step(m);
+    else if (pc >= 0x9351 && pc <= 0x9361) rnr_standings_before_step(m);
+    else if ((pc >= 0x9a6d && pc <= 0x9adc) || (pc >= 0xbc65 && pc <= 0xbc7d) ||
+             pc == 0xbd15) rnr_finish_before_step(m,mods);
+    if ((pc >= 0x9403 && pc <= 0x9667) || (pc >= 0xbb77 && pc <= 0xbbd0))
+        rnr_object_spawn_before_step(m);
+    if ((pc >= 0xd1cd && pc <= 0xd1e6) || (pc >= 0x95d5 && pc <= 0x95de) ||
+        (pc >= 0xbb1f && pc <= 0xbb92))
+        rnr_object_life_before_step(m,mods);
+    /* Hazard tiles pass through both the pickup scanner and damage logic. */
+    if ((pc >= 0xddf2 && pc <= 0xe0a2) || (pc >= 0xe264 && pc <= 0xe2b9))
+        rnr_pickup_before_step(m,mods);
+    if ((pc >= 0x9a34 && pc <= 0x9a69) || (pc >= 0xdf57 && pc <= 0xdfa1) ||
+        (pc >= 0xfe5c && pc <= 0xfe76) || (pc >= 0xff17 && pc <= 0xff24))
+        rnr_damage_before_step(m,mods);
+    else if ((pc >= 0x9935 && pc <= 0x9a31) || (pc >= 0x9f07 && pc <= 0x9fff) ||
+             pc == 0xe565) rnr_respawn_before_step(m,mods);
 #ifdef RNR_PHYSICS_CHECK
     /* Count branches actually reached, including fractional no-op ticks.
        Some of these execute with a temporary X register. */

@@ -60,7 +60,14 @@ test('family release refuses a private loader, a missing rollback ABI and embedd
   assert.throws(()=>checkLoader(modular),/Wrong game engine/);
   const nativeRace=modular+' _rnr_title _rnr_save';
   assert.throws(()=>checkLoader(nativeRace),/Wrong game engine/);
-  const current=nativeRace+' _rnr_menu_view _rnr_menu_pixels _rnr_count_gold _rnr_play_status _rnr_play_milestone';
+  const nativeMenu=nativeRace+' _rnr_menu_view _rnr_menu_pixels _rnr_count_gold _rnr_play_status _rnr_play_milestone';
+  assert.throws(()=>checkLoader(nativeMenu),/Wrong game engine/);
+  const profiles=nativeMenu+' _rnr_opponents';
+  assert.throws(()=>checkLoader(profiles),/Wrong game engine/);
+  const race=['_rnr_independent','_rnr_race_active','_rnr_ring_stride','_rnr_ring_save','_rnr_ring_load'];
+  const engine=[...race,'_rnr_native_menu','_rnr_menu_active','_rnr_native_shop','_rnr_shop_active'];
+  const current=profiles+' '+engine.join(' ');
+  for(const key of engine)assert.throws(()=>checkLoader(current.replace(key,'')),/Wrong game engine/);
   assert.doesNotThrow(()=>checkLoader(current));
   assert.throws(()=>checkLoader(current.replace('_rnr_menu_view','')),/Wrong game engine/);
   assert.throws(()=>checkLoader(current+' _rnr_rom_audit'),/Wrong game engine/);
@@ -203,6 +210,24 @@ test('TURN is room-only and reports remaining lifetime until the coordinator ref
   assert.equal((await (await request()).json()).ttl,3600);
   await lobby.action(host,{type:'leave'});
   assert.equal((await request()).status,403);
+});
+
+test('invalid opponent choices are rejected before publication and a profile change invalidates the preview',async()=>{
+  const device={id:'creator',approved:true};
+  const lobby=new FamilyCoordinator({registry:[device]});
+  const host={device},guest={device:{id:'guest'}};
+  const socket={readyState:1,send:()=>{}};
+  lobby.attach(host,socket);
+  lobby.attach(guest,socket);
+  const create={type:'create',seats:2,mask:1};
+  const bad={rules:{opponents:[0,0,0,10]}};
+  await assert.rejects(lobby.action(host,{...create,rules:bad}),/Invalid room settings/);
+  const room=await lobby.action(host,{...create,rules:{rules:{opponents:[0,0,1,9]}}});
+  await assert.rejects(lobby.action(host,{type:'update',rules:bad}),/Invalid room settings/);
+  const {token}=await lobby.action(host,{type:'invite',mask:2});
+  guest.preview={mask:2,id:room.id,rules:room.rules};
+  await lobby.action(host,{type:'update',rules:{rules:{opponents:[0,0,1,8]}}});
+  await assert.rejects(lobby.action(guest,{type:'claim',token}),/settings changed/);
 });
 
 test('new settings require fresh preview, partial takeovers preserve only the other disconnected seat', async () => {

@@ -22,7 +22,7 @@ typedef struct {
 extern RnrTour rnr_tour_state;
 int rnr_tour_start(unsigned mode, unsigned target);
 int rnr_tour_valid(const RnrTour *v, unsigned heroes, int champion);
-int rnr_tour_score(RnrTour *t, RnrCareer *c, uint8_t *ram);
+int rnr_tour_score(RnrTour *t, RnrCareer *c, uint8_t *ram, unsigned retired);
 void rnr_tour_finish(RnrTour *t, RnrCareer *c);
 
 #endif
