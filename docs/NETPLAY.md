@@ -1,8 +1,8 @@
-# Playing together in the browser
+# Stream a race from the host laptop
 
 For the new version with one local simulation per device, follow [Family play with rollback](FAMILY-PLAY.md). This page covers **Play online.cmd** and the original laptop video stream.
 
-The host laptop runs the SNES game and manages setup, invitations, pause and saves. The host's [private browser build](../README.md#build-the-browser-version) contains the cartridge. Guests need only their invitations. In a two- to four-player game, **any driver can join online, including P1**. Up to four guests can play at once. Solo play stays local.
+The host laptop runs the SNES game and manages setup, invitations, pause and saves. The host's [private browser build](../README.md#build-the-browser-version) embeds the verified game library. Guests need only their invitations. In a two- to four-player game, **any driver can join online, including P1**. Up to four guests can play at once. Solo play stays local.
 
 Each guest gets game audio and a full race view centered on their own car. The laptop splits its screen only among local drivers. With no local drivers, it shows P1's full race view for spectators. Everyone shares the hero, car and podium screens. The browser needs no microphone, camera or desktop capture.
 
@@ -24,7 +24,7 @@ After initial setup, open **Players** below the game. Select **Done** when all o
 
 | What happened | What to do |
 | --- | --- |
-| The host cannot find the private game engine | [Build the browser version](../README.md#build-the-browser-version) on the laptop, then reopen the game. Building requires the verified cartridge in `.local/rom/`. Playing and restarting use the embedded copy. |
+| The host cannot find the private game engine | [Build the browser version](../README.md#build-the-browser-version) on the laptop, then reopen the game. Build with the verified USA import or reuse the verified `.local/build/game.rnrlib`. Playing and restarting use the embedded copy. |
 | The title screen is silent | Click the game or press a key on the host laptop to enable browser sound. Guests can tap the picture on their own devices. |
 | A guest disconnected or a link expired | A disconnect pauses play and prompts the host. Choose **Retry** for that seat, then **Copy link** and send the new link. The original link cannot be reused. |
 | A local player wants to take over | Open **Players** below the game and switch that seat to **Local**. Press a button on the controller, then open **Assign controllers** to choose its seat. |

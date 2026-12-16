@@ -4,7 +4,7 @@ This guide describes the original career settings. The host can [tune a career](
 
 ## Try a two-player race
 
-Choose **New Game**, press Down once for **2 Player**, then confirm. In the browser, **Player setup** appears before difficulty. P1 and P2 both start on **Local** for a shared screen. Switch either or both to **Online** and send each guest a separate invitation using **Copy link**. When both players are ready, the host selects **Continue** on the laptop. The Windows launcher supports local play and goes straight to difficulty.
+Choose **New Game**, press Down once for **2 Player**, then confirm. For [Family play](FAMILY-PLAY.md#play-a-first-race), name the career and assign seats on the creator’s device. In **Play in browser.cmd**, **Player setup** appears before difficulty. P1 and P2 both start on **Local** for a shared screen. Switch either or both to **Online** and send each guest a separate invitation using **Copy link**. When both players are ready, the host selects **Continue** on the laptop. The Windows launcher supports local play and goes straight to difficulty.
 
 P1 chooses the difficulty using their own controls, including when P1 is online. Try **Rookie** first. Each player uses their own SNES B button to confirm. Take turns choosing heroes, then buying cars, then selecting **Start Race** in the garage. Hold B for throttle and use Left or Right to turn. Two local drivers share a horizontal split screen. Two players on separate devices each get a full race view. If both are online, the laptop shows P1's view for spectators.
 

@@ -89,11 +89,17 @@ The local browser build now runs the same event-based timing code as the family 
 
 The first two drivers use independent masks in `rnr_recomp_advance_two_player`. The shared WebAssembly session routes all four masks, including P3 and P4 during their native shopping turns. Chrome assigns up to four gamepads to local seats and lets the host change the assignments. Windows uses two keyboard latches and SDL controller slots.
 
+### Family rollback
+
+Each device runs one simulation for its local seats. The creator’s browser stores the career. See [Family runtime](FAMILY-RUNTIME.md) for input prediction, rollback and checkpoint recovery, and [Family hosting](FAMILY-HOSTING.md) for the server and relay.
+
+### Laptop streaming
+
 The host laptop runs one simulation and manages setup, invitations, browser pause and the save slot. Solo play stays local. For two to four players, the browser opens **Player setup** between the count and difficulty screens. Every seat defaults to local controls and can accept a guest. The host selects **Continue**, then the device assigned to P1 controls difficulty selection.
 
 Choosing **Online** requests `POST /online/start` from the host on loopback port 8080. The server shares concurrent startup requests and reuses a running helper on port 8091. A helper launched with **Play online.cmd** runs independently of the host server.
 
-Up to four guests can each have a separate one-use invitation, encrypted connection, stream and controller mask through the temporary Cloudflare service. Race cameras follow individual drivers at 256 × 224 or 342 × 224 logical pixels. The host displays the local canvases during a race. With every seat online, it displays P1's full view for spectators. The WebRTC client remains a test fixture. See [online play](NETPLAY.md) for testing, privacy and network setup.
+Up to four guests can each have a separate one-use invitation, encrypted connection, stream and controller mask through the temporary Cloudflare service. Race cameras follow individual drivers at 256 × 224 or 342 × 224 logical pixels. The host displays the local canvases during a race. With every seat online, it displays P1's full view for spectators. The WebRTC client for this streaming path remains a test fixture. See [online play](NETPLAY.md) for testing, privacy and network setup.
 
 [Gameplay research](GAMEPLAY.md) describes the game hooks. The browser extends the New Game count screen. The native menu loops at $81:ACC2, $81:ACE1 and $81:AD03 repeat the just-completed turn for each extra driver. They temporarily use the second profile and restore P2 before continuing. Local IndexedDB quicksaves store a [native session slot](FAMILY-RUNTIME.md#rollback), a paused picture and the seat count for assignment. Older local saves import the machine snapshot and validate their separate career data and 82-byte menu banks. The next manual save writes version 2. Invitation secrets and connections stay out of saves.
 

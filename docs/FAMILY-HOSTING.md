@@ -4,7 +4,7 @@ The family site runs a copy of the simulation on each participating device. An a
 
 ## Try it on this computer
 
-Run these commands from the repository root with Node 22 or later and the [browser build prerequisites](../README.md).
+Run these commands from the repository root with Node 22 or later and the [browser build prerequisites](../README.md#browser-build-tools).
 
 ```powershell
 npm ci --prefix server
