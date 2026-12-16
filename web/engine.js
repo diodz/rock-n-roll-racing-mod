@@ -14,6 +14,7 @@ function installExtras(rules,independent=true){
   if(independent)m._rnr_independent?.(1);
   m._rnr_native_menu?.(+independent);
   m._rnr_native_shop?.(+independent);
+  m._rnr_native_results?.(+independent);
   const opponents=rules.opponents??[0,0,0,0];
   if(!validOpponents(opponents))
     throw Error('Invalid computer driver choices.');
@@ -85,14 +86,19 @@ function paint(audio, force=false) {
   // the first. If both are busy, slow compositing never
   // blocks sound generation, input sampling or the game's simulation.
   const {choice,locked}=session;
-  let pixels, cameras, metadata, scene, prize;
+  let pixels, cameras, metadata, scene, prize, finishLight=1;
   const extras=[];
   if (outstanding < 2 || force) {
     const enhanced=graphics.wide || graphics.hd;
-    // The native renderer reads live course data once per displayed tick.
+    // A restored finish can have a stale grid behind the native cameras.
+    // Read this tick's brightness, never the previous displayed frame.
+    finishLight=tourView?.[3] ? 1 : (m._rnr_finish_light?.()??15)/15;
     // Custom planets need native terrain colors even with the classic display.
-    const race=useCameras() ? views.render(localMask,graphics,extras) : null;
-    if(race){
+    const race=finishLight && useCameras() ? views.render(localMask,graphics,extras) : null;
+    if(!finishLight){
+      views.reset();
+      pixels=new Uint32Array(frameBytes/4).fill(0xff000000).buffer;
+    } else if(race){
       cameras=race.cameras;
       metadata=race.views;
     } else {
@@ -119,11 +125,11 @@ function paint(audio, force=false) {
   const venue=round?{number:index+1,total:series.rounds.length,cup:series.name,
     title:trackName(series,round.track),world:round.world,lapCount:round.laps}:undefined;
   const busy=!!m._rnr_series_busy?.();
-  const standings=pixels && tourView?.[2] && (tourView[3] || tourView[25]===2)?tourView.slice():null;
+  const standings=pixels && finishLight && tourView?.[2] && (tourView[3] || tourView[25]===2)?tourView.slice():null;
   if(standings?.[3])scene=undefined;
   else if(scene && (standings || prize))maskResultLabels(scene.art,standings,prize,graphics.family);
   postMessage({type:'frame',pixels,cameras,venue,busy,standings,audio,frame:m._rnr_frame(),prize,tick:stamp,
-    wide:!!cameras && graphics.wide,views:metadata,scene},
+    wide:!!cameras && graphics.wide,views:metadata,scene,finishLight},
     [pixels,...(cameras||[]),...extras,audio].filter(Boolean));
 }
 function release() {

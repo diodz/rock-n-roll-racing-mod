@@ -10,4 +10,6 @@ int rnr_garage_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets
                    unsigned cursor, unsigned frame);
 void rnr_garage_sprites(uint8_t *sprites, const uint8_t *ram, unsigned frame);
 
+int rnr_garage_portrait(uint8_t *screen, uint8_t *palette, const uint8_t *store,
+                        const RnrAssets *assets, unsigned hero, const uint8_t *obj);
 #endif

@@ -8,7 +8,9 @@
 typedef struct RnrResume {
     RnrRace race;
     RnrCallouts voice;
-    uint8_t port, sound_phase;
+    /* Bit 0 routes the solo pad. Bit 1 pins driving and finish rules
+       at grid entry, without changing the historical checkpoint layout. */
+    uint8_t routing, sound_phase;
 } RnrRunning;
 const RnrRace *rnr_running_race(void);
 const RnrRunning *rnr_running(void);

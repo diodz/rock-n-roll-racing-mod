@@ -32,6 +32,7 @@ typedef struct {
     uint32_t seed;
     RnrRaceItem items[RNR_GRID_ITEMS];
     RnrGridCar cars[4];
+    uint8_t refined; /* Preserve the original AI and finish for older journals. */
 } RnrGrid;
 
 typedef struct {

@@ -31,6 +31,8 @@ int rnr_recomp_replay(RockNRollRacingRecomp *instance, uint16_t p1, uint16_t p2)
 struct RnrResume;
 struct RnrAssets;
 struct RnrDriverMenu;
+struct RnrPodium;
+int rnr_recomp_valid_podium(const void *data, const struct RnrPodium *podium, unsigned seats);
 struct RnrShop;
 int rnr_recomp_valid_shop(const void *data, const struct RnrShop *shop, unsigned count);
 int rnr_recomp_valid_card(const void *data, const struct RnrDriverMenu *card, unsigned count);

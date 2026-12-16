@@ -53,14 +53,15 @@ export function atCount(game,seats) {
 // An input journal is portable between approved browsers. Never interpret a
 // remote game's CPU registers, pointers, RAM, audio or native state blobs.
 export async function catchUp(game,rows,start,onProgress=()=>{},current=()=>true,
-                              legacyTicks=0,menuTicks=legacyTicks,shopTicks=menuTicks) {
+                              legacyTicks=0,menuTicks=legacyTicks,shopTicks=menuTicks,resultsTicks=shopTicks) {
   let t=start, at=performance.now();
   const m=game.module;
-  let legacy=false, oldMenus=false, oldShop=false;
+  let legacy=false, oldMenus=false, oldShop=false, oldResults=false;
   function release(){
     if(legacy){m._rnr_independent(1);legacy=false;}
     if(oldMenus){m._rnr_native_menu(1);oldMenus=false;}
     if(oldShop){m._rnr_native_shop(1);oldShop=false;}
+    if(oldResults){m._rnr_native_results(1);oldResults=false;}
   }
   try {
     for(const [count,...bits] of rows){
@@ -79,8 +80,13 @@ export async function catchUp(game,rows,start,onProgress=()=>{},current=()=>true
           oldShop=t<shopTicks;
           m._rnr_native_shop(oldShop?0:1);
         }
+        if(oldResults!==(t<resultsTicks)){
+          oldResults=t<resultsTicks;
+          m._rnr_native_results(oldResults?0:1);
+        }
         const n=Math.min(32,left,legacy?legacyTicks-t:Infinity,
-                         oldMenus?menuTicks-t:Infinity,oldShop?shopTicks-t:Infinity);
+                         oldMenus?menuTicks-t:Infinity,oldShop?shopTicks-t:Infinity,
+                         oldResults?resultsTicks-t:Infinity);
         game.replayRun(bits,n);
         t+=n;
         left-=n;

@@ -14,6 +14,7 @@ out vec4 outputColor;
 uniform sampler2D picture;
 uniform vec3 style;
 uniform vec2 sourceSize;
+uniform float finishLight;
 vec4 pixel(ivec2 pos) {
   return texelFetch(picture,clamp(pos,ivec2(0),ivec2(sourceSize)-1),0);
 }
@@ -43,6 +44,7 @@ void main(){
   vec4 c=scalePixel(ivec2(p),fract(p));
   c=compose(c,p);
   c.rgb*=1.-style.z*(.5+.5*cos(p.y*6.2831853));
+  c.rgb*=finishLight;
   outputColor=c;
 }`;
 function shader(gl,type,code){
@@ -80,7 +82,7 @@ export function pipeline(canvas,plugin){
   const p=program(gl,vertex,fragment.replace('CUSTOM_SHADER',extra));
   gl.useProgram(p);
   const uniform=name=>gl.getUniformLocation(p,name);
-  const size=uniform('sourceSize'),style=uniform('style');
+  const size=uniform('sourceSize'),style=uniform('style'),light=uniform('finishLight');
   const input=texture(gl,0);
   gl.uniform1i(uniform('picture'),0);
   const update=plugin?.init(gl,uniform,p);
@@ -105,6 +107,7 @@ export function pipeline(canvas,plugin){
       gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,inputWidth,inputHeight,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(frame.pixels));
     else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,source);
     gl.uniform2f(size,source.width,source.height);
+    gl.uniform1f(light,frame?.finishLight??1);
     gl.uniform3f(style,[0,.62,1][opt.smooth],[0,.38,.72][opt.sharp],[0,.11,.24][opt.crt]);
     update?.(source,frame,opt,scale);
     gl.drawArrays(gl.TRIANGLES,0,3);
@@ -212,11 +215,18 @@ export function presenter(source,{plugin,guest=false,onFailure=()=>{},onRestore=
   const programs=new Map();
   // Race frames already arrive as RGBA. Keep the latest buffer until the
   // raw picture is needed. Menus and video guests draw to 2D themselves.
-  let pendingPixels;
+  let pendingPixels,pendingLight;
   function raw(){
     if(pendingPixels && pendingPixels.byteLength===source.width*source.height*4){
       const image=new ImageData(new Uint8ClampedArray(pendingPixels),source.width,source.height);
-      source.getContext('2d').putImageData(image,0,0);
+      const ctx=source.getContext('2d');
+      ctx.putImageData(image,0,0);
+      if(pendingLight<1){
+        ctx.save();
+        ctx.fillStyle='rgba(0,0,0,'+(1-pendingLight)+')';
+        ctx.fillRect(0,0,source.width,source.height);
+        ctx.restore();
+      }
       pendingPixels=undefined;
     }
     return source;
@@ -266,6 +276,7 @@ export function presenter(source,{plugin,guest=false,onFailure=()=>{},onRestore=
   }
   function paint(opt,frame,compare=false){
     pendingPixels=frame?.pixels;
+    pendingLight=frame?.finishLight??1;
     if(source.hidden || opt.mode==='original' || broken || compare){hide();return;}
     try{
       const useHD=opt.mode==='remastered' && !!plugin;

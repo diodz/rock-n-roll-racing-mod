@@ -34,8 +34,10 @@ int rnr_shop_scene(const uint8_t *store, unsigned map, unsigned colors,
         memset(screen, 0, WIDTH*HEIGHT);
         return 1;
     }
-    uint8_t cells[0x800];
-    if (rnr_resource(store, map, cells, sizeof cells) != sizeof cells) return 0;
+    /* The podium has a second screen to the right. Only the first is visible. */
+    uint8_t cells[0x1000];
+    unsigned size = map == 0x84 ? 0x1000 : 0x800;
+    if (rnr_resource(store, map, cells, size) != size) return 0;
     for (unsigned y = 0; y < HEIGHT; ++y) {
         for (unsigned x = 0; x < WIDTH; ++x) {
             unsigned cell = rnr_resource_word(cells + (y>>3)*64 + (x>>3)*2);

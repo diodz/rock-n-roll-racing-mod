@@ -4,6 +4,7 @@
 #include "rnr_fleet.h"
 #include "rnr_library.h"
 #include "rnr_race_host.h"
+#include "rnr_podium.h"
 #include "rnr_roster.h"
 #include "rnr_session.h"
 #include <emscripten/emscripten.h>
@@ -37,7 +38,7 @@ static unsigned player(const uint8_t *r, const RnrMenus *u) {
 static int shopping(const uint8_t *r) {
     unsigned mode = r[0x355];
     return (mode == SHOP_DEALER || mode == SHOP_PARTS || mode == SHOP_GARAGE) &&
-           r[0x356] == 4 && r[0x33c] < 2 && r[0x299] < RNR_PLANETS && rnr_roster_career(r);
+           (r[0x356] == 4 || r[0x356] == 6) && r[0x33c] < 2 && r[0x299] < RNR_PLANETS && rnr_roster_career(r);
 }
 
 static unsigned dollars(const uint8_t *p) {
@@ -110,7 +111,10 @@ int rnr_shop_valid(const RnrShop *v, const uint8_t *r, const RnrMenus *u, unsign
 }
 
 int rnr_shop_entering(const uint8_t *r) {
-    return enabled && !menu.state && r[0x35f] == 14 && shopping(r);
+    /* Post-race visits keep the podium phase through the next grid.
+       Older journals used the compatibility shop on these visits. */
+    return enabled && !menu.state && r[0x35f] == 14 && shopping(r) &&
+           (r[0x356] == 4 || rnr_results_enabled());
 }
 
 void rnr_shop_transition(const JSV10_2Machine *m, const RnrMods *mods,

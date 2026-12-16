@@ -13,6 +13,7 @@ import {SERIES,exampleSeries,installSeries} from '../web/track-data.js';
 const read=file=>readFileSync(new URL('../'+file,import.meta.url));
 const library=read('.local/build/game.rnrlib');
 const gas=0x8000, blank=[0,0,0,0];
+const results=process.argv.includes('--results');
 function cash(r,seat){
   let amount=0;
   for(let i=3;i>=0;i--){
@@ -36,6 +37,11 @@ async function run(seats,tour,orders,winner,lateStart=false){
   let game,frame;
   if(local){
     check(m._rnr_boot());
+    if(results){
+      check(m._rnr_independent(1));
+      check(m._rnr_native_results(1));
+      m._rnr_independent(0);
+    }
     installMotorsport(m,rules);
     installSeries(m,rules.series);
     check(m._rnr_mods(SERIES,100));
@@ -44,8 +50,13 @@ async function run(seats,tour,orders,winner,lateStart=false){
       m._rnr_read_audio();
     }
   }else{
-    // Scripted results below edit the legacy result table to force ties and promotions.
-    game=prepare(m,library,rules,null,false);
+    // Reserve full save slots for the native podium. Keep the scripted
+    // finish order in the compatibility race to force ties and promotions.
+    game=prepare(m,library,rules,null,results);
+    if(results){
+      check(m._rnr_native_results(1));
+      m._rnr_independent(0);
+    }
     atCount(game,seats);
     globalThis.postMessage=msg=>{
       if(msg.type==='frame'){frame=msg;game.ack();}
@@ -91,7 +102,7 @@ async function run(seats,tour,orders,winner,lateStart=false){
     assert.equal(hash(),expected);
   }
 
-  let key='',entered=0,age=0,raceFrames=0,settled=0;
+  let key='',entered=0,age=0,raceFrames=0,settled=0,nativeRounds=0;
   const standings=Array.from({length:4},()=>[0,0,0,0]);
   const wallets=[2000,2000,2000,2000];
   for(let t=1045;t<40000&&!view[3];++t){
@@ -135,7 +146,9 @@ async function run(seats,tour,orders,winner,lateStart=false){
         if(lateStart&&entered===2)r.fill(1,0xe1c,0xe1e);
       }
     }else raceFrames=0;
-    if(raceFrames===64||(mode===18&&age===5))rewind(pads);
+    const podium=results && m._rnr_results_active() && mode===18 && nativeRounds<entered;
+    if(podium)nativeRounds++;
+    if(raceFrames===64||(mode===18&&age===5)||podium)rewind(pads);
     else advance(pads);
     if(view[2]!==settled){
       assert.equal(view[2],settled+1);
@@ -167,6 +180,7 @@ async function run(seats,tour,orders,winner,lateStart=false){
     }
   }
   assert.equal(view[2],orders.length);
+  if(results)assert.equal(nativeRounds,orders.length,'Missing native podium');
   assert.equal(view[3],winner);
   assert.equal(session[68],view[4+5*(winner-1)]);
   for(let i=0;i<seats;i++)
@@ -189,7 +203,8 @@ async function run(seats,tour,orders,winner,lateStart=false){
   assert.equal(hash(),initial,'Rewind to the start');
   m._free(slot);m._free(title);
   game?.dispose();
-  console.log('PASS',local?'local':'family',seats+'P',tourTitle(tour),'winner',winner);
+  console.log('PASS',local?'local':'family',seats+'P',tourTitle(tour),'winner',winner,
+    results?'native results':'classic results');
 }
 
 // Force a solo promotion with zero division points. The second case gives

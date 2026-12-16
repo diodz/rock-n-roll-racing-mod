@@ -24,13 +24,14 @@ function overlay({number,total,world,title}){
 // Keep atmospheric effects out of the frames used for simulation and rollback.
 // The source canvas bounds follow split screens, letterboxing and touch layouts.
 export function worldEffects(stage){
-  let venue,observer,panes=[],setting;
+  let venue,observer,panes=[],setting,light=1;
   function clear(){
     observer.disconnect();
     observer=null;
     for(const pane of panes)pane.remove();
     panes=[];
     venue=setting=null;
+    light=1;
   }
   function mount(next){
     venue=next;
@@ -68,6 +69,10 @@ export function worldEffects(stage){
         venue.world!==next.world || venue.title!==next.title){
       if(venue)clear();
       mount(next);
+    }
+    if(light!==(data.finishLight??1)){
+      light=data.finishLight??1;
+      for(const pane of panes)pane.style.opacity=String(light);
     }
     const effects=data.effects??prefs?.effects;
     const level=effects==='off' || prefs?.mode==='original' ? 'off' :

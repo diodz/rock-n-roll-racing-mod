@@ -7,6 +7,8 @@
 #include "rnr_race_host.h"
 #include "rnr_driver_menu.h"
 #include "rnr_shop.h"
+#include "rnr_podium.h"
+#include "rnr_results_art.h"
 #include "rnr_garage_art.h"
 #include "rnr_driver_art.h"
 #endif
@@ -72,6 +74,7 @@ EMSCRIPTEN_KEEPALIVE int rnr_title(void) {
     rnr_race_reset();
     rnr_driver_reset();
     rnr_shop_reset();
+    rnr_podium_restore(NULL);
 #endif
     return rnr_recomp_title_load(game, "/race.scsnap", error, sizeof(error));
 }
@@ -261,10 +264,39 @@ EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_pixels(void) {
     rnr_recomp_require_pixels(game);
     return rnr_recomp_frame_bgra(game);
 }
+#ifdef RNR_INDEPENDENT
+EMSCRIPTEN_KEEPALIVE int rnr_finish_light(void) {
+    const RnrRunning *live = rnr_running();
+    if (live) {
+        const RnrRace *race = &live->race;
+        if (!(live->routing & 2)) return 15;
+        if (race->phase == RACE_PODIUM) return 0;
+        if (race->phase != RACE_FINISH) return 15;
+        int left = 3 * race->countdown - (int)(race->tick % 3);
+        return left < 15 ? left : 15;
+    }
+    /* Do not expose the stale grid buffer while the results load. */
+    const uint8_t *r = rnr_recomp_ram(game);
+    if (r && r[0x328] == 3 && r[0xbfe] && (r[0x355] == 26 || r[0x355] == 2 ||
+        (!r[0x355] && (!r[0x356] || r[0x356] == 6) && !r[0x35f]))) return 0;
+    return 15;
+}
+#endif
 static int count_gold;
 EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_menu_pixels(unsigned choice, int locked) {
     static uint32_t rgba[RNR_MENU_WIDTH * RNR_MENU_HEIGHT];
 #ifdef RNR_INDEPENDENT
+    const RnrPodium *podium = rnr_podium();
+    if (podium) {
+        count_gold = 0;
+        const uint8_t *r = rnr_recomp_ram(game);
+        int8_t ids[4];
+        for (unsigned i = 0; i < 4; ++i) ids[i] = rnr_recomp_voice_driver(game,r[0x20c+i]);
+        if (rnr_results_art(rgba,rnr_recomp_rom(game),rnr_recomp_art(game),r,ids,
+                            podium->frame,podium->humans,podium->retired)) return rgba;
+        strcpy(error,"Cannot draw the race results.");
+        return NULL;
+    }
     const RnrShop *shop = rnr_shop();
     if (shop) {
         count_gold = 0;
@@ -367,6 +399,7 @@ EMSCRIPTEN_KEEPALIVE int rnr_restore(void) {
     rnr_race_reset();
     rnr_driver_reset();
     rnr_shop_reset();
+    rnr_podium_restore(NULL);
 #endif
     return rnr_recomp_snapshot_load(game, "/race.scsnap", error, sizeof(error));
 }

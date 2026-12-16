@@ -117,6 +117,11 @@ add_executable(test_rnr_career tests/native/test_rnr_career.c runtime/rnr_career
 target_include_directories(test_rnr_career PRIVATE runtime)
 add_test(NAME rnr_career COMMAND test_rnr_career)
 
+add_executable(test_rnr_results tests/native/test_rnr_results.c runtime/rnr_results.c
+    runtime/rnr_standings.c runtime/rnr_career.c runtime/rnr_tour.c)
+target_include_directories(test_rnr_results PRIVATE runtime)
+add_test(NAME rnr_results COMMAND test_rnr_results)
+
 add_executable(test_rnr_timeline tests/native/test_rnr_timeline.c runtime/rnr_timeline.c)
 target_include_directories(test_rnr_timeline PRIVATE runtime)
 add_test(NAME rnr_timeline COMMAND test_rnr_timeline)
@@ -142,7 +147,7 @@ add_library(rnr_race_sim STATIC
     runtime/rnr_object_motion.c runtime/rnr_object_life.c runtime/rnr_finish.c
     runtime/rnr_standings.c runtime/rnr_lap.c)
 target_include_directories(rnr_race_sim PUBLIC runtime)
-foreach(component events10 motion10 race)
+foreach(component events10 motion10 race warrior)
     add_executable(test_rnr_${component} tests/native/test_rnr_${component}.c)
     target_link_libraries(test_rnr_${component} PRIVATE rnr_race_sim)
     add_test(NAME rnr_${component} COMMAND test_rnr_${component})

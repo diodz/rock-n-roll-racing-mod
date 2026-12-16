@@ -58,6 +58,25 @@ static void start(RnrCallouts *v, uint8_t id) {
     memset(v->history,0,sizeof v->history);
 }
 
+void rnr_callouts_podium(RnrCallouts *v, unsigned car, unsigned rank) {
+    static const uint8_t phrase[] = {FIRST,SECOND,THIRD};
+    if (!v->enabled || car >= 4 || rank >= 3) return;
+    uint8_t name = v->name[car];
+    start(v,name == NONE ? phrase[rank] : name);
+    v->follow = name == NONE ? NONE : phrase[rank];
+}
+
+/* The last crossing changes the race phase before the green-flag queue
+   can see it. Announce the best human finisher of this pass once. */
+void rnr_callouts_place(RnrCallouts *v, const RnrRace *race, unsigned finish) {
+    for (unsigned i = 0; i < race->humans; ++i) {
+        if ((finish & (1u << i)) && race->cars[i].place < 3) {
+            rnr_callouts_podium(v,i,race->cars[i].place);
+            break;
+        }
+    }
+}
+
 /* A name and its phrase always stay together. At most one more call can
    wait behind them. Expire minor events before they become misleading. */
 static void offer(RnrCallouts *v, unsigned priority, uint8_t name, uint8_t phrase) {

@@ -6,8 +6,9 @@ import test from 'node:test';
 import createRacer from '../.local/family/rnr.js';
 import {createRaceViews} from '../web/race-views.js';
 import {gridInput} from '../web/family/benchmark.js';
-import {prepare} from '../web/family/game.js';
+import {prepare,atCount} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
+import {racePads,raceRoute} from './fixtures/race-pads.mjs';
 
 const read=file=>readFileSync(new URL('../.local/'+file,import.meta.url));
 const bytes=buffers=>buffers.reduce((sum,b)=>sum+b.byteLength,0);
@@ -65,4 +66,79 @@ test('packed Family map retains every visible tile, flip, owner, camera pixel an
     assert.equal(before-after,saved);
     t.diagnostic(`mask ${mask}, HD ${hd}, flags ${light}: ${before} → ${after} bytes (${saved} saved)`);
   }
+});
+
+test('a muted four-player finish fades every camera and restores directly into results',async t=>{
+  const m=await createRacer({wasmBinary:read('family/rnr.wasm')});
+  const game=prepare(m,read('build/game.rnrlib'),{...original(),laps:[[1,2]]});
+  let frame;
+  globalThis.postMessage=(d,transfer)=>{frame=structuredClone(d,{transfer});game.ack();};
+  t.after(()=>{game.dispose();delete globalThis.postMessage;});
+  atCount(game,4);
+  game.display(15,true,5);
+  const idle=[0,0,0,0];
+  const step=(pads=idle)=>game.advance(pads,pads,true,0,true);
+  for(let tick=0;tick<6000 && !m._rnr_race_active();tick++){
+    const {mode,turn}=game.status, pads=idle.slice();
+    if(tick%55===3 && [6,10,12,24].includes(mode))pads[turn]=0x8000;
+    step(pads);
+  }
+  assert(m._rnr_race_active());
+  const live=()=>new Uint8Array(m.HEAPU8.buffer,m._rnr_race_ram(),0x20000);
+  const next=raceRoute(live());
+  for(let n=0;n<7000 && m._rnr_race_active() && m._rnr_finish_light()===15;n++)
+    step(racePads(live(),next));
+  for(let level=14;level>0;level--){
+    game.show();
+    assert.equal(frame.finishLight,level/15);
+    assert.equal(frame.cameras.length,4);
+    if(level===7)game.save(18);
+    step();
+  }
+  // Replay never painted menus. The backing buffer still contains a stale
+  // picture, so every tick before the podium must explicitly present black.
+  function expectBlack(){
+    game.show();
+    assert.equal(frame.pixels.byteLength,256*224*4);
+    assert(!frame.cameras && !frame.scene?.art.length && !frame.standings && !frame.prize);
+    assert(new Uint32Array(frame.pixels).every(c=>c===0xff000000));
+  }
+  for(let n=0;n<200 && game.status.mode!==18;n++){
+    expectBlack();
+    step();
+  }
+  assert.equal(game.status.mode,18);
+  // The second driver enters from the left. Preserve the visible part of
+  // the original portrait in HD even while the sprite X byte wraps.
+  const second=new Set();
+  for(let n=0;n<320;n++){
+    step();
+    game.show();
+    for(const item of frame.scene.art)if(item.y===80)second.add(item.x);
+  }
+  assert.deepEqual([...second],Array.from({length:31},(_,i)=>-56+8*i));
+  game.save(19);
+  game.show();
+  assert.equal(frame.finishLight,1);
+  assert.equal(frame.scene.background,'scene-84');
+  assert.equal(frame.scene.art.length,3);
+  const podium=frame.pixels;
+  game.restore(18);
+  game.show();
+  assert.equal(frame.finishLight,7/15);
+  assert.equal(frame.cameras.length,4);
+  game.restore(19);
+  game.show();
+  assert.equal(frame.finishLight,1);
+  assert.deepEqual(frame.pixels,podium);
+  step([0,0,0x8000,0]);
+  for(let n=0;n<30 && game.status.mode===18;n++)step();
+  assert.equal(game.status.mode,0);
+  expectBlack();
+  for(let n=0;n<200 && !m._rnr_shop_active();n++)step();
+  assert(m._rnr_shop_active(),'Second-round garage stayed on the compatibility path');
+  game.show();
+  assert.equal(frame.finishLight,1);
+  assert.equal(frame.scene.mode,10);
+  assert.equal(frame.scene.art.filter(a=>a.id.startsWith('hero-')).length,2);
 });

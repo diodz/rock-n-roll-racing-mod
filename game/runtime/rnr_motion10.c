@@ -143,6 +143,13 @@ static RnrDriveInput automatic(RnrOpponentInput *in, const RnrGrid *g, unsigned 
         input.brake = pedal.brake;
         if (!p.avoiding && !p.corner && (road.tile < 8 || road.tile >= 21))
             input.target_heading = facing(c.next - c.cell,input.target_heading);
+        /* The fixed 44-unit bend limit exceeds many cars' top speeds.
+           Use the existing skill-aware approach and passing speeds while
+           retaining the original pedals for recovery and straight runs. */
+        if (g->refined && !c.air && !c.slip && c.speed > 0 && p.active && (p.corner || p.passing)) {
+            input.throttle = p.throttle;
+            input.brake = p.brake;
+        }
     }
     int launching = ramp(g,c.cell);
     if (launching || ramp(g,c.next)) {
@@ -151,6 +158,12 @@ static RnrDriveInput automatic(RnrOpponentInput *in, const RnrGrid *g, unsigned 
         if (launching) input.target_heading = facing(c.next-c.cell,input.target_heading);
         input.target_heading = avoid_drop(r,g,c,input.target_heading);
     }
+    /* A fast crest can put the driver in the air for another full cell.
+       Finish lining up before the wheels leave the ground, even if the
+       usual lane planner wants to dodge a patch further down the road. */
+    if (g->refined && !c.air && (driver->road.tile == 4 || driver->road.tile == 5) &&
+        driver->road.speed >= 8)
+        input.target_heading = facing(c.next-c.cell,input.target_heading);
     return input;
 }
 
@@ -257,6 +270,104 @@ static void move(RnrRaceCar *c, const RnrGrid *g, unsigned i, RnrDriveInput inpu
                !g->grid[16*t.cell+14] && (t.tile < 12 || t.tile > 20)) {
         /* Avoid marked hazards and junctions with ambiguous exits. */
         save_road(c);
+    }
+}
+
+void rnr_motion_jet(RnrRaceCar *c) {
+    c->jet = c->air = 1;
+    c->vz = 32;
+    c->height = (uint16_t)((c->road.height+13)*256+127);
+}
+
+/* Steering is locked in flight. Commit only to a jump down a straight,
+   with time to settle the suspension and steer before the next turn.
+   Run the actual physics on a copy so gravity, drift and the individual
+   car's landing response match the eventual race without touching RNG. */
+int rnr_motion_jump_clear(const RnrRace *r, const RnrGrid *g, unsigned i, int evade) {
+    if (i >= 4) return 0;
+    const RnrRaceCar *c = &r->cars[i];
+    const RnrVehicle *v = &c->vehicle;
+    if (!racing(c) || c->jet || c->air || c->boost || c->cooldown ||
+        c->wrong_way || c->terrain_time || v->slip || v->speed < 18) return 0;
+    int step = c->next - c->road.cell, sign = step > 0 ? 1 : -1;
+    int horizontal = step == sign;
+    if ((!horizontal && step != sign*8) || (v->heading & 30) != facing(step,0) ||
+        c->road.tile != (horizontal ? 4 : 5) || c->road.slope || ramp(g,c->road.cell)) return 0;
+    int speed = (horizontal ? v->vx + v->vy : v->vy - v->vx)*sign;
+    int drift = horizontal ? v->vy - v->vx : v->vx + v->vy;
+    if (drift < -4 || drift > 4 || speed < 24) return 0;
+    /* Forward speeds are in quarters of a road pixel per tick. Allow
+       enough time to clear a slower car by one length before touchdown. */
+    unsigned needed = evade ? 0 : 65;
+    for (unsigned j = 0; j < 4; ++j) {
+        const RnrRaceCar *other = &r->cars[j];
+        if (i == j || !racing(other) || other->air ||
+            (other->road.cell != c->road.cell && other->road.cell != c->next) ||
+            other->next - other->road.cell != step) continue;
+        int du = other->road.u - c->road.u, dv = other->road.v - c->road.v;
+        int gap = (horizontal ? du : dv)*sign + (other->road.cell == c->next ? 192 : 0);
+        int lateral = horizontal ? dv : du;
+        const RnrVehicle *lead = &other->vehicle;
+        int ahead = (horizontal ? lead->vx + lead->vy : lead->vy - lead->vx)*sign;
+        if (gap < 24 || gap > 150 || lateral < -36 || lateral > 36 ||
+            ahead < 0 || speed < ahead + 8) continue;
+        unsigned ticks = (unsigned)((4*(gap+28) + speed-ahead-1)/(speed-ahead));
+        if (ticks < needed) needed = ticks;
+    }
+    if (needed > 64) return 0;
+    RnrRaceCar trial = *c;
+    RnrRaceEvents events = {0};
+    RnrDriveInput input = {.automatic=1,.target_heading=v->heading,.throttle=1};
+    rnr_motion_jet(&trial);
+    unsigned landed = 0;
+    for (unsigned t = 1; t <= 64; ++t) {
+        move(&trial,g,i,input,&events);
+        RnrTerrain road = trial.road;
+        int lane = horizontal ? road.v : road.u;
+        if (events.crash || (road.tile != c->road.tile && road.tile != c->road.tile+17) ||
+            trial.next-road.cell != step || lane < 36 || lane > 142 || ramp(g,road.cell)) return 0;
+        if ((!trial.air || landed) && (road.slope || g->grid[16*road.cell+14])) return 0;
+        if (!trial.air && !landed) {
+            if (t < needed) return 0;
+            landed = t;
+        }
+        if (landed && t >= landed+4) return 1;
+    }
+    return 0;
+}
+
+void rnr_motion_coast(RnrRace *r, const RnrGrid *g, unsigned i) {
+    if (i >= 4 || (r->retired & (1u << i))) return;
+    RnrRaceCar *c = &r->cars[i];
+    if (c->laps || c->place >= 4 || !c->hp || c->fall || c->wreck || c->returning) return;
+    RnrVehicle *v = &c->vehicle;
+    if (!c->air && !v->speed && !v->vx && !v->vy) return;
+    c->boost = c->jet = 0;
+    /* Preserve the velocity across the line, then shed two speed units
+       per grounded tick. A moving car rolls about half a road cell. */
+    RnrRaceCar next = *c;
+    rnr_vehicle_integrate(&next.vehicle);
+    RnrTerrain road = rnr_motion_road(g,&next.vehicle);
+    elevation(&next,road,g->cars[i].shocks,g->gravity);
+    next.road = road;
+    if (road.tile == RNR_FALL_TILE || contact(g,&next) != RNR_WALL_CLEAR) {
+        v->speed = v->vx = v->vy = 0;
+        c->vz = c->air = 0;
+        c->height = (uint16_t)(c->road.height*256);
+        return;
+    }
+    RnrPath path = rnr_advance_path(c->previous,c->road.cell,road.cell,road.tile,g->exits[road.cell]);
+    next.previous = path.previous;
+    next.next = path.next;
+    *c = next;
+    if (!c->air) {
+        int speed = v->speed < 0 ? -v->speed : v->speed;
+        if (speed <= 2) v->speed = v->vx = v->vy = 0;
+        else {
+            v->speed += v->speed < 0 ? 2 : -2;
+            v->vx -= (int8_t)((2*v->vx + (v->vx < 0 ? -speed/2 : speed/2))/speed);
+            v->vy -= (int8_t)((2*v->vy + (v->vy < 0 ? -speed/2 : speed/2))/speed);
+        }
     }
 }
 

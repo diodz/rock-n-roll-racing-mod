@@ -94,6 +94,7 @@ assert.equal(legacy.bytes.length,m._rnr_classic_size());
 check(m._rnr_independent(1));
 check(m._rnr_native_menu(1));
 check(m._rnr_native_shop(1));
+check(m._rnr_native_results(1));
 assert.ok(m._rnr_state_size()>legacy.bytes.length);
 const migrated=await send('restore',legacy);
 assert.equal(migrated('frame').frame,legacyFrame);

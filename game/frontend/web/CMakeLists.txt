@@ -80,6 +80,7 @@ else()
         target_sources(${target} PRIVATE rnr_grid10.c rnr_race_view.c rnr_race_host.c rnr_callouts.c
           rnr_driver_menu.c rnr_driver_art.c
           rnr_shop.c rnr_shop_art.c rnr_garage_art.c rnr_parts_art.c
+          rnr_podium.c rnr_results_art.c ../../runtime/rnr_results.c
           ../../runtime/rnr_race.c ../../runtime/rnr_events10.c ../../runtime/rnr_motion10.c)
       endif()
     endforeach()

@@ -1,6 +1,7 @@
 #include "rnr_race_host.h"
 #include "rnr_race_view.h"
 #include "rnr_standings.h"
+#include "rnr_podium.h"
 #include "rnr_audio.h"
 #include <emscripten/emscripten.h>
 #include <string.h>
@@ -47,13 +48,15 @@ int rnr_race_open(const JSV10_2Machine *m, const RnrMods *mods, const uint8_t pr
     rnr_race_reset();
     versus = m->wram[0x31c];
     rnr_callouts_init(&run.voice,m,mods);
-    run.port = seats == 1 && m->wram[0x33b];
+    course.refined = rnr_results_enabled();
+    run.routing = (seats == 1 && m->wram[0x33b]) | (course.refined << 1);
     run.sound_phase = m->wram[0x1a60];
     return rnr_race_begin(&run.race,&course,seats);
 }
 
 void rnr_race_rewind(const RnrRunning *saved) {
     memcpy(&run,saved,sizeof run);
+    course.refined = run.routing >> 1;
     projected = 0;
 }
 
@@ -61,7 +64,7 @@ int rnr_race_reload(const JSV10_2Machine *m, const RnrMods *mods, const uint8_t 
     if (!saved) { rnr_race_reset(); return 1; }
     const RnrRace *r = &saved->race;
     if (!r->humans || r->humans > 4 || r->paused > r->humans || r->phase > RACE_PODIUM ||
-        saved->port > 1 || (saved->port && r->humans != 1) ||
+        saved->routing > 3 || ((saved->routing & 1) && r->humans != 1) ||
         !rnr_grid_import(&course,m,mods,profiles)) return 0;
     for (unsigned i = 0; i < 4; ++i) {
         const RnrRaceCar *c = &r->cars[i];
@@ -91,9 +94,11 @@ const JSV10_2Machine *rnr_projection(const JSV10_2Machine *m) {
 int rnr_race_advance(JSV10_2Machine *m, const uint16_t pads[4]) {
     RnrRaceEvents ev;
     uint16_t input[4] = {0};
-    for (unsigned i = 0; i < run.race.humans; ++i) input[i] = pads[i+run.port];
+    for (unsigned i = 0; i < run.race.humans; ++i) input[i] = pads[i+(run.routing & 1)];
     rnr_race_tick(&run.race,&course,input,&ev);
-    rnr_callouts_tick(&run.voice,&run.race,&ev);
+    if (course.refined && run.race.phase == RACE_FINISH && ev.finish)
+        rnr_callouts_place(&run.voice,&run.race,ev.finish);
+    else rnr_callouts_tick(&run.voice,&run.race,&ev);
     projected = 0;
     /* Clock presentation audio from display frames alone. No audio
        result or port affects the race model. */
@@ -122,7 +127,7 @@ static void credit(uint8_t *wallet, unsigned dollars) {
 }
 
 /* Translate the completed result exactly once, before returning control to
-   the presentation and career screens. They still own the prize tables. */
+   the career screens. The confirmed podium applies placement prizes. */
 int rnr_race_close(JSV10_2Machine *m, RnrMods *mods) {
     const RnrRace *r = &run.race;
     uint8_t places[4], order[4], *ram = m->wram;

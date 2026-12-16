@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {existsSync,readFileSync} from 'node:fs';
 import {boot} from '../web/family/game.js';
+import {racePads,raceRoute} from './fixtures/race-pads.mjs';
 import {gridInput} from '../web/family/benchmark.js';
 import {original,rulePack} from '../web/family/rules.js';
 import create from '../.local/family/rnr.js';
@@ -28,7 +29,9 @@ if(drivers.length){
 check(m._rnr_independent(1));
 check(m._rnr_native_menu(1));
 check(m._rnr_native_shop(1));
+check(m._rnr_native_results(1));
 m._rnr_native_race(1);
+check(m._rnr_play_drivers(4)); // Match the four pads in full session checkpoints.
 const size=m._rnr_state_size(),ptr=m._malloc(size);
 check(ptr);
 const bytes=(p,n)=>Buffer.from(m.HEAPU8.buffer,p,n);
@@ -143,6 +146,62 @@ for(const {id,length} of words){
 assert.equal(names.size,words.length);
 assert.equal(phrases.size,1);
 assert.equal(intros.size,1);
+
+// Keep one real finish, including the coast, in the test. Replay the
+// podium once with the announcer off to distinguish speech from music.
+restore(base);
+const idle=[0,0,0,0];
+frame(idle,true);
+const live=bytes(m._rnr_race_ram(),0x20000), route=raceRoute(live);
+let line=0, black=0;
+for(let tick=1;tick<10000 && m._rnr_race_active();tick++){
+  frame(racePads(live,route),true);
+  if(!m._rnr_race_active())break;
+  m._rnr_race_ram();
+  if(!line && live.subarray(0xef1,0xef5).every(n=>!n))line=tick;
+  if(!m._rnr_finish_light())black=tick;
+}
+assert.ok(line && black===line+105,'Finish did not hold through the coast and fade');
+const handoff=save();
+function review(mute){
+  restore(handoff);
+  const r=bytes(m._rnr_career_ram(),0x20000);
+  r[0x335]=+mute;
+  for(let t=0;t<400 && !m._rnr_results_active();t++)frame(idle,true);
+  assert.ok(m._rnr_results_active());
+  const pcm=[];
+  for(let t=0;t<400;t++){
+    if(t===176){
+      const middle=save();
+      const chunk=Array.from({length:20},()=>frame(idle));
+      const hash=m._rnr_state_hash();
+      restore(middle);
+      for(const block of chunk)assert.ok(frame(idle,true).equals(block),'Restored second-place announcement');
+      assert.equal(m._rnr_state_hash(),hash);
+      pcm.push(...chunk);
+      t+=19;
+      continue;
+    }
+    pcm.push(frame(idle,true));
+  }
+  return pcm;
+}
+const quiet=review(true),announced=review(false);
+const ram=bytes(m._rnr_career_ram(),0x20000);
+const samples=id=>Math.ceil(((start(id+1)-start(id))/9*16+4)*4096/1149);
+for(const [rank,first] of [0,160,251].entries()){
+  const car=ram.subarray(0xc39,0xc3d).indexOf(rank),id=ram[0x20c+car];
+  const next=[160,251,400][rank];
+  const music=range(quiet,first,next),speech=range(announced,first,next);
+  assert.ok(level(speech)>1000 && !speech.equals(music),'Missing podium call at '+first);
+  // Each name and phrase has its own sample count. Allow the mixer
+  // exactly 1024 more stereo samples to restore the music volume.
+  const end=(samples(id)+samples([29,10,11][rank])+1024)*4;
+  assert.ok(end<music.length,'Podium call did not fit its slot');
+  assert.ok(!music.subarray(end-4096,end).equals(speech.subarray(end-4096,end)));
+  assert.ok(music.subarray(end).equals(speech.subarray(end)),'Podium call leaked into the next slot');
+}
+console.log('PASS: coast, three podium announcements, mute and mid-sentence restore');
 m._free(ptr);
 console.log('PASS: race music, boost, countdown, mute, 15 stock and '+(words.length-15)+
   ' custom names with matching follow-up, '+rewound+' replay frames matched');

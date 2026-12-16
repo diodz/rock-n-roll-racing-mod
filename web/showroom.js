@@ -262,7 +262,7 @@ export function createMenuScenes({drivers,models,paints},rom) {
         }
       }
     }
-    // An obscured custom face can still be identified from a large patch
+    // An obscured face can still be identified from a large patch
     // of matching colors. Black alone is never evidence during a fade.
     if(!found || (light && !lit))return false;
     if(found<total*.75 && !(varied && lit>=128 && found>=total*.5)) return false;
@@ -329,7 +329,7 @@ export function createMenuScenes({drivers,models,paints},rom) {
     const {mode,player,hero,model,paint,planet,sprites:objects}=r;
     const art=[];
     const faces=[];
-    function custom(id,x,y,flip) {
+    function face(id,x,y,flip) {
       if(!drivers[id])return false;
       // The brightness register in work RAM can lead the displayed image
       // by one step during fade-out. Verify both against the finished pixels.
@@ -341,15 +341,15 @@ export function createMenuScenes({drivers,models,paints},rom) {
     }
     function portrait(id,slot,rank){
       const p=slot*4,x=objects[p],y=objects[p+1];
-      if(id<15)return visible(art,rgba,id,undefined,x,y);
+      if(id<15 && rank===undefined)return visible(art,rgba,id,undefined,x,y);
       const flip=!!(objects[p+3]&64);
-      if(rank===undefined)return custom(id,x,y,flip);
+      if(rank===undefined)return face(id,x,y,flip);
       // Podium motion runs one 8-pixel step ahead of the rendered sprite.
       // Second place enters from the left with a wrapped negative X.
       // First and third run from 249 to 17 and then snap to 8.
       const left=rank===1, next=left && x>=192 ? x-256 : x;
       const moving=left?next-8:next===8?17:next+8;
-      const at=pos=>custom(id,pos,y,flip);
+      const at=pos=>face(id,pos,y,flip);
       return next===(left?184:8) ? at(next)||at(moving) : at(moving)||at(next);
     }
     let background;
@@ -357,7 +357,7 @@ export function createMenuScenes({drivers,models,paints},rom) {
       case 0:
         // The game resets its mode (and sometimes the sprite table) while
         // the departing picture is still visible. Never reuse an old mask.
-        for(const {id,x,y,flip} of previousFaces)custom(id,x,y,flip);
+        for(const {id,x,y,flip} of previousFaces)face(id,x,y,flip);
         break;
       case 12:
         // The menu uses the title mode and clears the illustrated

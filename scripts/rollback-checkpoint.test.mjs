@@ -175,13 +175,15 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       const hash=game.hash(), image=await picture();
       if(game.status.hero!==2 || menuView(m).globeLeft<=81 || ticks!==360)
         throw Error('Wrong driver or globe after rapid taps');
-      const meta={owner:true,build,rulesId,seats:4,ticks,hash,log,legacyTicks:0,menuTicks:0,shopTicks:0};
+      const meta={owner:true,build,rulesId,seats:4,ticks,hash,log,legacyTicks:0,menuTicks:0,shopTicks:0,resultsTicks:0};
       game.save(18);
       if(!await cache.cacheCheckpoint(game,18,meta))throw Error('Missing active card cache');
       game.restore(17);
-      if(await cache.restoreCheckpoint(game,{...meta,shopTicks:1},()=>true))
+      if(await cache.restoreCheckpoint(game,{...meta,resultsTicks:1},()=>true))
+        throw Error('Results cutoff missing from cache identity');
+      if(await cache.restoreCheckpoint(game,{...meta,shopTicks:1,resultsTicks:1},()=>true))
         throw Error('Shop cutoff mismatch hit a cached checkpoint');
-      if(await cache.restoreCheckpoint(game,{...meta,menuTicks:1,shopTicks:1},()=>true))
+      if(await cache.restoreCheckpoint(game,{...meta,menuTicks:1,shopTicks:1,resultsTicks:1},()=>true))
         throw Error('Menu cutoff missing from cache identity');
       if(!await cache.restoreCheckpoint(game,meta,()=>true) || await picture()!==image)
         throw Error('Card changed after device restore');
@@ -223,7 +225,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       };
       const image=await picture();
       const meta={owner:true,build,rulesId,seats:4,ticks:history.ticks,hash:game.hash(),
-        log:history.rows,legacyTicks:0,menuTicks:0,shopTicks:0};
+        log:history.rows,legacyTicks:0,menuTicks:0,shopTicks:0,resultsTicks:0};
       game.save(18);
       if(!await cache.cacheCheckpoint(game,18,meta))throw Error('Missing dealer cache');
       game.restore(17);
@@ -238,6 +240,76 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       }finally{worker.terminate();}
       await cache.clearCheckpoints();
     });
+  });
+  // Old engine recordings. P3 chooses the first custom driver, slot 15.
+  const idle=n=>[n,0,0,0,0,0,0,0,0];
+  function press(i,button=32768){
+    const row=idle(1);
+    row[i]=row[4+i]=button;
+    return row;
+  }
+  const customLog=[idle(72),press(1),idle(356),press(1),idle(355),press(2),
+    idle(285),press(3,512),idle(69),press(3),idle(118)];
+  // Recorded on the Phase 7 engine with all four cars moving.
+  const raceLog=[...customLog.slice(0,-1),idle(355),press(4),idle(280),press(1),
+    idle(440),press(2),idle(411),press(3),idle(341),press(4,512),idle(69),press(4),
+    idle(435),press(1),idle(268),press(2),idle(268),press(3),idle(268),press(4),
+    idle(306),[207,32768,32768,32768,32768,0,0,0,0]];
+  // Continue on 8A/B through another 600 ticks with P1 and P3 turning.
+  const turningLog=[...raceLog,[600,33280,32768,33024,32768,0,0,0,0]];
+  // Retire via the pause menu on 8C/D. At the save boundary P1 is
+  // fourth and P2 third, with P3 and P4 still racing.
+  const retire=i=>[press(i,4096),idle(38),press(i,256),idle(30),press(i,4096)];
+  const twoRetired=[...turningLog,...retire(1),idle(59),...retire(2)];
+  // Phase 11B. All four drivers retire, review the results and
+  // return to the garage. The save captures the next starting grid.
+  const retired=(i,wait=1)=>[press(i,4096),press(i,1024),press(i,4096),idle(wait)];
+  const podiumLog=[...turningLog,[600,32768,33024,32768,33280,0,0,0,0],
+    ...retired(4),...retired(3),...retired(2),...retired(1,285)];
+  const garageLog=[...podiumLog,[1,...Array(8).fill(32768)],idle(299)];
+  const secondGrid=[...podiumLog,...Array.from({length:18},()=>[[1,...Array(8).fill(32768)],idle(59)]).flat()];
+  await t.test('active podium survives encrypted restore and guest replay',async()=>{
+    await page.evaluate(async log=>{
+      const {original,digest}=await import('/family/rules.js');
+      const rules={...original(),laps:[[1,2]]};
+      game.restore(17);
+      let ticks=await catchUp(game,log,0);
+      while(!m._rnr_results_active() && ticks<6900){
+        const idle=[60,...Array(8).fill(0)];
+        ticks=await catchUp(game,[idle],ticks);
+        log.push(idle);
+      }
+      const picture=()=>{
+        const ptr=m._rnr_menu_pixels(0,0);
+        if(!ptr || !m._rnr_results_active())throw Error('Missing active results');
+        return digest(m.HEAPU8.slice(ptr,ptr+256*224*4));
+      };
+      const meta={owner:true,build,rulesId,seats:4,ticks,hash:game.hash(),log,
+        legacyTicks:0,menuTicks:0,shopTicks:0,resultsTicks:0};
+      if(!game.status.results || game.status.mode!==18)
+        throw Error('Did not reach the first podium');
+      const image=await picture();
+      game.save(18);
+      if(!await cache.cacheCheckpoint(game,18,meta))throw Error('Missing podium cache');
+      const confirm=async()=>{
+        await catchUp(game,[[1,...Array(8).fill(32768)],[299,...Array(8).fill(0)]],ticks);
+        if(game.status.results || game.career.drivers.some(d=>d.races!==1 || d.last.prize!==0))
+          throw Error('Unexpected retirement payout or result count');
+        return game.hash();
+      };
+      const settled=await confirm();
+      game.restore(17);
+      if(!await cache.restoreCheckpoint(game,meta,()=>true) || await picture()!==image ||
+         await confirm()!==settled)throw Error('Results changed on restore');
+      const {worker,exchange}=workerSession();
+      try{
+        await exchange({type:'load',library:bytes,rules,qualified:build,hd:true},'loaded');
+        const guest=await exchange({...meta,type:'align',saveBuild:build,session:crypto.randomUUID(),
+          mask:4,owner:false},'aligned');
+        if(guest.hash!==meta.hash || guest.ticks!==ticks)throw Error('Guest results mismatch');
+      }finally{worker.terminate();}
+      await cache.clearCheckpoints();
+    },podiumLog);
   });
   await t.test('workers share a private title across rules, with cold-start state and audio',async()=>{
     const result=await page.evaluate(async()=>{
@@ -313,35 +385,16 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     assert.equal(recovered,cold.state.menu);
   });
   await t.test('historical backups replay on the worker and new progress resumes using only the native hash',async()=>{
-    const histories=await page.evaluate(async()=>{
+    const histories=await page.evaluate(async({customLog,raceLog,turningLog,secondGrid,garageLog,shortLog,retire8CD,retire8E})=>{
       const storage=await import('/family/storage.js');
       const {original}=await import('/family/rules.js');
-      if(build!==storage.shopBuild)throw Error('Verify the built engine before pinning a migration target');
-      // Old engine recordings. P3 chooses the first custom driver, slot 15.
-      const idle=n=>[n,0,0,0,0,0,0,0,0];
-      function press(i,button=32768){
-        const row=idle(1);
-        row[i]=row[4+i]=button;
-        return row;
-      }
+      if(build!==storage.resultsBuild)throw Error('Verify the built engine before pinning a migration target');
       const driver={name:'NOVA',planet:'EARTH',role:0,bonus:[1,16,0,0],portrait:btoa('\x02'.repeat(2080)),voice:''};
-      const customLog=[idle(72),press(1),idle(356),press(1),idle(355),press(2),
-        idle(285),press(3,512),idle(69),press(3),idle(118)];
       // Recorded independently against the last JS and first native builds.
       const nativeHash=1525589678, jsHash=2251792515;
-      // Recorded on the Phase 7 engine with all four cars moving.
-      const raceLog=[...customLog.slice(0,-1),idle(355),press(4),idle(280),press(1),
-        idle(440),press(2),idle(411),press(3),idle(341),press(4,512),idle(69),press(4),
-        idle(435),press(1),idle(268),press(2),idle(268),press(3),idle(268),press(4),
-        idle(306),[207,32768,32768,32768,32768,0,0,0,0]];
-      // Continue on 8A/B through another 600 ticks with P1 and P3 turning.
-      const turningLog=[...raceLog,[600,33280,32768,33024,32768,0,0,0,0]];
-      // Retire via the pause menu on 8C/D. At the save boundary P1 is
-      // fourth and P2 third, with P3 and P4 still racing.
-      const retire=i=>[press(i,4096),idle(38),press(i,256),idle(30),press(i,4096)];
       const saves=[
         {build:'9d9c49032af332e4754fdf92e831f111023703337701677a2c92634aa07edb52',
-          hash:3400967282,log:[idle(180)]},
+          hash:3400967282,log:shortLog},
         {build:'7ca5c05724a5c0792d7d497964f29eb0fab9db931596d5aa51c018a60be2cff5',
           hash:jsHash,log:customLog,drivers:[driver]},
         {build:storage.unifiedBuild,hash:nativeHash,log:customLog,drivers:[driver]},
@@ -360,9 +413,9 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
         {build:storage.nativeMenuBuild,hash:2272710166,log:raceLog,drivers:[driver]},
         {build:storage.nativePhysicsBuild,hash:3910044792,log:turningLog,drivers:[driver]},
         {build:storage.nativeOpponentsBuild,hash:3151673206,drivers:[driver],
-          log:[...turningLog,...retire(1),idle(59),...retire(2),idle(39)]},
+          log:retire8CD},
         {build:storage.nativeProgressBuild,hash:4077215401,drivers:[driver],
-          log:[...turningLog,...retire(1),idle(59),...retire(2),idle(159)]},
+          log:retire8E},
         // Recorded using the final profile-aware Phase 9 browser build.
         {build:storage.driverProfilesBuild,hash:3430177883,drivers:[driver],opponents:[1,2,9,5],
           log:[...turningLog,[600,32768,33024,32768,33280,0,0,0,0]]},
@@ -371,7 +424,8 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
           log:[...turningLog,[600,32768,33024,32768,33280,0,0,0,0]]},
         // Same inputs recorded before switching purchases to the native shop.
         {build:storage.menuBuild,hash:741418437,drivers:[driver],opponents:[1,2,9,5],
-          log:[...turningLog,[600,32768,33024,32768,33280,0,0,0,0]]}
+          log:[...turningLog,[600,32768,33024,32768,33280,0,0,0,0]]},
+        {build:storage.shopBuild,hash:2441699677,drivers:[driver],opponents:[1,2,9,5],log:secondGrid}
       ];
       async function replay({drivers,...source}){
         const rules={...original(),laps:[[1,2]],...(drivers?{drivers}:{}),...(source.opponents?{opponents:source.opponents}:{})};
@@ -384,9 +438,11 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
         try{
           const {rulesId}=await exchange({type:'load',library:bytes,rules,qualified:build,hd:false},'loaded');
           const align=(s,want='aligned',owner=true,observer=false)=>exchange({type:'align',build,rulesId,seats:4,session:crypto.randomUUID(),observer,
-            owner,mask:owner?15:4,fromStart:s.build===build,log:s.log,hash:s.hash,saveBuild:s.build,legacyTicks:s.legacyTicks,menuTicks:s.menuTicks,shopTicks:s.shopTicks},want);
+            owner,mask:owner?15:4,fromStart:s.build===build,log:s.log,hash:s.hash,saveBuild:s.build,
+            legacyTicks:s.legacyTicks,menuTicks:s.menuTicks,shopTicks:s.shopTicks,resultsTicks:s.resultsTicks},want);
           const old=await backup(source);
-          const menuTicks=source.build===storage.menuBuild?0:old.ticks;
+          const shopTicks=source.build===storage.shopBuild?0:old.ticks;
+          const menuTicks=source.build===storage.menuBuild?0:shopTicks;
           const raceTicks=source.build===storage.independentBuild?0:menuTicks;
           if(!drivers){
             await align({...old,hash:old.hash+1},'mismatch');
@@ -400,7 +456,8 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
           const next=await exchange({type:'checkpoint'},'checkpoint');
           const expected=storage.usesLegacyHash(source.build)?(drivers?nativeHash:1004246068):source.hash;
           if(vote.hash!==next.hash || vote.hash!==expected || next.build!==build ||
-             next.legacyTicks!==raceTicks || next.menuTicks!==menuTicks || next.shopTicks!==old.ticks || next.ticks!==old.ticks || JSON.stringify(next.log)!==JSON.stringify(old.log))
+             next.legacyTicks!==raceTicks || next.menuTicks!==menuTicks || next.shopTicks!==shopTicks || next.resultsTicks!==old.ticks ||
+             next.ticks!==old.ticks || JSON.stringify(next.log)!==JSON.stringify(old.log))
             throw Error('Migrated checkpoint changed the input history or native hash');
           if(!drivers){
             await align({...next,hash:old.hash},'mismatch');
@@ -421,8 +478,17 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
           worker.postMessage({type:'hold'});
           const progress=await exchange({type:'checkpoint',kind:'pausedSave'},'pausedSave');
           const restored=await align(await backup(progress));
-          if(progress.legacyTicks!==raceTicks || progress.menuTicks!==menuTicks || progress.shopTicks!==old.ticks || restored.hash!==progress.hash || restored.ticks<=old.ticks)
+          if(progress.legacyTicks!==raceTicks || progress.menuTicks!==menuTicks || progress.shopTicks!==shopTicks ||
+             progress.resultsTicks!==old.ticks || restored.hash!==progress.hash || restored.ticks<=old.ticks)
             throw Error('New progress did not survive a second cold resume');
+          if(source.build===storage.shopBuild){
+            // Confirm the existing podium once. A career updated on the
+            // podium uses the new garage. Updating in the garage keeps the
+            // historical controls for this visit.
+            await align({...next,log:garageLog,hash:2033887346,resultsTicks:6600});
+            await align({...next,log:garageLog,hash:576321030,resultsTicks:6300});
+            await align({...next,resultsTicks:0},'mismatch');
+          }
           if(source.build===storage.menuBuild)await align({...next,shopTicks:0},'mismatch');
           if(source.build===storage.independentBuild){
             await align({...next,menuTicks:0},'mismatch');
@@ -442,8 +508,9 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       const ticks=[];
       for(const save of saves)ticks.push(await replay(save));
       return ticks;
-    });
-    assert.deepEqual(histories,[180,...Array(14).fill(1260),4800,5400,5640,5760,6000,6000,6000]);
+    },{customLog,raceLog,turningLog,secondGrid,garageLog,shortLog:[idle(180)],
+      retire8CD:[...twoRetired,idle(39)],retire8E:[...twoRetired,idle(159)]});
+    assert.deepEqual(histories,[180,...Array(14).fill(1260),4800,5400,5640,5760,6000,6000,6000,7380]);
   });
   if (process.env.RNR_RACE_PROBE === '1') {
     const report = await page.evaluate(async () => {
@@ -452,7 +519,8 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       const {digest} = await import('/family/rules.js');
       game.dispose();
       boot(m,bytes);
-      if(!m._rnr_independent(1) || !m._rnr_native_menu(1) || !m._rnr_native_shop(1) || m._rnr_ring_stride()>=m._rnr_state_size()/2)
+      if(!m._rnr_independent(1) || !m._rnr_native_menu(1) || !m._rnr_native_shop(1) ||
+         !m._rnr_native_results(1) || m._rnr_ring_stride()>=m._rnr_state_size()/2)
         throw Error('Missing compact race slots');
       const hashes = [], audio = new Uint8Array(5400 * 600 * 4);
       let cursor = 0, parked, menuFrames=0, shopFrames=0;
@@ -489,8 +557,8 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     console.log(useWebKit ? 'WebKit' : 'Chromium', '5400-frame race probe', report);
     assert.deepEqual(report,{
       audio:'f5af00b3dc2e559e8b914f3a8ee2b2a6302c51ca0a77b13eb710cb29407fb0d4',
-      states:'cadd510e565eae65cb5d55a8154b72e15d40802f8b6b6694d5b0d7f48682a84a',
-      end:453207892
+      states:'34549e019e676f5dd38c0eef1ae17439aad9cf8817ab2e4b9e6638dfd4b92ec8',
+      end:506029908
     });
   }
   assert.deepEqual(denied,[]);

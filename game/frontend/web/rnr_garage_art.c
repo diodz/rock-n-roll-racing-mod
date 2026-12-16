@@ -24,7 +24,7 @@ static int prepare(const uint8_t *store) {
 
 /* The two faces can belong to any member of the roster, including a
    custom driver who displaced a regular planet rival. */
-static int portrait(uint8_t *screen, uint8_t *palette, const uint8_t *store, const RnrAssets *assets,
+int rnr_garage_portrait(uint8_t *screen, uint8_t *palette, const uint8_t *store, const RnrAssets *assets,
                     unsigned hero, const uint8_t *obj) {
     RnrDriverCard card;
     if (!rnr_driver_card(&card,store,assets,hero)) return 0;
@@ -107,8 +107,8 @@ int rnr_garage_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets
     unsigned slot = r[0x33c]&1;
     if (rnr_resource(store,0x5d+r[0x299],palette+256,32) != 32) return 0;
     rnr_shop_tile(screen,hub.globe,8,0,sprites[0],sprites[1],64,128,0);
-    if (!portrait(screen,palette,store,assets,r[0x29c+slot],sprites+8) ||
-        !portrait(screen,palette,store,assets,rival,sprites+4) ||
+    if (!rnr_garage_portrait(screen,palette,store,assets,r[0x29c+slot],sprites+8) ||
+        !rnr_garage_portrait(screen,palette,store,assets,rival,sprites+4) ||
         !vehicle(screen,palette,store,sprites+12,r[0x2a0+slot],r[0x2a2+slot],frame) ||
         !vehicle(screen,palette,store,sprites+28,r[0xdf4],r[0xe2f],frame)) return 0;
 

@@ -15,6 +15,8 @@ typedef struct {
 
 void rnr_callouts_bind(const JSV10_2Machine *m, const RnrMods *mods);
 void rnr_callouts_init(RnrCallouts *v, const JSV10_2Machine *m, const RnrMods *mods);
+void rnr_callouts_place(RnrCallouts *v, const RnrRace *race, unsigned finish);
+void rnr_callouts_podium(RnrCallouts *v, unsigned car, unsigned rank);
 void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev);
 void rnr_callouts_mix(RnrCallouts *v, int16_t *left, int16_t *right);
 

@@ -417,16 +417,20 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
     if(fullRace && !finish && ram[0x355]===18 && ram[0x356]===6){
       const ranks=[...ram.slice(0xc39,0xc3d)],laps=ram[0x1f40];
       assert.deepEqual([...ranks].sort(),[0,1,2,3]);
-      // The game assigns any remaining places when the last human finishes.
-      // Only a configured CPU may trail here. Every such car must have
-      // completed a lap, with its gates and actual finish order accounted for.
+      // The last human starts the coast. At the fade, a computer driver
+      // can still be approaching the line with either stock or custom AI.
+      // Require every human across and check partial laps independently.
       const remaining=[...ram.slice(0xef1,0xef5)], gates=[...ram.slice(0xc41,0xc45)];
       assert.ok(laps>0);
       for(let car=0;car<4;car++){
         assert.equal(ram[0xefd+ranks[car]],car,'Wrong car at finish');
         const left=remaining[car];
         if(left){
-          assert.ok(car>=seats && rules.opponents?.[car] && left<laps,'Unfinished car');
+          assert.ok(car>=seats && left<laps,'Unfinished car '+JSON.stringify({car,seats,left,laps}));
+          if(!rules.opponents?.[car]){
+            assert.equal(left,1,'Stock driver fell more than a lap behind');
+            assert.ok(gates[car]>=15*laps-1,'Stock driver did not reach the last sector');
+          }
           // The last marker arms the line. A trailing bot can have every
           // checkpoint and still be short of the actual finish stripe.
           assert.ok(gates[car]>=15*(laps-left) && gates[car]<=15*(laps-left+1),

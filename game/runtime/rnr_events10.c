@@ -527,20 +527,74 @@ static RnrRivalCar rival(const RnrRaceCar *c, const RnrGridCar *base) {
     };
 }
 
+/* Only look a few ticks ahead. This is a warning, not a guaranteed dodge:
+   a homing object may turn and another car can still get in the way. */
+static int imminent(const RnrRace *r, unsigned i) {
+    const RnrRaceCar *c = &r->cars[i];
+    if (c->invincible) return 0;
+    for (unsigned k = 0; k < RNR_OBJECT_SLOTS; ++k) {
+        const RnrRaceObject *candidate = &r->objects[k];
+        if (!candidate->kind || candidate->kind >= FLASH || candidate->owner == i) continue;
+        RnrRaceObject o = *candidate;
+        RnrVehicle v = c->vehicle;
+        RnrObjectCar projected = body(c);
+        for (unsigned n = 1; n <= 4 && n < o.life; ++n) {
+            rnr_vehicle_integrate(&v);
+            o.x = coordinate(o.x,o.vx);
+            o.y = coordinate(o.y,o.vy);
+            projected.x = (uint16_t)whole(v.x);
+            projected.y = (uint16_t)whole(v.y);
+            if (rnr_object_overlap(projected,point(&o),RNR_HIT_NORMAL) == RNR_HIT_OVERLAP)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+/* Avoid firing across lanes or point-blank into a pack. Allow room
+   to steer around a wreck and save stock while a rival is protected. */
+static int clear_lane(const RnrRaceCar *c, const RnrRaceCar *other) {
+    int step = c->next - c->road.cell;
+    if (other->air || other->invincible || other->next-other->road.cell != step ||
+        (other->road.cell != c->road.cell && other->road.cell != c->next)) return 0;
+    int du = other->road.u - c->road.u, dv = other->road.v - c->road.v;
+    int horizontal = step == 1 || step == -1;
+    int gap = (horizontal ? du : dv)*(step > 0 ? 1 : -1) + (other->road.cell == c->next ? 192 : 0);
+    int lateral = horizontal ? dv : du;
+    return gap >= 48 && lateral >= -36 && lateral <= 36;
+}
+
+/* A following car on an adjacent path can appear close laterally.
+   Check the actual headway before using the rear slot. */
+static int following(const RnrRaceCar *c, const RnrRaceCar *other) {
+    int step = c->next - c->road.cell;
+    if (other->air || other->invincible || other->next-other->road.cell != step ||
+        (other->road.cell != c->road.cell && other->next != c->road.cell)) return 0;
+    int horizontal = step == 1 || step == -1;
+    int distance = horizontal ? c->road.u - other->road.u : c->road.v - other->road.v;
+    int gap = distance*(step > 0 ? 1 : -1) + (other->next == c->road.cell ? 192 : 0);
+    return gap >= 24 && gap <= 96;
+}
+
 /* Computer drivers draw from the race's own rollback-stored stream.
    A failed attempt cannot consume stock or create a cooldown. */
 static uint16_t automatic(RnrRace *r, const RnrGrid *g, unsigned i) {
     RnrRaceCar *c = &r->cars[i];
     RnrRivalCar a = rival(c,&g->cars[i]);
-    if (c->charges[0] || c->charges[1] || (a.mode && c->charges[2])) {
+    if (g->refined && a.mode && !c->air && c->charges[2] && c->vehicle.speed >= 18 &&
+        rnr_motion_jump_clear(r,g,i,imminent(r,i))) return RACE_X;
+    if (c->charges[0] || c->charges[1] || (!g->refined && a.mode && c->charges[2])) {
         for (unsigned j = 0; j < 4; ++j) {
             if (i == j) continue;
             RnrRivalPlan p = rnr_rival_plan(a,rival(&r->cars[j],&g->cars[j]));
             if (p.gate == RNR_RIVAL_FORWARD && c->charges[0] && !c->item_delay &&
+                (!g->refined || clear_lane(c,&r->cars[j])) &&
                 rnr_rival_roll(p.gate,(uint8_t)rnr_race_random(r))) return RACE_Y;
             if (p.gate == RNR_RIVAL_NEAR && c->charges[1] && !c->rear_delay &&
+                (!g->refined || (!c->air && !c->shield && c->vehicle.speed >= 16 &&
+                                 following(c,&r->cars[j]))) &&
                 rnr_rival_roll(p.gate,(uint8_t)rnr_race_random(r))) return RACE_A;
-            if (a.mode && !c->air && c->charges[2] &&
+            if (!g->refined && a.mode && !c->air && c->charges[2] &&
                 (p.gate == RNR_RIVAL_FALLBACK || p.gate == RNR_RIVAL_FORWARD) &&
                 rnr_rival_roll(RNR_RIVAL_FALLBACK,(uint8_t)rnr_race_random(r))) return RACE_X;
         }
@@ -587,9 +641,7 @@ static void action(RnrRace *r, const RnrGrid *g, unsigned i, uint16_t pad, RnrRa
     if ((edge & RACE_X) && c->charges[2] && !c->boost && !c->air) {
         --c->charges[2];
         if (gear[2] == JETS) {
-            c->jet = c->air = 1;
-            c->vz = 32;
-            c->height = (uint16_t)((c->road.height+13)*256+127);
+            rnr_motion_jet(c);
             e->jump |= 1u << i;
         } else {
             c->boost = BOOST_TIME;

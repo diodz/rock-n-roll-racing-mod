@@ -184,7 +184,7 @@ function paint(d){
       filters[i].position();
     }
     filters[i].paint(quality,
-      {view:d.views?.[i],pixels:d.cameras?.[i],scene:d.scene,frame:d.frame});
+      {view:d.views?.[i],pixels:d.cameras?.[i],scene:d.scene,frame:d.frame,finishLight:d.finishLight});
   });
   diagnostics.frame(d.tick,!!d.cameras);
   if(d.cameras && prefs.performance==='auto'){
@@ -578,7 +578,7 @@ function rememberCreator(room){
 function persist(data){
   if(!creator||storedAt===data.ticks || data.hash==null)return;
   const saved={...creator,log:data.log,hash:data.hash,build:data.build,
-    legacyTicks:data.legacyTicks,menuTicks:data.menuTicks,shopTicks:data.shopTicks};
+    legacyTicks:data.legacyTicks,menuTicks:data.menuTicks,shopTicks:data.shopTicks,resultsTicks:data.resultsTicks};
   storedAt=data.ticks;
   saveQueue=saveQueue.then(()=>saveCareer(saved)).then(()=>{
     saveError=null;

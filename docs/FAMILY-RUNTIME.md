@@ -193,9 +193,9 @@ Both browser builds start new races in WebAssembly. Career supports one to four 
 
 1. [Grid import](../game/frontend/web/rnr_grid10.c) reads the prepared track, garage, rules and private library once. It derives starting positions, terrain, checkpoint order, items and driver configuration. Each worker keeps the course separate from mutable race data.
 2. [Race control](../game/runtime/rnr_race.c) latches buttons every display tick, advances the world every third tick and owns the countdown, pause, retirement, progress, standings and finish. [Movement](../game/runtime/rnr_motion10.c) and [events](../game/runtime/rnr_events10.c) handle steering, jumps, collisions, pickups, drops, damage and recovery. These modules take typed data and inputs. They never read console addresses or wait for a CPU instruction.
-3. [The host](../game/frontend/web/rnr_race_host.c) sends one set of cues per tick to the announcer and sound processor. [The view](../game/frontend/web/rnr_race_view.c) builds a separate read-only picture for the existing cameras on demand. Rendering and audio never drive physics. At the end, the host transfers places, laps, credits, retirements and bonuses once before the existing podium and career screens take over.
+3. [The host](../game/frontend/web/rnr_race_host.c) sends one set of cues per tick to the announcer and sound processor. [The view](../game/frontend/web/rnr_race_view.c) builds a separate read-only picture for the existing cameras on demand. Rendering and audio never drive physics. At the end, the host transfers places, laps, credits, retirements and bonuses once before the podium and career screens take over.
 
-Expect some handling differences from earlier releases. Applying throttle helps cars climb and clear powered ramps. The Original drivers keep the difficulty setting and pedal logic and use the route planner for steering. Optional driving profiles remain per seat. Menus, audio playback and resource loading still use compatibility code.
+Expect some handling differences from earlier releases. Applying throttle helps cars climb and clear powered ramps. The Original drivers use the selected difficulty, the route planner for steering and the existing pedals for recovery and straight sections. Optional driving profiles remain per seat. Menus, audio playback and resource loading still use compatibility code.
 
 ## Phase 11A independent driver selection
 
@@ -223,7 +223,7 @@ Both browser builds use the [WebAssembly shop](../game/frontend/web/rnr_shop.c) 
 
 A sale commits the new car, loadout and balance once, before animating the claw. The transition receives only an exit request. The working balance also supports an older career whose garage has pending charges. Each renderer rebuilds the picture and HD mask positions from the saved state and the verified local resources. The new rotation, claw and cursor timing differs slightly from the original.
 
-Screen setup, fades, menu handoffs, planet travel, options, results and championship screens still use the compatibility engine. Versus has its own shared menu flow. The separate late-join garage continues to use the career module.
+Screen setup, menu handoffs, planet travel, options, division review prompts and trophy presentation still use the compatibility engine. Versus has its own shared menu flow. The separate late-join garage continues to use the career module.
 
 Run these checks with both browser builds installed.
 
@@ -235,6 +235,31 @@ node scripts/local-race10.mjs
 ```
 
 The [shop checks](../scripts/shop11.mjs) cover held directions, consecutive taps, paint reservations, insufficient funds, edited prices, replacement, upgrade limits and independent wallets. They restore a purchase during the claw animation and again during the exit fade, then compare the result with an uninterrupted run. A separate replay crosses from an earlier shop version to the new one between player turns. The offline worker rejects a nonexistent showroom slot even with a matching checksum. The browser checkpoint test compares a partially completed sale on the creator's device with replay by a guest.
+
+## Phase 11C race finishes and career results
+
+In new browser races each crossing fixes that car's place. The car rolls past the line and slows down. Unfinished drivers keep racing for 105 display ticks after the last human finishes. The cameras fade together over the final 15 ticks. If everyone retires, the shorter 45-tick exit remains. The display stays black during loading, including after a rewind with no previously rendered picture.
+
+Computer drivers check the route, closing speed and projected touchdown before using jets for a pass or to evade a hazard. They take corners at their chosen skill level and check the distance to traffic behind them. [The Warrior tests](../game/tests/native/test_rnr_warrior.c) cover jumps in each direction, unsafe approaches, human controls and a second car crossing during the coast. These decisions use the same saved race state on every device.
+
+In a career, [the podium](../game/frontend/web/rnr_podium.c) takes over at the next results visit. The [renderer](../game/frontend/web/rnr_results_art.c) moves each card and its HD portrait together. The compatibility CPU pauses while the cards appear and the announcer calls the first three places. A fresh confirmation on any participating controller advances the review. The [results rules](../game/runtime/rnr_results.c) settle the first two profiles on exit. The existing extra-driver and tour records settle on the first confirmed order. A retired driver receives placement points and forfeits prize money. Continuing alone as P2 keeps that driver's controller, car, balance and cumulative points.
+
+The results rules determine division length, qualification, promotion and the trophy recipient. The compatibility engine still runs the screens around those decisions. Versus uses its existing results flow.
+
+```powershell
+node scripts/results11.mjs
+node scripts/tour-check.mjs --results
+node scripts/race-audio.mjs
+node --test scripts/race-transfer.test.mjs
+node scripts/family-simulation-test.mjs --three --full-race --tour --switchback --verify-audio
+```
+
+## Proposed next steps toward an independent engine
+
+* **11D, career transitions.** Start with the sequence from the podium through division review and the next garage. Move the replay and solo choices, planet changes and championship presentation into the native menu state machine. Test a complete career on each difficulty, including saves during a transition and P2 continuing alone.
+* **12, startup and remaining modes.** Replace the compatibility paths for title, player count, options, Versus and grid preparation. Verify that a new career can reach a second race without compatibility CPU instructions.
+* **13, audio and remaining hardware dependencies.** Move the remaining sound processor work and legacy drawing paths behind native interfaces. Compare cue timing and music across live play, rollback and resumed games.
+* **14, compatibility retirement.** Keep a tested recovery path for previous career journals. Remove unused runtime dependencies from new sessions only after complete local, online and physical phone tests. The browser continues to handle controllers, networking, storage and display. The separate game library still supplies the artwork, music and track data.
 
 ## Verify independent races
 
@@ -325,7 +350,9 @@ Phase 11A adds `menuTicks` for the part of the journal recorded with the older s
 
 Phase 11B adds `shopTicks` for the original shop controls. A Phase 11A save retains both earlier cutoffs and uses the whole recorded length for `shopTicks`. New careers use zero for all three. The worker enforces `legacyTicks <= menuTicks <= shopTicks <= ticks` on replay. A visit already open at the boundary finishes on its original engine. The next new visit can use the WebAssembly shop. The three cutoffs travel with exports and guest synchronization and identify the device cache entry.
 
-Full checkpoints use versions 4 and 5 for active races, 6 and 7 for driver cards and 8 and 9 for shop visits, with the higher version in each pair reserved for custom competitions. All three states use the same space, so the checkpoint and rollback buffer sizes stay unchanged. The previous version 2 and 3 records remain readable. Restoring an active checkpoint rebuilds its course from local data and discards the cached view.
+Phase 11C adds `resultsTicks`. A Phase 11B save uses its recorded length for that cutoff. New games start at zero. Replay requires `legacyTicks <= menuTicks <= shopTicks <= resultsTicks <= ticks`. Each grid keeps the driving and finish rules it started with. An open results screen finishes on its original engine. A later garage visit can use the native shop. The four cutoffs follow the career through export, import, guest replay and encrypted checkpoint recovery.
+
+Full checkpoints use versions 4 and 5 for active races, 6 and 7 for driver cards, 8 and 9 for shop visits and 10 and 11 for the podium, with the higher version in each pair reserved for custom competitions. All four states use the same space, so the checkpoint and rollback buffer sizes stay unchanged. The previous version 2 and 3 records remain readable. Restoring an active checkpoint rebuilds its course from local data and discards the cached view.
 
 The Phase 9 build also verifies a 5,760-tick Phase 8E journal. Earlier saves keep their original driver behavior. A journal claiming to include custom profiles on a build that predates them is rejected.
 

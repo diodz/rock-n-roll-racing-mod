@@ -91,7 +91,7 @@ static void progress(RnrRace *r, const RnrGrid *g, unsigned i, uint8_t from, Rnr
     }
 }
 
-static void standings(RnrRace *r) {
+static void standings(RnrRace *r, const RnrGrid *g) {
     uint8_t gates[4], elapsed[4], laps[4];
     for (unsigned i = 0; i < 4; ++i) {
         gates[i] = r->cars[i].credit;
@@ -110,9 +110,13 @@ static void standings(RnrRace *r) {
             }
         }
     }
-    if (rnr_finish_ready(r->humans ? r->humans : 4,laps,0)) {
+    if (r->phase == RACE_GREEN && rnr_finish_ready(r->humans ? r->humans : 4,laps,0)) {
         r->phase = RACE_FINISH;
-        r->countdown = 15;
+        /* Measured from the last crossing. Allow about one second for
+           braking and the finish call before fading to the podium.
+           An entirely retired field has no finish to play out. */
+        unsigned human_mask = (1u << r->humans)-1;
+        r->countdown = g->refined && (human_mask & ~r->retired) ? 35 : 15;
     }
 }
 
@@ -149,7 +153,7 @@ void rnr_race_tick(RnrRace *r, const RnrGrid *g, const uint16_t pads[4], RnrRace
         if (edges[i] & (RACE_START | RACE_GAS | RACE_A)) {
             if (r->pause_choice && !(edges[i] & RACE_A)) {
                 place(r,i,1);
-                standings(r);
+                standings(r,g);
             }
             r->paused = r->pause_choice = 0;
         }
@@ -167,9 +171,15 @@ void rnr_race_tick(RnrRace *r, const RnrGrid *g, const uint16_t pads[4], RnrRace
     if (r->tick % 3) return;
     if (r->phase == RACE_GRID) {
         if (!--r->countdown) r->phase = RACE_GREEN;
-    } else if (r->phase == RACE_FINISH) {
+    } else if (r->phase == RACE_FINISH && !g->refined) {
         if (!--r->countdown) podium(r);
     } else {
+        /* Assigned places are immutable. Keep the camera on the rolling
+           car and let unfinished opponents race through the cooldown. */
+        int closing = r->phase == RACE_FINISH;
+        if (g->refined)
+            for (unsigned i = 0; i < 4; ++i)
+                if (!r->cars[i].laps) rnr_motion_coast(r,g,i);
         uint8_t from[4];
         for (unsigned i = 0; i < 4; ++i) from[i] = r->cars[i].road.cell;
         rnr_motion_tick(r,g,input,ev);
@@ -178,7 +188,8 @@ void rnr_race_tick(RnrRace *r, const RnrGrid *g, const uint16_t pads[4], RnrRace
             progress(r,g,i,from[i],ev);
             r->cars[i].last_pad = input[i];
         }
-        standings(r);
+        standings(r,g);
+        if (closing && !--r->countdown) podium(r);
     }
     memset(r->pressed,0,sizeof r->pressed);
 }

@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {InputLog,validateRows,importGame,importCareer,saveCareer,canResume,unifiedBuild,
-  rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,usesLegacyHash} from '../web/family/storage.js';
+  rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,usesLegacyHash} from '../web/family/storage.js';
 import {original} from '../web/family/rules.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256} from '../web/library.js';
 
@@ -17,7 +17,7 @@ test('cross-build replay is restricted to verified releases and their original r
   const roster='7ca5c05724a5c0792d7d497964f29eb0fab9db931596d5aa51c018a60be2cff5';
   const custom={...record,rules:{...rules,drivers:[{}]}};
   assert.ok(canResume(record,build));
-  const releases=[previous,roster,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild];
+  const releases=[previous,roster,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild];
   assert.equal(new Set(releases).size,releases.length);
   for(const [index,source] of releases.entries()){
     assert.equal(usesLegacyHash(source),index<2);
@@ -155,34 +155,38 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       const s=await import('/storage.js');
       const initial=await s.readGame();
       const reject=async f=>{ try { await f(); return false; } catch { return true; } };
-      // A Phase 11A device can have a mixed career in both IndexedDB
-      // stores. The on-disk metadata predates shopTicks in each.
-      const prior=await s.saveCareer({...input,build:s.menuBuild,shopTicks:undefined});
-      await new Promise((resolve,reject)=>{
-        const open=indexedDB.open('rnr-family');
-        open.onerror=()=>reject(open.error);
-        open.onsuccess=()=>{
-          const db=open.result, tx=db.transaction(['index','revisions'],'readwrite');
-          tx.oncomplete=()=>{db.close();resolve();};
-          tx.onabort=()=>{db.close();reject(tx.error);};
-          const index=tx.objectStore('index'), revisions=tx.objectStore('revisions');
-          const entry=index.get(prior.id);
-          entry.onsuccess=()=>{
-            delete entry.result.shopTicks;
-            index.put(entry.result);
-            const key=[prior.id,entry.result.slot], stored=revisions.get(key);
-            stored.onsuccess=()=>{
-              delete stored.result.meta.shopTicks;
-              revisions.put(stored.result,key);
+      // Check the previous two IndexedDB schemas on both metadata copies.
+      for(const build of [s.menuBuild,s.shopBuild]){
+        const shopTicks=build===s.shopBuild?input.shopTicks:undefined;
+        const prior=await s.saveCareer({...input,build,shopTicks,resultsTicks:undefined});
+        await new Promise((resolve,reject)=>{
+          const open=indexedDB.open('rnr-family');
+          open.onerror=()=>reject(open.error);
+          open.onsuccess=()=>{
+            const db=open.result, tx=db.transaction(['index','revisions'],'readwrite');
+            tx.oncomplete=()=>{db.close();resolve();};
+            tx.onabort=()=>{db.close();reject(tx.error);};
+            const index=tx.objectStore('index'), revisions=tx.objectStore('revisions');
+            const entry=index.get(prior.id);
+            entry.onsuccess=()=>{
+              if(shopTicks===undefined)delete entry.result.shopTicks;
+              delete entry.result.resultsTicks;
+              index.put(entry.result);
+              const key=[prior.id,entry.result.slot], stored=revisions.get(key);
+              stored.onsuccess=()=>{
+                if(shopTicks===undefined)delete stored.result.meta.shopTicks;
+                delete stored.result.meta.resultsTicks;
+                revisions.put(stored.result,key);
+              };
             };
           };
-        };
-      });
-      const oldIndex=(await s.careers())[0], oldSave=await s.readCareer(prior.id);
-      if(!s.canResume(oldIndex,s.shopBuild) || !s.canResume(oldSave,s.shopBuild) ||
-         oldSave.legacyTicks!==3 || oldSave.menuTicks!==7 || oldSave.shopTicks!==9)
-        throw Error('Could not recover a mixed career from the previous build');
-      await s.deleteCareer(prior.id);
+        });
+        const oldIndex=(await s.careers())[0], oldSave=await s.readCareer(prior.id);
+        if(!s.canResume(oldIndex,s.resultsBuild) || !s.canResume(oldSave,s.resultsBuild) ||
+           oldSave.legacyTicks!==3 || oldSave.menuTicks!==7 || oldSave.shopTicks!==(shopTicks??9) || oldSave.resultsTicks!==9)
+          throw Error('Could not recover a mixed career from the previous build');
+        await s.deleteCareer(prior.id);
+      }
       const save=await s.saveCareer({...input,token:'do not export',rom:[1,2,3]});
       for(let hash=43;hash<=46;hash++) await s.saveCareer({...save,hash});
       const list=await s.careers();
@@ -207,12 +211,13 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       const afterDelete=await s.careers();
       return {initial,list,revisions,restored,beforeSave,afterDelete,rejectedSmall,rejectedBad,
         rejectedDamage,differentSalts,noPlaintext};
-    },{...record,build:shopBuild,legacyTicks:3,menuTicks:7,shopTicks:8});
+    },{...record,build:resultsBuild,legacyTicks:3,menuTicks:7,shopTicks:8,resultsTicks:8});
     assert.equal(result.initial,null);
     for(const save of [result.list[0],...result.revisions.slice(0,3),result.restored,result.afterDelete[0]]){
       assert.equal(save.legacyTicks,3);
       assert.equal(save.menuTicks,7);
       assert.equal(save.shopTicks,8);
+      assert.equal(save.resultsTicks,8);
     }
     assert.equal(result.list[0].count,3);
     assert.equal(result.list[0].ticks,9);

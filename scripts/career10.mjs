@@ -16,6 +16,7 @@ atCount(game,4);
 m._rnr_independent(0);
 m._rnr_native_menu(0);
 m._rnr_native_shop(0);
+m._rnr_native_results(0);
 let route,age=0,key,round=0,cutoff=0,frames=0,results=0,wasPodium=false;
 const gas=0x8000;
 for(let t=0;t<20000;t++){
@@ -43,6 +44,7 @@ for(let t=0;t<20000;t++){
       m._rnr_independent(1);
       m._rnr_native_menu(1);
       m._rnr_native_shop(1);
+      m._rnr_native_results(1);
     }
     pads=racePads(ram,route);
   }else{
