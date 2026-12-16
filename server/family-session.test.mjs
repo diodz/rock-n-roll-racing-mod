@@ -17,7 +17,7 @@ function fixture(t,leader=true,engine=build){
     error:e=>errors.push(e.message),hd:()=>false});
   globalThis.document={hidden:false};
   t.after(()=>{clearInterval(session.interval);session.reset();delete globalThis.document;});
-  const receive=data=>session.receive(leader?'B':'A',encode.encode(JSON.stringify({room:room.id,version:room.epoch,...data})),true);
+  const receive=(data,reliable=true)=>session.receive(leader?'B':'A',encode.encode(JSON.stringify({room:room.id,version:room.epoch,...data})),reliable);
   const ready=()=>{
     for(let i=0;i<3;i++)receive({type:'pong',at:performance.now()});
     receive({type:'ready',build:engine,rulesId,measured:true,worst:218,started:room.started});
@@ -52,24 +52,67 @@ test('a recovery broadcast arriving during play rearms the guest timeout',t=>{
   assert.equal(s.phase,'paused');
 });
 
+test('a long replay shows only the current peers and keeps the room alive while progressing',t=>{
+  const {session:s,receive,packets}=fixture(t);
+  s.room.started=true;s.id='live';s.phase='restoring';
+  const progress={type:'progress',id:'live',percent:45};
+  receive({...progress,id:'old'});
+  receive({...progress,percent:101});
+  receive({...progress,percent:'bad'});
+  assert.equal(s.replay.size,0);
+  s.progressAt=performance.now()-32000;
+  receive(progress);s.poll();
+  assert.equal(s.phase,'restoring');
+  assert.equal(s.replay.get('B'),45);
+  s.worker({type:'progress',session:'live',percent:50});
+  assert.equal(packets.at(-1).percent,50);
+  assert.equal(s.replay.get('A'),50);
+  s.worker({type:'aligned',session:'live',hash:1});
+  assert.equal(packets.at(-1).percent,100);
+  s.reset();
+  assert.equal(s.replay.size,0);
+});
+
 test('input diagnostics and gameplay share a decoded packet only from the current room',t=>{
   const {session:s,receive,room,posted}=fixture(t);
   const packets=[],reports=[];
   s.diagnostics={packet:(id,d)=>packets.push([id,d]),network:(d,id)=>reports.push([id,d])};
   s.id='live';s.phase='playing';
   const input={type:'input',epoch:'live'};
-  const report={type:'diagnostics',body:{ping:5}};
+  const report={type:'diagnostics',epoch:'live',body:{ping:5}};
   for(const message of [input,report]){
     receive({...message,room:'other'});
     receive({...message,version:room.epoch-1});
+    receive({...message,epoch:'before-recovery'});
+    s.phase='paused';receive(message);s.phase='playing';
     room.peers[1].online=false;receive(message);
-    room.peers[1].online=true;receive(message);
+    room.peers[1].online=true;receive(message,message!==input);
   }
   assert.equal(packets.length,1);
   assert.equal(packets[0][0],'B');
   assert.equal(posted.at(-1).type,'packet');
   assert.equal(packets[0][1],posted.at(-1).packet);
+  receive({...input,seq:123},true);
+  assert.equal(posted.at(-1).packet.seq,null,'A reliable copy must not refresh the input age estimator');
+  assert.equal(packets.length,1,'Reliable input copies must not mask datagram loss');
   assert.deepEqual(reports,[['B',report.body]]);
+});
+
+test('only accepted repairs in the current race activate a bridge to the requester',t=>{
+  const {session:s,net,receive,posted,room}=fixture(t);
+  const bridged=[];
+  net.bridgeInputs=id=>bridged.push(id);
+  s.id='live';s.phase='playing';
+  receive({type:'repair',epoch:'live',start:14,mask:2,missing:1});
+  assert.equal(posted.at(-1).packet.type,'repair');
+  const accepted={type:'bridge',session:'live',mask:2};
+  s.worker({...accepted,session:'previous'});
+  s.worker({...accepted,mask:1});
+  s.phase='paused';s.worker(accepted);s.phase='playing';
+  room.peers[1].online=false;s.worker(accepted);room.peers[1].online=true;
+  assert.deepEqual(bridged,[]);
+  s.worker(accepted);
+  assert.deepEqual(bridged,['B']);
 });
 
 test('a start waits for post-broadcast readiness and samples the worst guest link',async t=>{

@@ -1,6 +1,8 @@
 // Run after python scripts/web.py family. No game data or network required.
 // Exercise the worker's compiled timeline and its pre-migration JS reference
 // with the same simulated inputs, routing, clocks and local snapshot callbacks.
+// Freeze delay for both versions. The Phase 18 adaptation policy has its own
+// trace comparisons in rollback-adaptation.mjs. Pacing remains enabled.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import createRacer from '../.local/family/rnr.js';
@@ -18,7 +20,7 @@ function simulator(Timeline,config,racing,module) {
   const slots=Array(16), events=[], sent=[];
   let state=initial, timeline;
   timeline=new Timeline({
-    ...config,module,
+    ...config,module,adaptive:false,
     save(i){
       assert.ok(i>=0 && i<slots.length);
       slots[i]=state;

@@ -77,9 +77,10 @@ let worker,loaded=false,local=false,gameBytes,pending,initial=true,creator,loadi
 let hostChoice,rules,prefs=preferences(JSON.parse(localStorage.getItem('family-graphics')||'null')||
   {mode:'remastered',wide:true,performance:'auto'});
 let shown=0,measureStart=0,slow=0,fast=0,limited=0;
+let powerSaver=localStorage.getItem('family-power-saver')==='1';
 const hd=()=>prefs.mode==='remastered' && limited<2;
-const light=()=>!limited && hd()?lightFlags(racePreferences(prefs)):0;
-const updateDisplay=()=>post('display',{mask:local?15:session.me?.mask??1,hd:hd(),light:light()});
+const light=()=>!powerSaver && !limited && hd()?lightFlags(racePreferences(prefs)):0;
+const updateDisplay=()=>post('display',{mask:local?15:session.me?.mask??1,hd:hd(),light:light(),powerSaver});
 function post(type,fields={}){
   if(type==='hold'||type==='align')routeSound(false);
   if(type==='run'||type==='local'){
@@ -88,14 +89,14 @@ function post(type,fields={}){
   }
   worker?.postMessage({type,...fields});
 }
-const net=new FamilyNet({relayOnly:query.get('relay')==='1',onEvent:event=>safe(onEvent)(event),
+const net=new FamilyNet({relayOnly:query.get('relay')==='1',directOnly:query.get('direct')==='1',onEvent:event=>safe(onEvent)(event),
   onData:(id,bytes,reliable)=>{
     try{session.receive(id,bytes,reliable);}catch(e){error(e);}
   }
 });
 const stats=make('div');stats.id='stats';
 const diagnostics=new Diagnostics(()=>panel.open && stats.isConnected?stats:null,net,d=>{
-  if(net.room && session.phase==='playing')session.send({type:'diagnostics',body:d});
+  if(net.room && session.phase==='playing')session.send({type:'diagnostics',epoch:session.id,body:d});
 });
 const session=new Session(net,{post,render:roomView,error,persist:safe(persist),hd,diagnostics});
 const screens=Array.from($('screens').children);
@@ -136,7 +137,8 @@ function unlock(){
   ctx.onstatechange=()=>routeSound(soundWanted);
   gain=ctx.createGain();gain.gain.value=muted?0:1;gain.connect(ctx.destination);
   ctx.audioWorklet.addModule('/audio.js').then(()=>{
-    audio=new AudioWorkletNode(ctx,'race-audio',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2]});
+    audio=new AudioWorkletNode(ctx,'race-audio',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],
+      processorOptions:{reportPlain:true}});
     audio.port.onmessage=e=>{if(e.data==='underrun')diagnostics.underrun();};
     audio.connect(gain);
     routeSound(soundWanted);
@@ -152,7 +154,7 @@ function paint(d){
   // The worker always sends wide-mode menu scenes, even when we turn off
   // HD race maps. Keep those portraits at the player's chosen quality.
   const quality=!d.cameras?prefs:limited>=2?{...prefs,mode:'original'}:
-    limited?{...prefs,performance:'speed',effects:'off',reducedMotion:true}:racePreferences(prefs);
+    limited||powerSaver?{...prefs,performance:'speed',effects:'off',reducedMotion:true}:racePreferences(prefs);
   venueEffects(d,quality);
   const count=d.cameras?.length||1,w=d.wide?342:256;
   const grid=$('screens');
@@ -180,7 +182,7 @@ function paint(d){
       {view:d.views?.[i],pixels:d.cameras?.[i],scene:d.scene,frame:d.frame,finishLight:d.finishLight});
   });
   diagnostics.frame(d.tick,!!d.cameras);
-  if(d.cameras && prefs.performance==='auto'){
+  if(d.cameras && prefs.performance==='auto' && !powerSaver){
     const now=performance.now();
     if(!measureStart)measureStart=now;
     if(++shown && now-measureStart>=1000){
@@ -193,15 +195,18 @@ function paint(d){
     }
   }else{measureStart=shown=0;}
 }
-let touch=0,previous=[],lastMask=0,lastPad=0;
+const touch=input.touchController($('touch'),sample);
+const coarse=matchMedia('(pointer: coarse), (any-pointer: coarse)');
+const primaryCoarse=matchMedia('(pointer: coarse)');
+let previous=[],lastMask=0,lastPad=false;
 function clearInput(){
-  input.clear();touch=0;previous=[];lastPad=0;
-  document.querySelectorAll('#touch .held').forEach(b=>b.classList.remove('held'));
+  input.clear();touch.clear();previous=[];lastPad=false;
   post('input',{masks:[0,0,0,0]});
 }
 function setTouch(){
   const active=local||session.phase==='playing';
-  show('touch',active && !!lastMask && (autoTouch??(matchMedia('(pointer: coarse)').matches&&!controller)));
+  show('touch',active && !!lastMask && (autoTouch??(coarse.matches&&!controller)));
+  if($('touch').hidden)touch.clear();
   $('touchToggle').setAttribute('aria-pressed',String(!$('touch').hidden));
   updateGasTouch();
 }
@@ -232,29 +237,27 @@ function sample(){
     if(i===0)updateGasTouch();
   };
   let connected;
-  if(indexes.length===1){
+  // The title accepts four controllers on a computer. On a phone the
+  // currently used pad should control it even if a lower index is idle.
+  if(indexes.length===1 || (local && primaryCoarse.matches)){
     const pad=input.pollGuest();
     if(pad.autoToggle)toggle(0);
     connected=pad.connected;
   }else connected=!!input.poll(toggle);
-  if(controller!==connected){controller=connected;touch=0;autoTouch=null;setTouch();}
+  if(controller!==connected){controller=connected;autoTouch=null;setTouch();}
   const masks=[0,0,0,0];
-  indexes.forEach((seat,i)=>masks[seat]=input.driver(i,input.player(i)|(i===0?touch:0)));
+  indexes.forEach((seat,i)=>masks[seat]=input.driver(i,input.player(i)|(i===0?touch.bits:0)));
   if(masks.some((v,i)=>v!==previous[i])){
     diagnostics.input(masks.map(m=>m&~input.AUTO_GAS));previous=masks;
     post('input',{masks,time:performance.now()});
   }
 }
-// Lobby Start belongs to controller zero. A phone with only touch controls
+// Lobby Start belongs to the creator. A phone with only touch controls
 // can remain completely idle here until it gets a tap or a gamepad event.
 let lobbyPad=false;
 function refreshLobbyPad(){
-  lobbyPad=false;
-  if(!$('lobby').hidden && session.leader){
-    try {lobbyPad=!!navigator.getGamepads?.()[0]?.connected;}
-    catch { /* Browser blocks gamepads. Keyboard and touch still work. */ }
-  }
-  if(!lobbyPad)lastPad=0;
+  lobbyPad=!$('lobby').hidden && session.leader && input.lobbyStart()!==null;
+  if(!lobbyPad)lastPad=false;
   queueDraw();
 }
 for(const name of ['gamepadconnected','gamepaddisconnected'])addEventListener(name,refreshLobbyPad);
@@ -276,14 +279,18 @@ function acknowledge(frame,painted=false){
 }
 function draw(){
   if(pending){paint(pending);acknowledge(pending,true);pending=null;}
-  if(!panel.open && !blurred && !$('lobby').hidden && session.leader){
-    const pad=input.menuPad(0), edge=pad&~lastPad;lastPad=pad;
-    if(edge&4096 && !$('start').disabled)$('start').click();
+  if(!panel.open && !blurred && lobbyPad){
+    const start=input.lobbyStart(),edge=start && !lastPad;
+    lobbyPad=start!==null;lastPad=!!start;
+    if(edge && !$('start').disabled)$('start').click();
   }
   sample();
 }
 function key(e){
-  if(panel.open||/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName))return;
+  if(panel.open || blurred || document.hidden || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)){
+    if(e.type==='keyup' && input.key(e))sample();
+    return;
+  }
   if(e.type==='keydown' && e.code==='Escape' && !e.repeat && net.room){
     if(session.phase==='playing')session.pause();
     else if(!$('start').disabled)$('start').click();
@@ -298,6 +305,8 @@ addEventListener('blur',()=>{blurred=true;clearInput();queueDraw();});
 function focusInput(){blurred=false;refreshLobbyPad();}
 addEventListener('focus',focusInput);
 addEventListener('pointerdown',focusInput,true);
+addEventListener('pagehide',clearInput);
+addEventListener('pageshow',focusInput);
 let sleeping=false;
 function localVisibility(){
   // Rooms use the existing all-player pause handshake. Solo can freeze in
@@ -305,6 +314,8 @@ function localVisibility(){
   const sleep=document.hidden || panel.open;
   if(local && sleep!==sleeping){
     sleeping=sleep;
+    if(sleep)diagnostics.stop();
+    else diagnostics.start();
     measureStart=shown=0;
     previous=[];
     routeSound(!sleep);
@@ -326,28 +337,30 @@ document.addEventListener('visibilitychange',()=>{
   }
   localVisibility();
 });
-for(const b of document.querySelectorAll('[data-bit]')){
-  const bit=Number(b.dataset.bit);
-  b.onpointerdown=e=>{
-    e.preventDefault();b.setPointerCapture(e.pointerId);b.classList.add('held');touch|=bit;sample();
-  };
-  b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>{touch&=~bit;b.classList.remove('held');sample();};
-  b.oncontextmenu=e=>e.preventDefault();
-}
-$('touchToggle').onclick=()=>{autoTouch=$('touch').hidden;touch=0;setTouch();};
+function releaseTouch(){touch.clear();sample();}
+coarse.addEventListener('change',()=>{setTouch();sample();});
+matchMedia('(orientation: portrait)').addEventListener('change',releaseTouch);
+$('touchToggle').onclick=()=>{autoTouch=$('touch').hidden;setTouch();sample();};
 $('sound').onclick=()=>{
   muted=!muted;if(gain)gain.gain.value=muted?0:1;
   routeSound(soundWanted);
   $('sound').textContent=muted?'Sound off':'Sound on';
 };
 $('full').onclick=async()=>{
+  releaseTouch();
   if(stage.requestFullscreen){
     try{await stage.requestFullscreen();}catch{stage.classList.add('expanded');}
   }else stage.classList.add('expanded');
   show('unfull',true);
 };
-$('unfull').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();stage.classList.remove('expanded');show('unfull',false);};
-document.addEventListener('fullscreenchange',()=>show('unfull',!!document.fullscreenElement));
+function exitFullscreen(){
+  releaseTouch();
+  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  stage.classList.remove('expanded');
+  show('unfull',false);
+}
+$('unfull').onclick=exitFullscreen;
+document.addEventListener('fullscreenchange',()=>{releaseTouch();show('unfull',!!document.fullscreenElement);});
 
 const canEdit=()=>net.device?.approved && !net.room && !net.preview && !!gameBytes && loaded && local;
 function controls(){
@@ -357,7 +370,8 @@ function controls(){
   if(editor && !canEdit() && panel.open)panel.close();
   show('careers',owner && !net.room && !net.preview);
   show('devices',net.device?.admin);
-  show('network',!!net.room);
+  $('network').textContent=net.room?'Network':'Performance';
+  show('network',!!net.room||local);
   for(const key of ['sound','full','touchToggle'])show(key,loaded && active);
   show('pause',session.phase==='playing');
   document.body.classList.toggle('playing',active);
@@ -470,7 +484,7 @@ function launch(){
   const w=worker=new Worker('/family/worker.js',{type:'module'});
   w.onmessage=e=>{if(w===worker)safe(onWorker)(e.data);};
   w.onerror=e=>{if(w===worker)failure(e.message||'Cannot start the game engine. Check your invitation and reload.');};
-  w.postMessage({type:'load',rules,library:gameBytes,qualified:localStorage.getItem('family-tested'),hd:hd(),light:light()});
+  w.postMessage({type:'load',rules,library:gameBytes,qualified:localStorage.getItem('family-tested'),hd:hd(),light:light(),powerSaver});
 }
 function failure(message){
   loading=loaded=local=false;
@@ -481,6 +495,7 @@ function failure(message){
   $('progress').hidden=true;
 }
 function playStatus(){
+  if(local && stage.dataset.racing==='true'){status('P1 · Solo race');return;}
   const names=rules.drivers?.map(d=>d.name);
   const seats=local?'Choose New Game':seatList(session.me.mask)+' · '+net.room.seats+' drivers';
   if(names && stage.dataset.mode==='24' && stage.dataset.hero==='0'){
@@ -490,6 +505,8 @@ function playStatus(){
 function localPlay(){
   show('lobby',false);show('welcome',false);local=true;
   sleeping=document.hidden || panel.open;
+  resetReport();
+  if(!sleeping)diagnostics.start();
   route(15);post('local',{hd:hd(),light:light(),sleep:sleeping});
   playStatus();
   $('tip').textContent='G or Start to begin   ·   Arrows to move   ·   D or Xbox A to confirm   ·   F to go back';
@@ -509,15 +526,17 @@ async function onWorker(d){
       if(pending && pending.tick>=d.tick){acknowledge(pending);pending=null;}return;
     case 'sample':diagnostics.sample(d.tick,d.time);return;
     case 'metrics':
-      diagnostics.metrics(d);
+      if(d.stats && (d.session!==session.id || session.phase!=='playing'))return;
+      diagnostics.metrics(d,limited,powerSaver);
       $('fps').textContent=Math.round(d.fps)+' Hz · '+Math.round(diagnostics.data.displayFps)+' fps';
-      const changed=stage.dataset.mode!==String(d.status.mode) || stage.dataset.hero!==String(d.status.hero);
+      const changed=stage.dataset.mode!==String(d.status.mode) || stage.dataset.hero!==String(d.status.hero) ||
+        stage.dataset.racing!==String(d.status.driving);
       $('stage').dataset.mode=d.status.mode;$('stage').dataset.turn=d.status.turn;
       $('stage').dataset.hero=d.status.hero;
       $('stage').dataset.racing=String(d.status.driving);
       if(d.stats)$('stage').dataset.agreed=d.stats.agreed;
       if(d.status.champion!=null)status(currentRules?.tour?'Tour complete':'Career complete');
-      else if(changed && rules.drivers && (local || (net.room && session.me && session.phase==='playing')))playStatus();
+      else if(changed && (local || (rules.drivers && net.room && session.me && session.phase==='playing')))playStatus();
       return;
     case 'progress':
       if(loading){
@@ -610,7 +629,7 @@ async function create(n,save){
   creator={id:save?.id||crypto.randomUUID(),name:save?.name||'Family race',seats:n,rules};
   storedAt=save?.ticks??-1;saveError=null;
   $('careerName').value=creator.name;
-  session.reset(); diagnostics.reset();
+  session.reset(); resetReport();
   if(save)session.save=save;
   try{
     const room=await net.create({seats:n,mask:(1<<n)-1,rules:manifest(session.loaded.build,rules,session.loaded.rulesId)});
@@ -627,7 +646,7 @@ async function onEvent(e){
     return;
   }
   if(e.type==='disconnected'){
-    if(session.id)session.pause('Reconnecting to the room…',false);
+    if(session.id)session.interrupt('Reconnecting to the room…',false);
     status('Reconnecting…');return;
   }
   if(e.type==='identity'){
@@ -645,7 +664,7 @@ async function onEvent(e){
       if(session.phase==='playing')post('hold');
       if(creator)localStorage.removeItem('family-owner');
       venueEffects(null);activeRoom=null;session.reset();creator=null;local=false;
-      diagnostics.reset();
+      resetReport();
       if(!net.device.approved){stopWorker();loaded=loading=false;}
       if(!leaving && !net.device.approved){welcome('Session ended','Ask the creator for another invitation.');return;}
       if(net.device.approved){
@@ -660,7 +679,11 @@ async function onEvent(e){
     }
     return;
   }
-  if(!session.leader && activeRoom!==e.room.id)creator=null;
+  if(activeRoom!==e.room.id){
+    previousPhase=undefined;
+    resetReport();
+    if(!session.leader)creator=null;
+  }
   activeRoom=e.room.id;
   if(loaded && !session.compatible()){failure('Different build or rules. Reopen your invitation.');return;}
   session.update();roomView();void diagnostics.refreshLinks();
@@ -671,9 +694,10 @@ function roomView(message){
   const playing=session.phase==='playing',paused=session.phase==='paused',busy=session.phase==='restoring';
   if(message!=null)entryMessage=message;
   if(previousPhase!==session.phase){
+    if(previousPhase==='playing')diagnostics.stop();
     previousPhase=session.phase;
-    if(playing){diagnostics.reset();entryMessage='';measureStart=shown=0;}
-    if(paused && document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+    if(playing){diagnostics.start();entryMessage='';measureStart=shown=0;}
+    if(paused && (document.fullscreenElement || stage.classList.contains('expanded')))exitFullscreen();
   }
   if(playing){
     if(lastMask!==me.mask || !$('lobby').hidden)route(me.mask);
@@ -697,7 +721,8 @@ function roomView(message){
     row.append(make('b','P'+(i+1)));
     const link=p && net.peers.get(p.id);
     const comparing=link?.mode==='auto' && !link.connected && link.paths.size===2;
-    const state=!p?'Waiting for an invite':mine?'This screen':!p.online?'Reconnecting':
+    const progress=busy && p ? session.replay.get(p.id) : null;
+    const state=!p?'Waiting for an invite':progress!=null?'Restoring '+progress+'%':mine?'This screen':!p.online?'Reconnecting':
       comparing?'Comparing routes…':session.ready.has(p.id)?'Ready':net.connected(p.id)?'Testing':'Connecting';
     row.append(make('span',p && !mine?p.name+' · '+state:state));
     if(!p || !p.online) open|=bit;
@@ -756,8 +781,118 @@ $('exit').onclick=safe(async()=>{
     else if(!loaded)await enter();
   }finally{leaving=false;$('exit').disabled=!!session.pendingSave;}
 });
+function resetReport(){
+  // The open battery form references the report for the previous session.
+  if(panel.open && stats.isConnected)panel.close();
+  diagnostics.reset();
+}
+function saverControl(){
+  const saver=make('input');saver.type='checkbox';saver.checked=powerSaver;
+  saver.onchange=()=>{
+    powerSaver=saver.checked;
+    localStorage.setItem('family-power-saver',powerSaver?'1':'0');
+    measureStart=shown=limited=slow=fast=0;
+    updateDisplay();
+  };
+  return label('Battery saver',saver);
+}
+function batteryPanel(){
+  const history=diagnostics.history;
+  const section=make('details',null,'report-tool');
+  section.append(make('summary','Battery check'));
+  const duration=ms=>ms<60000?Math.round(ms/1000)+' s':Math.floor(ms/60000)+' min';
+  const draw=()=>{
+    section.replaceChildren(section.firstChild);
+    const b=history.battery,active=b && b.endPercent==null;
+    if(b && !active){
+      section.append(make('p',b.usedPoints+' percentage point'+(b.usedPoints===1?'':'s')+' used in '+duration(b.elapsedMs)+' · '+
+        duration(b.drivingMs)+' driving. Included in your download.'));
+      section.append(make('p',b.saverMs>0 && b.saverMs<b.drivingMs?'Battery saver changed during the race. Use one setting per check.':
+        b.drivingMs<1800000 || b.elapsedMs<1800000?'For an hourly estimate, drive for at least 30 minutes.':
+        b.drivingMs<.8*b.elapsedMs?'Spend at least 80% of the check driving for an hourly estimate.':
+        b.pointsPerHour==null?'The battery level changed too little for an hourly estimate. Try a longer drive.':
+        'Battery saver '+(b.saverMs?'on':'off')+' · About '+b.pointsPerHour+' percentage points per hour over this check.'));
+    }
+    section.append(make('p',active?'Started at '+b.startPercent+'% · '+duration(history.totals.drivingMs-history.startDriving)+' driving so far. Enter the current level after driving.':
+      'Unplug your phone, keep brightness steady and enter the battery level. Drive for at least 30 minutes, then come back here. Readings stay on this device.'));
+    if(!net.room)section.append(make('p','Starting a room clears this check. For multiplayer, start it from Network after joining.'));
+    const field=make('input');
+    field.type='number';field.inputMode='numeric';field.min=active?'0':'1';field.max=active?String(b.startPercent):'100';field.required=true;
+    const form=make('form'),action=make('button',active?'Finish check':'Start check');
+    field.enterKeyHint='done';
+    form.onsubmit=e=>{
+      e.preventDefault();
+      if(active)history.batteryEnd(field.valueAsNumber,performance.now());
+      else history.batteryStart(field.valueAsNumber,performance.now());
+      info('');draw();
+    };
+    form.append(label(active?'Current battery %':'Starting battery %',field),action);
+    section.append(form);
+    if(b)section.append(button(active?'Cancel check':'Clear reading',()=>{history.battery=null;info('');draw();}));
+  };
+  draw();body.append(section);
+}
+function comparePanel(){
+  const section=make('details',null,'report-tool');
+  const output=make('div',null,'route-result');
+  output.setAttribute('role','status');
+  section.append(make('summary','Compare direct and relay'),
+    make('p','Use two reports from this device with the same players. Drive for at least a minute in each room. Files stay on this device.'));
+  const runs={};
+  for(const route of ['direct','relay']){
+    const title=route==='direct'?'Direct':'Relay';
+    const field=make('input');
+    field.type='file';field.accept='.json,application/json';field.hidden=true;
+    const choose=button(title+' report',()=>field.click());
+    field.onchange=async()=>{
+      const file=field.files[0];
+      if(!file)return;
+      field.value='';choose.disabled=true;
+      delete runs[route];
+      choose.textContent=title+' report';
+      output.replaceChildren();
+      try{
+        const {summarize,compareRuns}=await import('./compare-network.js');
+        if(file.size>=1024*1024)throw Error('Choose a report smaller than 1 MiB.');
+        let data;
+        try{data=JSON.parse(await file.text());}catch{throw Error('Choose a downloaded JSON report.');}
+        const run=summarize(data);
+        if(run.route!==route)throw Error('Choose the '+route+' report here.');
+        runs[route]=run;
+        choose.textContent=title+' · '+run.worstDriverP95Ms+' ms';
+        if(!runs.direct||!runs.relay)return;
+        const {direct,relay,relayMinusDirectMs:delta}=compareRuns(runs.direct,runs.relay);
+        const heading=delta?(delta<0?'Relay':'Direct')+' was '+Math.abs(delta)+' ms faster':'Both routes tied';
+        output.append(make('strong',heading+' for the slowest driver at p95.'));
+        if(direct.masks.length>2)output.append(make('small','Routes cover this screen’s links only. Check the other drivers’ reports for connections between them.'));
+        const table=make('table');
+        const row=(name,a,b,header=false)=>{
+          const tr=table.insertRow(),th=make('th',name);
+          th.scope=header?'col':'row';tr.append(th);
+          for(const value of [a,b])tr.append(make(header?'th':'td',value));
+        };
+        row('Measure','Direct','Relay',true);
+        row('Slowest p95',direct.worstDriverP95Ms+' ms',relay.worstDriverP95Ms+' ms');
+        row('Your p95',direct.localP95Ms+' ms',relay.localP95Ms+' ms');
+        row('Time driving',direct.drivingSeconds+' s',relay.drivingSeconds+' s');
+        row('Audio gaps',direct.audioGaps,relay.audioGaps);
+        row('Frame gaps',direct.frameGaps,relay.frameGaps);
+        row('Waits',direct.stalls,relay.stalls);
+        output.append(table,make('small','Gaps and waits cover the full session on this device. Repeat in reverse order for the same duration to check the result.'));
+      }catch(e){
+        output.textContent=e.message;
+      }finally{choose.disabled=false;}
+    };
+    section.append(choose,field);
+  }
+  section.append(output);body.append(section);
+}
 $('network').onclick=()=>{
-  dialog('Race network');body.append(stats,button('Download report',()=>diagnostics.export()));
+  dialog(net.room?'Race network':'Race performance');
+  // The Settings header is hidden to make space for landscape racing.
+  body.append(stats,button('Download report',()=>diagnostics.export()),saverControl());
+  batteryPanel();
+  comparePanel();
   diagnostics.render();void diagnostics.refreshLinks();
 };
 $('devices').onclick=()=>{
@@ -792,6 +927,8 @@ $('options').onclick=()=>{
     v=>{prefs.mode=v;display();}),
     select('Performance',[['auto','Automatic'],['speed','Speed · 2×'],['quality','Quality · up to 6×']],prefs.performance,
       v=>{prefs.performance=v;if(v==='speed')prefs.effects='off';else prefs.effects='medium';display();}),
+    saverControl(),
+    make('p','Battery saver draws up to 30 race frames per second with fewer effects. Controls, simulation and audio stay at full speed.'),
     make('p','All racers see the same width of track. Plug in a controller and press A, or use the arrow keys and D. On phones, touch controls hide when a controller connects.'));
   if(!net.room){
     const name=make('input');name.value=net.name||'Driver';name.maxLength=40;
@@ -842,11 +979,17 @@ async function loadSave(s){
 }
 function fileDialog(s){
   dialog(s?'Export career':'Import career');
-  const pass=make('input');pass.type='password';pass.autocomplete='off';pass.minLength=8;
-  body.append(make('p',s?'Keep your passphrase with your backup. The game file and device approval are separate.':'Choose a protected .rnrcareer file. Your existing careers will stay in place.'),
-    label('Passphrase',pass));
-  const action=button(s?'Download backup':'Select backup',async()=>{
-    if(pass.value.length<8)throw Error('Use at least eight characters.');
+  const form=make('form',null,'career-backup');
+  const pass=make('input');pass.type='password';pass.autocomplete='off';pass.minLength=8;pass.required=true;
+  pass.enterKeyHint='go';
+  const action=make('button',s?'Download backup':'Select backup','primary');
+  action.type='submit';
+  // The Android landscape keyboard can cover the entire action row. Let
+  // the keyboard submit the form and open the picker in the same gesture.
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if(pass.value.length<8){info('Use at least eight characters.');return;}
+    pass.blur();info('');
     if(!s){
       const f=$('careerFile');f.value='';
       f.onchange=safe(async()=>{
@@ -854,13 +997,19 @@ function fileDialog(s){
         const backup=await importCareer(f.files[0],pass.value);
         if(!loaded || !canResume(backup,session.loaded.build))throw Error('This backup needs its original engine version.');
         await saveCareer(backup);await library();
-      });f.click();return;
+      });f.click();
+    }else{
+      download();
     }
+  };
+  const download=safe(async()=>{
     const url=URL.createObjectURL(await exportCareer(s.id,pass.value));
     const a=make('a');a.href=url;a.download='family-race.rnrcareer';a.click();
     setTimeout(()=>URL.revokeObjectURL(url),60000);panel.close();
-  },'primary');
-  body.append(action);pass.focus();
+  });
+  form.append(label('Passphrase',pass),action);
+  body.append(make('p',s?'Keep your passphrase with your backup. The game file and device approval are separate.':'Choose a protected .rnrcareer file. Your existing careers will stay in place.'),form);
+  if(!matchMedia('(pointer: coarse)').matches)pass.focus();
 }
 async function library(){
   dialog('My careers');

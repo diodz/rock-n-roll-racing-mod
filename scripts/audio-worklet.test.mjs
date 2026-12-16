@@ -105,6 +105,29 @@ test('worker handoff keeps pending samples and drops messages from detached port
   }
 });
 
+test('Family solo reports one gap per starvation without counting startup, pause or a disconnected port',()=>{
+  const a=new Processor({processorOptions:{reportPlain:true}}),direct=new Port();
+  a.port.send({source:direct});
+  const drain=()=>{for(let i=0;i<40;i++)render(a);};
+  drain();
+  direct.send(pcm(2600,123));
+  render(a);
+  const stale=direct.onmessage;
+  a.port.send(null);
+  stale({data:pcm(2600,456)});
+  drain();
+  assert.deepEqual(a.port.messages,[]);
+  const second=new Port();
+  a.port.send({source:second});
+  second.send(pcm(2600,987));
+  drain();drain();
+  assert.deepEqual(a.port.messages,['underrun']);
+  a.port.send(null);
+  a.port.send(pcm(2600,123));
+  drain();
+  assert.deepEqual(a.port.messages,['underrun','underrun']);
+});
+
 test('batch playback matches untagged audio and single replacements through underrun',()=>{
   const raw=new Processor(),legacy=new Processor(),direct=new Processor(),source=new Port();
   direct.port.send({source});

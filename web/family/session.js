@@ -23,16 +23,19 @@ export class Session {
   constructor(net,{post,render,error,persist,hd,diagnostics}){
     Object.assign(this,{net,post,render,error,persist,hd,diagnostics});
     this.ready=new Map(); this.votes=new Map(); this.rtts=new Map();
-    this.samples=new Map();this.remoteWorst=new Map();
+    this.samples=new Map();this.remoteWorst=new Map();this.rejoining=new Set();
+    this.replay=new Map();
     this.reset();
   }
   reset(){
+    this.net.monitor?.(false);
     clearTimeout(this.timer);
     clearInterval(this.interval);this.interval=null;
     this.pendingSave=null;this.started=false;
     this.roomKey=''; this.phase='lobby'; this.id=null; this.transfer=null;
+    this.replay.clear();
     this.ready.clear();this.votes.clear();this.rtts.clear();
-    this.samples.clear();this.remoteWorst.clear();
+    this.samples.clear();this.remoteWorst.clear();this.rejoining.clear();this.recovery=null;
     this.attempts=0;this.suspended=false;this.starting=false;
     this.save={log:[],hash:null,ticks:0};
   }
@@ -40,7 +43,7 @@ export class Session {
   get leader(){return !!this.room&&this.net.device.id===this.room.leader;}
   get me(){return this.room?.peers.find(p=>p.id===this.net.device.id);}
   get others(){return this.room?.peers.filter(p=>p.id!==this.net.device.id)||[];}
-  get linked(){return this.others.every(p=>p.online&&this.net.connected(p.id));}
+  get linked(){return this.net.available!==false && this.others.every(p=>p.online&&this.net.connected(p.id));}
   get complete(){return !!this.me && this.room.peers.reduce((m,p)=>m|p.mask,0)===(1<<this.room.seats)-1;}
   get canStart(){return !document.hidden&&!this.pendingSave&&this.complete&&this.linked&&this.compatible()&&
     this.others.every(p=>performance.now()-this.ready.get(p.id)<4000&&this.samples.get(p.id)?.length>=3);}
@@ -61,12 +64,13 @@ export class Session {
       clearTimeout(this.timer);
       this.ready.clear();this.id=null;this.votes.clear();this.phase='lobby';
       this.rtts.clear();this.remoteWorst.clear();this.samples.clear();
+      this.rejoining.clear();this.recovery=null;
       this.roomKey=key;this.suspended=false;this.starting=false;this.attempts=0;
     }
     // A WebRTC message can beat the coordinator's WebSocket broadcast.
     // Collect fresh acknowledgments from every guest after the start.
     if(this.started!==r.started){this.started=r.started;this.ready.clear();}
-    if(!this.linked && this.phase!=='lobby')this.pause('Waiting for a driver to reconnect.');
+    if(!this.linked && this.phase!=='lobby')this.interrupt();
     this.poll();
   }
   poll(){
@@ -83,43 +87,56 @@ export class Session {
     }
     for(const [id,time] of this.ready)if(performance.now()-time>=4000){this.ready.delete(id);this.render();}
     if(this.compatible()&&this.linked && !document.hidden){
-      this.send({type:'ready',...this.loaded,at:performance.now(),started:this.room.started,
+      this.send({type:'ready',...this.loaded,at:performance.now(),started:this.room.started,recovery:this.recovery,
         measured:this.others.every(p=>this.samples.get(p.id)?.length>=3),
         worst:Math.max(0,...this.rtts.values())});
     }
-    if(this.room.started&&this.leader&&this.canStart&&!this.suspended&&!this.starting&&this.phase==='lobby')
-      this.begin().catch(this.error);
+    // A refreshed tab, deliberate pause or changed lineup needs the creator's
+    // confirmation. Only live browsers interrupted together may auto-resume.
+    const rejoined=this.phase==='paused'&&this.recovery&&this.others.every(p=>this.rejoining.has(p.id));
+    if(this.room.started&&this.leader&&this.canStart&&!this.suspended&&!this.starting&&(this.phase==='lobby'||rejoined))
+      this.begin(false,this.recovery).catch(this.error);
   }
   peer(id,connected){
     if(!connected){
       this.ready.delete(id);this.rtts.delete(id);this.samples.delete(id);this.remoteWorst.delete(id);
-      if(this.room?.started && this.phase!=='paused')this.pause('Connection interrupted. Reconnecting…');
+      this.rejoining.delete(id);
+      if(this.room?.started)this.interrupt();
     }
     this.poll();
   }
   freeze(){
+    this.net.monitor?.(false);
     this.post('hold');
     if(this.leader&&this.id&&this.phase==='playing'){
       this.pendingSave=this.id;
       this.post('checkpoint',{kind:'pausedSave'});
     }
   }
-  pause(message='Race paused.',notify=true){
+  interrupt(message='Connection interrupted. Reconnecting…',notify=true){
+    if(!this.room?.started || !this.id || this.phase==='paused')return;
+    if(this.phase==='restoring'&&!this.recovery)return this.pause(message,notify);
+    this.diagnostics?.interrupt?.();
+    this.pause(message,notify,this.recovery||this.id);
+  }
+  pause(message='Race paused.',notify=true,recovery=null){
     if(!this.room)return;
-    if(notify)this.send({type:'pause'});
     if(this.phase!=='paused')this.freeze();
     clearTimeout(this.timer);
-    this.phase='paused'; this.suspended=true;this.starting=false;
+    this.phase='paused';this.recovery=recovery;this.suspended=!recovery;this.starting=false;
+    this.rejoining.clear();
     this.ready.clear();this.votes.clear();this.transfer=null;
+    if(notify)this.send({type:'pause',recovery});
     this.render(message);
     this.poll();
   }
-  async begin(repair=false){
+  async begin(repair=false,recovery=null){
     if(!this.leader || !this.canStart || this.starting)return;
     if(!this.room.started){await this.net.start();return;}
     this.starting=true;
-    this.suspended=false;
+    this.suspended=false;this.recovery=recovery;
     this.phase='restoring';this.votes.clear();this.progressAt=performance.now();
+    this.replay.clear();this.lastProgress=null;
     this.poll();
     this.id=crypto.randomUUID();
     const id=this.id;
@@ -137,7 +154,7 @@ export class Session {
     const saveBuild=this.save.build ?? (ticks?null:this.loaded.build);
     const prefixes=replayPrefixes(saveBuild,ticks,this.save.legacyTicks,this.save.menuTicks,this.save.shopTicks,this.save.resultsTicks,this.save.reviewTicks,this.save.calloutTicks,this.save.legacyOpening,this.save.legacyFlow);
     const info={type:'begin',id,saveBuild,hash:this.save.hash,ticks,...prefixes,rows:log.length,
-      delay:worst>190?3:2,window:worst>190?12:10,repair};
+      delay:worst>190?3:2,window:worst>190?12:10,repair,recovery:this.recovery};
     if(!validSource(info,this.room.rules))throw Error('Incompatible career history.');
     this.render('Synchronizing drivers…');
     await Promise.all(this.others.map(async peer=>{
@@ -176,13 +193,15 @@ export class Session {
     this.timer=setTimeout(()=>{
       if(!this.linked||this.phase!=='restoring')return;
       if(document.hidden){this.pause('Game paused while a player is away.');return;}
-      this.phase='playing';this.starting=false;
+      this.phase='playing';this.starting=false;this.recovery=null;this.rejoining.clear();
       this.poll();
+      if(this.others.length)this.net.monitor?.(true);
       this.post('run',{session:this.id});
       this.render('');
     },Math.min(1500,Math.max(0,wait)));
   }
   mismatch(){
+    this.diagnostics?.mismatch?.();
     if(!this.leader){
       this.send({type:'mismatch',id:this.id},this.room.leader);
       this.pause('Checking the last agreed frame…',false);return;
@@ -206,11 +225,20 @@ export class Session {
     if(!d || d.room!==r.id || d.version!==r.epoch || typeof d.type!=='string')return;
     // Use the same decoded datagram for metrics and gameplay. Authenticated
     // membership and the current room epoch apply to both.
-    if(d.type==='diagnostics')return this.diagnostics?.network(d.body,id);
-    if(d.type==='input')this.diagnostics?.packet(id,d);
+    if(d.type==='diagnostics'){
+      if(reliable && this.phase==='playing' && d.epoch===this.id)this.diagnostics?.network(d.body,id);
+      return;
+    }
     if(['input','repair','hash'].includes(d.type)){
-      if(d.epoch===this.id && (d.type==='input'||reliable) && ['restoring','playing'].includes(this.phase))
+      if(d.epoch===this.id && (d.type==='input'||reliable) && ['restoring','playing'].includes(this.phase)){
+        if(d.type==='input'){
+          // A reliable copy may arrive first. Like a normal repair reply, it
+          // supplies history but cannot refresh the datagram age estimator.
+          if(reliable)d.seq=null;
+          else if(this.phase==='playing')this.diagnostics?.packet(id,d);
+        }
         this.post('packet',{mask:p.mask,packet:d});
+      }
       return;
     }
     if(!reliable)return;
@@ -221,6 +249,14 @@ export class Session {
       this.send({type:'pong',at:d.at},id);
       if(d.started!==r.started||!d.measured||!Number.isFinite(d.worst)||d.worst<0||d.worst>3000)return;
       this.remoteWorst.set(id,d.worst);
+      if(this.recovery&&d.recovery===this.recovery)this.rejoining.add(id);
+      else {
+        this.rejoining.delete(id);
+        if(this.leader&&this.phase==='paused'&&this.recovery){
+          this.suspended=true;this.recovery=null;
+          this.render('A driver rejoined separately. Resume when everyone is ready.');
+        }
+      }
       const first=!this.ready.has(id);
       this.ready.set(id,performance.now());
       if(first)this.render();
@@ -240,16 +276,30 @@ export class Session {
     }
     if(!r.started)return;
     if(d.type==='progress' && this.phase==='restoring' && d.id===this.id){
-      this.progressAt=performance.now();return;
+      this.progressAt=performance.now();
+      if(uint(d.percent) && d.percent<=100 && this.replay.get(id)!==d.percent){
+        this.replay.set(id,d.percent);this.render();
+      }
+      return;
     }
-    if(d.type==='pause'){this.pause('Paused by another device.',false);return;}
+    if(d.type==='pause'){
+      if(!d.recovery)this.pause('Paused by another device.',false);
+      else if(d.recovery===(this.recovery||this.id))this.interrupt('Waiting for a driver to reconnect.',false);
+      return;
+    }
     if(d.type==='mismatch' && d.id===this.id){this.mismatch();return;}
     if(d.type==='aligned' && d.id===this.id){this.vote(id,d.hash);return;}
     if(id!==r.leader || !this.compatible())return;
     if(d.type==='begin' && typeof d.id==='string' && d.id.length===36 && d.id!==this.id){
       if(!uint(d.rows)||!uint(d.ticks)||d.rows>d.ticks||d.ticks>2000000 ||
          !validSource(d,r.rules) || ![2,3].includes(d.delay) || ![10,12].includes(d.window))return;
+      if(d.recovery && (this.phase!=='paused'||this.recovery!==d.recovery)){
+        this.pause('Resume when everyone is ready.');return;
+      }
+      this.net.monitor?.(false);
+      this.recovery=d.recovery||null;this.suspended=false;
       this.transfer={info:d,rows:[]};this.phase='restoring';this.id=d.id;
+      this.replay.clear();this.lastProgress=null;
       this.progressAt=performance.now();
       if(document.hidden){this.pause('A driver is away. Return to the race to continue.');return;}
       this.poll();
@@ -277,12 +327,17 @@ export class Session {
       this.progressAt=performance.now();
       if(!this.lastProgress||this.progressAt-this.lastProgress>1000){
         this.lastProgress=this.progressAt;
-        this.send({type:'progress',id:this.id});
+        const percent=uint(d.percent)&&d.percent<=100?d.percent:undefined;
+        this.send({type:'progress',id:this.id,percent});
+        if(percent!=null){this.replay.set(this.net.device.id,percent);this.render();}
       }
       return;
     }
     if(d.type==='saveUnavailable'&&d.session===this.pendingSave){
-      this.pendingSave=null;this.render('Using the previous verified save.');return;
+      this.pendingSave=null;
+      if(this.recovery)this.pause('Unable to confirm recent progress. Resume from the previous verified save.');
+      else this.render('Using the previous verified save.');
+      return;
     }
     if(d.type==='pausedSave' || d.type==='checkpoint'){
       const paused=d.type==='pausedSave';
@@ -293,7 +348,15 @@ export class Session {
       if(paused){this.render();this.poll();}
     }else if(d.type==='packet' && d.packet.epoch===this.id)this.send(d.packet,null,d.reliable);
     else if(d.session===this.id){
-      if(d.type==='aligned'){
+      if(d.type==='bridge' && this.phase==='playing'){
+        const peer=this.room.peers.find(p=>p.online && p.mask===d.mask && p.id!==this.net.device.id);
+        if(peer)this.net.bridgeInputs(peer.id);
+      }else if(d.type==='aligned'){
+        if(this.replay.has(this.net.device.id)){
+          this.replay.set(this.net.device.id,100);
+          this.send({type:'progress',id:this.id,percent:100});
+          this.render();
+        }
         if(this.leader)this.vote(this.net.device.id,d.hash);
         else this.send({type:'aligned',id:this.id,hash:d.hash},this.room.leader);
       }else if(d.type==='mismatch') this.mismatch();

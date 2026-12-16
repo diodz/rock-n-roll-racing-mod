@@ -1,8 +1,11 @@
 // Web Audio runs on its own clock. Resample the core's 32,040 Hz stereo
 // output to the actual device rate and absorb small scheduling variations.
 class RaceAudio extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super();
+    // Solo Family play sends untagged PCM. Only a page that listens for
+    // underruns should receive messages for these plain buffers.
+    this.reportPlain=options?.processorOptions?.reportPlain===true;
     this.samples = new Int16Array(32768);
     this.tags=new Map();
     this.source=null;
@@ -82,7 +85,7 @@ class RaceAudio extends AudioWorkletProcessor {
     for (let i=0;i<l.length;i++) {
       const idx=Math.floor(this.pos);
       if (idx+1>=this.written) {
-        if(this.tracking)this.port.postMessage('underrun');
+        if(this.tracking || this.reportPlain)this.port.postMessage('underrun');
         this.ready=false; break;
       }
       const a=(idx*2)&32767, b=(a+2)&32767, part=this.pos-idx, s=this.samples;

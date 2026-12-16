@@ -18,7 +18,7 @@ typedef struct {
     int ready, complete;
 } Vote;
 typedef struct {
-    uint32_t tick, seq, samples, last_reply;
+    uint32_t tick, seq, samples, last_reply, received;
     double age;
     int remote, active, replied;
 } Peer;
@@ -27,7 +27,10 @@ static struct {
     RnrTimelineHost host;
     RnrTimelineStatus status;
     uint32_t all, local, start, clock, rewind, last_request;
-    unsigned window, menu_delay, slow, stable;
+    unsigned window, menu_delay;
+    struct {
+        unsigned frames, elevated, high, slow, stable;
+    } pressure;
     int observer, adaptive;
     uint32_t sampled[4], pending[4];
     Row rows[ROWS];
@@ -215,6 +218,7 @@ static void progress(Peer *link, const RnrPacket *p) {
         (uint64_t)p->tick + RNR_LEAD < state->tick) return;
     double age = (double)state->tick - p->tick;
     link->seq = p->seq;
+    link->received = net.clock;
     if (!link->samples++) link->age = age;
     link->age += (age - link->age) / 8;
     link->remote = p->lag >= -RNR_LEAD && p->lag <= RNR_LEAD ? p->lag : RNR_UNKNOWN_LAG;
@@ -351,15 +355,46 @@ static int ahead(void) {
     return 0;
 }
 
-static void adapt(void) {
-    if (!net.adaptive || net.clock % 120) return;
-    if (net.slow >= 4 && state->delay < 3) ++state->delay;
-    net.stable = !net.slow && net.host.racing() ? net.stable + 1 : 0;
-    if (net.stable == 3) {
-        if (state->delay > 1) --state->delay;
-        net.stable = 0;
+/* Sending further ahead helps the receiver, not just this device. Include
+   the worst age reported by peers so a fast pair cannot hide a third
+   driver's slower route. Only recent, sequenced progress counts, once per
+   racing clock regardless of the number of packets or seats on a device. */
+static void adapt(unsigned replayed, int stalled) {
+    if (!net.adaptive) return;
+    if (!net.host.racing()) {
+        memset(&net.pressure,0,sizeof(net.pressure));
+        return;
     }
-    net.slow = 0;
+    int age = 0;
+    for (unsigned i = 1; i <= net.all; ++i) {
+        const Peer *link = &net.peers[i];
+        if (link->samples < 16 || net.clock - link->received > 8) continue;
+        int local = rounded(link->age);
+        if (local > age) age = local;
+        if (link->remote != RNR_UNKNOWN_LAG && link->remote > age) age = link->remote;
+    }
+    unsigned depth = state->tick - state->confirmed;
+    net.pressure.elevated += age >= 3 || depth >= 3 || replayed >= 3;
+    net.pressure.high += age >= 5 || depth >= 5 || replayed >= 5;
+    net.pressure.slow += stalled || replayed >= 6;
+    if (++net.pressure.frames < RNR_PERIOD) return;
+
+    /* One second of evidence to add a tick. Require six consecutive
+       quieter seconds to drop one. The lower exit thresholds keep links
+       near a boundary from cycling between delays. */
+    unsigned target = 1, floor = 1;
+    if (net.pressure.elevated >= 16) target = 2;
+    if (net.pressure.high >= 16 || net.pressure.slow >= 4) target = 3;
+    if (net.pressure.elevated >= 4) floor = 2;
+    if (net.pressure.high >= 4 || net.pressure.slow) floor = 3;
+    unsigned stable = state->delay > floor ? net.pressure.stable + 1 : 0;
+    if (state->delay < target) ++state->delay;
+    else if (stable == 6) {
+        --state->delay;
+        stable = 0;
+    }
+    memset(&net.pressure,0,sizeof(net.pressure));
+    net.pressure.stable = stable;
 }
 
 int rnr_timeline_step(const uint32_t held[4], const uint32_t tapped[4]) {
@@ -377,7 +412,6 @@ int rnr_timeline_step(const uint32_t held[4], const uint32_t tapped[4]) {
         net.host.rewind(state->tick);
         ++state->rollbacks;
         if (depth > state->max_depth) state->max_depth = depth;
-        if (depth >= 6) ++net.slow;
         while (state->tick < end && !state->frozen) {
             int advanced = run(1);
             if (advanced < 0) return -1;
@@ -390,7 +424,8 @@ int rnr_timeline_step(const uint32_t held[4], const uint32_t tapped[4]) {
     if (state->frozen) return result;
     sample(held,tapped);
     int wait = ahead();
-    if (!wait && pace()) ++state->paced;
+    int paced = !wait && pace();
+    if (paced) ++state->paced;
     else {
         int advanced = wait ? 0 : run(0);
         if (advanced < 0) return -1;
@@ -399,7 +434,6 @@ int rnr_timeline_step(const uint32_t held[4], const uint32_t tapped[4]) {
             if (!confirm()) return -1;
         } else {
             ++state->stalls;
-            if (net.host.racing()) ++net.slow;
         }
     }
     if (state->frozen) return result;
@@ -416,6 +450,6 @@ int rnr_timeline_step(const uint32_t held[4], const uint32_t tapped[4]) {
         p.missing = missing;
         net.host.send(&p,1);
     }
-    adapt();
+    adapt((unsigned)result >> 1,!paced && !(result & 1));
     return result;
 }

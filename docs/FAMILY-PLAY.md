@@ -29,9 +29,11 @@ On phones, automatic graphics use 2× resolution and lighter effects during race
 | Third | 8 4 5 6 | 1 | 2 | Minus |
 | Fourth | Numpad 8 4 5 6 | Numpad 1 | Numpad 2 | Numpad Enter |
 
-On a phone, rotate to landscape and tap **Fullscreen**. Touch controls overlay the picture in landscape. In portrait they move below the single-player view. Press a button on a paired controller to let the browser detect it. The overlay hides automatically and **Touch** toggles it manually. Keep each tab visible. Switching away pauses the game.
+On a phone, keep one local driver and assign the other seats online. Rotate to landscape and tap **Fullscreen**. Touch controls overlay the picture in landscape. In portrait they move below the single-player view. Press a button on a paired controller to let the browser detect it. The overlay hides automatically and **Touch** toggles it manually. Keep each tab visible. Switching away pauses the game. See [phone controls](CONTROLS19.md) for reconnecting a controller, steering with two fingers and iPhone fullscreen.
 
 **Settings** lets each browser choose its own picture and device name. Automatic performance reduces filtering and can temporarily show the original pixels when drawing falls behind. The status bar shows simulation speed in Hz and drawing speed in fps.
+
+**Settings → Battery saver** halves race pictures to around 30 fps and reduces lighting. The game still processes controls and sound at the normal speed. The switch is off by default and affects only this browser. For a [battery check](MOBILE19.md), open **Performance** in solo play or **Network** after joining a room.
 
 ## Rules and careers
 
@@ -55,11 +57,11 @@ Before starting a career, open **Rules → Drivers → Add driver** on the host.
 
 Choose **Use these rules** and start a **new game**. In **Select Hero**, move left from Snake Sanders to reach the last available custom driver. The same roster works with local seats, online seats and a mix of both. Guests see names in the invitation preview and automatically receive the converted portraits and recordings when they join. Keep exported presets private because they include that media. The source photo and original recording stay on the device where you edited them.
 
-**Pause** or **Esc** stops everyone at the most recent agreed point. A disconnected seat is reserved for 90 seconds. Rejoin in the original browser or have the creator assign the missing seat locally or invite a replacement. Choose **Resume** to continue. Ending the room closes every connection.
+**Pause** or **Esc** stops everyone at the most recent agreed point. If a connection drops, keep the pages open and visible. [Automatic recovery](HANDOFF18.md) waits for the same drivers and restores the last agreed frame, so the last second of driving may repeat. The room reserves a disconnected seat for 90 seconds. After a deliberate pause, a refresh or a lineup change, the creator chooses **Resume**. An expired seat can go to a local driver or a new invitee. Ending the room closes every connection.
 
 Only the creator's browser automatically saves this career. The game saves at verified milestones, roughly every 30 seconds during a race and on pause. **Careers → Continue** keeps the same drivers, vehicles and progression, while allowing different seat assignments. Three revisions are retained. Existing laptop saves and the [streamed version](NETPLAY.md) remain separate.
 
-Use **Export latest** with a private passphrase and keep the resulting `.rnrcareer` file secure. **Import backup** creates a separate career on an approved browser. A backup contains the input history and rules. It omits the game file, device approval and machine memory. Losing browser storage, switching addresses or using private browsing can leave you without access to saved data. Export before changing browsers or domains. A compatible engine build is required.
+Use **Careers → Export latest** with a private passphrase of at least eight characters and keep the resulting `.rnrcareer` file secure. On the destination device, open **Careers → Import backup**, enter the same passphrase and choose the file. On a phone you can press **Go** on the keyboard to open the file picker. The import creates a separate career on an approved browser. A backup contains the input history and rules. It omits the game file, device approval and machine memory. Losing browser storage, switching addresses or using private browsing can leave you without access to saved data. Export before changing browsers or domains. A compatible engine build is required.
 
 ## Compare connections
 
@@ -67,9 +69,9 @@ Use the normal family address. When someone joins, each pair of screens checks t
 
 Open **Network** in the lobby or during play to see the selected route for each screen. **Setup median** shows the original test times. **RTT** tracks the current connection. If only one route worked, the game uses it. A working connection stays in place during the race. Reconnecting tests that pair again.
 
-During a race choose **Network → Download report** before pausing. The report resets on resume. Drive and steer on every screen for at least a minute. Check that all driving devices have measurements. Compare the slowest driving p95, correction depth, waits and audio gaps. A driving p95 of 80 ms means 95% of sampled presses reached a drawn frame in at most 80 ms. The estimate excludes physical controller polling, Bluetooth and display scanout.
+Choose **Network → Download report** before leaving or reloading. Live values reset on resume. **Since joining** keeps totals across pauses and reconnections on the same page. A driving p95 of 80 ms means 95% of sampled presses reached a drawn frame in at most 80 ms. The estimate excludes controller polling, Bluetooth and display scanout.
 
-Use both California and Chile connections to check long-distance performance. The game adapts the input queue during play. Keep [relay-only mode](FAMILY-HOSTING.md#real-network-verification-and-recovery) for troubleshooting. It disables automatic comparison.
+For a [California–Chile comparison](NETWORK18.md), use fresh rooms with `?direct=1` and `?relay=1` on the creator's address. Save both reports on the same device. Open **Compare direct and relay** in **Performance** or **Network**. Use the regular address again for automatic selection.
 
 ## Verification and limits
 
@@ -82,6 +84,10 @@ node server/cloudflare/family-preflight.mjs
 node server/check-family.mjs --race --lag --cold
 node server/check-family-four.mjs --race --worker
 node server/check-family-four.mjs --race --worker --mixed-graphics
+node server/check-family-four.mjs --handoff
+node server/check-family-four.mjs --distant-pair --endurance=120
+node server/check-family-four.mjs --endurance=3600
+node server/check-family-controls.mjs
 node scripts/family-simulation-test.mjs --two
 node scripts/family-simulation-test.mjs --three
 node scripts/family-simulation-test.mjs

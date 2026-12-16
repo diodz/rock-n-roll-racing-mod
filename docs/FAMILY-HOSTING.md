@@ -190,6 +190,8 @@ Check the configured object against its matching SHA-256 in `web/library.js`. An
 
 ## Real network verification and recovery
 
+Start with the [field test guide](NETWORK18.md) for controlled direct and TURN rooms, local report comparison and repeatable loopback tests. [Connection recovery](HANDOFF18.md) explains when the race resumes automatically and when the creator must confirm.
+
 The normal address enables automatic selection. For each pair, the browsers open independent direct and TURN-only WebRTC connections in parallel when both are available. Each end times 12 round trips per path on the unordered controller channel, spaced 55 ms apart. A reply taking over 800 ms counts as lost. Once a path has usable results from both ends, the offerer waits up to 1.8 seconds for the other path. A peer with no TURN credentials can proceed directly. Older tabs use the original single WebRTC connection until refreshed.
 
 For each metric the worse of the two ends counts. The score averages the median and 90th percentile in milliseconds and adds 3 ms per percentage point of loss, plus 800 ms if fewer than half the probes returned. Direct wins close results within 6 ms or 4% of the better score, whichever is larger. If only one route succeeds, the pair uses it. The peers confirm the choice on the reliable channel and close the unused connection. A reconnect runs a new comparison for that pair. Healthy links keep their route throughout the race.

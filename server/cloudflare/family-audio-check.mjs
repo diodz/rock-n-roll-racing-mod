@@ -28,6 +28,7 @@ try{
     window.Worker=class extends Worker {
       constructor(...args){
         super(...args);
+        probe.starve=()=>this.postMessage({type:'audio',epoch:null});
         this.addEventListener('message',({data})=>{
           if(data.type==='frame' && data.audio?.byteLength)probe.embedded++;
           if(data.type==='sound'){
@@ -76,6 +77,16 @@ try{
   await page.locator('#sound').waitFor();
   await page.keyboard.press('ArrowRight');
   assert.equal(page.url(),site+'/');
+  // Stop the source while leaving the worklet running. A normal pause
+  // explicitly clears it and should never appear as a dropout.
+  await page.waitForFunction(()=>probe.routes.at(-1)?.direct && probe.peaks?.().every(x=>x>.001));
+  await page.evaluate(()=>probe.starve());
+  await page.waitForTimeout(350);
+  await page.locator('#network').click();
+  await page.locator('#stats').getByText(/[1-9]\d* audio gaps/).waitFor();
+  await page.locator('#close').click();
+  await page.waitForFunction(()=>probe.peaks().every(x=>x>.001));
+  console.log('PASS solo PCM starvation registered before pause and audio recovered');
   const tap=key=>page.keyboard.press(key,{delay:90});
   await tap('g');await page.waitForTimeout(1700);await tap('d');
   await page.waitForTimeout(1800);await tap('ArrowDown');await page.waitForTimeout(550);await tap('d');

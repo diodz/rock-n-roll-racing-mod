@@ -418,7 +418,7 @@ export function familyEngine(module,base,config,assetPack,independent=true) {
     const n=(flags&ADVANCED)?m._rnr_read_audio():0;
     if(!mute && n)frame(tick,replay,n);
   }
-  let sound,listening;
+  let sound,listening,savePower=false;
   function corrections(ptr,bytes) {
     // One transferable copy of changed stereo records. The native buffer
     // belongs to this worker and is reused on the next correction.
@@ -439,7 +439,10 @@ export function familyEngine(module,base,config,assetPack,independent=true) {
         pcm=samples(n);
         if(replay)postMessage({type:'replace',tick,audio:pcm},[pcm]);
       }
-      if(!replay)paint(sound?undefined:pcm,session.champion!==undefined);
+      // Family audio has a separate route. Drop only alternate race
+      // pictures before preparing a camera. Preserve menus and final frames.
+      if(!replay && !(savePower && sound && (tick&1) && session.champion===undefined && m._rnr_render_count()))
+        paint(sound?undefined:pcm,session.champion!==undefined);
     }
     // A rewind can reach the final standings with no changed audio.
     if(replay && tourView?.[3])paint(new ArrayBuffer(0),true);
@@ -479,7 +482,9 @@ export function familyEngine(module,base,config,assetPack,independent=true) {
       outstanding=Math.max(0,outstanding-1);
       if(buffers)views.recycle(buffers);
     },
-    display:(mask,hd,light=graphics.light)=>{localMask=mask||1; graphics.hd=!!hd; graphics.light=light;},
+    display:(mask,hd,light=graphics.light,saver=savePower)=>{
+      localMask=mask||1; graphics.hd=!!hd; graphics.light=light; savePower=!!saver;
+    },
     racing:()=>!!m._rnr_render_count(),
     // Commit only after a subsequent all-peer hash. No display or audio
     // fields are needed to detect a post-shop or post-race boundary.

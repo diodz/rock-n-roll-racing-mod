@@ -2,8 +2,10 @@
 // disposable contexts. Only --cloudflare-turn uses an external relay.
 // --worker --auto-game puts the local game in a disposable private R2 bucket.
 // --worker --race --edited --championship tests shared tracks and career recovery.
+// --race --compare --relay --handoff tests in-race network changes on loopback.
+// --race --field-sample --direct or --relay saves 60s loopback reports from both ends.
 // --backup --migration imports a recorded 12A race with a new guest.
-// --backup --migration=flow|first|previous exercises later release journals.
+// --backup --migration=flow|first|previous|mobile exercises later release journals.
 import {createRequire} from 'node:module';
 import {mkdtemp,rm,readFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -11,13 +13,13 @@ import {join} from 'node:path';
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
 import {build,buildDir} from './family/test-build.mjs';
-import {flowBuild,firstBuild,previousBuild} from '../web/family/engine-pins.js';
+import {flowBuild,firstBuild,previousBuild,mobile17Build} from '../web/family/engine-pins.js';
 import {openingBuild} from '../web/family/storage.js';
 import {makeFamilyServer} from './family/server.mjs';
 import {liveTurnBindings} from './family/test-turn-bindings.mjs';
 import {SERIES,FIRST_TRACK,starterTrack} from '../web/track-data.js';
 const migration=process.argv.includes('--migration')?'opening':process.argv.find(a=>a.startsWith('--migration='))?.slice(12);
-if(migration!==undefined && !['opening','flow','first','previous'].includes(migration))throw Error('Unknown migration fixture.');
+if(migration!==undefined && !['opening','flow','first','previous','mobile'].includes(migration))throw Error('Unknown migration fixture.');
 if(migration && !process.argv.includes('--backup'))throw Error('Use --backup with --migration.');
 const env=liveTurnBindings(), cloud=!!env.FAMILY_TURN_KEY_ID;
 const library=process.argv.includes('--library');
@@ -32,7 +34,15 @@ const [start,...tail]=cup.tracks[0].route;
 cup.tracks[0].route=[start,...tail.reverse()];
 if(autoGame && !process.argv.includes('--worker'))throw Error('Use --auto-game with --worker.');
 const compare=process.argv.includes('--compare');
-const forced=!compare && (cloud||process.argv.includes('--relay'));
+const direct=process.argv.includes('--direct');
+const field=process.argv.includes('--field-sample');
+if(field && (!racing || compare || cloud || (!direct && !process.argv.includes('--relay'))))
+  throw Error('Use --field-sample --race with --direct or --relay in a disposable loopback run.');
+if(direct&&(compare||cloud))throw Error('Use --direct on its own or with the local --relay fixture.');
+const forced=!direct&&!compare && (cloud||process.argv.includes('--relay'));
+const search=forced?'?relay=1':direct?'?direct=1':'';
+const handoff=process.argv.includes('--handoff')?await import('./family/test-handoff.mjs'):null;
+if(handoff && (!racing||!compare||!process.argv.includes('--relay')))throw Error('Use --race --compare --relay with --handoff.');
 if(compare && !cloud && !process.argv.includes('--relay'))throw Error('Choose --relay or --cloudflare-turn for the comparison.');
 const {chromium}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'family-game-'));
@@ -78,6 +88,7 @@ async function wait(p,selector,timeout=40000){
 async function player(href,mobile=false,historical=false){
   const ctx=await browser.newContext({viewport:mobile?{width:393,height:852}:{width:1152,height:820},hasTouch:mobile,isMobile:mobile});
   const p=await ctx.newPage();pages.push(p);
+  if(handoff)await p.addInitScript(handoff.instrument);
   const guest=new URL(href).hash.startsWith('#race=');
   gameRequests.set(p,0);
   if(migration)ctx.on('response',response=>{
@@ -151,9 +162,9 @@ async function player(href,mobile=false,historical=false){
     await wait(p,guest?'#join':'#sound',guest?8000:100000);
     await checkGame(p,guest?0:1);
   }else await wait(p,'#select',8000);
-  // Only the first creator uses forced relay. An approved device starts
+  // Only the first creator forces a route. An approved device starts
   // its own rooms using automatic routing.
-  const expectedSearch=forced && !historical && !href.includes('#device=')?'?relay=1':'';
+  const expectedSearch=!historical && !href.includes('#device=')?search:'';
   assert.ok(p.url()===url+expectedSearch,'Invitation URL was not cleared');
   assert.match(await p.title(),/Family play/);
   await p.evaluate(()=>document.fonts.ready);
@@ -173,6 +184,7 @@ async function importBackup(p,pass,buffer,name){
 // P3 chooses NOVA. A voice queue input exercises the 12A transition.
 // A later 60-tick held input produces distinct old and updated race hashes.
 const fixture={
+  mobile:{name:'Phase 17',build:mobile17Build,role:'primary',hash:3402656941,ticks:4920},
   opening:{name:'12A',build:openingBuild,role:'compat',hash:3262188057,ticks:4860},
   flow:{name:'12B-13',build:flowBuild,role:'compat',hash:932671019,ticks:4920},
   first:{name:'14A',build:firstBuild,role:'first',hash:932671019,ticks:4920},
@@ -216,7 +228,7 @@ async function checkMigration(host,pass,backup){
   await wait(host,'#start:enabled',18000);
   assert.equal(compatResponses.size,0,'Compatibility code fetched before a historical resume');
   const {role}=fixture;
-  const savedBuild=migration==='opening'?build:fixture.build;
+  const savedBuild=migration==='opening'||migration==='mobile'?build:fixture.build;
   async function resume({hash,ticks}){
     await host.locator('#start').click();
     await Promise.all([host,guest].map(async p=>{
@@ -262,7 +274,7 @@ try{
     const denied=await fetch(url+'family/build/'+role+'/'+file);
     assert.equal(denied.status,403,'Unauthenticated compatibility download');
   }
-  const a=await player(url+(forced?'?relay=1':'')+'#admin='+server.adminToken);
+  const a=await player(url+search+'#admin='+server.adminToken);
   await wait(a,'#sound',100000);
   console.log('title',await state(a));
   if(edited){
@@ -401,7 +413,8 @@ try{
     assert.equal(await a.locator('#gasTouch').getAttribute('aria-pressed'),'true');
     await b.keyboard.down('d');await sleep(1500);
     await b.keyboard.down('ArrowRight');await sleep(300);await b.keyboard.up('ArrowRight');
-    for(let n=0;n<32;n++){
+    const start=performance.now();
+    for(let n=0;n<32 || (field && performance.now()-start<62000);n++){
       if(n%8===0)assert.ok(await a.locator('#pause').isVisible(),'Interrupted during steering');
       await Promise.all([tap(a,n%2?'ArrowLeft':'ArrowRight'),tap(b,n%2?'ArrowRight':'ArrowLeft')]);
       await sleep(305);
@@ -410,12 +423,38 @@ try{
     await guestGas.tap();
     assert.equal(await guestGas.getAttribute('aria-pressed'),'true');
     await shot(a,'race');await shot(b,'guest-race');
+    if(handoff)await handoff.check(a,b);
   }
   await a.locator('#network').click();
   await sleep(1200);console.log('stats',await a.locator('#stats').innerText());
   const report=await a.locator('#stats').innerText();
   assert.match(report,compare?/ · (direct|relay)/:forced?/ · relay/:/ · direct/);
+  if(direct)assert.match(report,/Direct-only mode/);
+  if(handoff)assert.match(report,/6 recoveries/);
   if(compare)assert.match(report,/Setup median · Direct .* · Relay /);
+  if(field || handoff){
+    const [download]=await Promise.all([a.waitForEvent('download'),a.getByText('Download report').click()]);
+    const result=JSON.parse(await readFile(await download.path(),'utf8'));
+    assert.equal(result.version,2);
+    assert.equal(result.sessionDevicesSampled,2);
+    assert.equal(result.session.mismatches,0);
+    assert.equal(result.session.recovery.resumed,handoff?6:0);
+    if(field){
+      const {summarize}=await import('../web/family/compare-network.js');
+      const {route,localMask}=summarize(result);
+      assert.equal(route,direct?'direct':'relay');
+      assert.equal(localMask,1);
+      await b.locator('#network').click();
+      const [peerFile]=await Promise.all([b.waitForEvent('download'),b.getByText('Download report').click()]);
+      const other=summarize(JSON.parse(await readFile(await peerFile.path(),'utf8')));
+      assert.equal(other.route,route);
+      assert.equal(other.localMask,2);
+      await b.locator('#close').click();
+      await download.saveAs(join(evidence,'loopback-'+route+'.json'));
+      await peerFile.saveAs(join(evidence,'loopback-peer-'+route+'.json'));
+      console.log('PASS loopback samples on both screens via',route);
+    }
+  }
   await shot(a,'stats');await a.locator('#close').click();
   if(await a.locator('#pause').isVisible())await a.locator('#pause').click();
   else throw Error('Unexpected pause before the recovery test.');
@@ -481,7 +520,7 @@ try{
     assert.ok(pages.every(p=>gameRequests.get(p)===1));
     console.log('PASS one game request per browser, guest waits for Join, reload uses the cached copy');
   }
-  console.log('PASS real game, '+(compare?'automatic':cloud?'Cloudflare TURN':relay?'TURN':'direct')+' WebRTC, pause, refresh, career',evidence);
+  console.log('PASS real game, '+(compare?'automatic':direct?'direct only':cloud?'Cloudflare TURN':relay?'TURN':'direct')+' WebRTC, pause, refresh, career',evidence);
 }catch(e){
   console.log('Browser errors',errors);
   for(const [i,p] of pages.entries()){

@@ -81,7 +81,7 @@ export function key(e) {
 function readPads() {
   try {
     if(typeof navigator.getGamepads!=='function') return null;
-    return Array.from(navigator.getGamepads()).filter(p=>p?.connected && p.buttons &&
+    return Array.from(navigator.getGamepads()).filter(p=>p?.connected && p.buttons?.length &&
       (p.mapping==='standard' || (!p.mapping && (p.buttons.length>=4 || /xbox|xinput/i.test(p.id)))));
   } catch {
     // A browser can block the Gamepad API. Keyboard and touch must still work.
@@ -183,6 +183,55 @@ export function gamepads() {
 // This reads the physical device without routing it to a reserved seat.
 export function menuPad(index) {
   return gamepadMask(readPads()?.find(p=>p.index===index));
+}
+
+// The Family lobby is controlled on the creator's device. Bluetooth pads may
+// reconnect at a different index. Don't assign seats or consume the L3 edge
+// while checking Start. null allows the lobby to stop polling between events.
+export function lobbyStart() {
+  const devices=readPads();
+  return devices?.length ? devices.some(p=>buttonDown(p.buttons[9])) : null;
+}
+
+// One pointer per finger, not one pointer per button. Releasing a finger
+// must leave the others intact even if both were pressing the same action.
+export function touchController(root,onChange) {
+  const fingers=new Map();
+  const buttons=Array.from(root.querySelectorAll('[data-bit]'));
+  let bits=0;
+  function update(notify=true) {
+    let next=0;
+    for(const finger of fingers.values())next|=finger.bit;
+    if(next===bits)return;
+    bits=next;
+    for(const b of buttons)b.classList.toggle('held',!!(bits&Number(b.dataset.bit)));
+    if(notify)onChange();
+  }
+  for(const b of buttons)b.addEventListener('pointerdown',e=>{
+    if(root.hidden || e.button!==0)return;
+    e.preventDefault();
+    try{b.setPointerCapture(e.pointerId);}catch{/* Window still sees pointerup/cancel. */}
+    const bit=Number(b.dataset.bit);
+    fingers.set(e.pointerId,{bit,cross:bit&0xf00?b.closest('.cross'):null});
+    update();
+  });
+  root.addEventListener('contextmenu',e=>e.preventDefault());
+  // Allow one thumb to steer across the D-pad. Action buttons remain held
+  // during a small drift so a steering change can't interrupt a second thumb.
+  window.addEventListener('pointermove',e=>{
+    const finger=fingers.get(e.pointerId);
+    if(!finger?.cross)return;
+    const hit=document.elementFromPoint(e.clientX,e.clientY);
+    const bit=hit && finger.cross.contains(hit)?Number(hit.dataset.bit)||0:0;
+    if(bit!==finger.bit){finger.bit=bit;update();}
+  },true);
+  for(const name of ['pointerup','pointercancel','lostpointercapture']){
+    window.addEventListener(name,e=>{if(fingers.delete(e.pointerId))update();},true);
+  }
+  return {
+    get bits(){return bits;},
+    clear(){fingers.clear();update(false);}
+  };
 }
 
 export function poll(onToggle) {

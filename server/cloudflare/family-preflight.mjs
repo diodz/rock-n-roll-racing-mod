@@ -81,7 +81,7 @@ async function verifyPair(dir,expected,game){
   // either one, since a mismatched loader can hide the native-only flag.
   const js=new URL('rnr.js',dir), wasm=new URL('rnr.wasm',dir);
   const source=await verifiedFile('rnr.js',js,expected), binary=await verifiedFile('rnr.wasm',wasm,expected);
-  const sizeByRole=new Map([[primaryPins,380492],[previousPins,459976],[firstPins,459091],[pins,2689124]]);
+  const sizeByRole=new Map([[primaryPins,380774],[previousPins,459976],[firstPins,459091],[pins,2689124]]);
   assert.equal(binary.length,sizeByRole.get(expected),'Unexpected Family engine size.');
   checkRole(source.toString('utf8'),native);rejectPrivate(source,game);rejectPrivate(binary,game);
   const loader=(await import(js.href)).default;

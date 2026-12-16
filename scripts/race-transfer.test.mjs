@@ -74,6 +74,38 @@ test('packed Family map retains every visible tile, flip, owner, camera pixel an
   }
 });
 
+test('battery saver halves race pictures and preserves every PCM block and game state',async t=>{
+  const {game}=await startGrid(t);
+  t.after(()=>{delete globalThis.postMessage;});
+  game.save(18);
+  function run(saver){
+    game.restore(18);
+    game.display(1,true,saver?0:5,saver);
+    const audio=[],pictures=[],states=[];
+    game.setSound(({tick,audio:pcm,replace})=>{
+      assert.equal(tick,audio.length);
+      assert.ok(!replace && pcm.byteLength);
+      audio.push(pcm);
+    },()=>true);
+    globalThis.postMessage=frame=>{
+      assert.equal(frame.cameras.length,1);
+      pictures.push(frame.tick);
+      game.ack();
+    };
+    for(let tick=0;tick<300;tick++){
+      game.advance(raceInput(tick+72),[0,0,0,0],false,tick);
+      states.push(game.hash());
+    }
+    assert.equal(audio.length,300);
+    return {audio,pictures,states};
+  }
+  const full=run(false),saver=run(true);
+  assert.deepEqual(full.pictures,Array.from({length:300},(_,i)=>i));
+  assert.deepEqual(saver.pictures,full.pictures.filter(tick=>tick%2===0));
+  assert.deepEqual(saver.states,full.states);
+  for(const [i,pcm] of full.audio.entries())assert.deepEqual(saver.audio[i],pcm,'PCM at tick '+i);
+});
+
 test('retired camera buffers reduce churn without changing pixels, light maps or race state',async t=>{
   const {m,game}=await startGrid(t);
   game.save(18);

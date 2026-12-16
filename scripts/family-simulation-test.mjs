@@ -24,9 +24,13 @@ const gas=32768, left=512, right=256;
 // --reference DIR puts the remote peer and the audio/state mirror on a
 // previous Family build. The measured peer runs the local release candidate
 // unless --physics-native selects the instrumented build.
-const {values:{reference:baseline}}=parseArgs({options:{reference:{type:'string'}},strict:false});
+const {values:{reference:baseline,candidate}}=parseArgs({options:{
+  reference:{type:'string'},candidate:{type:'string'}
+},strict:false});
+const mesh=process.argv.includes('--mesh');
 const physicsNative=process.argv.includes('--physics-native');
 const nativeOnly=process.argv.includes('--native-only');
+if(candidate)assert.ok(!nativeOnly && !physicsNative,'--candidate selects a Family release');
 if(nativeOnly)assert.ok(!physicsNative && baseline===undefined,
   '--native-only cannot be combined with --physics-native or --reference');
 const useOpponents=process.argv.includes('--opponents');
@@ -54,6 +58,14 @@ async function verifySettlement(game,ram,history,agreed,expectedHash,finish,seat
   game.restore(17);
   assert.equal(await catchUp(game,history.slice(0,agreed),0),agreed);
   assert.equal(game.hash(),expectedHash,'Cold replay of agreed podium');
+  // A delayed action can dismiss the podium before the next 60-tick
+  // agreement. Start the prize check on the actual first podium frame,
+  // otherwise the initial balance can already include the award.
+  if(agreed!==finish.tick){
+    game.restore(17);
+    assert.equal(await catchUp(game,history.slice(0,finish.tick),0),finish.tick);
+  }
+  assert.equal(ram[0x355],18,'Missing podium at recorded finish');
   const {ranks}=finish;
   assert.deepEqual([...ram.slice(0xc39,0xc3d)],ranks,'Confirmed places after replay');
   const wallet=i=>ram.slice(0xe06+4*i,0xe0a+4*i).reverse()
@@ -84,12 +96,16 @@ async function verifySettlement(game,ram,history,agreed,expectedHash,finish,seat
   }
 }
 
-async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNative,nativeOnly,fullRace,useObjects,baseline}) {
+async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNative,nativeOnly,fullRace,useObjects,baseline,candidate}) {
   const native=physicsNative && measure;
   const compareBytes=measure && (native || !!baseline);
+  // Historical builds may use a different scheduling policy. Give both
+  // models the same lead for byte comparisons. Current-only runs adapt.
+  const adaptive=!baseline;
   async function load(predecessor){
     const override=predecessor && baseline?pathToFileURL(resolve(baseline,'rnr.js')):
-      native && !predecessor?path('physics-native/rnr.js'):undefined;
+      native && !predecessor?path('physics-native/rnr.js'):
+      candidate?pathToFileURL(resolve(candidate,'rnr.js')):undefined;
     const m=await loadFamilyModule(nativeOnly,override);
     if(predecessor || !native)assert.equal(typeof m._rnr_physics_stats,'undefined','Expected a Family release');
     return m;
@@ -100,8 +116,9 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
   if(id) assert.ok(m._malloc(96*id)); // Require different heap addresses.
   const library=physicsNative ? readFileSync(path('build/game.rnrlib')) :
     packLibrary(readFileSync(path("rom/Rock n' Roll Racing (USA).sfc")));
-  // Phase 8 diagnostics and historical reference builds use classic ticks and slots.
-  const independent=!physicsNative && !baseline;
+  // Native-only release comparisons need the native opening on both sides.
+  // The older Phase 8 diagnostic builds still use classic ticks and slots.
+  const independent=!physicsNative && (!baseline || !!m._rnr_native_only?.());
   const game=prepare(m,library,rules,null,independent);
   atCount(game,seats);
   const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
@@ -156,7 +173,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
       };
       compareState(0);
     }
-    reference=new RollbackTimeline({module:core,pool:mirror.pool,seats,localSeatMask:mask,
+    reference=new RollbackTimeline({module:core,pool:mirror.pool,seats,localSeatMask:mask,adaptive,
       onRewind:compareBytes?tick=>{
         assert.equal(tick,restored?.tick,'Rollback restore target differs');
         assert.ok(restored.state.equals(expectedState()),'Restored bytes differ at tick '+tick);
@@ -198,7 +215,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
       assert.equal(hash,game.hash(),'Anchor checksum disagrees at '+tick);
       assert.equal(slot,18+((tick/60)&1));
     },
-    seats,localSeatMask:mask,epoch:1,retainLog:false,
+    seats,localSeatMask:mask,epoch:1,retainLog:false,adaptive,
     module:m,pool:game.pool,resetViews:game.resetViews,
     send:(packet,reliable)=>{
       if(packet.type==='hash')confirmedHashes.set(packet.tick,packet.hash);
@@ -456,7 +473,8 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
 
 async function main() {
   const seats=process.argv.includes('--two')?2:process.argv.includes('--three')?3:4;
-  const masks=singleView?[1,(1<<seats)-2]:seats===2?[2,1]:seats===3?[1,6]:[5,10];
+  const masks=mesh?Array.from({length:seats},(_,i)=>1<<i):
+    singleView?[1,(1<<seats)-2]:seats===2?[2,1]:seats===3?[1,6]:[5,10];
   const rules=process.argv.includes('--championship')?{...original(),circuit:SERIES,series:exampleSeries()}:
     process.argv.includes('--switchback') ?
     {...original(),circuit:37,laps:[[37,2]]} : {...original(),laps:[[1,2]]};
@@ -468,7 +486,7 @@ async function main() {
       bonus:[0,0,0,0],ability:1+i%2,portrait:Buffer.alloc(2080,2).toString('base64'),voice:''}));
   }
   const workers=masks.map((mask,id)=>new Worker(new URL(import.meta.url),{
-    workerData:{id,mask,seats,rules,measure:singleView && !id,verifyAudio,autoGas,physicsNative,nativeOnly,fullRace,useObjects,baseline}
+    workerData:{id,mask,seats,rules,measure:singleView && !id,verifyAudio,autoGas,physicsNative,nativeOnly,fullRace,useObjects,baseline,candidate}
   }));
   const exchange=async next=>Promise.all(workers.map(async (w,i)=>{
     const received=once(w,'message');
@@ -481,19 +499,22 @@ async function main() {
   function deliver(t,sender,peer) {
     for(const {packet,reliable} of peer.packets) {
       const age=peer.tick-peer.raceTick;
-      if(!reliable && (random()<.01 || (sender===0 && age>=110 && age<131))) continue;
-      const due=t+4+sender+Math.floor(random()*3);
-      const inbox=queue.get(due)??[[],[]];
-      const message={from:masks[sender],packet};
-      inbox[1-sender].push(message);
-      if(!reliable && random()<.05) inbox[1-sender].push(message);
-      queue.set(due,inbox);
+      for(let to=0;to<masks.length;to++){
+        if(to===sender)continue;
+        if(!reliable && (random()<.01 || (sender===0 && age>=110 && age<131))) continue;
+        const due=t+4+sender+Math.floor(random()*3);
+        const inbox=queue.get(due)??masks.map(()=>[]);
+        const message={from:masks[sender],packet};
+        inbox[to].push(message);
+        if(!reliable && random()<.05) inbox[to].push(message);
+        queue.set(due,inbox);
+      }
     }
   }
   try {
     const initial=await exchange();
-    assert.equal(initial[0].hash,initial[1].hash);
-    console.log('Independent WASM workers matched the initial '+seats+'-seat checkpoint.');
+    assert.ok(initial.every(p=>p.hash===initial[0].hash));
+    console.log(workers.length+' independent WASM workers matched the initial '+seats+'-seat checkpoint.');
     let originalRace,atPause;
     for(let t=0;t<(fullRace?20000:6300);t++) {
       const inbox=queue.get(t);
@@ -503,7 +524,7 @@ async function main() {
       const agreed=Math.min(...peers.map(p=>p.agreed));
       const active=peers.every(p=>p.raceTick!==undefined);
       if(active && !originalRace) {
-        assert.equal(peers[0].raceTick,peers[1].raceTick);
+        assert.ok(peers.every(p=>p.raceTick===peers[0].raceTick));
         originalRace=peers[0].raceTick;
         console.log('Hero, dealership, color and garage selections reached the race at tick '+originalRace+'.');
       }
@@ -512,18 +533,21 @@ async function main() {
         assert.ok(peers[1].stats.repairs>0);
         console.log('Before pause',JSON.stringify(peers.map(p=>p.stats)));
         atPause=agreed;
-        masks[0]=singleView?1<<Math.min(2,seats-1):seats===2?1:seats===4?3:5;
-        masks[1]=((1<<seats)-1)^masks[0];
+        if(mesh)masks.push(masks.shift());
+        else {
+          masks[0]=singleView?1<<Math.min(2,seats-1):seats===2?1:seats===4?3:5;
+          masks[1]=((1<<seats)-1)^masks[0];
+        }
         const restored=await exchange(i=>({kind:'resume',tick:atPause,mask:masks[i]}));
-        assert.deepEqual(restored[0],restored[1]);
+        for(const p of restored.slice(1))assert.deepEqual(restored[0],p);
         console.log('Confirmed controller journal replay and reassignment matched at tick '+atPause+'.');
       }
       if(atPause && agreed>atPause+160 && (!fullRace || peers.every(p=>p.finish && agreed>=p.finish.tick))) {
         const final=await exchange(()=>({kind:'close',agreed}));
         assert.ok(Number.isInteger(final[0].agreedHash));
-        assert.equal(final[0].agreedHash,final[1].agreedHash,'Final agreed checkpoint');
+        for(const p of final.slice(1))assert.equal(final[0].agreedHash,p.agreedHash,'Final agreed checkpoint');
         if(fullRace){
-          assert.deepEqual(final[0].finish,final[1].finish,'Peers disagree on the podium');
+          for(const p of final.slice(1))assert.deepEqual(final[0].finish,p.finish,'Peers disagree on the podium');
           console.log('Confirmed network finish',final[0].finish);
         }
         if(physicsNative)console.log('Native commits through confirmed tick '+final[0].tick,final[0].physics);
@@ -539,9 +563,12 @@ async function main() {
           console.log('One camera, simulated packet delivery, including presentation work',JSON.stringify(view));
         }
         assert.ok(final.every(p=>p.stats.rollbacks>0 && p.stats.mismatches===0));
-        const logs=final.map(p=>new InputLog(p.rows));
-        assert.deepEqual(logs[0].slice(0,agreed),logs[1].slice(0,agreed));
-        if(final[0].tick===final[1].tick) assert.equal(final[0].hash,final[1].hash);
+        const log=new InputLog(final[0].rows).slice(0,agreed),hashes=new Map();
+        for(const p of final){
+          assert.deepEqual(log,new InputLog(p.rows).slice(0,agreed));
+          if(hashes.has(p.tick))assert.equal(hashes.get(p.tick),p.hash);
+          hashes.set(p.tick,p.hash);
+        }
         console.log('PASS through verified tick '+agreed+' after seat changes.',JSON.stringify(final.map(p=>p.stats)));
         return;
       }

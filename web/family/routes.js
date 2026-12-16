@@ -9,10 +9,11 @@ export function routeMode(room,me,other){
   const a=room.peers.find(p=>p.id===me)?.routes;
   const b=room.peers.find(p=>p.id===other)?.routes;
   if(!a||!b)return 'legacy';
-  return a==='forced'||b==='forced'?'forced':'auto';
+  if(a==='forced'||b==='forced')return 'forced';
+  return a==='direct'||b==='direct'?'direct':'auto';
 }
 
-export function configurations(servers,mode,relayOnly=false){
+export function configurations(servers,mode,relayOnly=false,directOnly=false){
   const only=(re,credentials=false)=>servers.flatMap(server=>{
     const urls=[server.urls].flat().filter(url=>typeof url==='string'&&re.test(url));
     return urls.length?[credentials?{...server,urls}:{urls}]:[];
@@ -22,9 +23,9 @@ export function configurations(servers,mode,relayOnly=false){
     if(!turn.length)return [];
     return [{path:mode==='legacy'?'legacy':'relay',iceServers:turn,iceTransportPolicy:'relay'}];
   }
-  if(mode==='legacy')return [{path:'legacy',iceServers:servers,iceTransportPolicy:'all'}];
+  if(mode==='legacy')return [{path:'legacy',iceServers:directOnly?only(/^stuns?:/i):servers,iceTransportPolicy:'all'}];
   const routes=[{path:'direct',iceServers:only(/^stuns?:/i),iceTransportPolicy:'all'}];
-  if(turn.length)routes.push({path:'relay',iceServers:turn,iceTransportPolicy:'relay'});
+  if(mode!=='direct'&&turn.length)routes.push({path:'relay',iceServers:turn,iceTransportPolicy:'relay'});
   return routes;
 }
 

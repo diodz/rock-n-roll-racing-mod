@@ -44,14 +44,16 @@ async function deviceKey() {
 }
 
 export class FamilyNet {
-  constructor({onEvent = () => {}, onData = () => {}, iceServers, relayOnly = false} = {}) {
+  constructor({onEvent = () => {}, onData = () => {}, iceServers, relayOnly = false, directOnly = false} = {}) {
     this.onEvent = onEvent;
     this.onData = onData;
     this.iceServers = iceServers;
     this.relayOnly = relayOnly;
+    this.directOnly = directOnly && !relayOnly;
     this.pending = new Map();
     this.peers = new Map();
     this.failures = new Map();
+    this.available = false;
     this.seq = 0;
     this.devices = [];
     this.device = this.preview = this.room = null;
@@ -70,17 +72,67 @@ export class FamilyNet {
     if (this.socket) throw Error('A family connection is already active.');
     this.name = name;
     this.closed = false;
+    this.offline = false;
     this.key ||= await deviceKey();
-    return this.open();
+    const identity = await this.open();
+    if (!this.closed && this.available) this.watchNetwork();
+    return identity;
   }
 
-  async open() {
+  watchNetwork() {
+    this.watcher?.abort();
+    this.watcher = new AbortController();
+    const options = {signal:this.watcher.signal};
+    const connection = navigator.connection;
+    let kind = connection?.type, lastCheck = -Infinity;
+    addEventListener('offline', () => {
+      this.offline = true;
+      if (this.available) this.disconnect();
+    }, options);
+    addEventListener('online', () => {
+      this.offline = false;
+      kind = connection?.type;
+      if (this.waitingOnline || this.reconnect) this.retry(true);
+      else if (this.available) this.checkSocket();
+    }, options);
+    connection?.addEventListener?.('change', () => {
+      const previous = kind;
+      kind = connection.type;
+      if (!this.available || !this.room) return;
+      // A real interface switch can leave the old TCP socket half-open.
+      // effectiveType, downlink and rtt also change on a healthy connection.
+      if (previous && kind && previous !== kind && previous !== 'unknown' && kind !== 'unknown') this.disconnect();
+      else if (performance.now() - lastCheck > 5000) {
+        lastCheck = performance.now();
+        this.checkSocket();
+      }
+    }, options);
+  }
+
+  checkSocket() {
+    const ws = this.socket;
+    if (!ws || !this.available) return;
+    this.request('ping', {}, 4000).catch(() => {
+      if (this.socket === ws) this.disconnect();
+    });
+  }
+
+  async open(retryProof = true) {
     const {challenge} = await json('challenge');
     const publicKey = encode(await crypto.subtle.exportKey('raw', this.key.publicKey));
     const signature = encode(await crypto.subtle.sign({name:'ECDSA', hash:'SHA-256'},
       this.key.privateKey, new TextEncoder().encode(challenge)));
-    const identity = await json('login', {challenge, publicKey, signature, name:this.name,
-      routes:this.relayOnly?'forced':'auto', ...this.link});
+    let identity;
+    try {
+      identity = await json('login', {challenge, publicKey, signature, name:this.name,
+        routes:this.relayOnly?'forced':this.directOnly?'direct':'auto', ...this.link});
+    } catch (e) {
+      // The address can change between challenge and signature during a
+      // handoff. Request one fresh proof only for an existing seat.
+      if (retryProof && e.status===403 && !this.closed && !this.offline && !this.link &&
+          this.room?.peers.some(p=>p.id===this.device?.id)) return this.open(false);
+      throw e;
+    }
     this.autoGame = identity.autoGame === true;
     if (this.link?.kind !== 'race') this.link = null;
     if (this.closed) return;
@@ -97,7 +149,7 @@ export class FamilyNet {
     this.ice = null;
     return new Promise((resolve, reject) => {
       let ready = false;
-      const deadline = setTimeout(() => ws.close(), 12_000);
+      const deadline = setTimeout(() => disconnect(), 12_000);
       ws.onmessage = event => {
         if (ws !== this.socket) return;
         const msg = JSON.parse(event.data);
@@ -115,18 +167,18 @@ export class FamilyNet {
           this.preview = msg.preview;
           this.onEvent(msg);
         } else if (msg.type === 'room') {
-          this.setRoom(msg.room);
           if (!ready) {
             clearTimeout(deadline);
-            ready = true;
+            ready = this.available = true;
             this.attempt = 0;
-            this.pulse = setInterval(() => this.request('ping').catch(() => ws.close()), 20_000);
-            resolve({...identity, devices:this.devices, room:this.room});
+            this.pulse = setInterval(() => this.checkSocket(), 20_000);
+            resolve({...identity, devices:this.devices, room:msg.room});
           }
+          this.setRoom(msg.room);
         } else if (msg.type === 'signal') this.signal(msg);
         else if (msg.type === 'familyChanged') this.onEvent(msg);
       };
-      ws.onclose = event => {
+      const lost = ws.onclose = event => {
         clearTimeout(deadline);
         if (!ready) reject(Error('Could not connect to the family lobby.'));
         if (this.socket !== ws) return;
@@ -143,24 +195,45 @@ export class FamilyNet {
           this.error(event.reason || 'Connection closed.');
         } else if (ready) this.retry();
       };
+      // Don't wait on the closing handshake across an interface that vanished.
+      // A late close or rejected ping from this socket cannot retire its successor.
+      const disconnect = this.disconnect = () => {
+        if (this.socket !== ws) return;
+        lost({});
+        ws.close();
+      };
     });
   }
 
-  retry() {
+  retry(immediate = false) {
     if (this.closed) return;
+    clearTimeout(this.reconnect);
+    this.waitingOnline = this.offline;
+    if (this.waitingOnline) {
+      this.reconnect = null;
+      return;
+    }
     this.reconnect = setTimeout(async () => {
+      this.reconnect = null;
+      if (this.offline || this.closed) return this.retry();
       try { await this.open(); }
       catch (e) {
-        if (this.attempt < 12 && ![401,403,429].includes(e.status)) this.retry();
+        if (this.closed) return;
+        if (this.attempt < 22 && ![401,403,429].includes(e.status)) this.retry();
         else this.error(e);
       }
-    }, Math.min(500 * 2 ** this.attempt++, 5000));
+    }, immediate ? 0 : Math.min(500 * 2 ** this.attempt++, 5000));
   }
 
   reset() {
+    this.monitor(false);
     clearInterval(this.pulse);
     clearTimeout(this.reconnect);
+    this.reconnect = null;
+    this.waitingOnline = false;
+    this.available = false;
     this.socket = null;
+    this.failures.clear();
     for (const {timer, reject} of this.pending.values()) {
       clearTimeout(timer);
       reject(Error('Disconnected from the family service.'));
@@ -171,12 +244,12 @@ export class FamilyNet {
 
   close() {
     this.closed = true;
+    this.watcher?.abort();
     this.socket?.close();
     this.reset();
-    this.failures.clear();
   }
 
-  request(type, body = {}) {
+  request(type, body = {}, timeout = 10_000) {
     return new Promise((resolve, reject) => {
       if (this.socket?.readyState !== WebSocket.OPEN) throw Error('The family service is offline.');
       const seq = ++this.seq;
@@ -186,7 +259,7 @@ export class FamilyNet {
       const timer = setTimeout(() => {
         this.pending.delete(seq);
         reject(Error('The family service timed out.'));
-      }, 10_000);
+      }, timeout);
       this.pending.set(seq, {timer, resolve, reject});
     });
   }
@@ -204,7 +277,7 @@ export class FamilyNet {
   }
   async invite(mask) {
     const {token, expires} = await this.request('invite', {mask});
-    const path = this.relayOnly ? '/?relay=1' : '/';
+    const path = this.relayOnly ? '/?relay=1' : this.directOnly ? '/?direct=1' : '/';
     return {url:location.origin + path + '#race=' + token, expires};
   }
   async claim() {
@@ -228,6 +301,37 @@ export class FamilyNet {
   }
 
   connected(id) { return this.peers.get(id)?.connected === true; }
+  // ICE can remain "connected" after the network stops carrying data.
+  // The existing link carries binary game packets continuously during play.
+  // Count only silent intervals, sleeping entirely during pauses and setup.
+  monitor(playing) {
+    if (!playing) {
+      clearInterval(this.watchdog);
+      this.watchdog = null;
+      for (const peer of this.peers.values()) peer.bridge=0;
+      return;
+    }
+    if (this.watchdog) return;
+    for (const peer of this.peers.values()) {
+      peer.quiet = 0;
+      peer.controlQuiet = 0;
+      peer.bridge = 0;
+    }
+    this.watchdog = setInterval(() => {
+      for (const peer of this.peers.values()) {
+        // Reliable hashes and reports normally arrive once per second.
+        if (peer.connected && (++peer.quiet >= 4 || ++peer.controlQuiet >= 12))
+          peer.failed(Error('Lost race traffic. Reconnecting…'));
+      }
+    }, 500);
+  }
+  // A repair request means the receiver exhausted its input history.
+  // Bridge just that peer for up to two seconds. Repeating every third
+  // history covers intervening ticks without blocking healthy datagrams.
+  bridgeInputs(id) {
+    const peer=this.peers.get(id);
+    if(this.watchdog && peer?.connected && !peer.bridge)peer.bridge=120;
+  }
   generation(id) { return this.room?.links?.[[id,this.device.id].sort().join(':')] || 0; }
   drop(id) {
     const peer = this.peers.get(id);
@@ -282,12 +386,12 @@ export class FamilyNet {
       }
       const count=(this.failures.get(id)||0)+1;
       this.failures.set(id,count);
-      if(count>4)return this.error(error);
+      if(count>8)return this.error(error);
       peer.timer=setTimeout(()=>{
         if(this.peers.get(id)!==peer||!this.room)return;
-        this.request('relink',{room:this.room.id,epoch:this.room.epoch,to:id,generation:peer.generation})
-          .catch(e=>{if(this.peers.get(id)===peer)this.error(e);});
-      },750*2**(count-1));
+        this.request('relink',{room:this.room.id,epoch:this.room.epoch,to:id,generation:peer.generation},4000)
+          .catch(()=>{if(this.peers.get(id)===peer)this.disconnect();});
+      },Math.min(500*2**(count-1),5000));
     };
     const lose=(link,error)=>{
       if(!active()||!paths.has(link.path))return;
@@ -312,7 +416,7 @@ export class FamilyNet {
     const prepare=async()=>{
       const servers=await this.configuration();
       if(!active())return;
-      const configs=configurations(servers,mode,this.relayOnly);
+      const configs=configurations(servers,mode,this.relayOnly,this.directOnly);
       if(!configs.length){
         peer.retrying=true;
         return this.error('Relay-only mode requires TURN credentials. Open the normal room link to try a direct connection.');
@@ -357,6 +461,8 @@ export class FamilyNet {
             }
             if(!peer.connected||peer.path!==path||!(event.data instanceof ArrayBuffer)||
               event.data.byteLength>(reliable?65536:16384))return;
+            if(reliable)peer.controlQuiet=0;
+            else peer.quiet=0;
             this.onData(id,new Uint8Array(event.data),reliable);
           };
           channel.onopen=()=>{
@@ -365,6 +471,7 @@ export class FamilyNet {
             else select({path,comparison:peer.comparison});
           };
           channel.onclose=()=>lose(link,Error('A peer link closed. Reconnect to continue.'));
+          channel.onerror=()=>lose(link,Error('A peer link stopped working. Reconnecting…'));
           return channel;
         };
         const init=async()=>{
@@ -374,12 +481,14 @@ export class FamilyNet {
           pc.onicecandidate=e=>{
             if(e.candidate)tell({type:'ice',candidate:e.candidate.toJSON()}).catch(e=>lose(link,e));
           };
-          pc.onconnectionstatechange=()=>{
+          pc.onconnectionstatechange=pc.oniceconnectionstatechange=()=>{
             if(!live())return;
-            clearTimeout(link.stale);
-            if(pc.connectionState==='disconnected')
-              link.stale=setTimeout(()=>lose(link,Error('Peer connection interrupted.')),3500);
-            if(pc.connectionState==='failed')lose(link,Error('Peer connection failed. Check relay availability.'));
+            const states=[pc.connectionState,pc.iceConnectionState];
+            if(states.includes('failed')||states.includes('closed'))
+              return lose(link,Error('Peer connection failed. Check relay availability.'));
+            if(states.includes('disconnected'))
+              link.stale??=setTimeout(()=>lose(link,Error('Peer connection interrupted.')),3500);
+            else {clearTimeout(link.stale);link.stale=null;}
           };
           if(offerer){
             const offer=await pc.createOffer();
@@ -446,7 +555,12 @@ export class FamilyNet {
         if (reliable) peer.failed(Error('Peer is too slow to receive recovery data.'));
         continue;
       }
-      try { channel.send(bytes); }
+      try {
+        channel.send(bytes);
+        if(!reliable && peer.bridge>0 && peer.bridge--%3===0 &&
+           peer.control.readyState==='open' && peer.control.bufferedAmount<8192)
+          peer.control.send(bytes);
+      }
       catch (e) { peer.failed(e); continue; }
       sent = true;
     }

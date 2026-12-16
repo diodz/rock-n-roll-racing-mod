@@ -1,5 +1,5 @@
 // One local camera, four simulated cars. Run from the checkout with
-// node scripts/mobile-bench.mjs [--reference DIR] [--rounds 6] [--stdin] [--opponents] [--recycle]
+// node scripts/mobile-bench.mjs [--reference DIR] [--rounds 6] [--stdin] [--opponents] [--recycle] [--saver]
 // On a test phone, pipe the verified library to stdin to avoid a file copy.
 // This measures the worker's CPU-side preparation, excluding WebGL and I/O.
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ import {LIBRARY_SHA256} from '../web/library.js';
 import {createRaceViews} from '../web/race-views.js';
 
 const {values}=parseArgs({options:{reference:{type:'string',default:'.local/family'},
-  rounds:{type:'string',default:'6'},stdin:{type:'boolean'},opponents:{type:'boolean'},recycle:{type:'boolean'}}});
+  rounds:{type:'string',default:'6'},stdin:{type:'boolean'},opponents:{type:'boolean'},recycle:{type:'boolean'},saver:{type:'boolean'}}});
 const rounds=Number(values.rounds);
 assert.ok(Number.isInteger(rounds) && rounds>=1 && rounds<=60,'Use 1–60 ten-second rounds.');
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -76,18 +76,19 @@ for(let round=1;round<=rounds;round++){
     const frames=m._rnr_read_audio(),pcm=m._rnr_pcm();
     assert.ok(frames);
     const drew=performance.now(),extras=[];
-    const {cameras}=views.render(1,{wide:true,hd:true,light:5,effectMap:false},extras);
+    const draw=!values.saver || i%2===0;
+    const {cameras}=draw?views.render(1,{wide:true,hd:true,light:values.saver?0:5,effectMap:false},extras):{cameras:[]};
     const end=performance.now();
     simulation.push(drew-t);camera.push(end-drew);active.push(end-t);
-    assert.equal(cameras.length,1);
-    assert.equal(cameras[0].byteLength,342*224*4);
-    bytes+=cameras[0].byteLength+extras.reduce((n,buffer)=>n+buffer.byteLength,0);
+    assert.equal(cameras.length,Number(draw));
+    if(draw)assert.equal(cameras[0].byteLength,342*224*4);
+    if(draw)bytes+=cameras[0].byteLength+extras.reduce((n,buffer)=>n+buffer.byteLength,0);
     // Keep diagnostic hashing outside the timed worker work.
     audio.update(m.HEAPU8.subarray(pcm,pcm+frames*4));
-    rgba.update(new Uint8Array(cameras[0]));
+    if(draw)rgba.update(new Uint8Array(cameras[0]));
     // Model prompt presentation. Keep the last camera for WebGL recovery.
     // Message scheduling, transfer and presentation are outside this test.
-    if(values.recycle){
+    if(values.recycle && draw){
       views.recycle([...displayed,...extras]);
       displayed=cameras;
     }
@@ -99,7 +100,7 @@ for(let round=1;round<=rounds;round++){
     stereo:audio.digest('hex'),rgba:rgba.digest('hex')};
   if(!expected){expected=evidence;console.log(JSON.stringify(evidence));}
   else assert.deepEqual(evidence,expected,'Determinism across repeated rounds');
-  console.log(JSON.stringify({round,hz:fixed(600000/elapsed),bytesPerFrame:bytes/600,
+  console.log(JSON.stringify({round,hz:fixed(600000/elapsed),pictures:values.saver?300:600,bytesPerFrame:bytes/600,
     activeMs:summary(active.slice(-600))}));
 }
 console.log(JSON.stringify({frames:active.length,activeMs:summary(active),

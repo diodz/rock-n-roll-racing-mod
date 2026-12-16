@@ -225,7 +225,7 @@ export class FamilyCoordinator {
       const key = secret();
       // Route selection belongs to this browser connection, never to the
       // permanent device record. Older tabs still use single-link signaling.
-      const routes = ['auto','forced'].includes(body.routes) ? body.routes : undefined;
+      const routes = ['auto','forced','direct'].includes(body.routes) ? body.routes : undefined;
       this.sessions.set(key, {key, device, preview, routes, expires:now + 60_000});
       const cookie = 'rnrFamily=' + key + '; HttpOnly; Path=/family; SameSite=Strict; Max-Age=' +
         sessionTTL / 1000 + (protocol === 'https:' ? '; Secure' : '');
@@ -275,6 +275,12 @@ export class FamilyCoordinator {
     this.identity(session);
     if (!session.device.admin) this.refreshAdmin();
     if (room) {
+      // A new signaling socket owns fresh ICE transports. Keep the seats and
+      // room epoch intact but reject delayed offers from the old interface.
+      for (const p of room.peers) if (p.id !== id && p.online) {
+        const key = pair(id, p.id);
+        room.links[key] = (room.links[key] || 0) + 1;
+      }
       Object.assign(room.peers.find(p => p.id === id), {name:session.device.name, online:true, until:null, routes:session.routes});
       this.broadcast(room);
     } else send(socket, {type:'room', room:null});

@@ -177,3 +177,34 @@ test('single-seat guest can select an idle gamepad with L3',async t=>{
   assert.equal(selected.bits,0);
   assert.equal(i.pollGuest().autoToggle,false);
 });
+
+test('lobby accepts sparse hot-plugged pads without spending an L3 edge or assigning seats',async t=>{
+  const i=await fixture(t,null,pad(1),null,pad(3,9));
+  assert.equal(i.lobbyStart(),true);
+  assert.deepEqual(i.bits(),[0,0,0,0]);
+  i.devices[3].buttons[10].pressed=true;
+  assert.equal(i.lobbyStart(),true);
+  assert.equal(i.pollGuest().autoToggle,true);
+  i.devices[3].connected=false;
+  assert.equal(i.lobbyStart(),false);
+  assert.equal(i.pollGuest().bits,0);
+  i.devices[1]=null;
+  assert.equal(i.lobbyStart(),null);
+  i.devices[2]=pad(2,9,'');
+  assert.equal(i.lobbyStart(),true);
+  assert.equal(i.pollGuest().bits,4096);
+  i.navigator.getGamepads=()=>{throw Error('Browser permission denied');};
+  assert.equal(i.lobbyStart(),null);
+  assert.equal(i.pollGuest().connected,false);
+});
+
+test('a raw controller can reconnect on another index with a hat axis and numerical buttons',async t=>{
+  const i=await fixture(t,null,pad(1,14));
+  assert.equal(i.pollGuest().bits,512);
+  i.devices[1]={...pad(1),buttons:[]};
+  assert.equal(i.pollGuest().connected,false);
+  i.devices.push({...pad(2,undefined,''),buttons:[1,0,0,0],axes:[0,0,0,0,0,0,1,-1]});
+  assert.equal(i.pollGuest().bits,32768|256|2048);
+  i.devices.pop();
+  assert.equal(i.pollGuest().bits,0);
+});

@@ -1,3 +1,4 @@
+import {RaceReport} from './race-report.js';
 // This is an application-level estimate. Input times come from the browser
 // that owns the pad. Count the first drawn frame at or after the assigned tick,
 // even if rendering skipped that exact frame. No clocks are shared between
@@ -17,6 +18,7 @@ const seats=mask=>[1,2,3,4].filter(i=>mask&(1<<(i-1))).map(i=>'P'+i).join(' + ')
 const path=route=>['relay','direct','connecting'].includes(route)?route:'unknown';
 const transport=protocol=>['udp','tcp','tls'].includes(protocol)?protocol:null;
 const describe={
+  session:'This device across resumes. Windows cover about 30 seconds of play. Driving uses the mode at each update. Slow time is below 55 Hz. Frame gaps exceed 50 ms. Route counts are readings. Session latency rounds up to milliseconds, then 100 ms above one second.',
   input:'Last 120 sampled presses per category to first drawn frame. Menus wait for all seats. Excludes Bluetooth and display scanout. A dash means no samples.',
   comparison:'Setup compares median round-trip times, slower replies and packet loss for each pair, using the worse result from either end.',
   link:'RTT is the browser’s recent round-trip estimate. Jitter is the 95th percentile of absolute changes between readings.',
@@ -31,12 +33,13 @@ function probe(v) {
     lossPercent:finite(v.lossPercent,100),samples:Number.isInteger(v.samples)?finite(v.samples,1000):null};
 }
 function comparison(v) {
-  if(!v || !['auto','forced','legacy'].includes(v.mode) ||
-    !['testing','faster','close','only','forced','legacy'].includes(v.reason))return null;
+  if(!v || !['auto','forced','direct','legacy'].includes(v.mode) ||
+    !['testing','faster','close','only','forced','direct','legacy'].includes(v.reason))return null;
   return {mode:v.mode,reason:v.reason,direct:probe(v.direct),relay:probe(v.relay)};
 }
 function setupLine({comparison:c,route}) {
   if(c.mode==='forced')return 'Relay-only mode';
+  if(c.mode==='direct')return 'Direct-only mode';
   if(c.mode==='legacy')return 'Browser chose the route. A player is using an older version.';
   if(c.reason==='testing')return 'Checking available connections…';
   if(c.reason==='only')return route==='relay'?'Only the relay was usable during setup.':'Only the direct route was usable during setup.';
@@ -50,9 +53,11 @@ function numeric(v) {
     simFps:finite(v?.simFps,1000), displayFps:finite(v?.displayFps,1000),
     p95Ms:finite(v?.p95Ms,60000), presses:finite(v?.presses,samples),pressCount:finite(v?.pressCount),
     raceP95Ms:finite(v?.raceP95Ms,60000),racePresses:finite(v?.racePresses,samples),
+    sessionRaceP95Ms:finite(v?.sessionRaceP95Ms,60000),sessionRacePresses:finite(v?.sessionRacePresses),
+    sessionDrivingMs:finite(v?.sessionDrivingMs),sessionSaverMs:finite(v?.sessionSaverMs),
     menuP95Ms:finite(v?.menuP95Ms,60000),menuPresses:finite(v?.menuPresses,samples),
     delay:finite(v?.delay,3),depth:finite(v?.depth,12),maxDepth:finite(v?.maxDepth,12),
-    predicted:finite(v?.predicted),paced:finite(v?.paced),
+    peakDepth:finite(v?.peakDepth,12),predicted:finite(v?.predicted),paced:finite(v?.paced),
     rollbacks:finite(v?.rollbacks),replayed:finite(v?.replayed),stalls:finite(v?.stalls),
     repairs:finite(v?.repairs),mismatches:finite(v?.mismatches),underruns:finite(v?.underruns),
     tick:finite(v?.tick),agreed:finite(v?.agreed)
@@ -118,6 +123,18 @@ export class Diagnostics {
     this.reset();
   }
   reset(){
+    this.history=new RaceReport();
+    this.driverHistory=new Map();
+    this.resetSegment();
+  }
+  start(){
+    this.history.start(performance.now());
+    this.resetSegment();
+  }
+  stop(){this.history.stop();}
+  interrupt(){this.history.interrupt(performance.now());}
+  mismatch(){this.history.mismatches++;}
+  resetSegment(){
     this.channels=new Map();this.peers=new Map();
     this.frames=this.glitches=this.changes=0;
     this.latency=[];this.race=[];this.menu=[];this.queued=[];this.prev=[0,0,0,0];
@@ -140,12 +157,14 @@ export class Diagnostics {
   frame(tick,racing=false) {
     this.frames++;
     const now=performance.now();
+    this.history.frame(now,racing);
     while(this.queued.length && this.queued[0].tick<=tick){
       const ms=finite(now-this.queued.shift().time,60000);
       if(ms!==null){push(this.latency,ms);push(racing?this.race:this.menu,ms);}
+      if(racing && this.history.active)this.history.input.add(ms);
     }
   }
-  underrun() {this.glitches++;}
+  underrun() {this.history.audio(++this.glitches);}
   link(id) {
     if(!this.channels.has(id))this.channels.set(id,new Link());
     return this.channels.get(id);
@@ -154,21 +173,33 @@ export class Diagnostics {
     if(d?.type==='input')this.link(id).packet(d);
   }
   network(d,id){
-    if(d && typeof d==='object' && this.net.room?.peers.some(p=>p.id===id))
-      this.peers.set(id,{value:numeric(d),at:performance.now()});
+    const peers=this.net.room?.peers;
+    if(!d || typeof d!=='object' || !peers?.some(p=>p.id===id))return;
+    const value=numeric(d);
+    this.peers.set(id,{value,at:performance.now()});
+    for(const key of this.driverHistory.keys())if(!peers.some(p=>p.id===key))this.driverHistory.delete(key);
+    if(value.sessionRacePresses>0 && value.sessionRaceP95Ms!=null)
+      this.driverHistory.set(id,{presses:value.sessionRacePresses,p95Ms:value.sessionRaceP95Ms});
   }
-  async metrics({stats,fps}){
+  async metrics({stats,fps,status},limited=0,powerSaver=false){
     const now=performance.now();
-    const displayFps=this.frames*1000/Math.max(now-this.last,1);
+    const elapsed=now-this.last,displayFps=this.frames*1000/Math.max(elapsed,1);
     this.frames=0; this.last=now;
     this.data=numeric({...stats,simFps:fps,displayFps,underruns:this.glitches,
+      sessionRaceP95Ms:this.history.input.p95(),sessionRacePresses:this.history.input.count,
       raceP95Ms:percentile(this.race),racePresses:this.race.length,
       menuP95Ms:percentile(this.menu),menuPresses:this.menu.length,
       p95Ms:percentile(this.latency),presses:this.latency.length,pressCount:this.changes});
+    if(stats || !this.net.room)
+      this.history.update(this.data,elapsed,status?.driving,limited,powerSaver);
+    // Match input totals to this update's driving time. Do not pass the full
+    // report to peers (it includes private battery readings and route data).
+    this.data.sessionDrivingMs=finite(this.history.totals.drivingMs);
+    this.data.sessionSaverMs=finite(this.history.totals.saverMs);
     if(this.net.room && stats)this.send(this.data);
-    return this.refreshLinks();
+    return this.refreshLinks(!!stats);
   }
-  async refreshLinks(){
+  async refreshLinks(sample=false){
     // The lobby has no simulation frames. Refresh routes there independently
     // and discard results from a previous room, reset or overlapping read.
     const request=this.linkRequest=Symbol(),channels=this.channels,room=this.net.room,epoch=room?.epoch;
@@ -180,36 +211,54 @@ export class Diagnostics {
     if(links){
       const active=new Set(links.map(link=>link.id));
       for(const id of channels.keys())if(!active.has(id))channels.delete(id);
-      for(const link of links)this.link(link.id).update(link);
+      for(const link of links){
+        const state=this.link(link.id);
+        state.update(link);
+        const peer=sample && room?.peers.find(p=>p.id===link.id);
+        if(peer)this.history.route(seats(peer.mask),{route:state.route,rttMs:state.current});
+      }
     }
     this.render();
   }
   report() {
     const me=this.net.device?.id,now=performance.now();
+    const session=this.history.report();
     const devices=(this.net.room?.peers||[{id:me,mask:1}]).map(({id,mask})=>{
       const local=me===id, sample=this.peers.get(id);
       const fresh=sample && now-sample.at<5000;
       return {players:seats(mask),local,metrics:local?this.data:fresh?sample.value:null,
+        driving:local?session.input:this.driverHistory.get(id)??null,
         link:local?null:this.channels.get(id)?.report()??null};
     });
-    const times=devices.map(p=>p.metrics?.p95Ms).filter(Number.isFinite);
-    const racing=devices.map(p=>p.metrics?.raceP95Ms).filter(Number.isFinite);
-    return {version:1,devices,worstP95Ms:times.length?Math.max(...times):null,
+    const drivers=devices.filter(p=>p.players!=='Observer');
+    const times=drivers.map(p=>p.metrics?.p95Ms).filter(Number.isFinite);
+    const racing=drivers.map(p=>p.metrics?.raceP95Ms).filter(Number.isFinite);
+    const all=drivers.map(p=>p.driving).filter(m=>m?.presses>0 && m.p95Ms!=null);
+    return {version:2,devices,drivers:drivers.length,session,
+      worstSessionRaceP95Ms:all.length?Math.max(...all.map(m=>m.p95Ms)):null,
+      sessionDevicesSampled:all.length,worstP95Ms:times.length?Math.max(...times):null,
       worstRaceP95Ms:racing.length?Math.max(...racing):null,raceDevicesSampled:racing.length,
       devicesSampled:times.length,notes:describe};
   }
   render() {
     const element=typeof this.element==='function'?this.element():this.element;
     if(!element)return;
-    const {devices,worstP95Ms,devicesSampled,worstRaceP95Ms,raceDevicesSampled}=this.report();
+    const {devices,drivers,worstP95Ms,devicesSampled,worstRaceP95Ms,raceDevicesSampled,
+      session,worstSessionRaceP95Ms,sessionDevicesSampled}=this.report();
     const nodes=[];
     const line=(tag,text)=>{
       const el=document.createElement(tag);
       el.textContent=text;
       nodes.push(el);
     };
-    line('strong','Slowest driving p95 · '+show(worstRaceP95Ms,' ms')+' · '+raceDevicesSampled+'/'+devices.length+' devices sampled');
-    line('small','All input p95 · '+show(worstP95Ms,' ms')+' · '+devicesSampled+'/'+devices.length+' devices sampled');
+    line('strong','Slowest driving p95 · '+show(worstRaceP95Ms,' ms')+' · '+raceDevicesSampled+'/'+drivers+' devices sampled');
+    line('small','All input p95 · '+show(worstP95Ms,' ms')+' · '+devicesSampled+'/'+drivers+' devices sampled');
+    if(session.segments){
+      const {totals:t,recovery:r}=session;
+      line('strong','Since joining · Slowest driving p95 '+show(worstSessionRaceP95Ms,' ms')+' · '+sessionDevicesSampled+'/'+drivers+' devices sampled');
+      line('small','This screen · '+Math.round(t.drivingMs/1000)+' s driving · '+t.frameGaps+' frame gaps · '+t.underruns+' audio gaps');
+      if(r.interruptions)line('small',r.resumed+' recoveries · '+(r.totalMs/1000).toFixed(1)+' s lost'+(r.pending?' · Waiting to resume':''));
+    }
     if(this.data.tick!==null)
       line('small','Verified tick '+show(this.data.agreed)+' · Input delay '+show(this.data.delay,this.data.delay===1?' tick':' ticks')+
         ' · Prediction '+show(this.data.depth,' ticks'));
@@ -226,7 +275,7 @@ export class Diagnostics {
     if(devices.some(d=>d.link?.comparison?.mode==='auto' && d.link.comparison.direct && d.link.comparison.relay))
       line('small',describe.comparison);
     line('small',describe.input);
-    line('small',describe.link+' '+describe.gaps);
+    if(this.net.room)line('small',describe.link+' '+describe.gaps);
     element.replaceChildren(...nodes);
   }
   export() {

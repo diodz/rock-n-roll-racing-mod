@@ -10,10 +10,10 @@ import {cacheTitle,readTitle,cacheCheckpoint,restoreCheckpoint} from './checkpoi
 const send=(type,fields={})=>postMessage({type,...fields});
 const period=1000*655171/39375000;
 let game, build, rulesId, activeRules, timeline, journal, seats, owner, session, generation=0;
-let engines, careerBuild, lighting, localSleep;
+let engines, careerBuild, lighting, localSleep, saver=false;
 let controls=[0,0,0,0], edges=[0,0,0,0], muted=0, mode='idle';
 let sampledAt;
-let target=0,lastReport=0,frames=0,latest=0,dirty=0,lastSave=0,lastMark;
+let target=0,lastReport=0,frames=0,peakDepth=0,latest=0,dirty=0,lastSave=0,lastMark;
 let boundary=0, legacyTicks=0, menuTicks=0, shopTicks=0, resultsTicks=0, reviewTicks=0, calloutTicks=0, legacyOpening=false, legacyFlow=false, agreedHash, anchors=[], mismatched=false;
 const channel=new MessageChannel();
 let sink, soundEpoch;
@@ -49,7 +49,7 @@ channel.port1.onmessage=({data})=>{
   try { step(); }catch(e){fail(e);}
 };
 function start(next){
-  generation++;mode=next;lastReport=target=performance.now();frames=0;
+  generation++;mode=next;lastReport=target=performance.now();frames=peakDepth=0;
   schedule();
 }
 function remember(tick,slot,hash){
@@ -76,12 +76,15 @@ function committed(){
 }
 function step(){
   if(mode==='local'){
+    if(sampledAt!==undefined)send('sample',{tick:latest,time:sampledAt});
+    sampledAt=undefined;
     game.advance(controls,edges,false,latest++);
     const {setup,seats:count}=game.status;
     if(setup){stop();send('setup',{seats:count});return;}
     frames++;
   }else if(mode==='room'){
     const result=timeline.step(controls,edges);
+    peakDepth=Math.max(peakDepth,timeline.tick-timeline.confirmed);
     if(mismatched){stop();send('mismatch',{session,boundary});return;}
     if(result.advanced){
       frames++;
@@ -96,9 +99,9 @@ function step(){
   const now=performance.now();
   if(now-lastReport>=1000){
     const stats=timeline?{...timeline.stats,delay:timeline.delay,depth:timeline.tick-timeline.confirmed,
-      tick:timeline.tick,agreed:boundary}:null;
+      peakDepth,tick:timeline.tick,agreed:boundary}:null;
     send('metrics',{session,status:game.status,stats,fps:frames*1000/(now-lastReport)});
-    lastReport=now;frames=0;
+    lastReport=now;frames=peakDepth=0;
   }
   target+=period;
   if(now-target>period*4)target=now;
@@ -113,7 +116,8 @@ async function optionalStorage(task) {
     })]);
   } finally { clearTimeout(timer); }
 }
-async function load({library,rules,qualified,hd,light}){
+async function load({library,rules,qualified,hd,light,powerSaver}){
+  saver=!!powerSaver;
   stop();
   // Only a previously tested device can overlap its own encrypted title
   // cache read with the private download. A changed build never uses it.
@@ -144,7 +148,7 @@ async function load({library,rules,qualified,hd,light}){
   game=prepare(m,library,activeRules,title);
   game.setSound(playback,listening);
   if(!cached && title)await optionalStorage(cacheTitle(build,title));
-  game.display(15,hd,light);
+  game.display(15,hd,light,saver);
   game.show();send('loaded',{build,rulesId});
 }
 async function compatibility(role,current){
@@ -191,7 +195,7 @@ async function selectEngine(role,token,id){
   game=prepare(m,engines.library,activeRules,target.title);
   engines.active=role;
   game.setSound(playback,listening);
-  game.display(15,false,lighting);
+  game.display(15,false,lighting,saver);
 }
 async function align(d){
   stop();
@@ -316,7 +320,9 @@ self.onmessage=({data:d})=>{
       case 'run':
         if(d.session===session && timeline && !timeline.frozen){clear();start('room');}
         break;
-      case 'display':lighting=d.light;game?.display(d.mask,d.hd,d.light);break;
+      case 'display':
+        lighting=d.light;saver=!!d.powerSaver;
+        game?.display(d.mask,d.hd,d.light,saver);break;
       case 'ack':game?.ack(d.recycle);break;
       case 'input':
         for(let i=0;i<4;i++){
@@ -326,14 +332,20 @@ self.onmessage=({data:d})=>{
             muted&=~(1<<i);
           }
           const taps=((next & ~controls[i])|(d.taps?.[i]||0))&0xfff0;
-          if(taps && mode==='room' && (timeline?.localSeatMask&(1<<i)) && Number.isFinite(d.time))
+          if(taps && (mode==='local' || (mode==='room' && (timeline?.localSeatMask&(1<<i)))) && Number.isFinite(d.time))
             sampledAt??=d.time;
           edges[i]|=taps; controls[i]=next;
         }
         break;
       case 'packet':
         // A final vote can arrive just before hold, with no intervening tick.
-        if(timeline?.receive(d.packet,d.mask) && d.packet.type==='hash')committed();
+        if(timeline?.receive(d.packet,d.mask)){
+          if(d.packet.type==='hash')committed();
+          // Only the native timeline knows whether the requested history
+          // is still available and the request was accepted this tick.
+          else if(d.packet.type==='repair' && !(d.packet.missing & d.mask))
+            send('bridge',{session:d.packet.epoch,mask:d.mask});
+        }
         break;
     }
   }catch(e){fail(e);}

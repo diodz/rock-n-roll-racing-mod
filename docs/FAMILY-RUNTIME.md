@@ -362,9 +362,13 @@ The worker downloads a recovery engine only on demand and tests its speed once p
 
 The regular launcher uses port 8096. The migration preview on 8098 has a separate origin and approval registry. The single-engine previews on 8097 and 8099 are for isolated tests. The [embedded laptop launcher](DEVELOPMENT.md#browser-startup) has a separate local recovery path for older quicksaves.
 
+## Phase 18 and 19 verification
+
+The primary Family build `b524be0b` is 380,774 bytes before compression. The [adaptive input queue](ROLLBACK18.md) runs in WebAssembly. Recorded inputs keep their existing meaning. A Phase 17 journal can move forward to this release after replay verification. Keep a separate export for moving back. The browser handles [transport recovery](HANDOFF18.md), [network reports and endurance checks](NETWORK18.md), [phone controls](CONTROLS19.md) and [mobile performance checks](MOBILE19.md).
+
 ## Phase 17 performance and verification
 
-[Measurements and reproduction steps](PERFORMANCE17.md) cover mobile CPU time, camera buffer reuse, lazy editor loading, audio suspension and warm startup. The production-format Family module is 380,492 bytes before compression. The Phase 14 predecessor was 459,976 bytes. Private data stays separate.
+[Measurements and reproduction steps](PERFORMANCE17.md) cover mobile CPU time, camera buffer reuse, lazy editor loading, audio suspension and warm startup. The Phase 17 Family module was 380,492 bytes before compression. The Phase 14 predecessor was 459,976 bytes. Private data stays separate.
 
 Use disposable sessions and keep all game data local. The offline comparisons check the first native release against its compatible reference and the new release against its immediate predecessor. The grid test compares classic and native track construction, then compares complete races under the same physics rules.
 
@@ -575,3 +579,5 @@ The Phase 1 comparison checks stock three-seat and edited four-seat careers agai
 The benchmark creates two modules at different heap offsets, compares state bytes, invalidates predictions and corrects them at depths of 2–12 ticks for two, three and four seats. The optional comparison additionally checks every tested four-player picture, audio chunk and WRAM byte against the private build. The changed-input test renders different predictions for remote seats, then checks every corrected stereo sample and each group's final state against a clean run. Its timings include the cost of recalculating changed audio. The initial speed check repeats identical inputs, so it can be faster. Keep snapshots, cache records, private game data and generated binaries out of version control.
 
 For a cross-browser comparison, set `RNR_RACE_PROBE=1` and run the checkpoint test twice. Run once in Chromium and again with `RNR_WEBKIT` set to the path of Playwright's WebKit executable. Compare the printed digests of 90 state checks and 5,400 frames of stereo PCM, plus the final race hash after rewinding 12 frames. Desktop WebKit provides a second JavaScript engine for testing. Physical phones still need their own performance and controller tests.
+
+On the Phase 18 build `b524be0b`, Chromium and Windows WebKit each passed all 26 historical career fixtures. Both probes produced final race hash `4146551601`, stereo SHA-256 `4c0c36f1da03b5a59372f2f65c0b08c9e7ecb8ce2bd72bc1c9eb31d4be207425` and state SHA-256 `0473f040aa13bb8b04f05569098e0b90d5ffe1dc9bcdd7994261421b872b01fd`.

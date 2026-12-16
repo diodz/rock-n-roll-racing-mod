@@ -303,6 +303,59 @@ static void adaptive_delay(void) {
     CHECK(status->agreed == 360 && status->agreed_hash == sim.committed);
 }
 
+/* Two remote devices, one with two seats. Complete inputs isolate the lag
+   feedback from actual local stalls. A repeated seq cannot refresh it. */
+static void remote_step(int lag, int fresh, uint32_t pad) {
+    uint32_t t = status->tick;
+    RnrPacket p = inputs(2,t,1);
+    p.seq = t+1;
+    p.lag = 1;
+    CHECK(rnr_timeline_receive(&p,2));
+    p.mask = 12;
+    p.lag = lag;
+    if (!fresh) p.seq = 60;
+    for (int i = 0; i < 4; ++i) CHECK(rnr_timeline_receive(&p,12));
+    uint32_t held[4] = {pad};
+    CHECK(rnr_timeline_step(held,NULL) == 1);
+}
+
+static void delay_feedback(void) {
+    start(4,1,0,0,1);
+    for (int i = 0; i < 59; ++i) remote_step(7,1,0);
+    CHECK(status->delay == 2);
+    remote_step(7,1,LEFT);
+    CHECK(status->delay == 3);
+    remote_step(1,1,RIGHT);
+    CHECK(rnr_timeline_row(61)->tapped[0] == LEFT);
+    CHECK(rnr_timeline_row(62)->held[0] == LEFT && !rnr_timeline_row(62)->tapped[0]);
+    CHECK(rnr_timeline_row(63)->tapped[0] == RIGHT);
+    for (int i = 61; i < 420; ++i) remote_step(8,0,0);
+    CHECK(status->delay == 2);
+    /* No new row is available on the shortening tick. Keep that tap. */
+    remote_step(1,1,ACTION);
+    remote_step(1,1,0);
+    CHECK(sim.sampled == 423 && sim.samples == 3);
+    CHECK(!rnr_timeline_row(423)->held[0] && rnr_timeline_row(423)->tapped[0] == ACTION);
+    CHECK(!status->rollbacks && !status->stalls && !status->paced);
+
+    start(4,1,0,0,1);
+    for (int i = 0; i < 60; ++i) remote_step(8,1,0);
+    CHECK(status->delay == 3);
+    for (int i = 60; i < 480; ++i) remote_step(8,0,0);
+    CHECK(status->delay == 2); /* Old feedback expired despite duplicate packets. */
+
+    start(4,1,0,0,1);
+    sim.racing = 0;
+    for (int i = 0; i < 360; ++i) remote_step(8,1,0);
+    CHECK(status->delay == 2);
+    sim.racing = 1;
+    for (int i = 0; i < 60; ++i) remote_step(i == 20 ? 8 : 1,1,0);
+    CHECK(status->delay == 2);
+    start(4,1,0,0,0);
+    for (int i = 0; i < 120; ++i) remote_step(8,1,0);
+    CHECK(status->delay == 2);
+}
+
 int main(void) {
     validation();
     menu_stall();
@@ -312,6 +365,7 @@ int main(void) {
     agreement();
     pacing();
     adaptive_delay();
+    delay_feedback();
     puts("PASS native rollback, packet validation, correction, repairs, agreement and pause");
     return 0;
 }
