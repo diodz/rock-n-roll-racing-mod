@@ -7,7 +7,7 @@ import {readGame,importGame,downloadGame,removeGame,persistentStorage,careers,sa
         deleteCareer,exportCareer,importCareer,canResume,nativeBuild} from './storage.js';
 import {original,validateRules,describe,details} from './rules.js';
 import {parsePreset,readChoice,refreshChoice,setApplied} from './editor-presets.js';
-import {openEditor} from './editor.js';
+import {driverMedia} from '../characters.js';
 import * as input from '../input.js';
 import {frameLoop,idleAudio} from '../lifecycle.js';
 import {presenter,preferences,racePreferences} from '../display.js';
@@ -90,21 +90,14 @@ function post(type,fields={}){
 }
 const net=new FamilyNet({relayOnly:query.get('relay')==='1',onEvent:event=>safe(onEvent)(event),
   onData:(id,bytes,reliable)=>{
-    try{
-      const d=JSON.parse(decoder.decode(bytes));
-      if(!net.room || d?.room!==net.room.id || d.version!==net.room.epoch)return;
-      if(d.type==='diagnostics')return diagnostics.network(d.body,id);
-      if(d.type==='input')diagnostics.packet(id,d);
-      session.receive(id,bytes,reliable);
-    }catch(e){error(e);}
+    try{session.receive(id,bytes,reliable);}catch(e){error(e);}
   }
 });
-const decoder=new TextDecoder();
-const session=new Session(net,{post,render:roomView,error,persist:safe(persist),hd});
 const stats=make('div');stats.id='stats';
-const diagnostics=new Diagnostics(stats,net,d=>{
+const diagnostics=new Diagnostics(()=>panel.open && stats.isConnected?stats:null,net,d=>{
   if(net.room && session.phase==='playing')session.send({type:'diagnostics',body:d});
 });
+const session=new Session(net,{post,render:roomView,error,persist:safe(persist),hd,diagnostics});
 const screens=Array.from($('screens').children);
 const screens2d=screens.map(s=>s.getContext('2d',{alpha:false}));
 const plugin=remaster({get:()=>null,entry:()=>null,count:0},{load:familyPortrait});
@@ -120,7 +113,7 @@ function routeSound(active){
   if(!audio)return;
   audio.port.postMessage(null);
   if(!worker)return;
-  if(!active || ctx.state!=='running'){
+  if(!active || muted || ctx.state!=='running'){
     worker.postMessage({type:'audio',epoch:null});
     return;
   }
@@ -139,7 +132,7 @@ function unlock(){
   if(ctx){soundClock.unlock();return;}
   if(!window.AudioContext)return;
   ctx=new AudioContext({latencyHint:'interactive'});
-  soundClock=idleAudio(ctx,()=>soundWanted);
+  soundClock=idleAudio(ctx,()=>soundWanted && !muted);
   ctx.onstatechange=()=>routeSound(soundWanted);
   gain=ctx.createGain();gain.gain.value=muted?0:1;gain.connect(ctx.destination);
   ctx.audioWorklet.addModule('/audio.js').then(()=>{
@@ -267,8 +260,22 @@ function refreshLobbyPad(){
 for(const name of ['gamepadconnected','gamepaddisconnected'])addEventListener(name,refreshLobbyPad);
 const queueDraw=frameLoop(draw,()=>pending || (!panel.open && !blurred &&
   (local || session.phase==='playing' || lobbyPad)));
+// The presenter may still need the last race pixels if WebGL is lost.
+// Retire them only when every screen has been repainted or hidden.
+// Menu canvases and GPU maps are copied synchronously during paint().
+let displayed;
+function acknowledge(frame,painted=false){
+  const recycle=[];
+  if(frame.pixels)recycle.push(frame.pixels);
+  for(const v of frame.views||[])if(v.tiles)recycle.push(v.tiles.buffer);
+  if(painted){
+    if(displayed)recycle.push(...displayed);
+    displayed=frame.cameras;
+  }else if(frame.cameras)recycle.push(...frame.cameras);
+  worker?.postMessage({type:'ack',recycle},recycle);
+}
 function draw(){
-  if(pending){paint(pending);pending=null;post('ack');}
+  if(pending){paint(pending);acknowledge(pending,true);pending=null;}
   if(!panel.open && !blurred && !$('lobby').hidden && session.leader){
     const pad=input.menuPad(0), edge=pad&~lastPad;lastPad=pad;
     if(edge&4096 && !$('start').disabled)$('start').click();
@@ -306,7 +313,11 @@ function localVisibility(){
   queueDraw();
 }
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){clearInput();if(net.room?.started)session.pause('Game paused while a player is away.');}
+  if(document.hidden){
+    clearInput();
+    if(net.room?.started)session.pause('Game paused while a player is away.');
+    else session.poll();
+  }
   else {
     blurred=false;session.poll();
     // canStart includes tab visibility. With every seat on this device no
@@ -326,6 +337,7 @@ for(const b of document.querySelectorAll('[data-bit]')){
 $('touchToggle').onclick=()=>{autoTouch=$('touch').hidden;touch=0;setTouch();};
 $('sound').onclick=()=>{
   muted=!muted;if(gain)gain.gain.value=muted?0:1;
+  routeSound(soundWanted);
   $('sound').textContent=muted?'Sound off':'Sound on';
 };
 $('full').onclick=async()=>{
@@ -438,16 +450,21 @@ async function enter(){
   if(!loaded)launch();
   else if(net.room)roomView();
 }
+function stopWorker(){
+  routeSound(false);
+  worker?.terminate();worker=null;
+  pending=displayed=null;
+  for(const filter of filters)filter.hide();
+}
 function launch(){
+  stopWorker();
   currentRules=structuredClone(rules);
-  const bytes=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
   plugin.setPortraits((rules.drivers||[]).map(d=>{
     if(!d.hd)return {};
-    const face=bytes(d.portrait);
-    return {hd:bytes(d.hd),face,colors:palette(face.subarray(2048))};
+    const face=driverMedia(d.portrait,2080);
+    return {hd:driverMedia(d.hd,8192),face,colors:palette(face.subarray(2048))};
   }));
-  routeSound(false);
-  venueEffects(null);worker?.terminate();pending=null;session.loaded=null;loading=true;local=loaded=false;
+  venueEffects(null);session.loaded=null;loading=true;local=loaded=false;
   welcome('Preparing the game','Checking this browser and game version…','progress');
   $('progress').value=0;
   const w=worker=new Worker('/family/worker.js',{type:'module'});
@@ -458,7 +475,7 @@ function launch(){
 function failure(message){
   loading=loaded=local=false;
   session.loaded=null;session.pendingSave=null;session.id=null;
-  routeSound(false);worker?.terminate();worker=null;
+  stopWorker();
   if(net.room?.started)session.pause('A device needs attention.');
   welcome('Unable to start',message,'retry');
   $('progress').hidden=true;
@@ -482,14 +499,14 @@ async function onWorker(d){
   switch(d.type){
     case 'frame':
       if(d.cameras||d.pixels){
-        if(pending)post('ack');
+        if(pending)acknowledge(pending);
         pending=d;
         queueDraw();
       }
       return;
     case 'sound':forwardSound(d);return;
     case 'rewind':
-      if(pending && pending.tick>=d.tick){pending=null;post('ack');}return;
+      if(pending && pending.tick>=d.tick){acknowledge(pending);pending=null;}return;
     case 'sample':diagnostics.sample(d.tick,d.time);return;
     case 'metrics':
       diagnostics.metrics(d);
@@ -629,7 +646,7 @@ async function onEvent(e){
       if(creator)localStorage.removeItem('family-owner');
       venueEffects(null);activeRoom=null;session.reset();creator=null;local=false;
       diagnostics.reset();
-      if(!net.device.approved){worker?.terminate();worker=null;loaded=loading=false;}
+      if(!net.device.approved){stopWorker();loaded=loading=false;}
       if(!leaving && !net.device.approved){welcome('Session ended','Ask the creator for another invitation.');return;}
       if(net.device.approved){
         // A guest invitation or an older career must never overwrite the
@@ -788,9 +805,21 @@ $('options').onclick=()=>{
     body.append(button('Check local storage',async()=>info(await persistentStorage()?'Persistent storage is enabled.':'This browser may clear local data. Back up your careers.')));
   }
 };
-$('rules').onclick=safe(()=>{
+$('rules').onclick=safe(async()=>{
   if(!canEdit())return;
   dialog('Gameplay editor');
+  const loadingEditor=make('p','Loading editor…');
+  body.append(loadingEditor);
+  // Guests and regular races never need the track designer, driver
+  // creator or vehicle editor. A closed dialog must stay closed.
+  let openEditor;
+  try{({openEditor}=await import('./editor.js'));}
+  catch{
+    if(panel.open && loadingEditor.isConnected)loadingEditor.textContent='Could not load the editor. Close and try again.';
+    return;
+  }
+  if(!panel.open || !loadingEditor.isConnected || !canEdit())return;
+  loadingEditor.remove();
   editor=openEditor({panel,body,gameBytes,rules,revision:hostChoice?.revision,readFamily,
     saveFamily:change=>net.request('familySave',change),apply(next,revision){
     if(!canEdit())throw Error('Return to the game menu on an approved device to change rules.');

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,nativeBuild,legacyPrefix,replayPrefixes,saveCareer} from '../web/family/storage.js';
+import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,nativeBuild,legacyPrefix,replayPrefixes,replayEngine,saveCareer} from '../web/family/storage.js';
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
@@ -122,7 +122,7 @@ test('12A keeps the native title and legacy loaders across upgrades and later sa
 test('the pinned preview accepts forward upgrades and never grants a downgrade',()=>{
   const unknown='a'.repeat(64);
   for(const ticks of [0,39]){
-    for(const build of [openingBuild,reviewBuild,flowBuild,firstNativeBuild,nativeBuild]){
+    for(const build of [openingBuild,reviewBuild,flowBuild,firstNativeBuild,previousBuild,nativeBuild]){
       const source={rules,build,ticks};
       assert.ok(canResume(source,nativeBuild));
       assert.equal(canResume(source,unknown),false);
@@ -137,6 +137,16 @@ test('the pinned preview accepts forward upgrades and never grants a downgrade',
       assert.ok(!canResume({...copy,build:unknown},nativeBuild));
     }
   }
+});
+
+test('room build and historical journal version remain independent',()=>{
+  for(const [source,role] of [[flowBuild,'compat'],[firstNativeBuild,'first'],
+    [previousBuild,previousBuild===nativeBuild?'primary':'previous'],[nativeBuild,'primary']]){
+    assert.deepEqual(replayEngine(nativeBuild,source,false),{role,careerBuild:source});
+    assert.deepEqual(replayEngine(nativeBuild,source,true),{role:'compat',careerBuild:source});
+  }
+  assert.deepEqual(replayEngine(nativeBuild,openingBuild,true),{role:'compat',careerBuild:nativeBuild});
+  assert.deepEqual(replayEngine(flowBuild,openingBuild,true),{role:'primary',careerBuild:flowBuild});
 });
 
 test('only an older opening bypasses native control before slot 17 and restores it on failure',()=>{
@@ -373,7 +383,9 @@ test('creator and guest agree on the cutoff and reject an altered history on '+t
     {log:[],hash:532,ticks:0,legacyOpening:false,build:openingBuild},
     {log:[],hash:532,ticks:0,legacyOpening:false,legacyFlow:true,build:flowBuild},
     {log:[],hash:532,ticks:0,legacyOpening:false,legacyFlow:true,build:target},
-    {log:[],hash:321,ticks:0,legacyOpening:false,legacyFlow:false,build:flowBuild}]){
+    {log:[],hash:321,ticks:0,legacyOpening:false,legacyFlow:false,build:flowBuild},
+    ...[firstNativeBuild,previousBuild].filter(()=>target===nativeBuild).flatMap(build=>
+      [false,true].map(legacyFlow=>({log:[],hash:321,ticks:0,legacyOpening:false,legacyFlow,build})))]){
     const id=crypto.randomUUID();
     host.id=id;host.phase='restoring';host.save=save;
     await host.transferSave(id,false);
@@ -387,6 +399,8 @@ test('creator and guest agree on the cutoff and reject an altered history on '+t
     for(const packet of wire.splice(0))guest.receive('A',packet,true);
     assert.equal(posts.length,2);
     for(const message of posts.splice(0)){
+      assert.equal(message.build,target);
+      assert.equal(message.saveBuild,save.build??target);
       assert.equal(message.legacyOpening,!!save.legacyOpening);
       assert.equal(message.legacyFlow,begin.legacyFlow);
     }

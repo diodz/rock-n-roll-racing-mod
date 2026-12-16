@@ -184,7 +184,7 @@ async function send(type,data={},expectRestoreFailure=false) {
   else assert(!states.restoreFailed,states.restoreFailed?.message);
 }
 const wasm=readFileSync(new URL('../.local/build/rnr.wasm',import.meta.url));
-await send('load',{wasm,pack:settingsPack});
+await send('load',{wasm,pack:settingsPack,engine:'recovery'});
 assert(states.ready.packId);
 assert.equal(states.career.career.drivers[1].cash,80000);
 await send('drivers',{seats:4});
@@ -214,7 +214,7 @@ assert(states.restored);
 assert.equal(states.restoredSeats.seats,4);
 assert.equal(states.career.career.drivers[1].cash,55700);
 assert.deepEqual(states.career.career.gameplay,gameplay);
-await send('load',{wasm});
+await send('load',{wasm,engine:'recovery'});
 assert(!states.ready.packId);
 await send('restore',saved,true);
 assert.match(states.restoreFailed.message,/incompatible asset pack/);

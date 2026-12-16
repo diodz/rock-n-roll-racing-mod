@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {shell,builds,gameKey,libraryKey,teamKey} from '../family/assets.mjs';
-import {flowBuild,nativeBuild} from '../../web/family/engine-pins.js';
+import {flowBuild,nativeBuild,firstBuild,previousBuild} from '../../web/family/engine-pins.js';
 import {preflight} from './family-preflight.mjs';
 
 const site=new URL(process.argv[2]);
@@ -33,12 +33,12 @@ await Promise.all(Array.from({length:5},async()=>{
 }));
 console.log('Verified root and',release.files,'public files',release.shell);
 const restricted=['family/ice','family/rooms',...builds.flatMap(file=>[
-  'family/build/'+file,'family/build/compat/'+file
+  'family/build/'+file,'family/build/compat/'+file,'family/build/first/'+file,'family/build/previous/'+file
 ])];
 if(process.argv.includes('--auto-game'))restricted.push('family/game');
 else await check('family/game',404);
 const hidden=['local/engine','.local/rom/',teamKey,gameKey,libraryKey,'family/team','family/build/'+teamKey,
-  ...builds.flatMap(file=>['build/'+file,'engines/'+nativeBuild+'/'+file,'engines/'+flowBuild+'/'+file])];
+  ...builds.flatMap(file=>['build/'+file,...[nativeBuild,flowBuild,firstBuild,previousBuild].map(id=>'engines/'+id+'/'+file)])];
 for(const key of restricted)await check(key,403);
 for(const key of hidden)await check(key,404);
 console.log('Verified',restricted.length,'restricted routes and',hidden.length,'unpublished paths');

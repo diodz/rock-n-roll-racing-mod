@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import create from '../.local/family/rnr.js';
+import {loadCompatibilityModule} from './fixtures/family-module.mjs';
 import {atCount,catchUp,prepare} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
 import {InputLog} from '../web/family/storage.js';
@@ -204,7 +205,7 @@ await check([22,21,20,19],[47,46,45,44]);
 // A Phase 10 save can end halfway through a selection, even in the
 // middle of one compressed idle run. Preserve that card until it exits.
 async function migrate(){
-  const m=await create({wasmBinary});
+  const m=await loadCompatibilityModule();
   const game=prepare(m,library,original());
   try{
     atCount(game,2,false,true);

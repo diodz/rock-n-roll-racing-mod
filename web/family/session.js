@@ -20,15 +20,15 @@ export async function verify(m) {
 // Coordinator membership authenticates the sender of every packet. Only
 // the creator can offer an input history or start a new timeline generation.
 export class Session {
-  constructor(net,{post,render,error,persist,hd}){
-    Object.assign(this,{net,post,render,error,persist,hd});
+  constructor(net,{post,render,error,persist,hd,diagnostics}){
+    Object.assign(this,{net,post,render,error,persist,hd,diagnostics});
     this.ready=new Map(); this.votes=new Map(); this.rtts=new Map();
     this.samples=new Map();this.remoteWorst=new Map();
-    this.interval=setInterval(()=>this.poll(),400);
     this.reset();
   }
   reset(){
     clearTimeout(this.timer);
+    clearInterval(this.interval);this.interval=null;
     this.pendingSave=null;this.started=false;
     this.roomKey=''; this.phase='lobby'; this.id=null; this.transfer=null;
     this.ready.clear();this.votes.clear();this.rtts.clear();
@@ -70,8 +70,13 @@ export class Session {
     this.poll();
   }
   poll(){
-    if(!this.room || !this.me)return;
-    if(this.phase==='playing')return;
+    // Wake only for readiness, RTT sampling and recovery deadlines.
+    // The WebSocket heartbeat and live race traffic run independently.
+    if(!this.room || !this.me || this.phase==='playing' || document.hidden){
+      clearInterval(this.interval);this.interval=null;
+      return;
+    }
+    this.interval??=setInterval(()=>this.poll(),400);
     if(this.phase==='restoring'){
       if(performance.now()-this.progressAt>30000)this.pause('Recovery timed out. Check each connection, then resume.');
       return;
@@ -107,6 +112,7 @@ export class Session {
     this.phase='paused'; this.suspended=true;this.starting=false;
     this.ready.clear();this.votes.clear();this.transfer=null;
     this.render(message);
+    this.poll();
   }
   async begin(repair=false){
     if(!this.leader || !this.canStart || this.starting)return;
@@ -114,6 +120,7 @@ export class Session {
     this.starting=true;
     this.suspended=false;
     this.phase='restoring';this.votes.clear();this.progressAt=performance.now();
+    this.poll();
     this.id=crypto.randomUUID();
     const id=this.id;
     try{await this.transferSave(id,repair);}
@@ -170,6 +177,7 @@ export class Session {
       if(!this.linked||this.phase!=='restoring')return;
       if(document.hidden){this.pause('Game paused while a player is away.');return;}
       this.phase='playing';this.starting=false;
+      this.poll();
       this.post('run',{session:this.id});
       this.render('');
     },Math.min(1500,Math.max(0,wait)));
@@ -196,6 +204,10 @@ export class Session {
     let d;
     try {d=JSON.parse(decoder.decode(bytes));} catch{return;}
     if(!d || d.room!==r.id || d.version!==r.epoch || typeof d.type!=='string')return;
+    // Use the same decoded datagram for metrics and gameplay. Authenticated
+    // membership and the current room epoch apply to both.
+    if(d.type==='diagnostics')return this.diagnostics?.network(d.body,id);
+    if(d.type==='input')this.diagnostics?.packet(id,d);
     if(['input','repair','hash'].includes(d.type)){
       if(d.epoch===this.id && (d.type==='input'||reliable) && ['restoring','playing'].includes(this.phase))
         this.post('packet',{mask:p.mask,packet:d});
@@ -240,6 +252,7 @@ export class Session {
       this.transfer={info:d,rows:[]};this.phase='restoring';this.id=d.id;
       this.progressAt=performance.now();
       if(document.hidden){this.pause('A driver is away. Return to the race to continue.');return;}
+      this.poll();
       this.render('Synchronizing drivers…');return;
     }
     if(d.id!==this.id || this.phase!=='restoring')return;

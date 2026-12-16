@@ -88,6 +88,9 @@ function paint(audio, force=false) {
   // A second buffer lets us produce the next frame while Chrome displays
   // the first. If both are busy, slow compositing never
   // blocks sound generation, input sampling or the game's simulation.
+  // In Family the AudioWorklet has its own route. With both frames
+  // outstanding there is nothing left to send to the main thread.
+  if(!audio && outstanding>=2 && !force)return;
   const {choice,locked}=session;
   let pixels, cameras, metadata, scene, prize, finishLight=1;
   const extras=[];
@@ -100,7 +103,7 @@ function paint(audio, force=false) {
     const race=finishLight && useCameras() ? views.render(localMask,graphics,extras) : null;
     if(!finishLight){
       views.reset();
-      pixels=new Uint32Array(frameBytes/4).fill(0xff000000).buffer;
+      pixels=new Uint32Array(views.take(frameBytes)).fill(0xff000000).buffer;
     } else if(race){
       cameras=race.cameras;
       metadata=race.views;
@@ -114,7 +117,7 @@ function paint(audio, force=false) {
       const menu=menuView(m);
       if(drawGlobe) drawGlobe(menu,rgba);
       if(menu.fourth && gameplay?.prizes[3])prize='P'+menu.fourth+'   4TH   +'+money(gameplay.prizes[3]);
-      pixels=m.HEAPU8.slice(start,start+frameBytes).buffer;
+      pixels=views.copy(start,frameBytes);
       if(enhanced) {
         scene=menuScene(menu,rgba);
         if(fullGold) scene.count={choice,locked};
@@ -195,15 +198,30 @@ function raceOptions() {
 function setRace({circuit,speed,jetSkips=0}) {
   return m._rnr_mods(circuit,speed,jetSkips);
 }
+// The laptop gets its matching loader under the same loopback-only POST
+// checks as the private module. Do not expose either build as static files.
+async function privateLoader(recovery) {
+  if(import.meta.url.startsWith('file:'))
+    return recovery ? import('./build/rnr.js') : import('./build/native/rnr.js');
+  const response=await fetch(recovery?'/local/recovery-loader':'/local/loader',{
+    method:'POST',redirect:'error',cache:'no-store',headers:{'X-RNR-Command':'load'}});
+  if(!response.ok || !response.headers.get('content-type')?.startsWith('text/javascript'))
+    throw Error('Missing local loader. Rebuild the game and restart the local server.');
+  const url=URL.createObjectURL(await response.blob());
+  try { return await import(url); }
+  finally { URL.revokeObjectURL(url); }
+}
 async function offlineMessage({data}) {
   try {
     switch(data.type) {
       case 'load': {
         stop();
         if(!data.wasm?.byteLength) throw Error('Missing private WebAssembly build.');
-        const {default:createRacer}=await import('./build/rnr.js');
+        const recovery=data.engine==='recovery';
+        const {default:createRacer}=await privateLoader(recovery);
         series=null;
-        m=await createRacer({wasmBinary:new Uint8Array(data.wasm)});
+        m=await createRacer({wasmBinary:new Uint8Array(data.wasm),locateFile:()=>''});
+        if(!!m._rnr_native_only?.()===recovery)throw Error('Mismatched local engine. Restart the game server.');
         const base=m._rnr_boot();
         check(base);
         // The editor always compares with the unmodified tuning tables,
@@ -240,7 +258,7 @@ async function offlineMessage({data}) {
         title=data.title instanceof Uint8Array || data.title instanceof ArrayBuffer
           ? {bytes:new Uint8Array(data.title),shared:true} : null;
         bootToTitle();
-        postMessage({type:'ready',showroom,packId,editorBytes});
+        postMessage({type:'ready',showroom,packId,editorBytes,engine:recovery?'recovery':'native15'});
         break;
       }
       case 'controls':
@@ -297,19 +315,25 @@ async function offlineMessage({data}) {
         break;
       case 'save': {
         // Local quicksaves use a complete checkpoint, including the race if active.
-        // Keep only the displayed image alongside it for a paused restore.
+        // Only the compatibility engine uses a parked framebuffer.
         const size=m._rnr_state_size(), ptr=m._malloc(size);
         check(ptr);
         try {
           check(m._rnr_state_write(ptr,size));
-          const bytes=m.HEAPU8.slice(ptr,ptr+size), start=m._rnr_pixels();
-          const pixels=m.HEAPU8.slice(start,start+frameBytes);
-          postMessage({type:'saved',version:2,bytes,pixels,seats:session.seats,series},
-            [bytes.buffer,pixels.buffer]);
+          const bytes=m.HEAPU8.slice(ptr,ptr+size);
+          const saved={type:'saved',version:2,bytes,seats:session.seats,series};
+          if(m._rnr_native_only?.()) postMessage({...saved,engine:'native15'},[bytes.buffer]);
+          else {
+            const start=m._rnr_pixels(),pixels=m.HEAPU8.slice(start,start+frameBytes);
+            postMessage({...saved,pixels},[bytes.buffer,pixels.buffer]);
+          }
         } finally { m._free(ptr); }
         break;
       }
       case 'restore': {
+        const native=!!m._rnr_native_only?.();
+        if(native ? (data.version!==2 || data.engine!=='native15') : data.engine!==undefined)
+          throw Error('This save uses a different game engine.');
         const previous=raceOptions();
         const next=installSeries(m,data.version===2?data.series:null);
         try {
@@ -317,7 +341,7 @@ async function offlineMessage({data}) {
             const size=data.bytes?.length;
             if(!(data.bytes instanceof Uint8Array) ||
                 (size!==m._rnr_state_size() && size!==m._rnr_classic_size?.()) ||
-               !(data.pixels instanceof Uint8Array) || data.pixels.length!==frameBytes)
+               (!native && (!(data.pixels instanceof Uint8Array) || data.pixels.length!==frameBytes)))
               throw Error('Invalid local save.');
             const ptr=m._malloc(size);
             check(ptr);
@@ -325,7 +349,7 @@ async function offlineMessage({data}) {
               m.HEAPU8.set(data.bytes,ptr);
               if(!m._rnr_play_resume(ptr,size,data.seats)) throw Error('Invalid local save or incompatible asset pack.');
             } finally { m._free(ptr); }
-            m.HEAPU8.set(data.pixels,m._rnr_pixels());
+            if(!native)m.HEAPU8.set(data.pixels,m._rnr_pixels());
           } else if(data.version===undefined) {
             if(!restoreLegacy(m,data)) throw Error('Invalid legacy save or incompatible asset pack.');
           } else throw Error('Unsupported save version.');
@@ -394,10 +418,11 @@ export function familyEngine(module,base,config,assetPack,independent=true) {
     const n=(flags&ADVANCED)?m._rnr_read_audio():0;
     if(!mute && n)frame(tick,replay,n);
   }
-  let sound;
+  let sound,listening;
   function corrections(ptr,bytes) {
     // One transferable copy of changed stereo records. The native buffer
     // belongs to this worker and is reused on the next correction.
+    if(listening && !listening())return;
     const corrections=m.HEAPU8.slice(ptr,ptr+bytes).buffer;
     if(sound)sound({corrections});
     else postMessage({type:'replace',corrections},[corrections]);
@@ -405,9 +430,15 @@ export function familyEngine(module,base,config,assetPack,independent=true) {
   function frame(tick,replay,n) {
     stamp=tick;
     if(n){
-      const pcm=samples(n);
-      if(sound)sound({audio:pcm,tick,replace:replay});
-      else if(replay)postMessage({type:'replace',tick,audio:pcm},[pcm]);
+      // Always run the mixer and drain it in Wasm. Only copy PCM into
+      // a message when a receiver is listening.
+      let pcm;
+      if(sound){
+        if(!listening || listening())sound({audio:samples(n),tick,replace:replay});
+      }else{
+        pcm=samples(n);
+        if(replay)postMessage({type:'replace',tick,audio:pcm},[pcm]);
+      }
       if(!replay)paint(sound?undefined:pcm,session.champion!==undefined);
     }
     // A rewind can reach the final standings with no changed audio.
@@ -415,7 +446,7 @@ export function familyEngine(module,base,config,assetPack,independent=true) {
   }
   return {
     save,restore,advance,module:m,pool,frame,corrections,resetViews:()=>views.reset(),
-    setSound(output){sound=output;},
+    setSound(output,enabled){sound=output;listening=enabled;},
     replayRun(bits,count){
       const pads=new Uint32Array(m.HEAPU8.buffer,m._rnr_timeline_controls(),8);
       pads.set(bits);
@@ -433,13 +464,21 @@ export function familyEngine(module,base,config,assetPack,independent=true) {
     localRestore(core,c){
       if(!(core instanceof Uint8Array) || core.length!==size || c?.version!==2)
         throw Error('Invalid device checkpoint.');
-      // Alignment runs with the timeline stopped. Borrow the ring as scratch.
-      m.HEAPU8.set(core,pool);
-      check(m._rnr_state_read(pool,size));
+      // A native race ring can be smaller than a single full save. Never
+      // spill into the title, start-of-career or confirmed checkpoints.
+      const ptr=m._malloc(size);
+      if(!ptr)throw Error('Insufficient memory to restore this career.');
+      try{
+        m.HEAPU8.set(core,ptr);
+        check(m._rnr_state_read(ptr,size));
+      }finally{m._free(ptr);}
       views.reset();
     },
     show:()=>paint(new ArrayBuffer(0),true),
-    ack:()=>{outstanding=Math.max(0,outstanding-1);},
+    ack(buffers){
+      outstanding=Math.max(0,outstanding-1);
+      if(buffers)views.recycle(buffers);
+    },
     display:(mask,hd,light=graphics.light)=>{localMask=mask||1; graphics.hd=!!hd; graphics.light=light;},
     racing:()=>!!m._rnr_render_count(),
     // Commit only after a subsequent all-peer hash. No display or audio

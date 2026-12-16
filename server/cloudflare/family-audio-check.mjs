@@ -73,7 +73,8 @@ try{
     };
   },build);
   await page.goto(site+'/#admin='+token);
-  await page.locator('#sound').click();
+  await page.locator('#sound').waitFor();
+  await page.keyboard.press('ArrowRight');
   assert.equal(page.url(),site+'/');
   const tap=key=>page.keyboard.press(key,{delay:90});
   await tap('g');await page.waitForTimeout(1700);await tap('d');

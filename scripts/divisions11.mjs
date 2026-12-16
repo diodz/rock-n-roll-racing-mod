@@ -3,18 +3,18 @@
 // laps are scripted. Never write the round, points, target or winner.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import create from '../.local/family/rnr.js';
+import {loadCompatibilityModule} from './fixtures/family-module.mjs';
 import {prepare} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
 
 const read=file=>readFileSync(new URL('../.local/'+file,import.meta.url));
-const library=read('build/game.rnrlib'),wasmBinary=read('family/rnr.wasm');
+const library=read('build/game.rnrlib');
 const levels=['Rookie','Veteran','Warrior'];
 const courses=[4,5,6,7,7,7],targets=[14,20,29,32,32,32];
 const confirm=0x8000,down=0x400;
 
 async function run(difficulty){
-  const m=await create({wasmBinary});
+  const m=await loadCompatibilityModule();
   const game=prepare(m,library,original());
   const r=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
   const name=levels[difficulty],last=[2,4,5][difficulty];

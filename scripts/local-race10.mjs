@@ -3,12 +3,13 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import create from '../web/build/rnr.js';
 import {sessionView} from '../web/new-game.js';
 import {racePads} from './fixtures/race-pads.mjs';
 
 const read=path=>new Uint8Array(readFileSync(new URL('../'+path,import.meta.url)));
-const wasm=read('.local/build/rnr.wasm'), title=read('.cache/title.scsnap');
+const native=process.argv.includes('--native'),dir=native?'native/':'';
+const {default:create}=await import('../web/build/'+dir+'rnr.js');
+const wasm=read('.local/build/'+dir+'rnr.wasm'), title=read('.cache/'+(native?'native-':'')+'title.scsnap');
 const m=await create({wasmBinary:wasm});
 const check=ok=>assert.ok(ok,m.UTF8ToString(m._rnr_error())||'Local engine error');
 check(m._rnr_boot());
@@ -47,7 +48,7 @@ function save() {
   check(p);
   try {
     check(m._rnr_state_write(p,size));
-    return {version:2,seats:session.seats,series:null,bytes:m.HEAPU8.slice(p,p+size),
+    return {version:2,engine:native?'native15':undefined,seats:session.seats,series:null,bytes:m.HEAPU8.slice(p,p+size),
       pixels:Uint8Array.from(bytes(m._rnr_pixels(),256*224*4))};
   } finally {m._free(p);}
 }
@@ -57,7 +58,7 @@ function resume(slot) {
   try {
     m.HEAPU8.set(slot.bytes,p);
     check(m._rnr_play_resume(p,slot.bytes.length,slot.seats));
-    m.HEAPU8.set(slot.pixels,m._rnr_pixels());
+    if(!native)m.HEAPU8.set(slot.pixels,m._rnr_pixels());
   } finally {m._free(p);}
 }
 function cameras(seats) {
@@ -86,28 +87,40 @@ async function send(type,payload={},rejected=false) {
   assert.equal(!!get('restoreFailed'),rejected,get('restoreFailed')?.message);
   return get;
 }
-assert.ok((await send('load',{wasm,title}))('ready'));
+const ready=(await send('load',native?{wasm,title}:{wasm,title,engine:'recovery'}))('ready');
+assert.equal(ready.engine,native?'native15':'recovery');
+const startup=(await send('save'))('saved');
+assert.equal(startup.engine,native?'native15':undefined);
+assert.equal(!!startup.pixels,!native);
+await send('restore',{...startup,engine:native?undefined:'native15'},true);
+assert.deepEqual((await send('save'))('saved').bytes,startup.bytes);
 
 // Write an actual classic-sized session before enabling the larger slots.
 // A menu in progress makes a mistaken reset to the title observable.
-reset(true);
-for(let f=1045;f<=1410;f++)step(f===1200?0x1000:f===1310||f===1330?0x400:0);
-const legacy=save(), legacyFrame=m._rnr_frame();
-assert.equal(legacy.bytes.length,m._rnr_classic_size());
+let legacy,legacyFrame;
+if(!native) {
+  reset(true);
+  for(let f=1045;f<=1410;f++)step(f===1200?0x1000:f===1310||f===1330?0x400:0);
+  legacy=save();
+  legacyFrame=m._rnr_frame();
+  assert.equal(legacy.bytes.length,m._rnr_classic_size());
+}
 check(m._rnr_independent(1));
 check(m._rnr_native_flow(1));
 check(m._rnr_native_menu(1));
 check(m._rnr_native_shop(1));
 check(m._rnr_native_results(1) && m._rnr_native_review(1) && m._rnr_native_opening(1));
-assert.ok(m._rnr_state_size()>legacy.bytes.length);
-const migrated=await send('restore',legacy);
-assert.equal(migrated('frame').frame,legacyFrame);
-assert.equal(migrated('frame').cameras,undefined);
-assert.ok(bytes(m._rnr_menu_pixels(0,0),legacy.pixels.length).equals(Buffer.from(migrated('frame').pixels)));
-const upgraded=(await send('save'))('saved');
-assert.equal(upgraded.bytes.length,m._rnr_state_size());
-assert.deepEqual(upgraded.bytes.subarray(0,legacy.bytes.length),legacy.bytes);
-assert.ok(!upgraded.bytes.subarray(legacy.bytes.length).some(Boolean));
+if(!native) {
+  assert.ok(m._rnr_state_size()>legacy.bytes.length);
+  const migrated=await send('restore',legacy);
+  assert.equal(migrated('frame').frame,legacyFrame);
+  assert.equal(migrated('frame').cameras,undefined);
+  assert.ok(bytes(m._rnr_menu_pixels(0,0),legacy.pixels.length).equals(Buffer.from(migrated('frame').pixels)));
+  const upgraded=(await send('save'))('saved');
+  assert.equal(upgraded.bytes.length,m._rnr_state_size());
+  assert.deepEqual(upgraded.bytes.subarray(0,legacy.bytes.length),legacy.bytes);
+  assert.ok(!upgraded.bytes.subarray(legacy.bytes.length).some(Boolean));
+}
 
 // A full save taken just before selecting the difficulty must rebuild
 // its visible cursor even if the compatibility framebuffer was discarded.
@@ -305,4 +318,4 @@ for(const seats of [1,2]) {
   assert.deepEqual([...r.subarray(0xc39,0xc3d)],places);
   console.log('PASS local Versus',seats+'P, pause, reset, active saves, replay and podium');
 }
-console.log('PASS classic-sized local quicksave and worker migration');
+console.log(native?'PASS native local quicksaves and branch rejection':'PASS classic-sized local quicksave and worker migration');

@@ -16,7 +16,8 @@ function(rnr_browser target main)
   set_target_properties(${target} PROPERTIES OUTPUT_NAME rnr SUFFIX ".js")
 endfunction()
 
-if(NOT RNR_NATIVE_ONLY)
+option(RNR_PRIVATE_LAPTOP "Enable the private embedded laptop target" OFF)
+if(RNR_PRIVATE_LAPTOP OR NOT RNR_NATIVE_ONLY)
   rnr_browser(rnr rnr_web.c)
   set_property(SOURCE rnr_web.c APPEND PROPERTY OBJECT_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../.local/build/game.rnrlib")

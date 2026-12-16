@@ -6,6 +6,7 @@ import {readFileSync} from 'node:fs';
 import {createMenuScenes,decodePicture,palette,maskResultLabels} from '../web/showroom.js';
 import {prepare,atCount} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
+import {loadCompatibilityModule} from './fixtures/family-module.mjs';
 
 function driver(n) {
   const data=Buffer.alloc(2080);
@@ -63,8 +64,7 @@ test('podium masks leave tour standings and both prize label layouts visible',()
 for(const nativeReview of [false,true])test('4P custom HD podium, fades and P3 trophy with '+
     (nativeReview?'native':'legacy')+' division review',async t=>{
   const read=file=>readFileSync(new URL('../.local/'+file,import.meta.url));
-  const {default:createFamily}=await import('../.local/family/rnr.js');
-  const m=await createFamily({wasmBinary:read('family/rnr.wasm')});
+  const m=await loadCompatibilityModule();
   const drivers=Array.from({length:4},(_,n)=>driver(n));
   // This animation fixture forces specific podium places through the legacy result table.
   const game=prepare(m,read('build/game.rnrlib'),{...original(),drivers},null,nativeReview);

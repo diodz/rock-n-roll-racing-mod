@@ -1,11 +1,12 @@
 // Run with node --test scripts/race-transfer.test.mjs after building both
 // browser targets. Compare transfers from the same private race and tick.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import createRacer from '../.local/family/rnr.js';
 import {createRaceViews} from '../web/race-views.js';
-import {gridInput} from '../web/family/benchmark.js';
+import {gridInput,raceInput} from '../web/family/benchmark.js';
 import {prepare,atCount} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
 import {racePads,raceRoute} from './fixtures/race-pads.mjs';
@@ -13,7 +14,7 @@ import {racePads,raceRoute} from './fixtures/race-pads.mjs';
 const read=file=>readFileSync(new URL('../.local/'+file,import.meta.url));
 const bytes=buffers=>buffers.reduce((sum,b)=>sum+b.byteLength,0);
 
-test('packed Family map retains every visible tile, flip, owner, camera pixel and light',async t=>{
+async function startGrid(t){
   const m=await createRacer({wasmBinary:read('family/rnr.wasm')});
   const game=prepare(m,read('build/game.rnrlib'),original());
   t.after(()=>game.dispose());
@@ -24,6 +25,11 @@ test('packed Family map retains every visible tile, flip, owner, camera pixel an
     assert.ok(m._rnr_read_audio());
   }
   assert.equal(m._rnr_render_count(),4);
+  return {m,game};
+}
+
+test('packed Family map retains every visible tile, flip, owner, camera pixel and light',async t=>{
+  const {m,game}=await startGrid(t);
   const hash=game.hash(),local=createRaceViews(m);
   let message,after;
   globalThis.postMessage=(frame,transfer)=>{
@@ -66,6 +72,65 @@ test('packed Family map retains every visible tile, flip, owner, camera pixel an
     assert.equal(before-after,saved);
     t.diagnostic(`mask ${mask}, HD ${hd}, flags ${light}: ${before} → ${after} bytes (${saved} saved)`);
   }
+});
+
+test('retired camera buffers reduce churn without changing pixels, light maps or race state',async t=>{
+  const {m,game}=await startGrid(t);
+  game.save(18);
+  function run(mask,frames,reuse){
+    game.restore(18);
+    const views=createRaceViews(m), hash=createHash('sha256'), returned=new WeakSet();
+    let fresh=0,total=0,displayed=[];
+    for(let n=0;n<frames;n++){
+      const [a,b,c,d]=raceInput(n+72);
+      assert.ok(m._rnr_drivers(4,c,d) && m._rnr_step(a,b) && m._rnr_read_audio());
+      const extras=[];
+      const frame=views.render(mask,{wide:true,hd:true,light:5,effectMap:false},extras);
+      const transfer=[...frame.cameras,...extras];
+      for(const buffer of transfer){
+        total+=buffer.byteLength;
+        if(!returned.has(buffer))fresh+=buffer.byteLength;
+      }
+      const message=structuredClone(frame,{transfer});
+      for(const pixels of message.cameras)hash.update(new Uint8Array(pixels));
+      // The backing store includes the variable length lighting commands.
+      for(const view of message.views)hash.update(new Uint8Array(view.tiles.buffer));
+      if(reuse){
+        // Keep the latest pixels available for context loss until replaced.
+        const retired=[...displayed,...message.views.map(v=>v.tiles.buffer)];
+        displayed=message.cameras;
+        const back=structuredClone(retired,{transfer:retired});
+        for(const data of back)returned.add(data);
+        views.recycle(back);
+      }
+    }
+    return {result:[game.hash(),hash.digest('hex'),total],fresh};
+  }
+  for(const [mask,frames] of [[1,600],[15,150]]){
+    const before=run(mask,frames,false), after=run(mask,frames,true);
+    assert.deepEqual(after.result,before.result);
+    assert.ok(after.fresh<before.fresh/4);
+    const rate=bytes=>(bytes/frames*60/1e6).toFixed(2);
+    t.diagnostic(`mask ${mask}, ${frames} frames, new buffer storage at 60 Hz: ${rate(before.fresh)} → ${rate(after.fresh)} MB/s`);
+  }
+});
+
+test('spare display storage is bounded and excludes duplicates, detached buffers and the heap',()=>{
+  const heap=new Uint8Array(64);
+  const pool=createRaceViews({_rnr_camera_reset(){},_rnr_camera_begin(){},HEAPU8:heap});
+  const data=new ArrayBuffer(64),detached=new ArrayBuffer(64),oversized=new ArrayBuffer(342*224*4+1);
+  structuredClone(detached,{transfer:[detached]});
+  pool.recycle([heap.buffer,detached,oversized,data,data]);
+  assert.equal(pool.take(64),data);
+  const next=pool.take(64);
+  assert.notEqual(next,data);
+  assert.notEqual(next,heap.buffer);
+  assert.notEqual(pool.take(0),detached);
+  assert.notEqual(pool.take(oversized.byteLength),oversized);
+  const inputs=Array.from({length:24},()=>new ArrayBuffer(64));
+  pool.recycle(inputs);
+  const retained=new Set(Array.from({length:24},()=>pool.take(64)));
+  assert.equal(inputs.filter(data=>retained.has(data)).length,12);
 });
 
 test('a muted four-player finish fades every camera and restores directly into results',async t=>{

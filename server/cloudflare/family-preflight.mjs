@@ -7,7 +7,7 @@ import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {shell,sourceFile,builds} from '../family/assets.mjs';
 import {LIBRARY_SIZE,LIBRARY_SHA256} from '../../web/library.js';
-import {compatDir,pins,previewDir,primaryPins,verifiedFile} from '../family/compat.mjs';
+import {compatDir,pins,previewDir,primaryPins,firstDir,firstPins,previousDir,previousPins,verifiedFile} from '../family/compat.mjs';
 
 const root=new URL('../../',import.meta.url), staged=new URL('.local/family-public/',root);
 const sha=data=>createHash('sha256').update(data).digest('hex');
@@ -69,17 +69,20 @@ export async function preflight(){
   }
   const {js,wasm}=await verifyPair(previewDir,primaryPins,game);
   const compat=await verifyPair(compatDir,pins,game);
-  return {files:files.length,shell:release.digest('hex'),js,wasm,comparedLocalCopy:!!game,compat};
+  const first=await verifyPair(firstDir,firstPins,game);
+  const previous=await verifyPair(previousDir,previousPins,game);
+  return {files:files.length,shell:release.digest('hex'),js,wasm,comparedLocalCopy:!!game,compat,first,previous};
 }
 async function verifyPair(dir,expected,game){
-  const native=expected===primaryPins;
+  const native=expected!==pins;
   assert.ok((await lstat(dir)).isDirectory(),'Expected a plain engine directory.');
   for(const name of builds)assert.ok((await lstat(new URL(name,dir))).isFile());
   // Optimized exports have short names. Pin both files before executing
   // either one, since a mismatched loader can hide the native-only flag.
   const js=new URL('rnr.js',dir), wasm=new URL('rnr.wasm',dir);
   const source=await verifiedFile('rnr.js',js,expected), binary=await verifiedFile('rnr.wasm',wasm,expected);
-  assert.equal(binary.length,native?459976:2689124,'Unexpected Family engine size.');
+  const sizeByRole=new Map([[primaryPins,380492],[previousPins,459976],[firstPins,459091],[pins,2689124]]);
+  assert.equal(binary.length,sizeByRole.get(expected),'Unexpected Family engine size.');
   checkRole(source.toString('utf8'),native);rejectPrivate(source,game);rejectPrivate(binary,game);
   const loader=(await import(js.href)).default;
   const m=await instantiate(loader,binary,game,native);

@@ -80,6 +80,7 @@ const venueEffects=worldEffects(stage);
 let showroom,career,racing=false,cupLocked=false;
 const useAssets=new URLSearchParams(location.search).get('mods')==='1';
 let saveKey='v1',editorBytes,localRules,customKey,localEditor,localWarning,localRevision;
+let activePack,recovery=false;
 const localKey='rnr-local-rules-v1';
 const dialogs=[el('settings'),el('help'),el('drivers')];
 let machine, ctx, audio, speakers, stream, muted=false, loaded=false, paused=true;
@@ -124,6 +125,7 @@ function render() {
   el('pause').textContent=paused?'Resume':'Pause';
   el('mode').textContent=players.online?(players.count-players.online)+' local · '+players.online+' online':'Local play';
   if(saveKey!=='v1') el('mode').textContent+=' · Modded';
+  if(recovery) el('mode').textContent+=' · Older save';
   el('extraKeys').hidden=loaded && players.count<=2;
   el('helptext').textContent='Choose New Game and the player count. Set each driver to Local or Online. Press G or Start when ready. P1 chooses difficulty. At Select Hero, use Left or Right to browse all '+heroes.length+' racers, including bosses. Press D or Xbox A to confirm. Then buy a car and select Start Race.';
   if(paused || !loaded) el('fps').textContent='';
@@ -318,7 +320,7 @@ async function dispatch({data:d}) {
             const changed=JSON.stringify(latest.rules)!==JSON.stringify(localRules);
             // A laptop quicksave is pinned to its pack. Don't switch its
             // owner to a different pack behind their back on page load.
-            if(changed && await slot()){
+            if(changed && (await slot() || await olderSlot())){
               localWarning='Family changed. Kept these rules for your quicksave. Open Presets for the latest version.';
             }else{
               localStorage.setItem(localKey,JSON.stringify(encodeChoice(latest.rules,latest.revision)));
@@ -401,7 +403,7 @@ async function dispatch({data:d}) {
       players.setCount(d.seats);
       break;
     case 'saved':
-      slot(d).then(()=>{el('saveInfo').textContent='Game saved in this browser.';el('restore').disabled=false;})
+      slot(d).then(()=>{el('saveInfo').textContent=recovery?'Saved separately from the original quicksave.':'Game saved in this browser.';el('restore').disabled=false;})
         .catch(()=>{el('saveInfo').textContent='Could not save. Check browser storage permissions.';});
       break;
     case 'restored':
@@ -411,7 +413,7 @@ async function dispatch({data:d}) {
       el('speed').value=d.speed;el('track').value=d.circuit;
       el('shortcuts').value=d.jetSkips;
       showCircuit();
-      el('saveInfo').textContent='Save loaded.';
+      el('saveInfo').textContent=recovery?'Older save loaded. Restart to return to the current game.':'Save loaded.';
       fatal=false;
       if(career.champion===undefined && !career.menus) tell();
       render();
@@ -481,17 +483,23 @@ async function load(skipRules=false) {
     machine=new Worker('./engine.js',{type:'module'});
     machine.onmessage=dispatch;
     machine.onerror=e=>fail(e.message || 'Cannot start the game engine. Check the browser build.');
-    machine.postMessage({type:'load',wasm,title,pack,rules:localRules},[wasm,title,pack].filter(Boolean));
+    activePack=pack;
+    machine.postMessage({type:'load',wasm,title,pack,rules:localRules},[wasm,title].filter(Boolean));
   } catch(e) {fail(e.message);}
 }
-function slot(data) {
+// A recovery game writes its own continuation and never touches either
+// the old browser slot or the current engine's quicksave.
+async function olderSlot() {
+  return await slot(undefined,'recovery15:'+saveKey) ?? await slot(undefined,saveKey);
+}
+function slot(data,key=(recovery?'recovery15:':'native15:')+saveKey) {
   return new Promise((resolve,reject)=>{
     const open=indexedDB.open('rnr-snes',1);
     open.onupgradeneeded=()=>open.result.createObjectStore('slots');
     open.onerror=()=>reject(open.error);
     open.onsuccess=()=>{
       const db=open.result,tx=db.transaction('slots',data?'readwrite':'readonly'),store=tx.objectStore('slots');
-      const req=data?store.put(data,saveKey):store.get(saveKey);
+      const req=data?store.put(data,key):store.get(key);
       tx.oncomplete=()=>{db.close();resolve(req.result);};
       tx.onabort=()=>{db.close();reject(tx.error);};
     };
@@ -545,11 +553,16 @@ function showRecords() {
 el('garage').onclick=()=>{
   modal('settings');
   showRecords();
-  el('saveInfo').textContent=saveKey==='v1'?'One quick save in this browser for all drivers.':
+  el('saveInfo').textContent=recovery?'Older save. Restart to return to the current game.':
+    saveKey==='v1'?'One quick save in this browser for all drivers.':
     'These rules have their own quicksave. Use the same rules to load it.';
   el('save').disabled=fatal;
   el('restore').disabled=true;
-  slot().then(v=>{el('restore').disabled=!v;}).catch(()=>{el('saveInfo').textContent='Browser storage is disabled.';});
+  el('recover').hidden=true;
+  Promise.all([recovery?null:slot(),olderSlot()]).then(([current,older])=>{
+    el('restore').disabled=!(recovery?older:current);
+    el('recover').hidden=recovery || !older;
+  }).catch(()=>{el('saveInfo').textContent='Browser storage is disabled.';});
 };
 const route=coursePreview();
 const params=new URLSearchParams(location.search), requestedTrack=params.get('track');
@@ -614,22 +627,80 @@ function applyRaceOptions(){
 }
 el('track').onchange=el('speed').onchange=el('shortcuts').onchange=applyRaceOptions;
 el('save').onclick=()=>send('save');
-el('restore').onclick=async()=>{
+// Keep the paused native worker alive until a separate instance has
+// actually accepted the old save, including the matching pack and rules.
+async function recover(payload) {
+  const dialog=el('settings');
+  el('saveInfo').textContent='Opening older save…';
+  const response=await localFile('/local/recovery');
+  if(!response.ok)throw Error('Older build unavailable. Run python scripts/web.py recovery and retry.');
+  const wasm=await response.arrayBuffer();
+  const candidate=new Worker('./engine.js',{type:'module'});
+  const messages=[];
+  let timer;
   try {
-    const data=await slot();
-    if(!data) throw Error();
+    await new Promise((resolve,reject)=>{
+      timer=setTimeout(()=>reject(Error('Timed out loading the older save.')),30000);
+      let ready=false;
+      candidate.onerror=()=>reject(Error('Could not start the older build.'));
+      candidate.onmessage=({data})=>{
+        if(data.type==='restoreFailed' || data.type==='error')return reject(Error(data.message));
+        if(!ready) {
+          if(data.type==='frame')candidate.postMessage({type:'ack'});
+          if(data.type==='ready') {
+            ready=true;
+            candidate.postMessage({type:'restore',...payload});
+          }
+          return;
+        }
+        messages.push(data);
+        if(data.type==='restored')resolve();
+      };
+      candidate.postMessage({type:'load',engine:'recovery',wasm,pack:activePack,rules:localRules},[wasm]);
+    });
+    if(!dialog.open) return;
+    machine.terminate();
+    machine=candidate;
+    machine.onmessage=dispatch;
+    machine.onerror=e=>fail(e.message || 'The older game could not continue.');
+    pending=null;
+    recovery=true;
+    el('recover').hidden=true;
+    el('restore').disabled=false;
+    for(const data of messages)dispatch({data});
+    send('lock',{locked:players.open});
+    send('individual',{enabled:players.open});
+    graphicsKey=undefined;
+    graphics.update();
+  } finally {
+    clearTimeout(timer);
+    if(machine!==candidate)candidate.terminate();
+  }
+}
+async function loadSlot(older) {
+  const dialog=el('settings');
+  dialog.inert=true;
+  try {
+    const data=await (older?olderSlot():slot());
+    if(!data || data.engine!==(older?undefined:'native15'))throw Error('Incompatible browser save.');
     const seats=data.seats ?? 2;
-    if(![2,3,4].includes(seats)) throw Error();
+    if(![2,3,4].includes(seats))throw Error('Invalid player count.');
     if(players.open && seats!==players.count) {
       el('saveInfo').textContent='This save uses '+seats+' players. Switch online players to Local before loading it.';
       return;
     }
-    send('restore',{series:data.series,version:data.version,seats,bytes:data.bytes,pixels:data.pixels,circuit:data.circuit,
-      speed:data.speed,career:data.career,choice:data.choice,bank:data.bank});
-  } catch {el('saveInfo').textContent='No usable save in this browser.';}
-};
+    const payload={engine:data.engine,series:data.series,version:data.version,seats,bytes:data.bytes,
+      pixels:data.pixels,circuit:data.circuit,speed:data.speed,career:data.career,choice:data.choice,bank:data.bank};
+    if(older && !recovery)await recover(payload);
+    else send('restore',payload);
+  } catch(e) {el('saveInfo').textContent=e.message || 'No usable save in this browser.';}
+  finally {dialog.inert=false;}
+}
+el('restore').onclick=()=>loadSlot(recovery);
+el('recover').onclick=()=>loadSlot(true);
 el('reset').onclick=()=>{
   if(!confirm('Restart the game? Unsaved progress will be lost and online players will disconnect.')) return;
+  if(recovery)return location.reload();
   continueAfterDialog=false;
   multiplayer=false;
   players.leave();

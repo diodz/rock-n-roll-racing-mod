@@ -15,10 +15,17 @@ function binary(text,max){
   if(typeof text==='string' && text.length<=4*Math.ceil(max/3)){
     try{
       const bytes=atob(text);
-      if(bytes.length<=max && btoa(bytes)===text)return Uint8Array.from(bytes,c=>c.charCodeAt(0));
+      if(bytes.length<=max && btoa(bytes)===text)return bytes;
     }catch{/* reject non-base64 data */}
   }
   throw Error('Invalid driver media. Upload the portrait or voice again.');
+}
+// Validation only needs lengths and BRR flags. Materialize pixels and
+// audio once when importing into the engine or uploading the portrait.
+export function driverMedia(text,max){
+  const raw=binary(text,max), bytes=new Uint8Array(raw.length);
+  for(let i=0;i<bytes.length;i++)bytes[i]=raw.charCodeAt(i);
+  return bytes;
 }
 export function validateDrivers(drivers){
   if(!Array.isArray(drivers)||drivers.length>maxDrivers)throw Error('Choose up to eight custom drivers.');
@@ -39,7 +46,7 @@ export function validateDrivers(drivers){
     if(binary(portrait,2080).length!==2080)throw Error('Use a complete driver portrait.');
     const sample=binary(voice,4095);
     for(let i=0;i<sample.length;i+=9)
-      if(sample.length%9 || (sample[i]&3)!==Number(i+9===sample.length))throw Error('Invalid driver name clip.');
+      if(sample.length%9 || (sample.charCodeAt(i)&3)!==Number(i+9===sample.length))throw Error('Invalid driver name clip.');
     const driver={name,planet,role,bonus:bonus.slice(),portrait,voice};
     if(Object.hasOwn(d,'ability')){
       if(!Number.isInteger(d.ability)||d.ability<1||d.ability>=talentNames.length)
@@ -57,11 +64,11 @@ export function validateDrivers(drivers){
 // Kind 6 of RNRPACK1. Both editors produce the same bytes, including the
 // fixed-width, space-padded fields expected by the original text renderer.
 export function driverBytes(d){
-  const voice=binary(d.voice,4095),hd=d.hd?binary(d.hd,8192):null;
+  const voice=driverMedia(d.voice,4095),hd=d.hd?driverMedia(d.hd,8192):null;
   const data=new Uint8Array(2110+voice.length+(hd?.length||0));
   data.set(new TextEncoder().encode(d.name.padEnd(15)+d.planet.padEnd(10)));
   data.set([d.role|((d.ability??0)<<4)|(hd?128:0),...d.bonus],25);
-  data.set(binary(d.portrait,2080),30);
+  data.set(driverMedia(d.portrait,2080),30);
   data.set(voice,2110);
   if(hd)data.set(hd,2110+voice.length);
   return data;

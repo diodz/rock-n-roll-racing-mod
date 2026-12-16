@@ -2,7 +2,8 @@
 // disposable contexts. Only --cloudflare-turn uses an external relay.
 // --worker --auto-game puts the local game in a disposable private R2 bucket.
 // --worker --race --edited --championship tests shared tracks and career recovery.
-// --native-only --backup --migration imports a recorded 12A race with a new guest.
+// --backup --migration imports a recorded 12A race with a new guest.
+// --backup --migration=flow|first|previous exercises later release journals.
 import {createRequire} from 'node:module';
 import {mkdtemp,rm,readFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -10,10 +11,13 @@ import {join} from 'node:path';
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
 import {build,buildDir} from './family/test-build.mjs';
+import {flowBuild,firstBuild,previousBuild} from '../web/family/engine-pins.js';
+import {openingBuild} from '../web/family/storage.js';
 import {makeFamilyServer} from './family/server.mjs';
 import {liveTurnBindings} from './family/test-turn-bindings.mjs';
 import {SERIES,FIRST_TRACK,starterTrack} from '../web/track-data.js';
-const migration=process.argv.includes('--migration');
+const migration=process.argv.includes('--migration')?'opening':process.argv.find(a=>a.startsWith('--migration='))?.slice(12);
+if(migration!==undefined && !['opening','flow','first','previous'].includes(migration))throw Error('Unknown migration fixture.');
 if(migration && !process.argv.includes('--backup'))throw Error('Use --backup with --migration.');
 const env=liveTurnBindings(), cloud=!!env.FAMILY_TURN_KEY_ID;
 const library=process.argv.includes('--library');
@@ -77,8 +81,8 @@ async function player(href,mobile=false,historical=false){
   const guest=new URL(href).hash.startsWith('#race=');
   gameRequests.set(p,0);
   if(migration)ctx.on('response',response=>{
-    const prefix=url+'family/build/compat/';
-    if(!response.url().startsWith(prefix))return;
+    const prefix=url+'family/build/';
+    if(!response.url().startsWith(prefix) || !response.url().slice(prefix.length).includes('/'))return;
     if(!compatResponses.has(p))compatResponses.set(p,[]);
     compatResponses.get(p).push([response.url().slice(prefix.length),response.status()]);
   });
@@ -123,7 +127,7 @@ async function player(href,mobile=false,historical=false){
           super(...args);
           this.addEventListener('message',({data})=>{
             if(data.type==='tested')console.info('Race qualification '+JSON.stringify(data.test));
-            if(data.type==='aligned')window.lastAlignment=[data.ticks,data.hash,data.nativeOnly];
+            if(data.type==='aligned')window.lastAlignment=[data.ticks,data.hash,data.nativeOnly,data.careerBuild];
           });
         }
       };
@@ -166,9 +170,14 @@ async function importBackup(p,pass,buffer,name){
   await p.locator('#body section').filter({hasText:name}).getByText('Continue').click();
   await wait(p,'#start:enabled',25000);
 }
-// Recorded separately on 12A (scripts/rollback-checkpoint.test.mjs). P3
-// chooses NOVA. The final input after the grid exercises the voice queue.
-const race12A={name:'12A migration',ticks:4860,hash:3262188057};
+// P3 chooses NOVA. A voice queue input exercises the 12A transition.
+// A later 60-tick held input produces distinct old and updated race hashes.
+const fixture={
+  opening:{name:'12A',build:openingBuild,role:'compat',hash:3262188057,ticks:4860},
+  flow:{name:'12B-13',build:flowBuild,role:'compat',hash:932671019,ticks:4920},
+  first:{name:'14A',build:firstBuild,role:'first',hash:932671019,ticks:4920},
+  previous:{name:'14B',build:previousBuild,role:previousBuild===build?'primary':'previous',hash:63416984,ticks:4920}
+}[migration];
 async function historicalBackup(p,pass){
   return Buffer.from(await p.evaluate(async ({pass,race})=>{
     const storage=await import('/family/storage.js');
@@ -184,19 +193,20 @@ async function historicalBackup(p,pass){
       idle(440),press(2),idle(411),press(3),idle(341),press(4,512),idle(69),press(4),
       idle(435),press(1),idle(268),press(2),idle(268),press(3),idle(268),press(4),
       idle(306),[207,32768,32768,32768,32768,0,0,0,0],press(1,16384),idle(59)];
+    if(race.ticks===4920)log.push([60,32896,32896,32896,32896,0,0,0,0]);
     const driver={name:'NOVA',planet:'EARTH',role:0,bonus:[1,16,0,0],portrait:btoa('\x02'.repeat(2080)),voice:''};
     const rules={...original(),laps:[[1,2]],drivers:[driver],opponents:[1,2,9,5]};
-    const saved=await storage.saveCareer({...race,seats:4,build:storage.openingBuild,rules,log});
-    if(saved.ticks!==race.ticks)throw Error('12A input fixture changed');
+    const saved=await storage.saveCareer({...race,seats:4,rules,log});
+    if(saved.ticks!==race.ticks)throw Error('Historical input fixture changed');
     return [...new Uint8Array(await (await storage.exportCareer(saved.id,pass)).arrayBuffer())];
-  },{pass,race:race12A}));
+  },{pass,race:fixture}));
 }
 async function checkMigration(host,pass,backup){
   await host.locator('#pause').click();
   await host.locator('#exit').click();
   await host.locator('#careers').click();
   await host.getByText(/Back up your career before switching devices/).waitFor();
-  await importBackup(host,pass,backup,race12A.name);
+  await importBackup(host,pass,backup,fixture.name);
   await host.locator('.seat').nth(2).getByText('Online').click();
   const link=await host.getByLabel('Private invitation').inputValue();
   await host.locator('#close').click();
@@ -205,26 +215,29 @@ async function checkMigration(host,pass,backup){
   await wait(guest,'#lobby',100000);
   await wait(host,'#start:enabled',18000);
   assert.equal(compatResponses.size,0,'Compatibility code fetched before a historical resume');
+  const {role}=fixture;
+  const savedBuild=migration==='opening'?build:fixture.build;
   async function resume({hash,ticks}){
     await host.locator('#start').click();
     await Promise.all([host,guest].map(async p=>{
       await wait(p,'#pause',100000);
-      assert.deepEqual(await p.evaluate(()=>window.lastAlignment),[ticks,hash,false]);
+      assert.deepEqual(await p.evaluate(()=>window.lastAlignment),[ticks,hash,role!=='compat',savedBuild]);
       await p.waitForFunction(t=>{
         const view=document.querySelector('#stage').dataset;
         return view.racing==='true' && Number(view.agreed)>=t+60;
       },ticks);
     }));
   }
-  await resume(race12A);
-  for(const p of [host,guest])assert.deepEqual(compatResponses.get(p)?.sort(),[['rnr.js',200],['rnr.wasm',200]]);
+  await resume(fixture);
+  for(const p of [host,guest])assert.deepEqual(compatResponses.get(p)?.sort()??[],
+    role==='primary'?[]:[[role+'/rnr.js',200],[role+'/rnr.wasm',200]]);
   await host.locator('#pause').click();
   await wait(host,'#exit:enabled');
   const saved=await host.waitForFunction(async ({name,ticks})=>{
     const {careers}=await import('/family/storage.js');
     const entry=(await careers()).find(c=>c.name===name);
     return entry?.ticks>ticks && entry;
-  },race12A);
+  },fixture);
   const progress=await host.evaluate(async (entry)=>{
     const {exportCareer,importCareer}=await import('/family/storage.js');
     const key=crypto.randomUUID();
@@ -232,8 +245,8 @@ async function checkMigration(host,pass,backup){
     const {build,hash,ticks,legacyFlow,legacyOpening}=backup;
     return {build,hash,ticks,legacyFlow,legacyOpening};
   },saved);
-  assert.equal(progress.build,build);
-  assert.equal(progress.legacyFlow,true);
+  assert.equal(progress.build,savedBuild);
+  assert.equal(progress.legacyFlow,migration==='opening');
   assert.equal(progress.legacyOpening,false);
   assert.equal(await guest.evaluate(async ()=>{
     const {careers}=await import('/family/storage.js');
@@ -242,11 +255,11 @@ async function checkMigration(host,pass,backup){
   await host.reload();
   await wait(host,'#start:enabled',30000);
   await resume(progress);
-  console.log('PASS 12A encrypted backup, authenticated compatibility load, P3 guest and creator reload at',progress.ticks);
+  console.log('PASS',fixture.name,'encrypted backup, authenticated',role,'load, P3 guest and creator reload at',progress.ticks);
 }
 try{
-  if(migration)for(const file of ['rnr.js','rnr.wasm']){
-    const denied=await fetch(url+'family/build/compat/'+file);
+  if(migration)for(const role of ['compat','first','previous'])for(const file of ['rnr.js','rnr.wasm']){
+    const denied=await fetch(url+'family/build/'+role+'/'+file);
     assert.equal(denied.status,403,'Unauthenticated compatibility download');
   }
   const a=await player(url+(forced?'?relay=1':'')+'#admin='+server.adminToken);

@@ -97,7 +97,13 @@ try{
   await resumed(before,false);
   await page.goto(site+'/#admin='+token);
   await tap('#sound');
-  await page.waitForFunction(()=>stats.frames>=10 && window.clock?.state==='running' && stats.epoch!==null);
+  await page.waitForFunction(()=>stats.frames>=10 && window.clock?.state==='suspended' && stats.epoch===null);
+  const muted=await page.evaluate(()=>({time:clock.currentTime,frames:stats.frames}));
+  await page.waitForFunction(n=>stats.frames>=n+12,muted.frames);
+  assert.equal(await page.evaluate(()=>clock.currentTime),muted.time);
+  await tap('#sound');
+  await page.waitForFunction(()=>clock.state==='running' && stats.epoch!==null);
+  console.log('PASS muted title keeps running with no audio clock or output route, then resumes');
   await page.keyboard.down('ArrowRight');
   await page.waitForFunction(()=>stats.mask===264);
   await hidden(true);

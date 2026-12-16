@@ -28,11 +28,11 @@ await once(server,'listening');
 const url='http://127.0.0.1:'+server.address().port;
 let browser;
 try {
-  browser=await chromium.launch();
+  browser=await chromium.launch({executablePath:process.env.RNR_TEST_CHROME});
   const page=await browser.newPage();
   const errors=[],requests=[];
   page.on('pageerror',e=>errors.push(e.message));
-  page.on('request',request=>{
+  page.context().on('request',request=>{
     const path=new URL(request.url()).pathname;
     if(path.startsWith('/local/')) requests.push(request.method()+' '+path);
   });
@@ -54,7 +54,7 @@ try {
     requests.length=0;
     await page.goto(url+(mods?'/?mods=1':'/'));
     await page.waitForSelector('#game:visible',{timeout:60000});
-    assert.deepEqual(requests,['POST /local/engine','POST /local/'+(mods?'mods':'title')]);
+    assert.deepEqual(requests,['POST /local/engine','POST /local/'+(mods?'mods':'title'),'POST /local/loader']);
     assert.equal(await page.evaluate(()=>window.activePack),mods?id:undefined);
     if(mods) assert.deepEqual(await page.evaluate(()=>window.color),[255,0,255]);
     await page.click('#garage');

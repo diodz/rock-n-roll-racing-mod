@@ -1,14 +1,16 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
+import {spawnSync} from 'node:child_process';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {WebSocket} from 'ws';
 import {makeFamilyServer} from './family/server.mjs';
-import {client,generate,securitySuite,signed} from './family/suite.mjs';
-import {asset,autoGame,libraryKey,validGameSize,teamKey} from './family/assets.mjs';
+import {compatDir,previewDir,previousDir,firstDir} from './family/compat.mjs';
+import {client,generate,portraitFixture,securitySuite,signed} from './family/suite.mjs';
+import {asset,autoGame,libraryKey,portraitKey,validGameSize,teamKey} from './family/assets.mjs';
 import {FamilyCoordinator} from './family/coordinator.mjs';
 import {iceConfig} from './family/credentials.mjs';
 import {checkLoader,loadFamilyEngine,rejectPrivate} from './cloudflare/family-preflight.mjs';
@@ -37,11 +39,11 @@ test('family preflight detects an embedded private package even without a cartri
 
 test('family preflight checks initialized Wasm memory for segmented private data before boot',
   {skip:process.env.RNR_FAMILY_TEST_GAME!=='1'},async()=>{
-    const {default:privateLoader}=await import('../web/build/rnr.js');
-    const binary=await readFile(new URL('../.local/build/rnr.wasm',import.meta.url));
+    const {default:privateLoader}=await import('../web/build/native/rnr.js');
+    const binary=await readFile(new URL('../.local/build/native/rnr.wasm',import.meta.url));
     await assert.rejects(loadFamilyEngine(privateLoader,binary),/Embedded private library/);
-    const {default:familyLoader}=await import('../.local/family/rnr.js');
-    const family=await readFile(new URL('../.local/family/rnr.wasm',import.meta.url));
+    const {default:familyLoader}=await import(new URL('rnr.js',compatDir));
+    const family=await readFile(new URL('rnr.wasm',compatDir));
     await assert.doesNotReject(loadFamilyEngine(familyLoader,family));
   });
 
@@ -118,31 +120,47 @@ test('family loopback service gates private artifacts and authenticates each dev
   }
 });
 
-test('only a live local native preview can request the two compatibility engine files', async t => {
-  const dir=await mkdtemp(join(tmpdir(),'family-preview-'));
+test('normal local play requires a live session for every pinned Family engine', async t => {
+  const dir=await mkdtemp(join(tmpdir(),'family-release-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  const paths=['rnr.js','rnr.wasm'].map(file=>'/family/build/compat/'+file);
-  for(const path of paths)assert.equal(asset(path),undefined);
+  const id='a'.repeat(64), portrait=portraitFixture(), library=Buffer.alloc(LIBRARY_SIZE,76);
+  await mkdir(join(dir,'portraits'));
+  await mkdir(join(dir,'game'));
+  await writeFile(join(dir,portraitKey(id)),portrait);
+  await writeFile(join(dir,libraryKey),library);
+  const recoveries=new Map([['compat',compatDir],['first',firstDir],['previous',previousDir]]);
+  const files=['rnr.js','rnr.wasm'];
+  const routes=new Map([...recoveries].flatMap(([id,dir])=>
+    files.map(file=>['/family/build/'+id+'/'+file,new URL(file,dir)])));
+  for(const path of routes.keys())assert.equal(asset(path),undefined);
   async function start(buildDir) {
-    const server=await makeFamilyServer({stateDir:dir,buildDir,env:{}});
+    const server=await makeFamilyServer({stateDir:dir,privateDir:dir,buildDir,env:{FAMILY_AUTO_GAME:'library'}});
     t.after(()=>server.closeFamily());
     server.listen(0,'127.0.0.1');
     await once(server,'listening');
     return {origin:'http://127.0.0.1:'+server.address().port,server};
   }
-  for(const other of [undefined,join(dir,'native-only'),fileURLToPath(new URL('../.local/native-only/',import.meta.url))]){
+  for(const other of [join(dir,'native-only'),fileURLToPath(compatDir),
+    fileURLToPath(new URL('../.local/native-only/',import.meta.url))]){
     const {origin}=await start(other);
-    for(const path of paths)assert.equal((await fetch(origin+path)).status,404);
+    for(const path of routes.keys())assert.equal((await fetch(origin+path)).status,404);
   }
-  const {origin,server}=await start(fileURLToPath(new URL('../.local/native-only/preview/',import.meta.url)));
+  for(const file of files) {
+    // An old or local development build beside the settings must never win.
+    await writeFile(join(dir,file),'old engine');
+    routes.set('/family/build/'+file,new URL(file,previewDir));
+  }
+  const {origin:preview}=await start(fileURLToPath(previewDir));
+  for(const path of routes.keys())assert.equal((await fetch(preview+path)).status,403);
+  const {origin,server}=await start();
   const post=(path,body)=>fetch(origin+'/family/'+path,{method:'POST',body:JSON.stringify(body),
     headers:{Origin:origin,'Content-Type':'application/json'}});
   const {challenge}=await (await post('challenge',{})).json();
   const login=await post('login',{...await signed(await generate(),challenge),
-    name:'Preview',kind:'admin',token:server.adminToken});
+    name:'Family host',kind:'admin',token:server.adminToken});
   assert.equal(login.status,200);
   const headers={Cookie:login.headers.get('Set-Cookie').split(';')[0]};
-  for(const path of paths){
+  for(const path of routes.keys()){
     assert.equal((await fetch(origin+path)).status,403);
     assert.equal((await fetch(origin+path,{headers,method:'HEAD'})).status,403);
   }
@@ -151,12 +169,18 @@ test('only a live local native preview can request the two compatibility engine 
   const ws=new WebSocket(origin.replace('http:', 'ws:')+'/family/rooms','rnr-family-v1',{origin,headers});
   await once(ws,'open');
   await client(ws).rpc('ping');
-  for(const path of paths){
+  for(const [path,bytes] of [['/family/game',library],['/family/portraits/'+id,portrait]]) {
+    assert.equal((await fetch(origin+path)).status,403);
+    const response=await fetch(origin+path,{headers});
+    assert.equal(response.status,200);
+    assert.ok(Buffer.from(await response.arrayBuffer()).equals(bytes));
+  }
+  for(const [path,source] of routes){
     assert.equal((await fetch(origin+path,{headers:{...headers,'Sec-Fetch-Site':'cross-site'}})).status,403);
     assert.equal((await fetch(origin+path,{headers,method:'PUT'})).status,405);
     const file=path.split('/').at(-1);
-    // The server suite can run in a fresh checkout before either build.
-    const expected=await readFile(new URL('../.local/native-only/compat/'+file,import.meta.url)).catch(e=>{
+    // Run the security suite in a fresh checkout before preparing the engines.
+    const expected=await readFile(source).catch(e=>{
       if(e.code!=='ENOENT')throw e;
     });
     const get=await fetch(origin+path,{headers});
@@ -171,11 +195,28 @@ test('only a live local native preview can request the two compatibility engine 
     assert.equal(Number(head.headers.get('Content-Length')),expected.length);
     assert.equal((await head.arrayBuffer()).byteLength,0);
   }
-  for(const file of ['rnr.js.map','game.rnrlib','game/usa-v1.sfc',teamKey,'worker.js','rnr.wasm/extra'])
-    assert.equal((await fetch(origin+'/family/build/compat/'+file,{headers})).status,404);
+  for(const id of [...recoveries.keys(),'unknown'])
+    for(const file of ['rnr.js.map','game.rnrlib','game/usa-v1.sfc',teamKey,'worker.js','rnr.wasm/extra'])
+      assert.equal((await fetch(origin+'/family/build/'+id+'/'+file,{headers})).status,404);
+  assert.equal((await fetch(origin+'/family/build/unknown/rnr.wasm',{headers})).status,404);
   ws.close();
   await detached;
-  for(const path of paths)assert.equal((await fetch(origin+path,{headers})).status,403);
+  for(const path of routes.keys())assert.equal((await fetch(origin+path,{headers})).status,403);
+});
+
+test('diagnostic launchers refuse the normal browser origin',()=>{
+  const launcher=fileURLToPath(new URL('family/server.mjs',import.meta.url));
+  for(const [args,key] of [
+    [['--compat-only'],'RNR_COMPAT_PORT'],
+    [['--native-only'],'RNR_NATIVE_PORT'],
+    [['--native-only','--migration'],'RNR_MIGRATION_PORT']
+  ]) {
+    const result=spawnSync(process.execPath,[launcher,...args],{
+      env:{...process.env,[key]:'8096'},windowsHide:true,timeout:5000,encoding:'utf8'
+    });
+    assert.equal(result.status,1);
+    assert.match(result.stderr,new RegExp('separate loopback port for '+key));
+  }
 });
 
 test('login accepts omitted Content-Length and limits actual bytes even across chunks', async () => {

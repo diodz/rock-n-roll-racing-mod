@@ -1,7 +1,7 @@
 // rnr_views.h publishes a read-only scene. The same native scratch memory
 // is reused for the next camera, so copy just the active display rectangle
 // and transfer its HD maps as a single buffer. Never transfer the heap.
-function scene(m,w,extras,effectMap){
+function scene(m,w,extras,effectMap,take){
   const [car,left,top,width,height,x,y,planet,track,carCount,spriteCount,lights,
     ,maps,visible,light,laps,place,hp,maxHp,l,middle,r,a,b,c,seats,grid,player]=w;
   const view={car,left,top,width,height,x,y,planet,track,cars:[],sprites:[],
@@ -21,7 +21,7 @@ function scene(m,w,extras,effectMap){
     // encode the winning car in a reserved tile word and omit that table.
     const packed=!visible;
     const owners=n*(effectMap?4:2),visibility=owners+n,commands=packed?n*2:visibility+1024;
-    const data=new ArrayBuffer(commands+lights*4);
+    const data=take(commands+lights*4);
     const bytes=new Uint8Array(data);
     if(packed){
       bytes.set(m.HEAPU8.subarray(maps,maps+n*2));
@@ -53,7 +53,30 @@ export function createRaceViews(m){
   if(!m._rnr_camera_begin)throw Error('Graphics build mismatch. Reload the site or rebuild the local game with python scripts/web.py build.');
   m._rnr_camera_reset();
   let active=false;
+  // Only Family returns the disposable arrays after presentation. Match
+  // exact lengths because the light list varies from frame to frame.
+  // Bound idle scratch even after changing the number of local screens.
+  const spare=[];
+  function take(size){
+    for(let i=spare.length-1;i>=0;i--)if(spare[i].byteLength===size)return spare.splice(i,1)[0];
+    return new ArrayBuffer(size);
+  }
+  function copy(start,size){
+    if(!spare.length)return m.HEAPU8.slice(start,start+size).buffer;
+    const data=take(size);
+    new Uint8Array(data).set(m.HEAPU8.subarray(start,start+size));
+    return data;
+  }
   return {
+    copy,take,
+    recycle(buffers){
+      for(const data of buffers){
+        if(!(data instanceof ArrayBuffer) || !data.byteLength || data.byteLength>342*224*4 ||
+           data===m.HEAPU8.buffer || spare.includes(data))continue;
+        if(spare.length===12)spare.shift();
+        spare.push(data);
+      }
+    },
     reset(){
       if(active)m._rnr_camera_reset();
       active=false;
@@ -68,8 +91,8 @@ export function createRaceViews(m){
         const p=m._rnr_camera_draw(i);
         if(!p)throw Error('Could not render this race view.');
         const w=new Int32Array(m.HEAPU8.buffer,p,221);
-        cameras.push(m.HEAPU8.slice(w[12],w[12]+w[3]*w[4]*4).buffer);
-        if(views)views.push(scene(m,w,extras,effectMap));
+        cameras.push(copy(w[12],w[3]*w[4]*4));
+        if(views)views.push(scene(m,w,extras,effectMap,take));
       }
       return {cameras,views};
     }

@@ -94,7 +94,7 @@ async function race(count) {
 
 play(1,1044);
 const title=save();
-await send('load',{wasm,title});
+await send('load',{wasm,title,engine:'recovery'});
 assert(messages.ready);
 menu(await graphics(true,true),'scene-7b');
 play(1045,3450);

@@ -8,16 +8,17 @@ import {original} from '../web/family/rules.js';
 import {InputLog} from '../web/family/storage.js';
 import {racePads,raceRoute} from './fixtures/race-pads.mjs';
 import {loadFamilyModule} from './fixtures/family-module.mjs';
-import {previewDir,compatDir,verifiedFile,primaryPins,pins} from '../server/family/compat.mjs';
+import {previewDir,compatDir,firstDir,previousDir,verifiedFile,primaryPins,pins,firstPins,previousPins} from '../server/family/compat.mjs';
 import {checkLoader,loadFamilyEngine} from '../server/cloudflare/family-preflight.mjs';
 
 const library=readFileSync(new URL('../.local/build/game.rnrlib',import.meta.url));
 const digest=bytes=>createHash('sha256')
   .update(bytes instanceof ArrayBuffer?new Uint8Array(bytes):bytes).digest('hex');
 const paired=process.argv.includes('--migration');
-async function load(native){
-  if(!paired)return loadFamilyModule(native);
-  const dir=native?previewDir:compatDir, expected=native?primaryPins:pins;
+async function load(role){
+  if(!paired && role==='current')return loadFamilyModule(false);
+  const [dir,expected]={current:[previewDir,primaryPins],first:[firstDir,firstPins],
+    previous:[previousDir,previousPins],compat:[compatDir,pins]}[role];
   const loader=new URL('rnr.js',dir);
   await verifiedFile('rnr.js',loader,expected);
   const wasmBinary=await verifiedFile('rnr.wasm',new URL('rnr.wasm',dir),expected);
@@ -48,7 +49,7 @@ function checkpoint(game){
 // The negative controls are valid on the release, with exactly the same
 // rules and slot size. A broken checksum or wrong pack would be a false pass.
 async function legacyFixtures(){
-  const m=await load(false), game=prepare(m,library,original());
+  const m=await load('compat'), game=prepare(m,library,original());
   try{
     game.legacyTitle();
     assert.ok(m._rnr_instructions()>0);
@@ -64,10 +65,12 @@ async function legacyFixtures(){
 function rejectLegacy(game,old){
   const m=game.module, before=digest(checkpoint(game).core);
   assert.equal(m._rnr_render_count(),4);
-  assert.equal(old.core.length,game.localSize);
+  // Test both the original length and a full-length incompatible payload.
+  const resized=old.core.slice(0,game.localSize);
   assert.throws(()=>atCount(game,4,false,true),/standard Family/);
   assert.equal(digest(checkpoint(game).core),before,'Rejected older opening changed the race');
-  assert.throws(()=>game.localRestore(old.core,old.state),/Invalid or incompatible/);
+  assert.throws(()=>game.localRestore(old.core,old.state),/Invalid/);
+  assert.throws(()=>game.localRestore(resized,old.state),/Invalid or incompatible/);
   assert.equal(digest(checkpoint(game).core),before,'Rejected checkpoint changed the race');
   m.FS.writeFile('/race.scsnap',old.title);
   for(const op of ['_rnr_title','_rnr_restore']){
@@ -76,8 +79,9 @@ function rejectLegacy(game,old){
   }
 }
 
-async function run(reference,old){
-  const m=await load(!!reference), cold=coldState(m);
+async function run(role,reference,old){
+  const m=await load(role), cold=coldState(m);
+  assert.equal(!!m._rnr_native_only?.(),role!=='compat');
   if(reference){
     assert.equal(cold,reference.cold,'Cold checkpoint bytes differ');
     assert.equal(m._rnr_native_flow(0),0);
@@ -85,9 +89,9 @@ async function run(reference,old){
     assert.equal(m._rnr_frame(),0);
     assert.equal(m._rnr_instructions(),0);
     assert.equal(m._rnr_native_flow(1),1);
-  }else assert.ok(!m._rnr_native_only?.(),'Expected the compatibility release');
+  }
   const game=prepare(m,library,original());
-  const log=new InputLog(), samples=[], pictures=[], inputs=[];
+  const log=new InputLog(), samples=[], pictures=[], inputs=[], stream=[];
   let frame;
   globalThis.postMessage=message=>{frame=message;game.ack();};
   function picture(){
@@ -103,12 +107,13 @@ async function run(reference,old){
     const n=m._rnr_read_audio(), p=m._rnr_pcm();
     assert.ok(n>500 && n<560,'Discontinuous stereo output');
     assert.equal(m._rnr_instructions(),0);
+    if(!replay && !reference && role!=='compat')stream.push(Buffer.from(m.HEAPU8.subarray(p,p+n*4)));
     return [m._rnr_frame(),flags,n,digest(m.HEAPU8.subarray(p,p+n*4))];
   }
   try{
     const title=captureTitle(m);
     assert.ok(title?.length);
-    // The file carries build-specific SMP/DSP pointers rebound on load.
+    // A historical file can carry build-specific pointers rebound on load.
     // Compare portable session bytes before and after loading the file.
     const titleState=digest(checkpoint(game).core);
     if(reference)assert.equal(titleState,reference.titleState,'Title checkpoint bytes differ');
@@ -176,18 +181,65 @@ async function run(reference,old){
     assert.equal(await catchUp(game,log.rows,0),log.ticks);
     assert.deepEqual(picture(),final,'Cold input journal changed the podium');
     assert.equal(m._rnr_instructions(),0);
-    return {cold,title,titleState,mid,pictures,samples,inputs};
+    const pcm=Buffer.concat(stream);
+    stream.length=0;
+    if(pcm.length){
+      // Isolate the music and effects without changing the driver inputs.
+      game.restore(17);
+      for(const pads of inputs){
+        m.HEAPU8[m._rnr_career_ram()+0x335]=1;
+        step(pads);
+      }
+    }
+    return {cold,title,titleState,mid,pictures,samples,inputs,pcm,bed:Buffer.concat(stream),
+      stride:m._rnr_ring_stride()};
   }finally{delete globalThis.postMessage;game.dispose();}
 }
 
-const target=paired?previewDir:new URL('../.local/native-only/',import.meta.url);
+const target=paired?previewDir:new URL('../.local/family/',import.meta.url);
 const loader=new URL('rnr.js',target);
 if(paired)await verifiedFile('rnr.js',loader,primaryPins);
 assert.throws(()=>checkLoader(readFileSync(loader,'utf8')),/Wrong game engine/);
 const candidate=readFileSync(new URL('rnr.wasm',target));
 await assert.rejects(loadFamilyEngine((await import(loader)).default,candidate),/native-only test build/);
 const old=await legacyFixtures();
-const release=await run();
-await run(release,old);
+const release=await run('compat');
+await run('first',release,old);
 console.log('PASS native-only 4P parity,',release.samples.length,'ticks of stereo PCM,',
   release.pictures.length,'visual checkpoints, journal, ring, full resume and legacy rejection');
+
+// The last Phase 14 build introduced its own race rules. Compare that
+// revision to today's gameplay, independently of the new audio slot ABI.
+const previous=await run('previous');
+const current=await run('current');
+await run('current',current,old);
+assert.ok(current.stride<previous.stride/10);
+assert.deepEqual(current.inputs,previous.inputs);
+const pictures=game=>game.pictures.map(([frame,hash,...pixels])=>[frame,...pixels]);
+assert.deepEqual(pictures(current),pictures(previous));
+assert.equal(current.pcm.length,previous.pcm.length);
+assert.ok(current.bed.equals(previous.bed),'Music or effects changed');
+assert.ok(!current.pcm.equals(current.bed),'Missing commentary');
+// The old processor could finish an instruction across a video boundary,
+// delivering one extra stereo pair before the next announcer cue. Align
+// that pair. The commentary ducks the same bed by at most one quarter.
+for(let i=0;i<current.pcm.length;i+=4){
+  const matches=offset=>{
+    if(i+offset<0 || i+offset>=previous.pcm.length)return false;
+    for(const k of [i,i+2]){
+      const a=current.pcm.readInt16LE(k), b=previous.pcm.readInt16LE(k+offset);
+      if(!offset){if(a!==b)return false;continue;}
+      const delta=current.bed.readInt16LE(k)-previous.bed.readInt16LE(k+offset);
+      const low=Math.max(-32768,Math.min(32767,b+Math.min(delta,.75*delta)));
+      const high=Math.max(-32768,Math.min(32767,b+Math.max(delta,.75*delta)));
+      // Each channel's product truncates toward zero independently.
+      if(a<low-2 || a>high+2)return false;
+    }
+    return true;
+  };
+  if(!matches(0) && !matches(4))assert.fail('Unexpected commentary difference at stereo pair '+i/4);
+}
+console.log('PASS music and effects matched across',current.pcm.length/4,
+  'stereo pairs, commentary within one sample');
+console.log('PASS full native audio replay, unchanged race and podium, rewind bytes',
+  previous.stride,'to',current.stride);

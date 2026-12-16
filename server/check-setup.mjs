@@ -35,7 +35,7 @@ const url='http://127.0.0.1:'+service.address().port;
 const errors=[];
 let browser, starts=0;
 try {
-  browser=await chromium.launch({channel:process.env.CHROME_CHANNEL || undefined,
+  browser=await chromium.launch({channel:process.env.CHROME_CHANNEL || undefined,executablePath:process.env.RNR_TEST_CHROME,
     args:['--autoplay-policy=user-gesture-required']});
   const host=await browser.newPage({serviceWorkers:'block'});
   host.setDefaultTimeout(8000);

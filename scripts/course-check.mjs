@@ -2,7 +2,7 @@
 // locally. No cartridge required, and no state or library bytes are written.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import createFamily from '../.local/family/rnr.js';
+import {loadCompatibilityModule} from './fixtures/family-module.mjs';
 import createLocal from '../web/build/rnr.js';
 import {boot} from '../web/family/game.js';
 import {original,rulePack} from '../web/family/rules.js';
@@ -22,8 +22,7 @@ const types=['slip','damage','cash','charge','repair'];
 const collected=new Set();
 
 async function run(family) {
-  const wasmBinary=read(family?'.local/family/rnr.wasm':'.local/build/rnr.wasm');
-  const m=await (family?createFamily:createLocal)({wasmBinary});
+  const m=family?await loadCompatibilityModule():await createLocal({wasmBinary:read('.local/build/rnr.wasm')});
   function check(n) {
     if(!n)throw Error(m.UTF8ToString(m._rnr_error())||'Engine call failed');
     return n;

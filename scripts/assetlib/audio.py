@@ -185,8 +185,12 @@ def _aram(rom, banks, song):
     return bytes(memory)
 
 
-def _compile():
+def _compile(compare_score=False):
     config = ['-DCMAKE_BUILD_TYPE=Release']
+    build = BUILD
+    if compare_score:
+        build = BUILD.with_name('compare-score')
+        config.append('-DRNR_COMPARE_SCORE=ON')
     if sys.platform == 'win32':
         if __package__ == 'scripts.assetlib':
             from scripts.dev import toolchain
@@ -198,12 +202,12 @@ def _compile():
         cmake = shutil.which('cmake')
         if not cmake:
             raise ValueError('CMake is not installed')
-    for args in (['-S', DRIVER, '-B', BUILD, *config],
-                 ['--build', BUILD, '--config', 'Release', '--parallel', '4']):
+    for args in (['-S', DRIVER, '-B', build, *config],
+                 ['--build', build, '--config', 'Release', '--parallel', '4']):
         result = subprocess.run([cmake, *args], capture_output=True, text=True, errors='replace')
         if result.returncode:
             raise ValueError((result.stdout + result.stderr)[-1000:])
-    return BUILD / ('Release/audio_preview.exe' if sys.platform == 'win32' else 'audio_preview')
+    return build / ('Release/audio_preview.exe' if sys.platform == 'win32' else 'audio_preview')
 
 
 def _render(executable, image, effect, seconds):

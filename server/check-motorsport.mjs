@@ -6,13 +6,13 @@ import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {makeServer} from './server.mjs';
-import createLocal from '../web/build/rnr.js';
+import createLocal from '../web/build/native/rnr.js';
 import {rulePack,original,fingerprint} from '../web/family/rules.js';
 import {installMotorsport} from '../web/coachwork.js';
-import {solo} from '../scripts/fixtures/switchback-solo.mjs';
+import {racePads,raceRoute} from '../scripts/fixtures/race-pads.mjs';
 
 async function winCup(rules){
-  const wasmBinary=await readFile(new URL('../.local/build/rnr.wasm',import.meta.url));
+  const wasmBinary=await readFile(new URL('../.local/build/native/rnr.wasm',import.meta.url));
   const m=await createLocal({wasmBinary});
   const check=n=>assert.ok(n,m.UTF8ToString(m._rnr_error())||'Engine operation failed');
   check(m._rnr_boot());
@@ -20,15 +20,34 @@ async function winCup(rules){
   m.HEAPU8.set(pack,ptr);
   check(m._rnr_assets(ptr,pack.length));
   m._free(ptr);
+  for(const entry of ['independent','native_flow','native_opening','native_menu','native_shop',
+                      'native_results','native_review'])
+    check(m['_rnr_'+entry](1));
+  m._rnr_native_race(1);
   installMotorsport(m,rules);
   check(m._rnr_mods(rules.circuit,rules.speed));
-  const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
   const table=new Uint32Array(m.HEAPU8.buffer,m._rnr_tour_view(),28);
   const advance=([a,b])=>{
     check(m._rnr_play_step(a,b,0,0,a,b,0,0,1)>=0);
     m._rnr_read_audio();
   };
-  solo(advance,ram);
+  for(let i=1;i<3900 && !m._rnr_race_active();i++){
+    const t=i&~1;
+    advance([t===1200?0x1000:[1350,1500,1650,2040,2310,3090].includes(t)?0x8000:0,0]);
+  }
+  const start=m._rnr_race_ram();
+  check(start);
+  const ram=m.HEAPU8.subarray(start,start+0x20000);
+  assert.equal(ram[0x13bf],37);
+  assert.equal(ram[0xef1],1);
+  const target=raceRoute(ram),gates=[];
+  for(let i=0;i<18000 && m._rnr_race_active();i++) {
+    assert.equal(m._rnr_race_ram(),start); // Refresh the read-only projection.
+    if(gates.at(-1)!==ram[0xc41])gates.push(ram[0xc41]);
+    advance([racePads(ram,target)[0],0]);
+  }
+  assert.deepEqual(gates,Array.from({length:16},(_,i)=>i));
+  assert.equal(m._rnr_race_active(),0);
   for(let i=0;i<1800&&!table[3];i++)advance([i%40<2?0x8000:0,0]);
   assert.deepEqual([...table.slice(0,4)],[1,1,1,1]);
   const size=m._rnr_state_size(),p=m._malloc(size);
@@ -39,7 +58,7 @@ async function winCup(rules){
 }
 
 const {chromium}=createRequire(import.meta.url)('playwright');
-const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome'});
+const browser=await chromium.launch({executablePath:process.env.RNR_TEST_CHROME,channel:process.env.CHROME_CHANNEL||'chrome'});
 const server=await makeServer();
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
@@ -149,7 +168,7 @@ async function run(mobile){
       // Put the completed state in this test profile's matching slot.
       // Leave the other quicksave intact. The paused renderer should
       // replace the entire old picture with the native final standings.
-      const key='rules:'+await fingerprint({...original(),laps:config.laps,tour:config.tour});
+      const key='native15:rules:'+await fingerprint({...original(),laps:config.laps,tour:config.tour});
       await p.evaluate(({encoded,key})=>new Promise((resolve,reject)=>{
         const bytes=atob(encoded);
         const open=indexedDB.open('rnr-snes',1);

@@ -36,7 +36,7 @@ async function signIn(server,key) {
   return client(ws).rpc;
 }
 
-test('local and Family servers retain the same revision and roster across restart',async()=>{
+test('normal local Family upgrade retains device approval, roster and settings across restart',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'family-sync-'));
   const options={buildDir:dir,stateDir:dir,env:{}};
   const local=await makeServer({buildDir:dir});
@@ -51,6 +51,8 @@ test('local and Family servers retain the same revision and roster across restar
       return result.json();
     }
     const key=await generate();
+    // Model the original installation before its engines were separated from
+    // settings and portraits. Restart below with the normal hosted engine set.
     family=await makeFamilyServer(options);
     const host=await signIn(family,key);
     const initial=await settings();
@@ -65,7 +67,7 @@ test('local and Family servers retain the same revision and roster across restar
     assert.deepEqual(await settings(),first);
     await settings({revision:initial.revision,rules:original()},409);
     family.closeFamily();
-    family=await makeFamilyServer(options);
+    family=await makeFamilyServer({privateDir:dir,stateDir:dir,env:{}});
     assert.equal(family.adminToken,null);
     const resumed=await signIn(family,key);
     assert.deepEqual(await resumed('familyRead'),first);

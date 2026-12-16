@@ -3,14 +3,14 @@
 // results, payments, division changes and trophy run in the browser build.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import create from '../.local/family/rnr.js';
+import {loadCompatibilityModule} from './fixtures/family-module.mjs';
 import {atCount,prepare} from '../web/family/game.js';
 import {createEditorModel,toRules} from '../web/family/editor-model.js';
 import {original} from '../web/family/rules.js';
 import {menuView} from '../web/new-game.js';
 
 const read=file=>readFileSync(new URL('../.local/'+file,import.meta.url));
-const wasmBinary=read('family/rnr.wasm'),library=read('build/game.rnrlib');
+const library=read('build/game.rnrlib');
 const model=createEditorModel(library);
 const prizes=[10000,7000,4000,0],points=[4,2,1,0],accept=0x8000;
 function decimal(r,start,size){
@@ -24,7 +24,7 @@ function decimal(r,start,size){
 }
 
 async function run(seats,ranks,{edited=false,quit=0}={}){
-  const m=await create({wasmBinary});
+  const m=await loadCompatibilityModule();
   const rules=edited?toRules(model,model.presets.Family):original();
   const game=prepare(m,library,rules);
   // Enable full snapshots before entering a classic grid. The migration

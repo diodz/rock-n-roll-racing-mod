@@ -767,6 +767,7 @@ EMSCRIPTEN_KEEPALIVE int rnr_play_resume(const void *data, size_t size, unsigned
     return 1;
 }
 
+#ifndef RNR_NATIVE_ONLY
 /* Old local saves have a separate JS career and a copy of the menu banks.
    Decode into staging memory, validate before accepting the machine file. */
 static struct {
@@ -813,4 +814,5 @@ EMSCRIPTEN_KEEPALIVE int rnr_play_import(unsigned choice, unsigned seats, int ci
     if (s.career.menu_count) s.disarmed[2] = s.disarmed[3] = 1;
     return 1;
 }
+#endif
 #endif

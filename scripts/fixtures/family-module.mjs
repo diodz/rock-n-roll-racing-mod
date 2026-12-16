@@ -1,5 +1,17 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {compatDir,pins,previousDir,previousPins,verifiedFile} from '../../server/family/compat.mjs';
+
+// Only a test that deliberately executes historical code needs this.
+export async function loadCompatibilityModule(previous=false){
+  const [dir,pair]=previous?[previousDir,previousPins]:[compatDir,pins];
+  const loader=new URL('rnr.js',dir);
+  await verifiedFile('rnr.js',loader,pair);
+  const wasmBinary=await verifiedFile('rnr.wasm',new URL('rnr.wasm',dir),pair);
+  const m=await (await import(loader)).default({wasmBinary});
+  assert.equal(!!m._rnr_native_only?.(),previous);
+  return m;
+}
 
 // Workers must receive the selection explicitly. Keep both files together
 // and check the compiled mode on every instance, including the audio mirror.

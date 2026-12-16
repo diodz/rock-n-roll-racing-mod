@@ -1,5 +1,5 @@
 // One local camera, four simulated cars. Run from the checkout with
-// node scripts/mobile-bench.mjs [--reference DIR] [--rounds 6] [--stdin] [--opponents]
+// node scripts/mobile-bench.mjs [--reference DIR] [--rounds 6] [--stdin] [--opponents] [--recycle]
 // On a test phone, pipe the verified library to stdin to avoid a file copy.
 // This measures the worker's CPU-side preparation, excluding WebGL and I/O.
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ import {LIBRARY_SHA256} from '../web/library.js';
 import {createRaceViews} from '../web/race-views.js';
 
 const {values}=parseArgs({options:{reference:{type:'string',default:'.local/family'},
-  rounds:{type:'string',default:'6'},stdin:{type:'boolean'},opponents:{type:'boolean'}}});
+  rounds:{type:'string',default:'6'},stdin:{type:'boolean'},opponents:{type:'boolean'},recycle:{type:'boolean'}}});
 const rounds=Number(values.rounds);
 assert.ok(Number.isInteger(rounds) && rounds>=1 && rounds<=60,'Use 1–60 ten-second rounds.');
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -64,6 +64,7 @@ const active=[],simulation=[],camera=[];
 for(let round=1;round<=rounds;round++){
   assert.ok(m._rnr_state_read(base,size));
   const views=createRaceViews(m);
+  let displayed=[];
   const audio=createHash('sha256'),rgba=createHash('sha256');
   const inputHash=m._rnr_state_hash()>>>0;
   let bytes=0;
@@ -84,6 +85,12 @@ for(let round=1;round<=rounds;round++){
     // Keep diagnostic hashing outside the timed worker work.
     audio.update(m.HEAPU8.subarray(pcm,pcm+frames*4));
     rgba.update(new Uint8Array(cameras[0]));
+    // Model prompt presentation. Keep the last camera for WebGL recovery.
+    // Message scheduling, transfer and presentation are outside this test.
+    if(values.recycle){
+      views.recycle([...displayed,...extras]);
+      displayed=cameras;
+    }
     const remaining=start+(i+1)*period-performance.now();
     if(remaining>0)Atomics.wait(wait,0,0,remaining);
   }

@@ -4,27 +4,36 @@ import {resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {spawn} from 'node:child_process';
 import {WebSocketServer} from 'ws';
-import {asset, headers, fileHeaders, downloadError, validGameSize, sourceFile} from './assets.mjs';
+import {asset, headers, fileHeaders, downloadError, validGameSize, sourceFile, recoveryRoute} from './assets.mjs';
 import {readPortrait} from './portrait-file.mjs';
 import {settingsFile} from './settings-file.mjs';
 import {FamilyCoordinator} from './coordinator.mjs';
 import {digest, secret} from './credentials.mjs';
-import {verifiedFile,previewDir,primaryPins} from './compat.mjs';
+import {verifiedFile,previewDir,primaryPins,compatDir,pins,firstDir,firstPins,
+  previousDir,previousPins} from './compat.mjs';
 
 const fromRoot = path => fileURLToPath(new URL('../../' + path, import.meta.url));
+const primary = fileURLToPath(previewDir);
+const recovery = new Map([
+  ['compat',[compatDir,pins]], ['first',[firstDir,firstPins]], ['previous',[previousDir,previousPins]]
+]);
+
+// Keep the ordinary browser origin, registry and private files from the first
+// local version. Only the engine files come from the frozen release folders.
+// Explicit buildDir overrides keep disposable tests and previews isolated.
 export async function makeFamilyServer({
   stateDir = fromRoot('.local/family-state'), webDir,
-  buildDir = fromRoot('.local/family'), env = process.env, bootstrap = secret()
+  buildDir, privateDir = buildDir ?? fromRoot('.local/family'), env = process.env, bootstrap = secret()
 } = {}) {
   await mkdir(stateDir, {recursive:true, mode:0o700});
   const file = resolve(stateDir, 'devices.json');
   let registry = [];
   try { registry = JSON.parse(await readFile(file, 'utf8')); }
   catch (e) { if (e.code !== 'ENOENT') throw e; }
-  const sharedSettings=settingsFile(buildDir);
-  // Only the local native preview can recover older journals with the
-  // release engine. Do not add these paths to the shared asset manifest.
-  const preview = resolve(buildDir) === resolve(fileURLToPath(previewDir));
+  const sharedSettings=settingsFile(privateDir);
+  const engineDir = resolve(buildDir ?? primary);
+  const paired = engineDir === resolve(primary);
+  const diagnostic = engineDir === resolve(fileURLToPath(compatDir));
   const lobby = new FamilyCoordinator({
     env:{...env, FAMILY_ADMIN_HASH:await digest(bootstrap)}, registry,
     sharedSettings, readTeam:sharedSettings.readTeam,
@@ -44,9 +53,8 @@ export async function makeFamilyServer({
     try {
       if (!allowed(req)) return refuse(403);
       const url = new URL(req.url, origin());
-      const compat = preview && (url.pathname === '/family/build/compat/rnr.js' ||
-                                    url.pathname === '/family/build/compat/rnr.wasm');
-      const entry = asset(compat ? url.pathname.replace('/compat/', '/') : url.pathname,env);
+      const route = paired && recoveryRoute(url.pathname);
+      const entry = asset(route ? '/family/build/'+route[2] : url.pathname,env);
       if (entry?.game || entry?.portrait) {
         const failure=downloadError(new Request(url,{method:req.method,headers:req.headers}),entry,env);
         if (failure) return refuse(failure);
@@ -65,16 +73,19 @@ export async function makeFamilyServer({
       if (!entry) return refuse(404);
       if (entry.private && !lobby.authorized(lobby.session(new Request(url, {headers:req.headers})))) return refuse(403);
       let bytes;
-      if (compat) {
-        bytes = await verifiedFile(entry.file);
-      } else if (preview && entry.private && primaryPins.has(entry.file)) {
-        bytes = await verifiedFile(entry.file,new URL(entry.file,previewDir),primaryPins);
+      if (entry.private && primaryPins.has(entry.file)) {
+        if (route || paired || diagnostic) {
+          const [dir,expected] = route ? recovery.get(route[1]) :
+            diagnostic ? [compatDir,pins] : [previewDir,primaryPins];
+          try { bytes = await verifiedFile(entry.file,new URL(entry.file,dir),expected); }
+          catch (error) { return refuse(error.code === 'ENOENT' ? 404 : 502); }
+        } else bytes = await readFile(resolve(engineDir,entry.file));
       } else if (entry.portrait) {
-        const portrait=await readPortrait(buildDir,entry.file);
+        const portrait=await readPortrait(privateDir,entry.file);
         if (portrait.status!==200) return refuse(portrait.status);
         bytes=portrait.bytes;
       } else {
-        const root = entry.private ? buildDir : webDir;
+        const root = entry.private ? privateDir : webDir;
         bytes = await readFile(root ? resolve(root, entry.file) : fromRoot(sourceFile(entry.file)));
         if (entry.game && !validGameSize(entry.file,bytes.length)) return refuse(502);
       }
@@ -120,9 +131,11 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   // Separate the browser origin, approval registry and private settings
   // from the regular game. Never reuse an approved release origin for QA.
   const nativeOnly = process.argv.includes('--native-only');
+  const compatOnly = process.argv.includes('--compat-only');
   const migration = process.argv.includes('--migration');
   if(migration && !nativeOnly)throw Error('Use --native-only with --migration.');
-  const previewMode = migration ? 'migration' : nativeOnly ? 'native-only' : null;
+  if(compatOnly && nativeOnly)throw Error('Choose only one diagnostic engine.');
+  const previewMode = compatOnly ? 'compat-only' : migration ? 'migration' : nativeOnly ? 'native-only' : null;
   const stateDir = fromRoot('.local/'+(previewMode||'family')+'-state');
   const pending = resolve(stateDir,'bootstrap.url.txt');
   if (process.argv.includes('--link')) {
@@ -130,14 +143,17 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     catch { console.log('No pending administrator link. Reopen the site in the approved browser.'); }
     process.exit(0);
   }
-  const port=Number(migration ? process.env.RNR_MIGRATION_PORT || 8098 :
-    nativeOnly ? process.env.RNR_NATIVE_PORT || 8097 : process.env.FAMILY_PORT || 8096);
-  if(migration && (port===8097 || port===Number(process.env.RNR_NATIVE_PORT)))
-    throw Error('Choose an RNR_MIGRATION_PORT separate from the build preview.');
-  if(nativeOnly && !migration && (port===8098 || port===Number(process.env.RNR_MIGRATION_PORT)))
-    throw Error('Choose an RNR_NATIVE_PORT separate from the recovery preview.');
-  if (nativeOnly && (port===8096 || port===Number(process.env.FAMILY_PORT)))
-    throw Error('Choose an RNR_NATIVE_PORT separate from the usual Family game.');
+  const ports = {
+    family:['FAMILY_PORT',8096], 'native-only':['RNR_NATIVE_PORT',8097],
+    migration:['RNR_MIGRATION_PORT',8098], 'compat-only':['RNR_COMPAT_PORT',8099]
+  };
+  const mode = previewMode || 'family';
+  const [variable,fallback]=ports[mode];
+  const port=Number(process.env[variable] || fallback);
+  if(!Number.isInteger(port) || port<1 || port>65535 ||
+     Object.entries(ports).some(([name,[key,number]])=>name!==mode &&
+       (port===number || port===Number(process.env[key]))))
+    throw Error('Choose a separate loopback port for '+variable+'.');
   const address='http://127.0.0.1:'+port+'/';
   const open = process.argv.includes('--open') && process.platform === 'win32';
   const launch = url => spawn('rundll32.exe', ['url.dll,FileProtocolHandler',url],
@@ -149,19 +165,35 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
       if(!reply.ok || reply.headers.get('X-RNR-Preview')!==previewMode ||
          !(await reply.text()).includes('· Family play</title>'))
         throw Error('Another program is using the family port.');
+      if(!previewMode && reply.headers.get('X-RNR-Build')!==primaryPins.get('rnr.wasm'))
+        throw Error('An older Family server is running. Close it with Ctrl+C between races and reopen Play family.cmd.');
       const first=(await readFile(pending,'utf8').catch(()=>'')).trim();
       launch(first.startsWith(address) && /^#admin=[\w-]{43}$/.test(first.slice(address.length))?first:address);
       process.exit(0);
     }
   }
-  const buildDir = nativeOnly ? (await import('./test-build.mjs')).buildDir : undefined;
+  const buildDir = compatOnly ? fileURLToPath(compatDir) :
+    migration ? primary : nativeOnly ? (await import('./test-build.mjs')).buildDir : undefined;
+  if(!nativeOnly || migration) {
+    const required = compatOnly ? [[compatDir,pins]] : [[previewDir,primaryPins], ...recovery.values()];
+    try {
+      for(const [dir,expected] of required)
+        for(const file of expected.keys())await verifiedFile(file,new URL(file,dir),expected);
+    } catch(cause) {
+      throw Error('Family engine files are missing or incorrect. Run python scripts/family-release.py.',{cause});
+    }
+  }
   const server = await makeFamilyServer({stateDir,buildDir});
-  if(nativeOnly)server.prependListener('request',(_req,res)=>res.setHeader('X-RNR-Preview',previewMode));
+  server.prependListener('request',(_req,res)=>{
+    if(previewMode)res.setHeader('X-RNR-Preview',previewMode);
+    else res.setHeader('X-RNR-Build',primaryPins.get('rnr.wasm'));
+  });
   server.listen(port, '127.0.0.1', async () => {
     const url = 'http://127.0.0.1:' + server.address().port + '/' +
       (server.adminToken ? '#admin=' + server.adminToken : '');
-    console.log(migration ? 'Family recovery preview, import a backup copy' : nativeOnly ? 'Native-only test, use a new career' : 'Family play',address);
-    if(server.adminToken) console.log('First run. To retrieve the private setup link, run node server/family/server.mjs'+(nativeOnly?' --native-only':'')+(migration?' --migration':'')+' --link');
+    console.log(compatOnly ? 'Compatibility diagnostic, use a backup copy' : migration ?
+      'Family recovery preview, import a backup copy' : nativeOnly ? 'Native-only test, use a new career' : 'Family play',address);
+    if(server.adminToken) console.log('First run. To retrieve the private setup link, run node server/family/server.mjs'+(compatOnly?' --compat-only':'')+(nativeOnly?' --native-only':'')+(migration?' --migration':'')+' --link');
     if (server.adminToken) await writeFile(pending, url, {mode:0o600});
     else await rm(pending, {force:true});
     if (open) launch(url);

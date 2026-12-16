@@ -1,21 +1,25 @@
 import {DurableObject} from 'cloudflare:workers';
-import {asset, builds, fileHeaders, headers, downloadError, validGameSize, teamKey, maxTeamBytes,
+import {asset, builds, fileHeaders, headers, downloadError, validGameSize, teamKey, maxTeamBytes, recoveryRoute,
   maxPortraitBytes, validPortrait} from '../family/assets.mjs';
 import {FamilyCoordinator} from '../family/coordinator.mjs';
 import {readShared, saveShared, sharedKey, SharedError} from '../family/shared-settings.mjs';
-import {flowBuild,flowLoader,nativeBuild,nativeLoader} from '../../web/family/engine-pins.js';
+import {flowBuild,flowLoader,nativeBuild,nativeLoader,firstBuild,firstLoader,
+  previousBuild,previousLoader} from '../../web/family/engine-pins.js';
 import {digest} from '../../web/family/rules.js';
 
 const refuse = status => new Response(null, {status, headers});
-// Route both requests through the same live-session check. No client can
+const releases = {
+  primary:[nativeBuild,nativeLoader], compat:[flowBuild,flowLoader],
+  first:[firstBuild,firstLoader], previous:[previousBuild,previousLoader]
+};
+// Route all engines through the same live-session check. No client can
 // supply a bucket key or choose a release by changing the request URL.
 function resolveAsset(path,env) {
   if (env.FAMILY_ENGINE_SHA256 === nativeBuild) {
-    const compat = path === '/family/build/compat/rnr.js' || path === '/family/build/compat/rnr.wasm';
-    const entry = asset(compat ? path.replace('/compat/', '/') : path,env);
+    const route = recoveryRoute(path);
+    const entry = asset(route ? '/family/build/'+route[2] : path,env);
     if (entry?.private && builds.includes(entry.file)) {
-      const engine = compat ? flowBuild : nativeBuild;
-      const loader = compat ? flowLoader : nativeLoader;
+      const [engine,loader] = releases[route?.[1] ?? 'primary'];
       return {...entry,engine,sha:entry.file === 'rnr.js' ? loader : engine};
     }
     return entry;

@@ -2,12 +2,12 @@
 // Keep both pictures in memory so the test never needs exported artwork.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {loadFamilyModule} from './fixtures/family-module.mjs';
+import {loadFamilyModule,loadCompatibilityModule} from './fixtures/family-module.mjs';
 import {boot} from '../web/family/game.js';
 
 const read=path=>readFileSync(new URL('../.local/'+path,import.meta.url));
 const library=read('build/game.rnrlib');
-const reference=await loadFamilyModule(false),native=await loadFamilyModule();
+const reference=await loadCompatibilityModule(),native=await loadFamilyModule();
 for(const m of [reference,native]){
   boot(m,library);
   assert.ok(m._rnr_independent(1));

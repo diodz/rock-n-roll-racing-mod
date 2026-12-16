@@ -2,22 +2,24 @@ import createRacer from './build/rnr.js';
 import {boot,captureTitle,createTitle,prepare,atCount,catchUp} from './game.js';
 import {qualify} from './benchmark.js';
 import {RollbackTimeline} from './timeline.js';
-import {InputLog,validateRows,canResume,usesLegacyHash,replayPrefixes,flowBuild,nativeBuild} from './storage.js';
+import {InputLog,validateRows,canResume,usesLegacyHash,replayPrefixes,replayEngine,
+  flowBuild,nativeBuild,firstNativeBuild,previousBuild} from './storage.js';
 import {digest,fingerprint,validateRules} from './rules.js';
 import {cacheTitle,readTitle,cacheCheckpoint,restoreCheckpoint} from './checkpoint.js';
 
 const send=(type,fields={})=>postMessage({type,...fields});
 const period=1000*655171/39375000;
 let game, build, rulesId, activeRules, timeline, journal, seats, owner, session, generation=0;
-let engines, lighting, localSleep;
+let engines, careerBuild, lighting, localSleep;
 let controls=[0,0,0,0], edges=[0,0,0,0], muted=0, mode='idle';
 let sampledAt;
 let target=0,lastReport=0,frames=0,latest=0,dirty=0,lastSave=0,lastMark;
 let boundary=0, legacyTicks=0, menuTicks=0, shopTicks=0, resultsTicks=0, reviewTicks=0, calloutTicks=0, legacyOpening=false, legacyFlow=false, agreedHash, anchors=[], mismatched=false;
 const channel=new MessageChannel();
 let sink, soundEpoch;
+const listening=()=>soundEpoch!=null && mode!=='idle';
 function playback(data){
-  if(soundEpoch==null || mode==='idle')return;
+  if(!listening())return;
   const bytes=data.corrections??data.audio;
   // Only a room needs tick tags. The title and solo game play plain PCM.
   const packet=mode==='room'?data:bytes;
@@ -58,7 +60,7 @@ function publish(type='checkpoint'){
     if(type==='pausedSave')send('saveUnavailable',{session});
     return;
   }
-  const data={session,log:journal.slice(0,boundary),ticks:boundary,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow,hash:agreedHash,build};
+  const data={session,log:journal.slice(0,boundary),ticks:boundary,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow,hash:agreedHash,build:careerBuild};
   send(type,data);
   const anchor=anchors.find(a=>a?.tick===boundary && a.hash===agreedHash);
   if(anchor)void cacheCheckpoint(game,anchor.slot,{...data,owner,seats,rulesId});
@@ -113,12 +115,13 @@ async function optionalStorage(task) {
 }
 async function load({library,rules,qualified,hd,light}){
   stop();
+  // Only a previously tested device can overlap its own encrypted title
+  // cache read with the private download. A changed build never uses it.
+  const prior=/^[a-f0-9]{64}$/.test(qualified)?optionalStorage(readTitle(qualified)):null;
   const response=await fetch('./build/rnr.wasm',{cache:'no-store'});
   if(!response.ok) throw Error('Game access expired. Open the invitation again.');
   const wasmBinary=new Uint8Array(await response.arrayBuffer());
-  build=await digest(wasmBinary);
-  rulesId=await fingerprint(rules);
-  const prior=qualified===build?optionalStorage(readTitle(build)):null;
+  [build,rulesId]=await Promise.all([digest(wasmBinary),fingerprint(rules)]);
   const m=await createRacer({wasmBinary});
   let fresh;
   if(qualified!==build){
@@ -131,45 +134,45 @@ async function load({library,rules,qualified,hd,light}){
   send('progress',{message:'Starting your game',percent:100});
   timeline=journal=null;anchors=[];loadedSeats=0;owner=false;
   activeRules=validateRules(rules);
-  const cached=await prior;
+  const cached=qualified===build ? await prior : null;
   const title=cached || fresh || createTitle(m,library);
   // Only the pinned release can switch modules. Keep enough to return to
   // its own title without fetching the user's library or the primary again.
   engines=build===nativeBuild && m._rnr_native_only?.()===1
-    ? {library,primary:{create:createRacer,wasmBinary,title}} : null;
+    ? {library,active:'primary',primary:{create:createRacer,wasmBinary,title}} : null;
   lighting=light;
   game=prepare(m,library,activeRules,title);
-  game.setSound(playback);
+  game.setSound(playback,listening);
   if(!cached && title)await optionalStorage(cacheTitle(build,title));
   game.display(15,hd,light);
   game.show();send('loaded',{build,rulesId});
 }
-async function compatibility(current){
-  const response=await fetch('./build/compat/rnr.wasm',{cache:'no-store'});
+async function compatibility(role,current){
+  const expected={compat:flowBuild,first:firstNativeBuild,previous:previousBuild}[role];
+  if(!expected)throw Error('Unknown compatibility engine.');
+  const response=await fetch('./build/'+role+'/rnr.wasm',{cache:'no-store'});
   if(!current())return;
   if(!response.ok)throw Error('Compatibility engine unavailable. Check your connection and reopen the game.');
   const wasmBinary=new Uint8Array(await response.arrayBuffer());
-  if(await digest(wasmBinary)!==flowBuild)
+  if(await digest(wasmBinary)!==expected)
     throw Error('Unexpected compatibility engine. Restore the verified Family build.');
   if(!current())return;
-  const {default:create}=await import('./build/compat/rnr.js');
+  const {default:create}=await import('./build/'+role+'/rnr.js');
   return {create,wasmBinary};
 }
-// The room and portable save always use the primary build ID. The verified
-// journal determines the local implementation, never a peer-supplied URL.
-async function selectEngine(legacy,token,id){
-  if(!engines)return;
-  const native=!legacy;
-  if((game.module._rnr_native_only?.()===1)===native)return;
+// The validated journal chooses a fixed release, never a peer-supplied URL.
+async function selectEngine(role,token,id){
+  if(!engines || engines.active===role)return;
+  const native=role!=='compat';
   const current=()=>token===generation;
   const progress=(message,percent=0)=>{if(current())send('progress',{session:id,message,percent});};
-  if(legacy)progress('Loading the compatibility engine');
-  const target=legacy ? engines.compat ?? await compatibility(current) : engines.primary;
+  if(!engines[role])progress('Loading the compatibility engine');
+  const target=engines[role] ?? await compatibility(role,current);
   if(!current())return;
   const m=await target.create({wasmBinary:target.wasmBinary});
   if(!current())return;
   if((m._rnr_native_only?.()===1)!==native)throw Error('Incompatible Family engine loader.');
-  if(legacy && !engines.compat){
+  if(!engines[role]){
     // Test the secondary engine independently, once per worker. Keep the
     // result out of the primary engine's title cache and qualification key.
     boot(m,engines.library);
@@ -179,14 +182,15 @@ async function selectEngine(legacy,token,id){
     },()=>{target.title=captureTitle(m);});
     if(!current())return;
     if(!test.pass)throw Error(test.reason+' Close busy apps and retry, or switch devices.');
-    engines.compat=target;
+    engines[role]=target;
   }
   // familyEngine owns module globals. Release its pool before rebinding
   // them. No anchors, timeline or trusted slots survive a module change.
   game.dispose();
   timeline=journal=null;anchors=[];loadedSeats=0;owner=false;
   game=prepare(m,engines.library,activeRules,target.title);
-  game.setSound(playback);
+  engines.active=role;
+  game.setSound(playback,listening);
   game.display(15,false,lighting);
 }
 async function align(d){
@@ -197,18 +201,18 @@ async function align(d){
   if(d.build!==build || d.rulesId!==rulesId)throw Error('Different builds or gameplay settings. Refresh every device.');
   const end=validateRows(log,d.seats);
   const prefixes=replayPrefixes(saveBuild,end,d.legacyTicks,d.menuTicks,d.shopTicks,d.resultsTicks,d.reviewTicks,d.calloutTicks,d.legacyOpening,d.legacyFlow);
-  const migrating=saveBuild!==build;
+  const target=replayEngine(build,saveBuild,prefixes.legacyFlow);
   if(!canResume({build:saveBuild,rules:activeRules},build) ||
-     (hash==null ? end || migrating || prefixes.legacyFlow : !Number.isInteger(hash) || hash<0 || hash>0xffffffff))
+     (hash==null ? end || saveBuild!==build || prefixes.legacyFlow : !Number.isInteger(hash) || hash<0 || hash>0xffffffff))
     throw Error('This career needs a verified save from a compatible engine.');
-  await selectEngine(prefixes.legacyFlow,token,d.session);
+  await selectEngine(target.role,token,d.session);
   if(token!==generation)return;
   const incoming=new InputLog(log);
   // Never accelerate migrations from a checkpoint. Recreate the full
   // journal and check the source engine's hash on every peer first.
-  const fromStart=d.fromStart || migrating;
+  const fromStart=d.fromStart || saveBuild!==target.careerBuild;
   let anchor;
-  if(seats===d.seats && journal && !fromStart && legacyTicks===prefixes.legacyTicks &&
+  if(careerBuild===target.careerBuild && seats===d.seats && journal && !fromStart && legacyTicks===prefixes.legacyTicks &&
      menuTicks===prefixes.menuTicks && shopTicks===prefixes.shopTicks && resultsTicks===prefixes.resultsTicks &&
      reviewTicks===prefixes.reviewTicks && calloutTicks===prefixes.calloutTicks && legacyOpening===prefixes.legacyOpening &&
      legacyFlow===prefixes.legacyFlow){
@@ -223,7 +227,7 @@ async function align(d){
   // checkpoint can accelerate only the creator's own browser on reload.
   // Never cache or accept machine data from another participant.
   const cached=!anchor && !fromStart && d.owner===true && end>0 &&
-    await restoreCheckpoint(game,{owner:true,build,rulesId,seats:d.seats,ticks:end,...prefixes,hash,log},
+    await restoreCheckpoint(game,{owner:true,build:target.careerBuild,rulesId,seats:d.seats,ticks:end,...prefixes,hash,log},
       ()=>generation===token);
   if(token!==generation)return;
   journal=incoming;seats=d.seats;session=d.session;
@@ -249,8 +253,8 @@ async function align(d){
   if(token!==generation)return;
   boundary=lastSave=end; agreedHash=game.hash();dirty=0;lastMark=null;
   if(hash!=null && hash!==(usesLegacyHash(saveBuild)?game.legacyHash():agreedHash)) {send('mismatch',{session,boundary});return;}
-  // Only the current build and current hash leave the worker for votes,
-  // recovery, autosaves and subsequent exports.
+  // Persist the verified replay version independently of the room manifest.
+  careerBuild=target.careerBuild;
   owner=d.owner;
   if(end && end%60===0){
     const slot=18+((end/60)&1);
@@ -271,11 +275,11 @@ async function align(d){
     send:(packet,reliable)=>send('packet',{packet,reliable})
   });
   if(activeRules.tour && game.status.champion!==undefined)game.show();
-  send('aligned',{session,hash:agreedHash,ticks:end,nativeOnly:game.module._rnr_native_only?.()===1});
+  send('aligned',{session,hash:agreedHash,ticks:end,nativeOnly:game.module._rnr_native_only?.()===1,careerBuild});
 }
 async function local(d,token){
   owner=false;timeline=null;localSleep=d.sleep;lighting=d.light;
-  await selectEngine(false,token);
+  await selectEngine('primary',token);
   if(token!==generation)return;
   game.restore(16);game.display(15,d.hd,lighting);clear();
   if(localSleep)mode='sleep';
@@ -313,7 +317,7 @@ self.onmessage=({data:d})=>{
         if(d.session===session && timeline && !timeline.frozen){clear();start('room');}
         break;
       case 'display':lighting=d.light;game?.display(d.mask,d.hd,d.light);break;
-      case 'ack':game?.ack();break;
+      case 'ack':game?.ack(d.recycle);break;
       case 'input':
         for(let i=0;i<4;i++){
           const next=d.masks[i]||0;

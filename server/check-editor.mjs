@@ -359,7 +359,7 @@ try {
       keys.onsuccess=()=>ok(keys.result);keys.onerror=()=>error(keys.error);
     });
   });
-  assert.deepEqual(saveKeys,[buf,characterPack].map(data=>'v1:'+createHash('sha256').update(data).digest('hex')).sort());
+  assert.deepEqual(saveKeys,[buf,characterPack].map(data=>'native15:v1:'+createHash('sha256').update(data).digest('hex')).sort());
   await customGame.close();
   await page.setViewportSize({width:390,height:844});
   await page.click('#toggle');

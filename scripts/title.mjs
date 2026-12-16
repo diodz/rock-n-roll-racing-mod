@@ -2,10 +2,12 @@
 // snapshot is private, disposable and independent of the player's save.
 import {createHash} from 'node:crypto';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
-import createRacer from '../web/build/rnr.js';
-
-const wasm=await readFile(new URL('../.local/build/rnr.wasm',import.meta.url));
+const recovery=process.argv.includes('--recovery');
+const folder=recovery?'':'native/';
+const {default:createRacer}=await import('../web/build/'+folder+'rnr.js');
+const wasm=await readFile(new URL('../.local/build/'+folder+'rnr.wasm',import.meta.url));
 const m=await createRacer({wasmBinary:wasm});
+if(Boolean(m._rnr_native_only?.())===recovery) throw Error('Wrong private engine for the title cache.');
 function check(ok) {
   if(!ok) throw Error(m.UTF8ToString(m._rnr_error()) || 'Could not prepare the title screen.');
 }
@@ -22,6 +24,7 @@ const title=m.FS.readFile('/race.scsnap');
 const digest=createHash('sha256').update(wasm).update(title).digest('hex');
 const dir=new URL('../.cache/',import.meta.url);
 await mkdir(dir,{recursive:true});
-await writeFile(new URL('title.scsnap',dir),title,{mode:0o600});
-await writeFile(new URL('title.sha256',dir),digest);
+const prefix=recovery?'title':'native-title';
+await writeFile(new URL(prefix+'.scsnap',dir),title,{mode:0o600});
+await writeFile(new URL(prefix+'.sha256',dir),digest);
 console.log('Prepared the local title screen.');

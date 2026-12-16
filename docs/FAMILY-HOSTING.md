@@ -7,16 +7,22 @@ The family site runs a copy of the simulation on each participating device. An a
 Run these commands from the repository root with Node 22 or later and the [browser build prerequisites](../README.md#browser-build-tools).
 
 ```powershell
-npm ci --prefix server
-python scripts/web.py family
+npm ci --prefix server --ignore-scripts
+python scripts/family-release.py
 node server/family/server.mjs --open
 ```
 
 The server binds only to `127.0.0.1:8096`. On Windows, **Play family.cmd** or `--open` opens the browser with the one-time administrator link, or reopens an existing server. For manual setup, retrieve the pending link privately in a second terminal with `node server/family/server.mjs --link`. It expires on first use or a server restart. Subsequent visits use [the ordinary local address](http://127.0.0.1:8096/) in the same browser profile.
 
+The local site now uses the same verified primary and recovery engines as hosting. **Play family.cmd** runs the preparation step automatically. On a fresh install use a full Git checkout containing `fb0c57e` and `fae9b17`. Preparation reads those historical sources into `.cache/family-release/`, builds the missing versions and checks the loaders and Wasm against the release hashes. It leaves the active checkout and game library alone. Reusing a prepared release skips compilation. Stop an older Family server with Ctrl+C between races before reopening the launcher.
+
 Use separate **browser profiles** for a local test of multiple computers. A second tab in the same profile takes over its device connection. Each device imports its own verified game data and remembers it locally where browser storage permits. The local server never publishes an invitation outside this computer. Close the process with Ctrl+C to end its rooms. A different port or domain creates a different browser storage origin.
 
 The local approval list lives in `.local/family-state/devices.json`. The pending local link is stored in `.local/family-state/bootstrap.url.txt` until registration. Both files are excluded from Git. To recover after losing the registered administrator's browser profile, stop the local service, move the approval file to a private backup outside the working tree, then restart and approve each trusted device again. Browser career saves stay separate. Export a backup before clearing site data or changing devices.
+
+The existing local settings, team, portraits and optional automatic game import still use `.local/family/`. Only the engine files come from `.local/native-only/`. A reload on the same port and browser profile keeps the old approvals and browser saves. Opening an older career can download a recovery engine once during that visit.
+
+New careers use the current engine. In an older race, the host and guests use the same historical engine selected from the career. A 12B–13 journal keeps its original native intro on the compatibility engine. Phase 14 journals retain the exact build that ran the race. A pre-12B journal keeps its legacy intro, even after being exported again from a newer site. The first resume can take longer because each device checks that engine's speed and verifies the replay before starting.
 
 ## Edit a new online career
 
@@ -57,7 +63,7 @@ The browser requests matching portraits when it launches a roster. The hosted ro
 
 ## Check the implementation locally
 
-To reproduce the hosted version on loopback, [prepare both engine pairs](FAMILY-RUNTIME.md#prepare-the-local-engine-pair) and run `node server/family/server.mjs --native-only --migration --open`. The local Worker tests and deployment preflight use these same frozen files, independently of rebuilds on port 8096.
+Run `python scripts/family-release.py` first. Local Worker tests, the normal launcher and deployment preflight all use the same verified engine files. To test backup copies with a separate browser origin, use **Play Family preview.cmd** or `node server/family/server.mjs --native-only --migration --open` on port 8098. The standalone compatibility diagnostic `node server/family/server.mjs --compat-only --open` uses port 8099 and supports only older saves. The experimental `--native-only` mode uses port 8097. These modes have independent device registries and leave normal settings alone.
 
 ```powershell
 node --test server/family-security.test.mjs server/family-settings-sync.test.mjs server/local-family-settings.test.mjs
@@ -100,20 +106,25 @@ After staging, test the online editor with the local family engine and game copy
 ```powershell
 node server/cloudflare/family-editor-check.mjs
 node server/check-family.mjs --worker --race --edited --backup
+node server/check-family.mjs --race --backup --migration
+node server/check-family.mjs --worker --race --backup --migration=flow
+node server/check-family.mjs --worker --race --backup --migration=first
+node server/check-family.mjs --worker --race --backup --migration=previous
+node --test scripts/rollback-checkpoint.test.mjs
 ```
 
 ## Optional Cloudflare deployment
 
 These steps provision external services and can incur charges. Use an authorized account and a new, dedicated HTTPS subdomain in an active Cloudflare zone. The checked-in configuration has no public route, disables the workers.dev address and preview URLs, and uses the private bucket `rnr-family-private-build`. Choose another name in both the configuration and commands if that name already belongs to another project.
 
-1. Complete the local checks above. The release check compares all public files with the source, verifies each loader and rollback interface, and checks both engines and initialized memory for private game data. Verify the intended Cloudflare account. Create a private bucket for a new site only. Keep public bucket access, development URLs and bucket custom domains disabled. See [Wrangler R2 commands](https://developers.cloudflare.com/workers/wrangler/commands/r2/).
+1. Complete the local checks above. The release check compares all public files with the source, verifies each loader and rollback interface, and checks every engine and its initialized memory for private game data. Verify the intended Cloudflare account. Create a private bucket for a new site only. Keep public bucket access, development URLs and bucket custom domains disabled. See [Wrangler R2 commands](https://developers.cloudflare.com/workers/wrangler/commands/r2/).
 
    ```powershell
    npx wrangler@4 login
    npx wrangler@4 whoami
    npx wrangler@4 r2 bucket create rnr-family-private-build
-   $pins = node --input-type=module -e "import {nativeBuild,flowBuild} from './web/family/engine-pins.js'; console.log(JSON.stringify({preview:nativeBuild,compat:flowBuild}))" | ConvertFrom-Json
-   foreach ($folder in 'preview','compat') {
+   $pins = node --input-type=module -e "import {nativeBuild,flowBuild,firstBuild,previousBuild} from './web/family/engine-pins.js'; console.log(JSON.stringify({preview:nativeBuild,compat:flowBuild,first:firstBuild,previous:previousBuild}))" | ConvertFrom-Json
+   foreach ($folder in 'preview','compat','first','previous') {
      $id = $pins.$folder
      foreach ($file in 'rnr.js','rnr.wasm') {
        $key = "rnr-family-private-build/engines/$id/$file"
@@ -155,13 +166,13 @@ These steps provision external services and can incur charges. Use an authorized
    npx wrangler@4 deploy --config server/cloudflare/family-site.toml
    ```
 
-5. Run `node server/cloudflare/family-live-check.mjs https://race.example.org` with your actual origin. Add `--auto-game` if private game setup is enabled. This compares the public site against staging and confirms that signed-out visitors cannot access either engine, private storage or lobby resources. Open the private administrator link once on your own device. Confirm a second profile cannot reuse it. Approve a trusted sibling through a single-use device link and confirm that they can host with the first browser closed.
+5. Run `node server/cloudflare/family-live-check.mjs https://race.example.org` with your actual origin. Add `--auto-game` if private game setup is enabled. This compares the public site against staging and confirms that signed-out visitors cannot access any engine, private storage or lobby resources. Open the private administrator link once on your own device. Confirm a second profile cannot reuse it. Approve a trusted sibling through a single-use device link and confirm that they can host with the first browser closed.
 
 ### Updating a private engine
 
-The hosted site uses [two private engines](FAMILY-RUNTIME.md#14c-hosted-family-site). Update the primary loader and engine digests in [engine-pins.js](../web/family/engine-pins.js), preserving the previous primary in the ordered career release history. Keep `flowBuild` and its loader fixed for old careers. Verify historical replay, the new size and exports, and the matching configuration in the deployment template and your private site file. The Worker enables the recovery routes only for the pinned primary build.
+The hosted site uses a private primary engine and three historical releases. Update the primary loader and engine digests in [engine-pins.js](../web/family/engine-pins.js), preserving the previous primary in the ordered career release history. Keep the recovery pairs fixed for old careers. Verify historical replay, the new size and exports, and the matching configuration in the deployment template and your private site file. The Worker enables the recovery routes only for the pinned primary build.
 
-For an existing site, record the current Worker version and keep its assets. Run `node server/cloudflare/family-stage.mjs` followed by `node server/cloudflare/family-preflight.mjs`. Upload only the new primary loader and Wasm to the private release folder, using the upload loop above with just `'preview'`. Check both existing recovery files against preflight as well. Set `FAMILY_ENGINE_SHA256` in the private site's `[vars]` to the primary Wasm hash. Deploy with the existing site configuration, then run the live check. Leave previous objects intact for rollback. Deploy between races because active invitations and rooms may close when the Worker restarts.
+For an existing site, record the current Worker version and keep its assets. Run `node server/cloudflare/family-stage.mjs` followed by `node server/cloudflare/family-preflight.mjs`. Check all eight private files against preflight. Use the upload loop above with just the missing release folders. Set `FAMILY_ENGINE_SHA256` in the private site's `[vars]` to the primary Wasm hash. Deploy with the existing site configuration, then run the live check. Leave previous objects intact for rollback. Deploy between races because active invitations and rooms may close when the Worker restarts.
 
 ### Optional automatic first load
 
@@ -189,7 +200,7 @@ For a driving test, use the same private input with `node server/check-family.mj
 
 Add `--compare` to either Cloudflare test to check automatic selection with real measurements. For a manual relay-only test, open the creator page with `?relay=1` and send fresh race invitations. They inherit that setting. A relay-only browser requires TURN on each of its links. Check **Network** on each device during the race. Test on both home networks and a cellular connection, then change Wi-Fi networks mid-race. Compare the slowest player's input response, stalls, correction depth and audio across repeated races. Use the players’ actual networks to measure long-distance performance.
 
-Use [Wrangler rollback](https://developers.cloudflare.com/workers/wrangler/commands/workers/) to restore the previous Worker and shell. The previous version still references its own private objects. Restore its corresponding local configuration before any subsequent deploy. Worker rollback leaves device approvals and stored objects intact. **Keep pre-upgrade career backups.** Phase 13 cannot load a career saved or re-exported with Phase 14, even if it began on an older version. Those journals can be opened again once Phase 14 is restored.
+Use [Wrangler rollback](https://developers.cloudflare.com/workers/wrangler/commands/workers/) to restore the previous Worker and shell. The previous version still references its own private objects. Restore its corresponding local configuration before any subsequent deploy. Worker rollback leaves device approvals and stored objects intact. **Keep pre-upgrade career backups.** Earlier builds cannot open a career stamped with a newer game version. Reopen those careers once the corresponding release is restored.
 
 ```powershell
 npx wrangler@4 deployments list --config server/cloudflare/family-site.toml

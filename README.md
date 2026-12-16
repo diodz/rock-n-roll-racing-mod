@@ -87,11 +87,11 @@ Run commands from the repository root in PowerShell. Both launchers reuse existi
 
 ```powershell
 npm ci --prefix server --ignore-scripts
-python scripts/web.py family
+python scripts/family-release.py
 node server/family/server.mjs --open
 ```
 
-This produces `.local/family/rnr.js` and `.local/family/rnr.wasm` without game data. Each browser loads its own verified library at play time. See [Family hosting](docs/FAMILY-HOSTING.md) for device approval and optional automatic loading.
+The local Family server uses the hosted engine and selects a recovery version for older careers. A first build needs a full Git checkout to reproduce the historical releases. The launcher verifies existing files before rebuilding missing engines. Each browser loads its own verified library at play time. See [Family hosting](docs/FAMILY-HOSTING.md) for device approval and optional automatic loading.
 
 ## Build the browser version
 
@@ -103,7 +103,9 @@ python scripts/web.py build
 python scripts/web.py open
 ```
 
-The build writes the JavaScript loader to `web/build/rnr.js` and the private game engine to `.local/build/rnr.wasm`, outside the web directory. **Keep the local engine, library, ROM and snapshots private. Never stage, publish or send them to guests.** The host [loads the engine over loopback](docs/DEVELOPMENT.md#browser-startup). Guests receive the game stream.
+The build writes the JavaScript loader to `web/build/native/rnr.js` and the private game engine to `.local/build/native/rnr.wasm`, outside the web directory. **Keep the local engine, library, ROM and snapshots private. Never stage, publish or send them to guests.** The host [loads the engine over loopback](docs/DEVELOPMENT.md#browser-startup). Guests receive the game stream.
+
+For a laptop quicksave from an older build, open **Garage** in the same browser profile and look for the older save option. If its engine is missing, run `python scripts/web.py recovery` once. New games and continuations of older saves have separate slots. The original save stays intact.
 
 `open` starts or reuses a background server and runs the existing build. Use `python scripts/web.py serve` to run that build in the foreground with Ctrl+C to stop it. `python scripts/web.py run` rebuilds first, so it needs either the private library or the verified import. Online play needs port 8080 and [cloudflared](docs/NETPLAY.md#what-goes-online). For local-only play, use `--port 8081` if 8080 is occupied.
 
@@ -154,9 +156,9 @@ After import, open the launcher and dismiss the welcome guide. Click **Run** or 
 
 ## Development and verification
 
-The project builds on [Junior-Jones’ SNES static recompilation](https://github.com/Junior-Jones/Rock-N-Roll-Racing-SNES-Static-Recomp). [upstream.json](upstream.json) records the imported revision. New browser games run in WebAssembly from the intro through the championship, including local Versus. The builds retain a compiled sound driver and use the compatibility engine to recover older saves. See the [runtime guide](docs/FAMILY-RUNTIME.md) for scene coverage and replay compatibility.
+The project builds on [Junior-Jones’ SNES static recompilation](https://github.com/Junior-Jones/Rock-N-Roll-Racing-SNES-Static-Recomp). [upstream.json](upstream.json) records the imported revision. New browser games run in WebAssembly from the intro through the championship, including local Versus, music, effects and commentary. Family and the private laptop launcher share the native game and audio code. Older saves can load their matching engine on demand. See the [runtime guide](docs/FAMILY-RUNTIME.md) and [performance measurements](docs/PERFORMANCE17.md).
 
-With both browser targets built and the private library present, check menu rendering and portrait overlays from the repository root.
+With the Family releases, laptop recovery build and private library present, check historical menu rendering and portrait overlays from the repository root.
 
 ```powershell
 node --test scripts/menu-pixels.test.mjs scripts/portrait-scenes.test.mjs

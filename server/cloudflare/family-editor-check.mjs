@@ -54,6 +54,8 @@ async function tab(url,mobile=false) {
   await p.goto(url).catch(()=>{throw Error('Could not open the local test page.');});
   await p.waitForFunction(()=>document.querySelector('#title').textContent!=='Connecting…');
   assert.ok(p.url()===site+'/','Invitation must be cleared from the location');
+  assert.equal(await p.evaluate(()=>performance.getEntriesByName(location.origin+'/family/editor.js').length),
+    0,'The editor should only load on demand');
   assert.match(await p.title(),/Family play/);
   assert.equal(await p.locator('vite-error-overlay,nextjs-portal').count(),0);
   return p;

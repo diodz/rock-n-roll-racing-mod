@@ -27,6 +27,12 @@ assert.equal(library.length,LIBRARY_SIZE);
 assert.equal(wasmBinary.includes(rom), false, 'Embedded image in family build');
 assert.equal(wasmBinary.includes(library), false, 'Embedded library in family build');
 const slots = 16;
+function nativeScenes(m) {
+  if (!m._rnr_native_only?.()) return;
+  for (const api of ['independent','native_flow','native_opening','native_menu','native_shop','native_results','native_review'])
+    assert(m['_rnr_'+api](1),api);
+  m._rnr_native_race(1);
+}
 function boot(m) {
   const p = m._malloc(Math.max(rom.length,LIBRARY_SIZE));
   assert(p);
@@ -44,6 +50,7 @@ function boot(m) {
   m.HEAPU8.fill(0, p, p + Math.max(rom.length,LIBRARY_SIZE));
   m._free(p);
   assert(library.equals(m.HEAPU8.subarray(image, image + LIBRARY_SIZE)));
+  nativeScenes(m);
 }
 
 async function engine(offset) {
@@ -112,13 +119,23 @@ function step(m, seats, [a,b,c,d], replay) {
   assert(n > 0);
   return Buffer.from(m.HEAPU8.buffer, m._rnr_pcm(), n * 4);
 }
-const pixels = m => Buffer.from(m.HEAPU8.buffer, m._rnr_pixels(), 256 * 224 * 4);
+function pixels(m) {
+  // Camera easing depends on how many speculative frames were shown. Compare
+  // both simulations at the corrected position with the same view history.
+  m._rnr_camera_reset?.();
+  const ptr=m._rnr_pixels();
+  assert(ptr,m.UTF8ToString(m._rnr_error()) || 'Missing picture');
+  return Buffer.from(m.HEAPU8.buffer,ptr,256*224*4);
+}
 const ram = m => Buffer.from(m.HEAPU8.buffer, m._rnr_career_ram(), 0x20000);
 const a = await engine(0), b = await engine(81920);
 const embedded = values['compare-private']
-  ? await (await import('../web/build/rnr.js')).default({wasmBinary:read('.local/build/rnr.wasm')})
+  ? await (await import('../web/build/native/rnr.js')).default({wasmBinary:read('.local/build/native/rnr.wasm')})
   : undefined;
-if (embedded) assert(embedded._rnr_boot());
+if (embedded) {
+  assert(embedded._rnr_boot());
+  nativeScenes(embedded);
+}
 assert.notEqual(a.m._rnr_career_ram(), b.m._rnr_career_ram());
 console.log(`Two independent WASM modules. ${slots} × ${a.size} bytes = ${slots*a.size} bytes per ring.`);
 function compare(reason) {

@@ -4,7 +4,7 @@
 // Pass --race to drive four full races against the reference and rewind.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {loadFamilyModule} from './fixtures/family-module.mjs';
+import {loadFamilyModule,loadCompatibilityModule} from './fixtures/family-module.mjs';
 import {boot} from '../web/family/game.js';
 import {fromPreset,rulePack} from '../web/family/rules.js';
 import {createEditorModel} from '../web/family/editor-model.js';
@@ -29,8 +29,8 @@ const cases=all.flatMap(row=>(row.race===0?[0,1,2]:[2]).map(difficulty=>({...row
 const divisions=all.filter(row=>!row.race).map(row=>({...row,division:0,difficulty:row.planet%3}));
 const fleet=fleetBytes({cars:designs,seats:[1,2,3,1]});
 
-async function engine(flow,players,family=false){
-  const m=await loadFamilyModule(flow && process.argv.includes('--native-only'));
+async function engine(flow,players,family=false,previous=false){
+  const m=flow&&!previous?await loadFamilyModule():await loadCompatibilityModule(previous);
   boot(m,library);
   if(family){
     // Use a synthetic driver and the editor's public schema. The private
@@ -245,12 +245,18 @@ for(const players of [1,2]){
     }
     for(const row of rows){compare(row,ref,native);compared++;}
     if(process.argv.includes('--race')){
-      for(const extra of players===1?[0]:[0,1,2]){
-        const row={...all[extra],difficulty:2,extra};
-        compare(row,ref,native);
-        compared++;
-        race(ref,native,players+extra);
-      }
+      // The earlier loader is the grid oracle. Phase 14 changed handling
+      // of landings and finish lines, so use that race engine once moving.
+      const previous=await engine(true,players,false,true);
+      try{
+        for(const extra of players===1?[0]:[0,1,2]){
+          const row={...all[extra],difficulty:2,extra};
+          compare(row,ref,native);
+          compare(row,previous,native);
+          compared++;
+          race(previous,native,players+extra);
+        }
+      }finally{previous.dispose();}
     }
   }finally{
     ref.dispose();

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
-import create from '../.local/family/rnr.js';
+import {loadCompatibilityModule} from './fixtures/family-module.mjs';
 import {gridInput} from '../web/family/benchmark.js';
 import {boot} from '../web/family/game.js';
 import {libraryView} from '../web/library.js';
@@ -17,7 +17,8 @@ assert.ok(!shard || (all && /^\d+\/\d+$/.test(shard) && part>=1 && part<=parts &
   'Expected --all --shard=i/n with 1 <= i <= n <= 40');
 const local=path=>readFileSync(new URL('../.local/'+path,import.meta.url));
 const library=local('build/game.rnrlib'), data=libraryView(library);
-const m=await create({wasmBinary:local('family/rnr.wasm')});
+// This historical fixture verifies the handoff back to the old podium.
+const m=await loadCompatibilityModule();
 boot(m,library);
 m._rnr_native_race(1);
 assert.ok(m._rnr_independent(1));

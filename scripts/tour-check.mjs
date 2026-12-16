@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import createLocal from '../web/build/rnr.js';
-import createFamily from '../.local/family/rnr.js';
+import {loadCompatibilityModule} from './fixtures/family-module.mjs';
 import {atCount,prepare} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
 import {installMotorsport} from '../web/coachwork.js';
@@ -24,9 +24,7 @@ function cash(r,seat){
 }
 async function run(seats,tour,orders,winner,lateStart=false){
   const local=seats===1;
-  const m=await (local?createLocal:createFamily)({
-    wasmBinary:read(local?'.local/build/rnr.wasm':'.local/family/rnr.wasm')
-  });
+  const m=local?await createLocal({wasmBinary:read('.local/build/rnr.wasm')}):await loadCompatibilityModule();
   const rules={...original(),tour,circuit:SERIES,series:exampleSeries(),
     fleet:{seats:[1,2,3,1],cars:designs}};
   if(seats===3)rules.drivers=Array.from({length:8},(_,i)=>({

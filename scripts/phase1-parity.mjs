@@ -1,4 +1,4 @@
-// Local-only. Requires .local/family/rnr.{js,wasm} and the developer's own ROM.
+// Local-only. Requires the pinned compatibility engine and the developer's own ROM.
 // Optional --reference DIR runs the same inputs against an earlier build in
 // DIR/.local/family and DIR/web. Neither snapshots nor media are written.
 import assert from 'node:assert/strict';
@@ -7,6 +7,7 @@ import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
+import {loadCompatibilityModule} from './fixtures/family-module.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const {values:{reference,candidate=root}}=parseArgs({options:{
@@ -27,7 +28,8 @@ const baseline={
     samples:'1b576bb484709af37eaa8174f7a99d3ddf902f8d9a647c41e556e585540bc944',
     pcm:'a19d470839518bbb5835b742e084378b9b5120a28dfffa364037da6300379121',
     memory:'20aa4e100ea75a5dcb4f7de49dbcfb1650968fc8b1798d11a3e984a011582e54',
-    video:'c7e81fb8ef9c725a0641839b517df169ea2022111201cb1dc75abc30717008aa',
+    // Captured with the shipped Phase 14 shell and the verified 12B–13 engine.
+    video:'4f11b1247c7cf5b21add54a708a0a9701fdbd8b0e0f43d5ee92de457571847c1',
     menus:'9f65d4027e3cde89e5c968c7585c8c84f18302388870d98e56ce859167763fdd'
   },
   4:{
@@ -47,7 +49,6 @@ globalThis.postMessage=message=>{output=message;};
 
 async function run(dir,seats){
   const load=file=>import(pathToFileURL(resolve(dir,file)).href);
-  const {default:createRacer}=await load('.local/family/rnr.js');
   const {prepare,atCount}=await load('web/family/game.js');
   const {original}=await load('web/family/rules.js');
   const {createEditorModel,toRules}=await load('web/family/editor-model.js');
@@ -57,7 +58,8 @@ async function run(dir,seats){
     portrait:Buffer.alloc(2080,2).toString('base64'),voice:''};
   const rules=custom?toRules(model,{...model.presets.Family,'price.jets':5000},
     {...original(),drivers:[driver]}):original();
-  const m=await createRacer({wasmBinary:readFileSync(resolve(dir,'.local/family/rnr.wasm'))});
+  const m=resolve(dir)===resolve(root)?await loadCompatibilityModule():
+    await (await load('.local/family/rnr.js')).default({wasmBinary:readFileSync(resolve(dir,'.local/family/rnr.wasm'))});
   // Older comparison checkouts predate the resource library.
   const data=m._rnr_track_stats ? (await load('web/library.js')).packLibrary(rom) : rom;
   // Exercise historical journals, including the old RAM-based podium fixture.
@@ -207,7 +209,9 @@ for(const seats of [3,4]){
   const actual=await run(candidate,seats);
   if(reference){
     const previous=await run(reference,seats);
-    // Only accept the exact earlier rendering of the custom card.
+    // Only accept the exact earlier rendering in a reference checkout.
+    if(seats===3 && previous.video==='c7e81fb8ef9c725a0641839b517df169ea2022111201cb1dc75abc30717008aa')
+      previous.video=baseline[3].video;
     if(seats===4 && previous.video==='655a17570b0b500a59e4d0c9937e02c91fa1fbc6e7390ff9a9ff3821268d66e2')
       previous.video=baseline[4].video;
     assert.deepEqual(actual,previous);

@@ -12,7 +12,12 @@ import {makeServer} from './server.mjs';
 import {maxTeamBytes,maxPortraitBytes} from './family/assets.mjs';
 import {portraitFixture} from './family/suite.mjs';
 
-const file=fileURLToPath(new URL('../.local/build/rnr.wasm',import.meta.url));
+const file=fileURLToPath(new URL('../.local/build/native/rnr.wasm',import.meta.url));
+const privateBuilds=new Map([
+  ['/local/recovery','../.local/build/rnr.wasm'],
+  ['/local/loader','../web/build/native/rnr.js'],
+  ['/local/recovery-loader','../web/build/rnr.js'],
+]);
 const route='/local/engine';
 const title='/local/title';
 const mods='/local/mods';
@@ -42,7 +47,7 @@ async function fixture(t,options) {
             digest.update(chunk);
             if(length<=1024 && res.statusCode!==200) error+=chunk;
           }
-          if(path===route || path===title || path===mods || path===team || path===settings || path===graphics || /^\/local\/graphics\/[0-9a-f]{64}$/.test(path)) {
+          if(privateBuilds.has(path) || path===route || path===title || path===mods || path===team || path===settings || path===graphics || /^\/local\/graphics\/[0-9a-f]{64}$/.test(path)) {
             assert.equal(res.headers['cache-control'],'no-store');
             assert.equal(res.headers['cross-origin-resource-policy'],'same-origin');
             assert.equal(res.headers['x-content-type-options'],'nosniff');
@@ -78,6 +83,21 @@ test('the private engine reaches the local game on its actual port',
     }
   });
 
+test('native and recovery loaders and recovery data require private access',async t=>{
+  const {send}=await fixture(t);
+  for(const [route,path] of privateBuilds) {
+    const target=new URL(path,import.meta.url),result=await send({},'POST','',route);
+    if(!existsSync(target)) assert.equal(result.code,404);
+    else {
+      assert.equal(result.code,200);
+      assert.equal(result.hash,hash(await fs.readFile(target)));
+      assert.equal(result.headers['content-type'],path.endsWith('.js')?'text/javascript; charset=utf-8':'application/wasm');
+    }
+  }
+  for(const path of ['/build/rnr.js','/build/native/rnr.js','/build/rnr.js?cache'])
+    assert.equal((await send({},'GET','',path)).code,404);
+});
+
 test('no forwarded, public, cross-site, or file-selecting request reaches the private build',async t=>{
   const {send,host,alias}=await fixture(t);
   const proxy=await fixture(t,{publicOrigin:'https://example.org'});
@@ -108,7 +128,7 @@ test('no forwarded, public, cross-site, or file-selecting request reaches the pr
   assert.equal((await send({},'POST','other.rnrpack',mods)).code,400);
   assert.equal((await send({},'GET','',mods)).code,405);
   assert.equal((await send({},'POST','',mods+'?name=other.rnrpack')).code,405);
-  for(const path of [team,settings,graphics,graphics+'/'+hash('asset'),portrait]) {
+  for(const path of [team,settings,graphics,graphics+'/'+hash('asset'),portrait,...privateBuilds.keys()]) {
     assert.equal((await proxy.send({},'POST','',path)).code,403);
     assert.equal((await custom.send({},'POST','',path)).code,403);
     assert.equal((await send({origin:null},'POST','',path)).code,403);
@@ -296,8 +316,8 @@ test('engine and title require no ROM and a stale or absent title cache is ignor
   const getTitle=()=>send({},'POST','',title);
   const snapshot=Buffer.from('test snapshot');
   const engine=Buffer.from('0061736d01000000','hex'); // Empty, valid WebAssembly module.
-  const cache=fileURLToPath(new URL('../.cache/title.scsnap',import.meta.url));
-  const checksum=fileURLToPath(new URL('../.cache/title.sha256',import.meta.url));
+  const cache=fileURLToPath(new URL('../.cache/native-title.scsnap',import.meta.url));
+  const checksum=fileURLToPath(new URL('../.cache/native-title.sha256',import.meta.url));
   const files=new Map([[file,engine],[cache,snapshot],[checksum,hash(Buffer.concat([engine,snapshot]))]]);
   const accesses=[];
   t.mock.method(fs,'lstat',async path=>{

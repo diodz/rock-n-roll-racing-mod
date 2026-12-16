@@ -26,6 +26,52 @@ function fixture(t,leader=true,engine=build){
   return {session,room,receive,ready,posted,saved,packets,errors,net};
 }
 
+test('lobby polling sleeps during play and while hidden, then resumes for recovery',t=>{
+  const {session:s}=fixture(t);
+  assert.ok(s.interval);
+  document.hidden=true;s.poll();
+  assert.equal(s.interval,null);
+  document.hidden=false;s.poll();
+  assert.ok(s.interval);
+  s.id='live';s.phase='playing';s.poll();
+  assert.equal(s.interval,null);
+  s.pause();
+  assert.ok(s.interval);
+  s.reset();
+  assert.equal(s.interval,null);
+});
+
+test('a recovery broadcast arriving during play rearms the guest timeout',t=>{
+  const {session:s,room,receive}=fixture(t,false);
+  room.started=true;s.id='live';s.phase='playing';s.poll();
+  assert.equal(s.interval,null);
+  receive({type:'begin',id:crypto.randomUUID(),ticks:60,rows:1,hash:42,saveBuild:build,delay:2,window:10});
+  assert.equal(s.phase,'restoring');
+  assert.ok(s.interval);
+  s.progressAt=performance.now()-31000;s.poll();
+  assert.equal(s.phase,'paused');
+});
+
+test('input diagnostics and gameplay share a decoded packet only from the current room',t=>{
+  const {session:s,receive,room,posted}=fixture(t);
+  const packets=[],reports=[];
+  s.diagnostics={packet:(id,d)=>packets.push([id,d]),network:(d,id)=>reports.push([id,d])};
+  s.id='live';s.phase='playing';
+  const input={type:'input',epoch:'live'};
+  const report={type:'diagnostics',body:{ping:5}};
+  for(const message of [input,report]){
+    receive({...message,room:'other'});
+    receive({...message,version:room.epoch-1});
+    room.peers[1].online=false;receive(message);
+    room.peers[1].online=true;receive(message);
+  }
+  assert.equal(packets.length,1);
+  assert.equal(packets[0][0],'B');
+  assert.equal(posted.at(-1).type,'packet');
+  assert.equal(packets[0][1],posted.at(-1).packet);
+  assert.deepEqual(reports,[['B',report.body]]);
+});
+
 test('a start waits for post-broadcast readiness and samples the worst guest link',async t=>{
   const {session:s,room,ready,receive,packets}=fixture(t);
   ready();assert.ok(s.canStart);

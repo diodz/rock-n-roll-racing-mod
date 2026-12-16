@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import createRacer from '../.local/family/rnr.js';
+import {loadCompatibilityModule} from './fixtures/family-module.mjs';
 import {gridInput} from '../web/family/benchmark.js';
 import {boot} from '../web/family/game.js';
 import {packLibrary} from '../web/library.js';
@@ -11,7 +11,7 @@ import {original,rulePack} from '../web/family/rules.js';
 import {designs,fleetBytes} from '../web/motorsport.js';
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url));
-const m=await createRacer({wasmBinary:read('.local/family/rnr.wasm')});
+const m=await loadCompatibilityModule();
 const ok=value=>assert.ok(value,m.UTF8ToString(m._rnr_error()));
 boot(m,packLibrary(read(".local/rom/Rock n' Roll Racing (USA).sfc")));
 function tone(blocks,byte) {

@@ -14,7 +14,10 @@ import { settingsFile } from './family/settings-file.mjs';
 import { maxSharedBytes, SharedError } from './family/shared-settings.mjs';
 
 const webRoot = fileURLToPath(new URL('../web', import.meta.url));
-const engine = fileURLToPath(new URL('../.local/build/rnr.wasm', import.meta.url));
+const engine = fileURLToPath(new URL('../.local/build/native/rnr.wasm', import.meta.url));
+const recovery = fileURLToPath(new URL('../.local/build/rnr.wasm', import.meta.url));
+const loader = resolve(webRoot, 'build/native/rnr.js');
+const recoveryLoader = resolve(webRoot, 'build/rnr.js');
 const pack = fileURLToPath(new URL('../.local/mods/active.rnrpack', import.meta.url));
 const familyRoot = fileURLToPath(new URL('../.local/family/', import.meta.url));
 const privateHeaders = {
@@ -41,7 +44,7 @@ async function staticFile(req, res, root) {
   try {
     const file = await fs.realpath(resolve(root, name));
     // A stale build in web/build must never bypass the private POST route.
-    if (!file.startsWith(root + sep) || basename(file).toLowerCase()==='rnr.wasm')
+    if (!file.startsWith(root + sep) || /^rnr\.(wasm|js)$/i.test(basename(file)))
       return res.writeHead(404).end();
     const data = await fs.readFile(file);
     res.writeHead(200, {
@@ -75,8 +78,8 @@ function localCommand(req, server, publicOrigin, command) {
 async function loadTitle(res,wasm) {
   try {
     const [snapshot,checksum]=await Promise.all([
-      fs.readFile(new URL('../.cache/title.scsnap',import.meta.url)),
-      fs.readFile(new URL('../.cache/title.sha256',import.meta.url),'utf8'),
+      fs.readFile(new URL('../.cache/native-title.scsnap',import.meta.url)),
+      fs.readFile(new URL('../.cache/native-title.sha256',import.meta.url),'utf8'),
     ]);
     if(createHash('sha256').update(wasm).update(snapshot).digest('hex')===checksum)
       return res.writeHead(200,{...privateHeaders,'Content-Type':'application/octet-stream',
@@ -95,15 +98,19 @@ async function loadLocalFile(res,reply,route,portrait,buildDir) {
   }
   // No URL, request body or environment value can select another file.
   const mods=route==='/local/mods',team=route==='/local/team';
-  const path=team?resolve(buildDir,teamKey):mods?pack:engine;
+  const script=route==='/local/loader'?loader:route==='/local/recovery-loader'?recoveryLoader:null;
+  const path=script??(team?resolve(buildDir,teamKey):mods?pack:route==='/local/recovery'?recovery:engine);
   const label=team?'family preset':mods?'asset pack':'game build';
   try {
     const invalid=()=>reply(422,{error:'The local '+label+' is invalid. Rebuild it and try again.'});
     const info=await fs.lstat(path);
     if(!info.isFile() || await fs.realpath(path)!==path) return invalid();
+    if(script && (!info.size || info.size>2*1024*1024)) return invalid();
     if(mods && (info.size<12 || info.size>2*1024*1024)) return invalid();
     if(team && (!info.size || info.size>maxTeamBytes)) return invalid();
     const data=await fs.readFile(path);
+    if(script) return res.writeHead(200,{...privateHeaders,'Content-Type':types.js,
+      'Content-Length':data.length}).end(data);
     if(team) {
       if(data.length!==info.size || !validTeam(data)) return invalid();
       return res.writeHead(200,{...privateHeaders,'Content-Type':'application/json',
@@ -233,6 +240,7 @@ export async function makeServer({ root = webRoot, publicOrigin, iceServers = []
     const graphics=/^\/local\/graphics(?:\/([0-9a-f]{64}))?$/.exec(req.url);
     const family=req.url==='/local/family-settings';
     const localFile=family || graphics || portrait || req.url==='/local/engine' || req.url==='/local/title' ||
+      req.url==='/local/loader' || req.url==='/local/recovery' || req.url==='/local/recovery-loader' ||
       req.url==='/local/mods' || req.url==='/local/team';
     if(req.url==='/online/start' || localFile) {
       const reply=(status,body)=>res.writeHead(status,{...privateHeaders,

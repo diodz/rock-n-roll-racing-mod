@@ -1,5 +1,5 @@
-// Reproduce a race using the local cartridge and an isolated browser. All
-// snapshots and the synthetic magenta artwork are in memory for this run.
+// Legacy WRAM fixtures require the private recovery build. Use only a
+// disposable profile and temporary artwork.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
@@ -54,9 +54,9 @@ await once(server,'listening');
 const url='http://127.0.0.1:'+server.address().port;
 let browser;
 try{
-  browser=await chromium.launch(timing || process.env.CHROME_CHANNEL ?
+  browser=await chromium.launch({executablePath:process.env.RNR_TEST_CHROME,...(timing || process.env.CHROME_CHANNEL ?
     {channel:process.env.CHROME_CHANNEL||'chrome',args:['--enable-gpu']} :
-    {args:['--enable-unsafe-swiftshader']});
+    {args:['--enable-unsafe-swiftshader']})});
   const page=await browser.newPage({viewport:{width:1400,height:940}});
   page.setDefaultTimeout(18000);
   const errors=[];
@@ -95,6 +95,22 @@ try{
     await page.waitForSelector('#game:visible');
     await page.click('#pause');
     await page.waitForSelector('#resume:visible');
+    await page.evaluate(encoded=>new Promise((resolve,reject)=>{
+      const open=indexedDB.open('rnr-snes',1);
+      open.onupgradeneeded=()=>open.result.createObjectStore('slots');
+      open.onerror=()=>reject(open.error);
+      open.onsuccess=()=>{
+        const db=open.result,tx=db.transaction('slots','readwrite');
+        tx.objectStore('slots').put({bytes:Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),
+          seats:2,circuit:0,speed:100},'v1');
+        tx.oncomplete=()=>{db.close();resolve();};
+        tx.onabort=()=>reject(tx.error);
+      };
+    }),select);
+    await page.click('#garage');
+    await page.click('#recover');
+    await page.getByText('Older save loaded. Restart to return to the current game.',{exact:true}).waitFor();
+    await page.click('#settings form button:last-child');
   };
   const restore=async(bytes,seats)=>{
     await page.evaluate(({bytes,seats})=>{

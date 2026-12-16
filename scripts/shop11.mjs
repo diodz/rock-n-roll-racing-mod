@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import create from '../.local/family/rnr.js';
+import {loadCompatibilityModule} from './fixtures/family-module.mjs';
 import {atCount,catchUp,prepare} from '../web/family/game.js';
 import {createEditorModel,toRules} from '../web/family/editor-model.js';
 import {original} from '../web/family/rules.js';
@@ -16,7 +17,7 @@ const cash=(ram,at)=>[...ram.slice(at,at+4)].reverse()
   .reduce((sum,pair)=>sum*100+(pair>>4)*10+(pair&15),0);
 
 async function play(seats,rules,route,legacyFlow=false){
-  const m=await create({wasmBinary});
+  const m=legacyFlow?await loadCompatibilityModule():await create({wasmBinary});
   const game=prepare(m,library,rules);
   const history=new InputLog();
   const r=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);

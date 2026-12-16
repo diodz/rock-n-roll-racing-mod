@@ -1196,8 +1196,8 @@ int rnr_recomp_restore_grid(RockNRollRacingRecomp *game, const RnrRunning *recor
 }
 
 /* Private speculative slots never span the confirmed results handoff.
-   The course, menu machine and career stay in place. The sound processor
-   needs its own small checkpoint until the audio engine becomes native. */
+   The course, menu machine and career stay in place. The audio backend
+   appends its own checkpoint immediately after the race state. */
 typedef struct {
     uint64_t sequence;
     JSV10_2Apu apu;

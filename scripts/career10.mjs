@@ -2,14 +2,14 @@
 // controller journal. Keep both sides of the transition reproducible.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import create from '../.local/family/rnr.js';
+import {loadCompatibilityModule} from './fixtures/family-module.mjs';
 import {atCount,catchUp,prepare} from '../web/family/game.js';
 import {InputLog} from '../web/family/storage.js';
 import {original} from '../web/family/rules.js';
 import {racePads,raceRoute} from './fixtures/race-pads.mjs';
 
 const read=file=>readFileSync(new URL('../.local/'+file,import.meta.url));
-const m=await create({wasmBinary:read('family/rnr.wasm')});
+const m=await loadCompatibilityModule();
 const game=prepare(m,read('build/game.rnrlib'),{...original(),laps:[[1,2],[2,2]],tour:{mode:1,target:3}});
 const history=new InputLog();
 atCount(game,4,true);

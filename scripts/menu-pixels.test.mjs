@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import createLocal from '../web/build/rnr.js';
 import createFamily from '../.local/family/rnr.js';
+import {loadCompatibilityModule} from './fixtures/family-module.mjs';
 import {prepare} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
 import {drawPlayerCount} from './count-menu-reference.mjs';
@@ -43,7 +44,7 @@ test('native menu conversion preserves all color channels, count shades and curs
 });
 
 test('Family worker transfers only the menu picture and draws HD labels at full brightness',async t=>{
-  const m=await createFamily({wasmBinary:read('family/rnr.wasm')});
+  const m=await loadCompatibilityModule();
   const game=prepare(m,read('build/game.rnrlib'),original());
   // Keep testing the raw compatibility framebuffer used by older saves.
   game.legacyTitle();

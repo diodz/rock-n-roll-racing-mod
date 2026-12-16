@@ -2,12 +2,12 @@
 // Family build with a private local library. Leave the independent engine off.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import create from '../.local/family/rnr.js';
+import {loadCompatibilityModule} from './fixtures/family-module.mjs';
 import {boot} from '../web/family/game.js';
 import {gridInput} from '../web/family/benchmark.js';
 
 const read=path=>readFileSync(new URL('../.local/'+path,import.meta.url));
-const m=await create({wasmBinary:read('family/rnr.wasm')});
+const m=await loadCompatibilityModule();
 boot(m,read('build/game.rnrlib'));
 function check(value){
   if(!value)throw Error(m.UTF8ToString(m._rnr_error())||'Reference run failed');

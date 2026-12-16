@@ -1,8 +1,8 @@
-// Run after python scripts/web.py family. The private ROM never leaves this process.
+// Run after python scripts/family-release.py. The private ROM never leaves this process.
 // Compare the previous browser worker and WebAssembly against the same live race.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import createRacer from '../.local/family/rnr.js';
+import {loadCompatibilityModule} from './fixtures/family-module.mjs';
 import {boot} from '../web/family/game.js';
 import {packLibrary} from '../web/library.js';
 import {gridInput,raceInput} from '../web/family/benchmark.js';
@@ -11,7 +11,7 @@ import {createRaceViews as reference} from './race-views-reference.mjs';
 
 const read=path=>readFileSync(new URL('../.local/'+path,import.meta.url));
 const rom=read("rom/Rock n' Roll Racing (USA).sfc");
-const m=await createRacer({wasmBinary:read('family/rnr.wasm')});
+const m=await loadCompatibilityModule();
 boot(m,packLibrary(rom));
 m._rnr_native_race(1);
 const native=createRaceViews(m),old=reference();

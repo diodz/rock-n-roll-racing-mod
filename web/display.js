@@ -253,8 +253,9 @@ export function presenter(source,{plugin,guest=false,onFailure=()=>{},onRestore=
     fit=ratio<=2.3?2:ratio<=4.3?4:6;
     Object.assign(layer.style,{left:(a.x-b.x)+'px',top:(a.y-b.y)+'px',width:a.width+'px',height:a.height+'px'});
   }
-  function hide(){
+  function hide(streaming=false){
     if(!source.hidden)raw();
+    else if(!streaming)pendingPixels=undefined;
     if(layer)layer.hidden=true;
     source.style.opacity='';
     showing=false;
@@ -277,7 +278,10 @@ export function presenter(source,{plugin,guest=false,onFailure=()=>{},onRestore=
   function paint(opt,frame,compare=false){
     pendingPixels=frame?.pixels;
     pendingLight=frame?.finishLight??1;
-    if(source.hidden || opt.mode==='original' || broken || compare){hide();return;}
+    // A hidden laptop camera can still feed a guest. Keep only its newest
+    // frame for raw() on demand. An explicit hide() releases idle seats.
+    if(source.hidden){hide(true);return;}
+    if(opt.mode==='original' || broken || compare){hide();return;}
     try{
       const useHD=opt.mode==='remastered' && !!plugin;
       if(!render || hd!==useHD)create(useHD);

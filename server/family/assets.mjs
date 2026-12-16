@@ -16,6 +16,8 @@ export const shell = [
   'build/THIRD-PARTY-NOTICES.txt', 'build/SDL-LICENSE.txt', 'build/SNES9X-LICENSE.txt'
 ];
 export const builds = ['rnr.js', 'rnr.wasm'];
+// Admit only the historical pairs served by both local and hosted releases.
+export const recoveryRoute = path => /^\/family\/build\/(compat|first|previous)\/(rnr\.(?:js|wasm))$/.exec(path);
 export const gameKey = 'game/usa-v1.sfc';
 export const gameSize = 1048576;
 export const libraryKey = 'game/usa-v1.rnrlib';

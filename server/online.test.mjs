@@ -26,6 +26,7 @@ test('guest access is limited to the viewer, with host controls on another liste
   assert.match(await index.text(),/guest\.js/);
   assert.match(index.headers.get('content-security-policy'),/frame-ancestors 'none'/);
   for (const path of ['/status','/stop','/host','/rooms','/local/engine','/local/cartridge','/local/title','/local/team',
+    '/local/loader','/local/recovery','/local/recovery-loader','/build/native/rnr.js','/build/native/rnr.wasm',
     '/local/portraits/'+'0'.repeat(64),'/family/portraits/'+'0'.repeat(64),
     '/index.html','/app.js','/engine.js','/build/rnr.js','/build/rnr.wasm','/.local/build/rnr.wasm',
     '/.local/rom/cartridge.sfc','/save.scsnap','/server/online.mjs',
@@ -35,6 +36,8 @@ test('guest access is limited to the viewer, with host controls on another liste
   for(const [origin,code] of [[g,405],[c,404]]) {
     const headers={Origin:origin,'X-RNR-Command':'load','Sec-Fetch-Site':'same-origin'};
     assert.equal((await fetch(origin+'/local/engine',{method:'POST',headers})).status,code);
+    for(const route of ['/local/loader','/local/recovery','/local/recovery-loader'])
+      assert.equal((await fetch(origin+route,{method:'POST',headers})).status,code);
     assert.equal((await fetch(origin+'/local/cartridge',{method:'POST',headers})).status,code);
     assert.equal((await fetch(origin+'/local/title',{method:'POST',headers})).status,code);
     assert.equal((await fetch(origin+'/local/team',{method:'POST',headers})).status,code);

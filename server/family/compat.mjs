@@ -1,10 +1,14 @@
-// Freeze both release pairs independently of the working build directories.
+// Keep each release pair independent of the working build directories.
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import {flowBuild,flowLoader,nativeBuild,nativeLoader} from '../../web/family/engine-pins.js';
+import {flowBuild,flowLoader,nativeBuild,nativeLoader,previousBuild,previousLoader,firstBuild,firstLoader} from '../../web/family/engine-pins.js';
 
 export const compatDir=new URL('../../.local/native-only/compat/',import.meta.url);
 export const previewDir=new URL('../preview/',compatDir);
+export const firstDir=new URL('../first/',compatDir);
+export const previousDir=new URL('../previous/',compatDir);
+export const firstPins=new Map([['rnr.wasm',firstBuild],['rnr.js',firstLoader]]);
+export const previousPins=new Map([['rnr.wasm',previousBuild],['rnr.js',previousLoader]]);
 export const primaryPins=new Map([
   ['rnr.wasm',nativeBuild],
   ['rnr.js',nativeLoader]

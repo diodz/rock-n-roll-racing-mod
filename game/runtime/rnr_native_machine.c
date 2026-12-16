@@ -1,6 +1,5 @@
-/* New browser games share their checkpoint layout with the compatibility
-   build. Initialize its dormant fields once so the same inputs yield the
-   same hashes. The sound processor is the only clocked device here. */
+/* Keep the machine prefix stable. The native score checkpoint is separate
+   and rebinds its immutable banks even on a restore before the first frame. */
 #include "v10_2_machine.h"
 #include "rnr_audio.h"
 #include "rnr_library.h"
@@ -58,6 +57,7 @@ int js_v10_2_power_on(JSV10_2Machine *m, const uint8_t *store, size_t size,
     s->next_primary_event = JSV10_2_EVENT_DRAM_REFRESH;
     s->event_digest = UINT64_C(0xcbf29ce484222325);
     return js_v10_2_apu_power_on(&m->apu) &&
+           rnr_audio_bind(store) &&
            rnr_audio_sync(&m->apu, s->master_clock) == JSV10_2_APU_OK;
 }
 

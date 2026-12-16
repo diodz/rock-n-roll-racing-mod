@@ -49,10 +49,10 @@ static int in_memory(const void *data, size_t size) {
     return data && size <= end && (uintptr_t)data <= end - size;
 }
 
-#ifdef RNR_FAMILY
 #ifdef RNR_NATIVE_ONLY
 EMSCRIPTEN_KEEPALIVE int rnr_native_only(void) { return 1; }
 #endif
+#ifdef RNR_FAMILY
 /* The caller can free the staging buffer immediately after boot. */
 EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_boot_from_bytes(const uint8_t *bytes, size_t size) {
 #ifdef RNR_LIBRARY
@@ -126,8 +126,9 @@ EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_boot(void) {
     if (game) rnr_recomp_destroy(game);
     game = NULL;
     error[0] = 0;
-    /* The same event-bounded CPU and sound scheduler as family races. */
+#ifndef RNR_NATIVE_ONLY
     js_v10_2_batch_bus(1);
+#endif
     if (!rnr_recomp_create(&game, library, sizeof(library), error, sizeof(error)))
         return NULL;
     return rnr_session_init(game, 0) ? library : NULL;

@@ -20,7 +20,7 @@ async function send(type,payload={},expectError=false) {
   else assert.equal(error,undefined,error?.message);
   return name=>messages.find(m=>m.type===name);
 }
-const loaded=await send('load',{wasm,title});
+const loaded=await send('load',{wasm,title,engine:'recovery'});
 assert.equal(loaded('frame').frame,1045);
 assert.ok(loaded('ready'));
 

@@ -1,6 +1,6 @@
 # Family browser runtime
 
-See [Family hosting](FAMILY-HOSTING.md) for setup, local testing and invitations. The family build runs a complete simulation per device. A device with several local seats runs one simulation and draws several cameras. The hosted site uses the [Phase 14 engine pair](#14c-hosted-family-site). The regular local server on port 8096 still uses the compatibility build.
+See [Family hosting](FAMILY-HOSTING.md) for setup, local testing and invitations. The family build runs a complete simulation per device. A device with several local seats runs one simulation and draws several cameras. The local server on port 8096 and the Cloudflare package use the [same release manifest](#phase-16-local-and-hosted-engines). The private laptop launcher embeds the library and uses the same native simulation.
 
 ## Build and first run
 
@@ -42,9 +42,9 @@ The [browser adapter](../web/family/timeline.js) validates JSON types and the ro
 
 `tick`, `confirmed` and `agreed` are exclusive boundaries. At tick N the machine has processed inputs through N−1. Confirmed inputs are final on this device. The native host compresses them into runs, flushing every 60 ticks and on pause. Each 60-tick state hash needs matching votes from all participating devices, including an observing host. Only the contiguous agreed prefix can become a portable save. The timeline retains up to 64 outstanding votes and stops on overflow. Recovery starts a fresh timeline. The input ring, votes and device-specific delays stay outside the shared state hash.
 
-The live pool uses two sizes. Allocate 16 slots using `_rnr_ring_stride()` and four full checkpoints using `_rnr_state_size()`. The last four hold the title, player selection and two recent synchronization points. The timeline only predicts while an independent race can still be rewound. The final return to the career, menus, purchases and a race resumed on the previous engine all wait for confirmed inputs.
+The live pool uses two sizes. Allocate 16 slots using `_rnr_ring_stride()` and four full checkpoints using `_rnr_state_size()`. The last four hold the title, player selection and two recent synchronization points. The timeline only predicts while an independent race can still be rewound. The final return to the career, menus and purchases wait for confirmed inputs.
 
-For a standard Family game each speculative slot is 121,360 bytes, down from 384,936. It keeps the mutable race, input latches, frame number, announcer and sound processor state. The course, menus and career stay in place. A full checkpoint uses 386,984 bytes and includes the original machine, session and space for the race record. A custom competition adds its own record. Only full checkpoints can be restored outside the current race. These sizes are build dependent.
+For a standard Family game each speculative slot is 4,088 bytes. It keeps the mutable race, input latches, frame number, announcer, score and mixer. The course, menus and career stay in place. A full checkpoint uses 269,712 bytes and includes the machine, session and space for the race record. Restoring a device checkpoint uses a temporary full-size allocation because the entire prediction ring is smaller than one full save. A custom competition adds its own record. Only full checkpoints can be restored outside the current race. These sizes are build dependent.
 
 | Worker call | Contract |
 | --- | --- |
@@ -63,6 +63,8 @@ For a standard Family game each speculative slot is 121,360 bytes, down from 384
 Phone testing uses one local seat and one camera with four simulated drivers. During an independent race, replay skips the camera projection. Only older input histories need the original dispatch cache and sprite overflow checks. The current intro and menu renderers can rebuild a frame directly.
 
 ## Phase 6D audio and rollback
+
+The Phase 6D recovery builds use the earlier cache. Current builds use [native audio](#phase-15-native-audio).
 
 The [audio replay cache](../game/runtime/rnr_audio.cpp) covers all 12 possible rollback ticks. Adjacent frames share a sound state at each boundary. Thirteen slots plus scratch space fit under 2,200 KiB. If a new sequence would overwrite a different ending state, the preceding frame becomes invalid. Reuse requires a matching sequence, byte-identical starting sound state and matching synchronization times, reads and writes. At the first difference the processor executes the matching prefix from its untouched starting state and continues with the new events. A full match restores the ending sound state and emits the stereo samples once. Long rewinds and full logs fall back to ordinary emulation. The cache, displayed pixels and playback queue stay outside rollback slots and career saves. Use a normal step before presenting native menu pixels after a rewind.
 
@@ -302,9 +304,9 @@ New games in both browser builds enter the [scene controller](../game/frontend/w
 
 ## Phase 13 audio and drawing
 
-The [sound interface](../game/frontend/web/rnr_sound.c) installs shared samples, effects and the opening song directly from the library. At each grid it replaces the song bank, rotating through the five tracks. The session clock drives the [compiled sound driver and DSP](../game/runtime/rnr_audio.cpp) through this interface. The game no longer needs the compatibility main CPU to upload music or issue sound commands. The audio implementation still models the sound hardware.
+The [sound interface](../game/frontend/web/rnr_sound.c) installs shared samples, effects and the opening song directly from the library. At each grid it replaces the song bank, rotating through the five tracks. The session clock drives the [native score and mixer](../game/runtime/rnr_audio15.c) through this interface. Historical engines retain the earlier compiled sound driver and DSP.
 
-The game saves song selection, command acknowledgements, speech playback and sound processor state. During a race, compact slots keep the mutable audio state while the menu record stays fixed. The browser only replaces samples that have yet to play. Scene renderers reconstruct their own pictures after a muted replay or restore. No previous video frame is required. The browser handles devices, networking, storage, HD composition and playback.
+The game saves song selection, command acknowledgements, speech playback and mixer state. During a race, compact slots keep the mutable audio state while the menu record stays fixed. The browser only replaces samples that have yet to play. Scene renderers reconstruct their own pictures after a muted replay or restore. No previous video frame is required. The browser handles devices, networking, storage, HD composition and playback.
 
 ### Verify startup, transitions and sound
 
@@ -330,70 +332,67 @@ The map test compares 77 grids covering the original 36 tracks, track 37, an aut
 
 ## Phase 14 compatibility retirement
 
-### 14A. Isolated Family preview
-
-`python scripts/web.py native-only` builds a separate engine in `.local/native-only/`. To play it on Windows, run `node server/family/server.mjs --native-only --open`. The preview uses port 8097, its own device registry and a separate browser origin. Import your verified local library once and start a new test career. Use `--native-only --link` to retrieve the initial private setup link if needed. Close the server with Ctrl+C. Keep normal careers on the standard Family site.
-
-The preview omits the generated main CPU, instruction timing tables, bus scheduler, PPU and legacy renderer. The build checks the linker's symbol map. The [startup code](../game/runtime/rnr_native_machine.c) initializes the fields that still participate in the checkpoint hash. The sound processor and DSP remain active. The separate library supplies art, sound and course data.
-
-The small binary rejects an older opening before resetting the player count. It also rejects incompatible checkpoints before changing the live race. Raw title snapshots are only for the neutral native title. The portable backup remains an input journal. Use the recovery preview below for historical careers.
-
-### 14B. Recovery for existing careers
-
-Double-click **Play Family preview.cmd** on Windows or run `node server/family/server.mjs --native-only --migration --open`. This opens a separate preview on port 8098. It has its own approval registry, private settings and local saves. For first setup, use the same command with `--link` in place of `--open` if needed. Import your local library, choose **My careers → Import backup**, and use a copy of your encrypted career. **Keep the original backup.** The hosted Phase 14 site can import this backup. Phase 13 and the older standalone server cannot read progress saved with Phase 14.
-
-New games and careers started on the 12B–13 release use the small engine. For a career that started through 12A, including one saved again on a newer build, `legacyFlow` selects the compatibility engine. The worker downloads that engine only when needed, checks its digest and runs the rollback speed and audio test once per worker. The first historical resume can therefore take longer. Returning to the title or starting a modern game switches back to the small engine.
-
-Each peer replays the validated controls and checks the original state hash before voting. When switching engines the worker discards the previous rollback slots and keeps the lighting preference. The primary build ID remains the room identity. The saved flags preserve the opening and loader on subsequent exports. A guest receives no native state and keeps no career. Unknown engine versions cannot migrate. A canceled restore cannot replace the next game.
-
-#### Prepare the local engine pair
-
-Run `node scripts/prepare-compat.mjs` with the verified release in `.local/family/` and preview in `.local/native-only/`. It checks all four hashes before writing to the separate `compat/` and `preview/` subdirectories. You can also pass the release directory and preview directory as two arguments when the regular build outputs have changed. The release directory may contain `verified-rnr.js` and `verified-rnr.wasm` from release verification. Never substitute a more recent gameplay experiment for a verified build.
-
-The local migration server and Cloudflare Worker require an active session and check the [pinned file hashes](../web/family/engine-pins.js) for both engines. No engine, library or career goes into the public shell.
+The Phase 14 primary engine removed the generated main CPU, timing tables, bus scheduler, PPU and legacy renderer. The [startup code](../game/runtime/rnr_native_machine.c) initializes the fields retained in the checkpoint hash. Original Phase 14 saves still run with that release's sound processor and race rules.
 
 ### 14C. Hosted Family site
 
-The normal Family URL now serves the native-only primary engine (459,976 bytes of Wasm). A player who resumes a career with the earlier scene transitions also downloads the 2,689,124-byte recovery engine. The worker keeps its recovery module for that visit. Game data remains separate. The sound processor and DSP still produce game audio. The desktop launcher and local streaming build are unchanged.
+The first native release and the follow-up with landing, oil and finish fixes have different replay hashes. Keep both historical builds available. A journal that selects an earlier scene transition still needs the corresponding loader. The current routing table follows below.
 
-The authenticated routes are `/family/build/rnr.js` and `/family/build/rnr.wasm` for current play, and `/family/build/compat/` with the same filenames for recovery. The server selects immutable objects from private storage. Missing files, incorrect hashes and unrecognized career versions prevent a restore. See [deployment and rollback](FAMILY-HOSTING.md#updating-a-private-engine) for updating the matched sets.
+## Phase 15 native audio
 
-### Verify the engines
+The [score decoder and bank inventory](SCORE15.md) describe the five music banks, 32 effect slots, envelopes, pitches, voice samples and control events. The offline trace and differential harnesses require a verified local library. They produce counts and hashes. The Family build needs no private game data at compile time.
 
-Build the standard Family engine first and keep its files in place. The checks below use the local game data and disposable sessions.
+* The [sequencer](../game/runtime/rnr_score15.c) schedules tracker operations, tempo changes, channel allocation, modulation and mixer writes on a common integer clock. Timing depends on the event, including whether a score read crosses a page. The game can interrupt the score between voices. No sound CPU instruction stream runs in new games.
+* The [stereo mixer](../game/runtime/rnr_mixer15.c) decodes BRR blocks, interpolates samples, applies envelopes and balances eight voices. Writes can occur inside a sample. Its checkpoint preserves partial samples and pending register changes. The [browser bridge](../game/runtime/rnr_audio15.c) binds immutable tables and samples from the private library, including after a cold restore. A checkpoint stores the active song ID and 1,656 bytes of total audio state.
+* A 16-entry buffer caches raw stereo and ending state for exact repeats. Reuse requires the same end clock and a byte-for-byte match of the full starting audio state after command writes. The game mixes live commentary on every pass. A different effect triggers a fresh render. No cache entry is transmitted or saved.
+* The reference processor sometimes completed an instruction across a frame boundary. Native playback uses exact sample time. In the four-seat race comparison the continuous music and effects match across 4,291,632 stereo pairs. One commentary cue starts one sample earlier. The comparison accounts for the music level under the voice. Replaying the same native build must match every sample in each tick, including changed predictions.
+
+## Phase 16 local and hosted engines
+
+Run `python scripts/family-release.py` to verify all four engine pairs or prepare missing ones in ignored folders. A full Git checkout and the project Emscripten toolchain can recreate older builds without switching branches. [The installer](../scripts/prepare-compat.mjs) verifies all eight digests before writing any file. It accepts four optional source directories in order of compatibility, primary, previous and first. A file with an unexpected hash stops preparation.
+
+| Career history | Engine directory under `.local/native-only/` | Authenticated route under `/family/build/` |
+| --- | --- | --- |
+| New games | `preview/` | `rnr.js` and `rnr.wasm` |
+| Second Phase 14 release | `previous/` | `previous/` |
+| First Phase 14 release | `first/` | `first/` |
+| 12B–13 and older histories | `compat/` | `compat/` |
+
+The worker downloads a recovery engine only on demand and tests its speed once per visit. Each device verifies the original input journal and state hash. The room uses the primary release ID, while the career retains its replay version and older transition flags. Returning to the title selects the primary again. Unknown versions and invalid checkpoints fail before replacing the running game. The public shell excludes all four builds, private data, title snapshots and saves. See [hosting and deployment](FAMILY-HOSTING.md) for private storage and device approval.
+
+The regular launcher uses port 8096. The migration preview on 8098 has a separate origin and approval registry. The single-engine previews on 8097 and 8099 are for isolated tests. The [embedded laptop launcher](DEVELOPMENT.md#browser-startup) has a separate local recovery path for older quicksaves.
+
+## Phase 17 performance and verification
+
+[Measurements and reproduction steps](PERFORMANCE17.md) cover mobile CPU time, camera buffer reuse, lazy editor loading, audio suspension and warm startup. The production-format Family module is 380,492 bytes before compression. The Phase 14 predecessor was 459,976 bytes. Private data stays separate.
+
+Use disposable sessions and keep all game data local. The offline comparisons check the first native release against its compatible reference and the new release against its immediate predecessor. The grid test compares classic and native track construction, then compares complete races under the same physics rules.
 
 ```powershell
 python scripts/web.py family
-python scripts/web.py native-only
-node scripts/phase14.mjs
-node scripts/intro12.mjs --native-only
-node scripts/opening12.mjs --native-only
-node scripts/options12.mjs --native-only
-node scripts/password12.mjs --native-only
-node scripts/versus12.mjs --native-only
-node scripts/map12.mjs --native-only --race
-node scripts/flow13.mjs --native-only --all
-node scripts/mobile-bench.mjs --reference .local/native-only --opponents --rounds 2
-node scripts/family-simulation-test.mjs --native-only --full-race --objects --auto-gas --verify-audio
-node scripts/family-simulation-test.mjs --native-only --full-race --two --opponents --verify-audio
-node server/check-family-four.mjs --native-only --race --mixed-graphics --tour
-node server/check-family.mjs --native-only --race --lag --relay --backup
-```
-
-The [side-by-side test](../scripts/phase14.mjs) compares cold and mid-race checkpoint bytes, every tick of stereo audio and sampled camera images through the podium. It repeats the race from the input log and checks that a rejected older save leaves the running race unchanged. The intro and track tests keep a compatibility reference for comparison. See [Family hosting](FAMILY-HOSTING.md#check-the-implementation-locally) for the browser and local relay dependencies.
-
-After preparing the engine pair, run the following from the repository root.
-
-```powershell
+python scripts/family-release.py
+python -m unittest scripts.assetlib.test_score15
+python -m scripts.assetlib.compare15 --frames 30000
 node scripts/phase14.mjs --migration
-node server/check-family.mjs --native-only --migration --race --lag --relay --backup
-node server/check-family-four.mjs --native-only --migration --race --mixed-graphics --tour
-$env:RNR_NATIVE_ONLY='1'
+node scripts/intro12.mjs
+node scripts/opening12.mjs
+node scripts/options12.mjs
+node scripts/password12.mjs
+node scripts/versus12.mjs
+node scripts/map12.mjs --race
+node scripts/flow13.mjs --all
+node scripts/race-audio.mjs
+node scripts/family-simulation-test.mjs --full-race --objects --auto-gas --verify-audio
+node scripts/family-simulation-test.mjs --full-race --two --opponents --verify-audio
+node server/cloudflare/family-stage.mjs
+node server/cloudflare/family-preflight.mjs
+node server/check-family-four.mjs --worker --race --mixed-graphics
+node server/check-family.mjs --worker --migration --race --lag --relay --backup
 $env:RNR_RACE_PROBE='1'
 node --test scripts/rollback-checkpoint.test.mjs
 ```
 
-The two-browser test imports a 12A save during a four-driver race. It checks private engine downloads, host and P3 agreement, guest isolation and another save after a creator reload. The browser checkpoint test uses the frozen pair when `RNR_NATIVE_ONLY=1`. It checks all 26 historical fixtures by default. Use `RNR_HISTORY_SHARD=1/4` through `4/4` to run four independent groups, or `skip` for a quick run without those fixtures. Unset both variables to run the full suite against the regular local build. Deployment preflight checks both loaders and both Wasm modules.
+Use `--migration=flow`, `--migration=first` and `--migration=previous` for the three later recovery cases. The browser checkpoint suite uses all 26 earlier histories by default. Set `RNR_HISTORY_SHARD=1/4` through `4/4` to split that test, or `skip` to run the short suite. Set `RNR_NATIVE_ONLY=0` only for the older compatibility diagnostic. For test dependencies, see [Family hosting](FAMILY-HOSTING.md#check-the-implementation-locally).
 
 ### Device and network checks
 
