@@ -66,7 +66,7 @@ static void pickups(void) {
     c->height = 16*256;
     step(0);
     CHECK(e.pickup == 1 && !r.taken[0] && r.taken[1] && c->pickup == RNR_TILE_MONEY);
-    CHECK(c->hp == 4 && c->bonus == 1000 && c->pickup_time == 20);
+    CHECK(c->hp == 4 && c->bonus == 1000 && c->pickup_time == 20 && !e.knockout);
     step(0);
     CHECK(e.pickup == 1 && r.taken[0] && c->hp == 6 && c->bonus == 1000);
     CHECK(c->charges[0] == 7 && c->charges[1] == 4 && c->charges[2] == 4);
@@ -97,6 +97,12 @@ static void hazards(void) {
     CHECK(r.drops[0].cell == 58 && r.drops[0].u == 110 && r.drops[0].v == 97);
     step(0);
     CHECK(e.hit == 2 && !r.drops[0].tile && c->hp == 6 && c[1].hp == 4 && c[1].air);
+
+    c = setup(2);
+    c[1].hp = 1;
+    step(RACE_A);
+    step(0);
+    CHECK(e.wreck == 2 && !e.knockout && !c->bonus);
 
     c = setup(1);
     g.cars[0].equipment[1] = 2;
@@ -168,13 +174,14 @@ static void recovery(void) {
     c[1].vehicle.y = 164*256;
     step(RACE_Y);
     CHECK(e.fire == 1 && r.objects[0].x == 44*256 && r.objects[0].y == 183*256);
+    CHECK(!e.knockout);
     CHECK(r.objects[0].vx == -4078 && r.objects[0].vy == -1901);
     step(0);
-    CHECK(e.wreck == 2 && e.hit == 2 && c->bonus == 1000 && c[1].wreck == RNR_WRECK_TICKS);
+    CHECK(e.wreck == 2 && e.hit == 2 && e.knockout == 1 && c->bonus == 1000 && c[1].wreck == RNR_WRECK_TICKS);
     CHECK(r.objects[0].size == 32 && r.objects[0].tile == 192 && r.objects[4].kind);
     wait_ticks(RNR_WRECK_TICKS+RNR_WRECK_DELAY-1);
     CHECK(e.return_car == 2 && c[1].hp == 6 && c[1].invincible && c[1].laps == 3);
-    CHECK(c[1].vehicle.x == c[1].safe_x && c->bonus == 1000);
+    CHECK(c[1].vehicle.x == c[1].safe_x && c->bonus == 1000 && !e.knockout);
 
     c = setup(1);
     c->fall = RNR_FALL_TICKS;
@@ -186,6 +193,26 @@ static void recovery(void) {
     for (unsigned n = 0; n < 60 && !c->hp; ++n) step(0);
     CHECK(e.return_car == 1 && c->hp == 6 && c->air && c->vz == RNR_RETURN_LIFT);
     CHECK(c->vehicle.x == c->safe_x && c->vehicle.y == c->safe_y && c->next == 57);
+}
+
+static void credit(void) {
+    for (unsigned humans = 1; humans <= 4; ++humans) {
+        RnrRaceCar *c = setup(4);
+        r.humans = (uint8_t)humans;
+        c[0].hp = 3;
+        /* The first hit leaves one HP. Only the second driver's shot
+           earns a bonus, and only when that driver is human. */
+        RnrRaceObject hit = {.x=56*256,.y=188*256,.kind=1,.life=5,.owner=1};
+        r.objects[0] = hit;
+        step(0);
+        CHECK(e.hit == 1 && !e.wreck && !e.knockout && !c[1].bonus);
+        hit.owner = 2;
+        hit.z = c[0].height >> 8;
+        r.objects[0] = hit;
+        step(0);
+        CHECK(e.wreck == 1 && e.knockout == (humans >= 3 ? 4 : 0));
+        CHECK(!c[0].bonus && !c[1].bonus && c[2].bonus == (humans >= 3 ? 1000 : 0));
+    }
 }
 
 static void rollback(void) {
@@ -218,6 +245,7 @@ int main(void) {
     hazards();
     effects();
     recovery();
+    credit();
     rollback();
     puts("events: pickups, hazards, equipment, reentry and rollback passed");
     return 0;

@@ -5,10 +5,14 @@
 #include "rnr_session.h"
 #ifdef RNR_INDEPENDENT
 #include "rnr_race_host.h"
+#include "rnr_opening.h"
+#include "rnr_opening_art.h"
 #include "rnr_driver_menu.h"
 #include "rnr_shop.h"
 #include "rnr_podium.h"
+#include "rnr_review.h"
 #include "rnr_results_art.h"
+#include "rnr_review_art.h"
 #include "rnr_garage_art.h"
 #include "rnr_driver_art.h"
 #endif
@@ -72,9 +76,11 @@ EMSCRIPTEN_KEEPALIVE int rnr_step_replay(uint16_t p1, uint16_t p2) {
 EMSCRIPTEN_KEEPALIVE int rnr_title(void) {
 #ifdef RNR_INDEPENDENT
     rnr_race_reset();
+    rnr_opening_restore(NULL);
     rnr_driver_reset();
     rnr_shop_reset();
     rnr_podium_restore(NULL);
+    rnr_review_restore(NULL);
 #endif
     return rnr_recomp_title_load(game, "/race.scsnap", error, sizeof(error));
 }
@@ -286,6 +292,36 @@ static int count_gold;
 EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_menu_pixels(unsigned choice, int locked) {
     static uint32_t rgba[RNR_MENU_WIDTH * RNR_MENU_HEIGHT];
 #ifdef RNR_INDEPENDENT
+    const RnrOpening *opening = rnr_opening();
+    if (opening) {
+        const uint8_t *r = rnr_recomp_ram(game);
+        unsigned light = r[0x35f];
+        if (opening->page == OPEN_TITLE)
+            light = opening->delay && opening->delay < 31 ? opening->delay : 31;
+        if (!rnr_opening_art(rgba,rnr_recomp_rom(game),opening->page,r[0x13b8],
+                             r[0x13b6] <= 20,light,choice,locked,&count_gold)) {
+            strcpy(error,"Cannot draw the opening menu.");
+            return NULL;
+        }
+        if (opening->page == OPEN_TITLE && opening->leaving) {
+            for (unsigned i=0; i<RNR_MENU_WIDTH*RNR_MENU_HEIGHT; ++i) {
+                uint32_t c = rgba[i];
+                rgba[i] = 0xff000000u | (c & 255)*r[0x35f]/15 |
+                          ((c>>8 & 255)*r[0x35f]/15)<<8 | ((c>>16 & 255)*r[0x35f]/15)<<16;
+            }
+        }
+        return rgba;
+    }
+    const RnrReview *review = rnr_review();
+    if (review) {
+        count_gold = 0;
+        const uint8_t *r = rnr_recomp_ram(game), *store = rnr_recomp_rom(game);
+        if (rnr_champion_active()) {
+            if (rnr_champion_art(rgba,store,rnr_recomp_art(game),r[0x26f],r[0x35f])) return rgba;
+        } else if (rnr_review_art(rgba,store,rnr_recomp_art(game),r,review)) return rgba;
+        strcpy(error,"Cannot draw the division review.");
+        return NULL;
+    }
     const RnrPodium *podium = rnr_podium();
     if (podium) {
         count_gold = 0;
@@ -397,9 +433,11 @@ EMSCRIPTEN_KEEPALIVE int rnr_restore(void) {
     rnr_recomp_release_drivers(game);
 #ifdef RNR_INDEPENDENT
     rnr_race_reset();
+    rnr_opening_restore(NULL);
     rnr_driver_reset();
     rnr_shop_reset();
     rnr_podium_restore(NULL);
+    rnr_review_restore(NULL);
 #endif
     return rnr_recomp_snapshot_load(game, "/race.scsnap", error, sizeof(error));
 }

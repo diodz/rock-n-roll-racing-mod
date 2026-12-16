@@ -11,7 +11,8 @@ static inline unsigned rnr_resource_word(const uint8_t *p) {
    terrain and menu resources used here, including the next offset. The
    4 KiB LZSS history starts at zero and permits overlapping copies. */
 static inline unsigned rnr_resource(const uint8_t *store, unsigned id, uint8_t *out, unsigned capacity) {
-    if (!store || !out || (id > 0x6f && id != 0x84)) return 0;
+    if (!store || !out || (id > 0x6f && id != 0x73 && id != 0x74 && id != 0x84 &&
+                           (id < 0x7a || id > 0x7f) && (id < 0x8a || id > 0x90))) return 0;
     const uint8_t *base = RNR_TABLE(store, 0x98000);
     const uint8_t *entry = base + 4*id;
     unsigned begin = rnr_resource_word(entry) + 0x8000*rnr_resource_word(entry+2);

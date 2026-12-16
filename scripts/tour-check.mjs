@@ -39,7 +39,7 @@ async function run(seats,tour,orders,winner,lateStart=false){
     check(m._rnr_boot());
     if(results){
       check(m._rnr_independent(1));
-      check(m._rnr_native_results(1));
+      check(m._rnr_native_results(1) && m._rnr_native_review(1) && m._rnr_native_opening(1));
       m._rnr_independent(0);
     }
     installMotorsport(m,rules);
@@ -54,7 +54,7 @@ async function run(seats,tour,orders,winner,lateStart=false){
     // finish order in the compatibility race to force ties and promotions.
     game=prepare(m,library,rules,null,results);
     if(results){
-      check(m._rnr_native_results(1));
+      check(m._rnr_native_results(1) && m._rnr_native_review(1) && m._rnr_native_opening(1));
       m._rnr_independent(0);
     }
     atCount(game,seats);
@@ -102,7 +102,7 @@ async function run(seats,tour,orders,winner,lateStart=false){
     assert.equal(hash(),expected);
   }
 
-  let key='',entered=0,age=0,raceFrames=0,settled=0,nativeRounds=0;
+  let key='',entered=0,age=0,raceFrames=0,settled=0,nativeRounds=0,reviews=0;
   const standings=Array.from({length:4},()=>[0,0,0,0]);
   const wallets=[2000,2000,2000,2000];
   for(let t=1045;t<40000&&!view[3];++t){
@@ -148,7 +148,12 @@ async function run(seats,tour,orders,winner,lateStart=false){
     }else raceFrames=0;
     const podium=results && m._rnr_results_active() && mode===18 && nativeRounds<entered;
     if(podium)nativeRounds++;
-    if(raceFrames===64||(mode===18&&age===5)||podium)rewind(pads);
+    const review=results && mode===14 && age===20;
+    if(review){
+      assert.ok(m._rnr_review_active(),'Missing native tour division review');
+      reviews++;
+    }
+    if(raceFrames===64||(mode===18&&age===5)||podium||review)rewind(pads);
     else advance(pads);
     if(view[2]!==settled){
       assert.equal(view[2],settled+1);
@@ -185,6 +190,7 @@ async function run(seats,tour,orders,winner,lateStart=false){
   assert.equal(session[68],view[4+5*(winner-1)]);
   for(let i=0;i<seats;i++)
     assert.equal(i<2?cash(r,i):session[21*(i-2)+3],wallets[i],'P'+(i+1)+' money');
+  if(results)assert.equal(reviews,lateStart?1:Math.floor((orders.length-1)/8));
   assert.equal(view[25],0);
   if(game){
     game.show();

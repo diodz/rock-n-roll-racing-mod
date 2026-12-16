@@ -30,6 +30,8 @@
 | `game/frontend/web/rnr_driver_menu.c`, `rnr_driver_art.c`, `scripts/driver11.mjs` | [Phase 11A driver selection](FAMILY-RUNTIME.md#phase-11a-independent-driver-selection), turn ownership, portrait rendering, HD masks and restore checks |
 | `game/frontend/web/rnr_shop.c`, `rnr_shop_art.c`, `rnr_garage_art.c`, `rnr_parts_art.c` | [Phase 11B career shops](FAMILY-RUNTIME.md#phase-11b-independent-career-shops), vehicle purchases, paint, balances, equipment and HD masks |
 | `game/runtime/rnr_results.c`, `game/frontend/web/rnr_podium.c`, `rnr_results_art.c` | [Phase 11C race finishes and career results](FAMILY-RUNTIME.md#phase-11c-race-finishes-and-career-results), podium animation, prizes, qualification and promotion |
+| `game/frontend/web/rnr_review.c`, `rnr_review_art.c` | [Phase 11D division reviews and planet travel](FAMILY-RUNTIME.md#phase-11d-division-reviews-and-planet-travel), solo decisions, launch and Hall of Heroes |
+| `game/frontend/web/rnr_opening.c`, `rnr_opening_art.c` | [Phase 12A title and player setup](FAMILY-RUNTIME.md#phase-12a-title-and-player-setup), main menu, seat selection, difficulty and old career replay |
 | `game/frontend/web/rnr_menu_pixels.h` | Classic color conversion and player count overlay for both browser builds |
 | `web/career.js`, `web/pit.js`, `web/showroom.js` | Profile labels, car and part display, podium cards and garage art |
 | `web/engine.js`, `web/audio.js` | Simulation worker, graphics transfer and stereo audio worklet |

@@ -223,7 +223,7 @@ Both browser builds use the [WebAssembly shop](../game/frontend/web/rnr_shop.c) 
 
 A sale commits the new car, loadout and balance once, before animating the claw. The transition receives only an exit request. The working balance also supports an older career whose garage has pending charges. Each renderer rebuilds the picture and HD mask positions from the saved state and the verified local resources. The new rotation, claw and cursor timing differs slightly from the original.
 
-Screen setup, menu handoffs, planet travel, options, division review prompts and trophy presentation still use the compatibility engine. Versus has its own shared menu flow. The separate late-join garage continues to use the career module.
+Screen setup, menu handoffs and options still use the compatibility engine. Phase 11D covers division reviews, travel and trophy presentation. Versus has its own shared menu flow. The separate late-join garage continues to use the career module.
 
 Run these checks with both browser builds installed.
 
@@ -244,7 +244,7 @@ Computer drivers check the route, closing speed and projected touchdown before u
 
 In a career, [the podium](../game/frontend/web/rnr_podium.c) takes over at the next results visit. The [renderer](../game/frontend/web/rnr_results_art.c) moves each card and its HD portrait together. The compatibility CPU pauses while the cards appear and the announcer calls the first three places. A fresh confirmation on any participating controller advances the review. The [results rules](../game/runtime/rnr_results.c) settle the first two profiles on exit. The existing extra-driver and tour records settle on the first confirmed order. A retired driver receives placement points and forfeits prize money. Continuing alone as P2 keeps that driver's controller, car, balance and cumulative points.
 
-The results rules determine division length, qualification, promotion and the trophy recipient. The compatibility engine still runs the screens around those decisions. Versus uses its existing results flow.
+The results rules determine division length, qualification, promotion and the trophy recipient. In 11C the compatibility engine ran the screens around those decisions. Versus uses its existing results flow.
 
 ```powershell
 node scripts/results11.mjs
@@ -254,10 +254,48 @@ node --test scripts/race-transfer.test.mjs
 node scripts/family-simulation-test.mjs --three --full-race --tour --switchback --verify-audio
 ```
 
+## Phase 11D division reviews and planet travel
+
+The [career review](../game/frontend/web/rnr_review.c) opens at the end of a division or from the planet icon in the garage. Automatic notices advance after five seconds or a fresh confirmation from any participating controller. Use Left or Right to change a choice and confirm to accept. Holding a button across screens cannot select the next answer.
+
+* If nobody qualifies, the team repeats the division with its cars, money and career points. Division points reset.
+* If one of two drivers qualifies, only that driver can choose to advance alone. The prompt defaults to No and waits for input. Declining repeats the division after the final race or returns to the manual review in the garage. A solo P2 keeps the second controller and the same driver profile.
+* Three or four drivers advance together if anyone qualifies. A promotion by P3 or P4 also clears the division points in the temporarily stored P2 profile.
+* Custom tours advance on their schedule and wrap around after the last planet. Manual review cannot skip ahead in a tour.
+
+The [scene renderer](../game/frontend/web/rnr_review_art.c) draws the notices, launch and Hall of Heroes from the local library. Press Start after the first half second of a launch to skip to its fade. The compatibility CPU pauses during the open review, launch and Hall of Heroes. Screen setup, the other exit fades and the short handoff to the next garage still use it. Sound commands still go to the existing audio processor.
+
+The schedule test starts at the title and scripts race finishes to exercise all 320 rounds across Rookie, Veteran and Warrior. The separate multiplayer simulation drives a full race with delayed inputs and checks the audio and game state after rollback.
+
+```powershell
+node scripts/review11.mjs
+node scripts/divisions11.mjs
+node scripts/results11.mjs
+node scripts/tour-check.mjs --results
+node scripts/local-race10.mjs
+node scripts/family-simulation-test.mjs --four --full-race --verify-audio --auto-gas --objects
+```
+
+## Phase 12A title and player setup
+
+On a fresh start the [opening controller](../game/frontend/web/rnr_opening.c) takes over on the first tick after the neutral title at frame 1045. Both browser builds handle the title, main menu, player count, difficulty and exit fade in WebAssembly. The compatibility CPU stays parked until the next scene needs to load. The [renderer](../game/frontend/web/rnr_opening_art.c) reads the local library and reconstructs the scene after a muted replay or a checkpoint restore. It shows each selection as soon as it becomes active, which can display a label or cursor one frame earlier than the old graphics upload.
+
+P1 opens the menu and chooses New Game, Password or VS. Mode. New Game supports one to four local drivers and two to four seats in a Family room. Canceling controller setup leaves the count selected. Release the confirm button before opening setup again. In a room the seat count stays locked. P1 can take as long as needed to choose multiplayer career difficulty. Password and Versus retain one or two controllers.
+
+The cold intro, attract demo and its return path, password entry, later Versus menus, garage options and grid setup still use the compatibility engine. New and old careers share a neutral title snapshot. The original opening remains available to replay older journals.
+
+```powershell
+node scripts/opening12.mjs
+node scripts/local-race10.mjs
+node --test scripts/menu-pixels.test.mjs scripts/portrait-scenes.test.mjs
+node --test scripts/rollback-checkpoint.test.mjs
+```
+
 ## Proposed next steps toward an independent engine
 
-* **11D, career transitions.** Start with the sequence from the podium through division review and the next garage. Move the replay and solo choices, planet changes and championship presentation into the native menu state machine. Test a complete career on each difficulty, including saves during a transition and P2 continuing alone.
-* **12, startup and remaining modes.** Replace the compatibility paths for title, player count, options, Versus and grid preparation. Verify that a new career can reach a second race without compatibility CPU instructions.
+* **12B, options and alternate starts.** Move garage options, password entry and the return from attract mode. Check the audio switches, solo P2 routing and saved settings.
+* **12C, Versus.** Move shared driver selection, race setup and results. Verify both human counts, rematches and exits.
+* **12D, startup and grid preparation.** Replace the remaining intro, loader and career handoffs. Verify that a new career can reach a second race without compatibility CPU instructions.
 * **13, audio and remaining hardware dependencies.** Move the remaining sound processor work and legacy drawing paths behind native interfaces. Compare cue timing and music across live play, rollback and resumed games.
 * **14, compatibility retirement.** Keep a tested recovery path for previous career journals. Remove unused runtime dependencies from new sessions only after complete local, online and physical phone tests. The browser continues to handle controllers, networking, storage and display. The separate game library still supplies the artwork, music and track data.
 
@@ -352,7 +390,13 @@ Phase 11B adds `shopTicks` for the original shop controls. A Phase 11A save reta
 
 Phase 11C adds `resultsTicks`. A Phase 11B save uses its recorded length for that cutoff. New games start at zero. Replay requires `legacyTicks <= menuTicks <= shopTicks <= resultsTicks <= ticks`. Each grid keeps the driving and finish rules it started with. An open results screen finishes on its original engine. A later garage visit can use the native shop. The four cutoffs follow the career through export, import, guest replay and encrypted checkpoint recovery.
 
-Full checkpoints use versions 4 and 5 for active races, 6 and 7 for driver cards, 8 and 9 for shop visits and 10 and 11 for the podium, with the higher version in each pair reserved for custom competitions. All four states use the same space, so the checkpoint and rollback buffer sizes stay unchanged. The previous version 2 and 3 records remain readable. Restoring an active checkpoint rebuilds its course from local data and discards the cached view.
+Phase 11D adds `reviewTicks`. A Phase 11C journal keeps its earlier cutoffs and replays the original review logic through the last recorded tick. A review already in progress finishes on that engine. A new career starts with all cutoffs at zero. The creator and guests enforce `legacyTicks <= menuTicks <= shopTicks <= resultsTicks <= reviewTicks <= ticks`. The checkpoint cache key includes the new cutoff.
+
+The [announcer](../game/frontend/web/rnr_callouts.c) gets the knockout owner from the same [event](../game/runtime/rnr_events10.c) that awards the $1,000 bonus. The voice queue affects the session hash, so `calloutTicks` preserves the old firing calls through the last recorded tick of an older career. Replay requires `reviewTicks <= calloutTicks <= ticks`. New careers start at zero. A sentence already playing at the save boundary can finish after the player resumes.
+
+Phase 12A records `legacyOpening` separately because setup happens before the first input in a Family journal. All builds through 11D use the old opening even at tick zero. A fresh 12A career uses the new opening. Exports, guest alignment, the cached player count and local recovery preserve that choice. A positive commentary cutoff requires the earlier opening.
+
+Full checkpoints use versions 4 and 5 for active races, 6 and 7 for driver cards, 8 and 9 for shop visits, 10 and 11 for the podium, 12 and 13 for reviews, launches and the Hall of Heroes, and 14 and 15 for the opening. The higher version in each pair is reserved for custom competitions. The scenes share the same space, so the checkpoint and rollback buffer sizes stay unchanged. The previous version 2 and 3 records remain readable. Restoring an active checkpoint rebuilds its course from local data and discards the cached view.
 
 The Phase 9 build also verifies a 5,760-tick Phase 8E journal. Earlier saves keep their original driver behavior. A journal claiming to include custom profiles on a build that predates them is rejected.
 

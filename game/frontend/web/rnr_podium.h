@@ -14,6 +14,8 @@ static inline unsigned rnr_podium_start(unsigned rank) {
     return first[rank];
 }
 
+unsigned rnr_podium_scores(uint8_t score[4], const uint8_t *ram, const RnrMenus *menus,
+                           const uint8_t extra[2], unsigned seats);
 int rnr_native_results(int value);
 int rnr_results_enabled(void);
 int rnr_results_active(void);

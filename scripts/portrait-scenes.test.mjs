@@ -60,13 +60,22 @@ test('podium masks leave tour standings and both prize label layouts visible',()
   }
 });
 
-test('4P custom career keeps HD through every moving podium position, fades and a P3 trophy',async t=>{
+for(const nativeReview of [false,true])test('4P custom HD podium, fades and P3 trophy with '+
+    (nativeReview?'native':'legacy')+' division review',async t=>{
   const read=file=>readFileSync(new URL('../.local/'+file,import.meta.url));
   const {default:createFamily}=await import('../.local/family/rnr.js');
   const m=await createFamily({wasmBinary:read('family/rnr.wasm')});
   const drivers=Array.from({length:4},(_,n)=>driver(n));
   // This animation fixture forces specific podium places through the legacy result table.
-  const game=prepare(m,read('build/game.rnrlib'),{...original(),drivers},null,false);
+  const game=prepare(m,read('build/game.rnrlib'),{...original(),drivers},null,nativeReview);
+  if(nativeReview){
+    // Keep the historical race and moving podium for the same placements.
+    m._rnr_independent(0);
+    m._rnr_native_menu(0);
+    m._rnr_native_shop(0);
+    m._rnr_native_results(0);
+    assert.ok(m._rnr_native_review(1));
+  }
   const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
   let frame;
   globalThis.postMessage=(d,transfer)=>{frame=structuredClone(d,{transfer});game.ack();};
@@ -123,7 +132,8 @@ test('4P custom career keeps HD through every moving podium position, fades and 
     const first=mode===18||mode===24?2:1;
     for(let n=first;n<=15;n++)assert(levels.get(mode)?.has(n),'Mode '+mode+' lost brightness '+n);
   }
+  assert.equal(!!m._rnr_champion_active(),nativeReview);
   const winner=frame.scene.art[0];
-  assert.deepEqual([frame.scene.mode,winner.id,winner.x,winner.y],[34,'hero-16',24,60]);
+  assert.deepEqual([frame.scene.mode,winner.id,winner.x,winner.y],[34,'hero-16',...(nativeReview?[8,44]:[24,60])]);
   assert(winner.mask.includes(0) && winner.mask.includes(1));
 });

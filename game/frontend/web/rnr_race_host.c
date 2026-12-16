@@ -13,6 +13,12 @@ static RnrGrid course;
 static RnrRunning run;
 static JSV10_2Machine view;
 static int versus;
+static int legacy_calls;
+
+#ifdef RNR_FAMILY
+/* Only the historical portion of a muted journal uses the old queue. */
+EMSCRIPTEN_KEEPALIVE void rnr_legacy_callouts(int value) { legacy_calls = !!value; }
+#endif
 
 EMSCRIPTEN_KEEPALIVE int rnr_independent(int value) {
     if (value) slots = 1; /* Preserve allocation sizes across migration. */
@@ -98,7 +104,7 @@ int rnr_race_advance(JSV10_2Machine *m, const uint16_t pads[4]) {
     rnr_race_tick(&run.race,&course,input,&ev);
     if (course.refined && run.race.phase == RACE_FINISH && ev.finish)
         rnr_callouts_place(&run.voice,&run.race,ev.finish);
-    else rnr_callouts_tick(&run.voice,&run.race,&ev);
+    else rnr_callouts_tick(&run.voice,&run.race,&ev,legacy_calls);
     projected = 0;
     /* Clock presentation audio from display frames alone. No audio
        result or port affects the race model. */

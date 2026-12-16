@@ -10,9 +10,11 @@
 #include "rnr_tour.h"
 #ifdef RNR_INDEPENDENT
 #include "rnr_race_host.h"
+#include "rnr_opening.h"
 #include "rnr_driver_menu.h"
 #include "rnr_shop.h"
 #include "rnr_podium.h"
+#include "rnr_review.h"
 #include "rnr_results_art.h"
 #include "rnr_garage_art.h"
 #include "rnr_driver_art.h"
@@ -86,11 +88,12 @@ EMSCRIPTEN_KEEPALIVE const Session *rnr_play_view(void) { return &s; }
    never serialized, and cannot advance a race or consume input. */
 EMSCRIPTEN_KEEPALIVE unsigned rnr_play_status(void) {
     const uint8_t *r = rnr_recomp_ram(game), *u = rnr_recomp_menu(game);
-    unsigned hero = r[0x2b0];
+    unsigned hero = r[0x2b0], turn = u[1] ? u[1] : r[0x33c];
 #ifdef RNR_INDEPENDENT
     if (rnr_driver_menu()) hero = rnr_driver_menu()->hero;
+    if (rnr_review()) turn = rnr_review()->player;
 #endif
-    return (u[1] ? u[1] : r[0x33c]) | (unsigned)r[0x355] << 8 |
+    return turn | (unsigned)r[0x355] << 8 |
            hero << 16 | (unsigned)u[2] << 24;
 }
 
@@ -168,6 +171,7 @@ EMSCRIPTEN_KEEPALIVE const MenuView *rnr_menu_view(void) {
     memcpy(v.globe,r+0x35c0,sizeof v.globe);
     memcpy(v.earth,r+0x3500,sizeof v.earth);
 #ifdef RNR_INDEPENDENT
+    if (rnr_review()) v.player = rnr_review()->player;
     if (rnr_podium()) rnr_results_sprites(v.sprites,rnr_podium()->frame);
     const RnrShop *shop = rnr_shop();
     if (shop) {
@@ -466,9 +470,11 @@ static int simulate(int replay) {
                    rnr_recomp_advance_two_player(game,a,b,1,NULL))) return -1;
 
 #ifdef RNR_INDEPENDENT
+    rnr_opening_latch(held[0]);
     rnr_driver_latch(held);
     rnr_shop_latch(held);
     rnr_podium_latch(held);
+    rnr_review_latch(held);
 #endif
     int flags = ADVANCED;
     if (rnr_play_count_screen()) {
@@ -582,6 +588,8 @@ static uint32_t slot_check(uint32_t hash, const Session *value, const RnrTour *v
     uint32_t check = session_check(hash,value,v);
 #ifdef RNR_INDEPENDENT
     if (rnr_running()) check = hash_words(check,rnr_running(),sizeof(RnrRunning));
+    else if (rnr_opening()) check = hash_words(check,rnr_opening(),sizeof(RnrOpening));
+    else if (rnr_review()) check = hash_words(check,rnr_review(),sizeof(RnrReview));
     else if (rnr_podium()) check = hash_words(check,rnr_podium(),sizeof(RnrPodium));
     else if (rnr_shop()) check = hash_words(check,rnr_shop(),sizeof(RnrShop));
     else if (rnr_driver_menu()) check = hash_words(check,rnr_driver_menu(),sizeof(RnrDriverMenu));
@@ -611,9 +619,15 @@ int rnr_session_write_hashed(void *data, size_t size, uint32_t *hash) {
         if (rnr_running()) {
             slot->version += 2;
             memcpy(record,rnr_running(),sizeof(RnrRunning));
+        } else if (rnr_opening()) {
+            slot->version += 12; /* v14 standard, v15 tour */
+            memcpy(record,rnr_opening(),sizeof(RnrOpening));
         } else if (rnr_driver_menu()) {
             slot->version += 4; /* v6 standard, v7 tour */
             memcpy(record,rnr_driver_menu(),sizeof(RnrDriverMenu));
+        } else if (rnr_review()) {
+            slot->version += 10; /* v12 standard, v13 tour */
+            memcpy(record,rnr_review(),sizeof(RnrReview));
         } else if (rnr_podium()) {
             slot->version += 8; /* v10 standard, v11 tour */
             memcpy(record,rnr_podium(),sizeof(RnrPodium));
@@ -638,8 +652,10 @@ int rnr_session_read(const void *data, size_t size) {
     unsigned version = tour->mode ? 3u : 2u;
 #ifdef RNR_INDEPENDENT
     const RnrRunning *record = NULL;
+    const RnrOpening *opening = NULL;
     const RnrDriverMenu *card = NULL;
     const RnrPodium *podium = NULL;
+    const RnrReview *review = NULL;
     const RnrShop *shop = NULL;
     if (size > rnr_classic_size()) {
         const uint8_t *start = (const uint8_t *)data + rnr_classic_size();
@@ -649,11 +665,21 @@ int rnr_session_read(const void *data, size_t size) {
             record = (const RnrRunning *)start;
             used = sizeof(*record);
             check = hash_words(check,record,used);
+        } else if (slot->version == version+12) {
+            version += 12;
+            opening = (const RnrOpening *)start;
+            used = sizeof(*opening);
+            check = hash_words(check,opening,used);
         } else if (slot->version == version+4) {
             version += 4;
             card = (const RnrDriverMenu *)start;
             used = sizeof(*card);
             check = hash_words(check,card,used);
+        } else if (slot->version == version+10) {
+            version += 10;
+            review = (const RnrReview *)start;
+            used = sizeof(*review);
+            check = hash_words(check,review,used);
         } else if (slot->version == version+8) {
             version += 8;
             podium = (const RnrPodium *)start;
@@ -676,6 +702,9 @@ int rnr_session_read(const void *data, size_t size) {
         !rnr_career_valid(&v->career, &rules) || (v->retired >> v->career.entrants)) return 0;
     for (unsigned i = 0; i < 4; ++i) if (v->disarmed[i] > 1) return 0;
 #ifdef RNR_INDEPENDENT
+    if (opening && !rnr_recomp_valid_opening(data,opening)) return 0;
+    if (review && !rnr_recomp_valid_review(data,review,v->seats,tour->mode,
+                                            rules.hero_count,v->career.champion)) return 0;
     if (podium && !rnr_recomp_valid_podium(data,podium,v->seats)) return 0;
     if (shop && !rnr_recomp_valid_shop(data,shop,rules.hero_count)) return 0;
     if (card && !rnr_recomp_valid_card(data,card,rules.hero_count)) return 0;
@@ -683,9 +712,11 @@ int rnr_session_read(const void *data, size_t size) {
     if (!rnr_recomp_state_read(game,data,base)) return 0;
 #ifdef RNR_INDEPENDENT
     if (!rnr_recomp_restore_grid(game,record)) return 0;
+    rnr_opening_restore(opening);
     rnr_driver_restore(card);
     rnr_shop_restore(shop);
     rnr_podium_restore(podium);
+    rnr_review_restore(review);
 #endif
     s = *v;
     if (tour->mode) *tour = *saved;
@@ -735,9 +766,11 @@ EMSCRIPTEN_KEEPALIVE int rnr_play_import(unsigned choice, unsigned seats, int ci
     if (!rnr_recomp_snapshot_load(game,"/race.scsnap",error,sizeof(error))) return 0;
 #ifdef RNR_INDEPENDENT
     rnr_race_reset();
+    rnr_opening_restore(NULL);
     rnr_driver_reset();
     rnr_shop_reset();
     rnr_podium_restore(NULL);
+    rnr_review_restore(NULL);
 #endif
     s.seats = seats;
     rnr_recomp_set_mods(game,circuit,speed);

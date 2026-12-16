@@ -49,6 +49,8 @@ P3 and P4 start with $20,000 each. The Dirt Devil and Marauder cost $18,000. The
 
 First, second and third place earn $10,000, $7,000 and $4,000, and 400, 200 and 100 points. In groups of three or four, a qualifying score by any one driver advances the whole team. All drivers race the same calendar. Their money, upgrades, division scores and career points stay separate. At the end of the last division, the highest division scorer wins. The shortened ending goes to the Hall of Heroes. Use **Garage → Restart** to start over.
 
+In browser races, Larry’s “Unleashes hot fury!” means a driver fired. “Lights ’em up!” names the driver who earned the $1,000 attack bonus for the knockout. A wreck caused by a track hazard or another driver earns you nothing. A lap or finish announcement can take priority, so you may earn the bonus without hearing the call.
+
 The host laptop manages setup, invitations, browser pause and saves, even when all four drivers play online. **Garage → Save game** records all drivers together, including open shops. If the save uses a different number of players, switch online seats to **Local** before choosing **Load save**. After loading, use **Players** to invite guests back to their original seats. An older save with no extra profiles lets P3 and P4 choose at the next garage. P1 and P2 control the original SNES pause menu. The extra seats are available in browser career races only. Solo play stays local. The Windows launcher still supports up to two drivers.
 
 | Local keyboard | P1 | P2 | P3 (number row) | P4 (number pad) |

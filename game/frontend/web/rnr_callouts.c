@@ -10,6 +10,7 @@ enum {
     LAUNCH=28, FIRST=29, HAMMERED=30, LIGHTS=32, TAKES_LEAD=33, SLIPS_BACK=34,
     LAST_LAP=36, ABOUT_TO_BLOW=37, GREEN_FLAG=38, CARNAGE=39,
     STOCK=40, WORDS=STOCK+RNR_CUSTOM_LIMIT, NONE=255,
+    FIRE_PRIORITY=2, WRECK_PRIORITY=4, MINOR_TICKS=24, FIRE_DELAY=9,
     DIRECTORY=0x20b49, AUDIO_END=0x4eb2a, PITCH=1149, STEP=4096
 };
 
@@ -80,14 +81,17 @@ void rnr_callouts_place(RnrCallouts *v, const RnrRace *race, unsigned finish) {
 /* A name and its phrase always stay together. At most one more call can
    wait behind them. Expire minor events before they become misleading. */
 static void offer(RnrCallouts *v, unsigned priority, uint8_t name, uint8_t phrase) {
-    if (priority <= v->priority || (v->cooldown && priority < 4)) return;
+    int credited = priority == WRECK_PRIORITY && phrase == LIGHTS;
+    if (priority < v->priority || (v->cooldown && priority < WRECK_PRIORITY)) return;
+    if (priority == v->priority && !(credited && v->pending_phrase == WIPEOUT)) return;
     v->pending_name = name;
     v->pending_phrase = phrase;
     v->priority = (uint8_t)priority;
-    v->expiry = priority >= 4 ? 120 : 24;
+    /* A knockout can arrive while Larry is still announcing the shot. */
+    v->expiry = credited ? 240 : priority >= WRECK_PRIORITY ? 120 : MINOR_TICKS;
 }
 
-void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev) {
+void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev, int legacy) {
     if (!v->enabled || r->paused) return;
     if (v->expiry && !--v->expiry) v->priority = 0;
     if (v->cooldown) --v->cooldown;
@@ -99,9 +103,13 @@ void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev
         return;
     }
     if (r->phase != RACE_GREEN) return;
+    /* Drop a waiting firing call even when a wreck has no human owner. */
+    if (!legacy && ev->wreck && v->priority == FIRE_PRIORITY) v->priority = v->expiry = 0;
     for (unsigned i = 0; i < r->humans; ++i) {
         const RnrRaceCar *c = &r->cars[i];
         uint8_t name = v->name[i], bit = (uint8_t)(1u << i);
+        if (!legacy && (ev->knockout & bit))
+            offer(v,WRECK_PRIORITY,name,name == NONE ? WIPEOUT : LIGHTS);
         if ((ev->finish & bit) && c->place < 3)
             offer(v,6,name,c->place == 0 ? FIRST : c->place == 1 ? SECOND : THIRD);
         if ((ev->lap & bit) && c->laps == 1 && !v->last_lap) {
@@ -109,12 +117,16 @@ void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev
             v->last_lap = 1;
         }
         if (!c->laps) continue;
-        if (ev->wreck & bit) offer(v,4,NONE,WIPEOUT);
+        if (ev->wreck & bit) offer(v,WRECK_PRIORITY,NONE,WIPEOUT);
         else if (ev->hit & bit) offer(v,3,name,name == NONE ? OUCH : c->hp == 1 ? ABOUT_TO_BLOW : HAMMERED);
         else if (ev->jump & bit) offer(v,3,name,name == NONE ? WHOA : LAUNCH);
         else if (ev->boost & bit) offer(v,3,name,name == NONE ? WHOA : WARP);
         else if ((ev->pickup & bit) && c->pickup != RNR_TILE_MONEY) offer(v,3,name,POWER_UP);
-        else if (ev->fire & bit) offer(v,2,name,name == NONE ? HOLY_TOLEDO : r->tick & 1 ? HOT_FURY : LIGHTS);
+        else if ((ev->fire & bit) && (legacy || !ev->wreck)) {
+            /* Historical journals hash the old alternating voice commands. */
+            uint8_t phrase = legacy && !(r->tick & 1) ? LIGHTS : HOT_FURY;
+            offer(v,FIRE_PRIORITY,name,name == NONE ? HOLY_TOLEDO : phrase);
+        }
         if (c->wrong_way && !(v->wrong & bit)) offer(v,3,name,WRONG_WAY);
         if (c->wrong_way) v->wrong |= bit;
         else v->wrong &= (uint8_t)~bit;
@@ -124,11 +136,14 @@ void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev
         }
         v->rank[i] = c->rank;
     }
+    /* Allow three simulation updates for a close hit to supersede the shot.
+       The existing queue timer also survives a mid-shot save or rollback. */
+    if (!legacy && v->priority == FIRE_PRIORITY && v->expiry > MINOR_TICKS-FIRE_DELAY) return;
     if (v->priority && v->word == NONE) {
         uint8_t name = v->pending_name;
         start(v,name == NONE ? v->pending_phrase : name);
         v->follow = name == NONE ? NONE : v->pending_phrase;
-        v->cooldown = v->priority >= 4 ? 90 : 180;
+        v->cooldown = v->priority >= WRECK_PRIORITY ? 90 : 180;
         v->priority = v->expiry = 0;
     }
 }

@@ -21,9 +21,12 @@ void rnr_shop_sprites(const RnrShopView *view, uint8_t *sprites);
    256x224 index buffer and 512-byte little-endian palette. */
 int rnr_shop_scene(const uint8_t *store, unsigned map, unsigned colors,
                    uint8_t *screen, uint8_t *palette);
+/* Draw the requested priority of a 32x32 map, or both when negative. */
+int rnr_shop_layer(uint8_t *screen, const uint8_t *tiles, unsigned bytes,
+                   const uint8_t *map, int priority);
 void rnr_shop_tile(uint8_t *screen, const uint8_t *sheet, unsigned columns,
                    unsigned tile, int x, int y, unsigned size, unsigned bank, int flip);
-void rnr_shop_label(uint8_t *screen, unsigned x, unsigned y, unsigned bank, const char *text);
+void rnr_shop_label(uint8_t *screen, int x, unsigned y, unsigned bank, const char *text);
 const char *rnr_shop_text(const uint8_t *store, unsigned id);
 void rnr_shop_money(char out[16], unsigned dollars);
 void rnr_shop_rgba(uint32_t *rgba, const uint8_t *screen, const uint8_t *palette, unsigned brightness);

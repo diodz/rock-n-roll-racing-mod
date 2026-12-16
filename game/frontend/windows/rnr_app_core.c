@@ -15,9 +15,11 @@
 #include "rnr_audio.h"
 #ifdef RNR_INDEPENDENT
 #include "rnr_race_host.h"
+#include "rnr_opening.h"
 #include "rnr_driver_menu.h"
 #include "rnr_shop.h"
 #include "rnr_podium.h"
+#include "rnr_review.h"
 #endif
 #else
 #include <windows.h>
@@ -310,9 +312,11 @@ static void begin_video_frame(RockNRollRacingRecomp *instance, int defer) {
 static int cold_power_on(RockNRollRacingRecomp *instance) {
 #ifdef RNR_INDEPENDENT
     rnr_race_reset();
+    rnr_opening_restore(NULL);
     rnr_driver_reset();
     rnr_shop_reset();
     rnr_podium_restore(NULL);
+    rnr_review_restore(NULL);
 #endif
 #ifdef RNR_PHYSICS_CHECK
     rnr_physics_reset();
@@ -458,9 +462,9 @@ int rnr_recomp_set_race(RockNRollRacingRecomp *instance, int circuit,
 int rnr_recomp_drivers(RockNRollRacingRecomp *instance, int seats,
                        uint16_t p3, uint16_t p4) {
 #ifdef RNR_INDEPENDENT
-    if (instance && rnr_results_active()) {
+    if (instance && (rnr_results_active() || rnr_review_active() || rnr_launch_active())) {
         /* The compatibility race drops Start on extra controllers.
-           All active seats can confirm on the native podium. */
+           Keep it for native results and division reviews. */
         if (seats < 2 || seats > 4) return 0;
         instance->mods.pad[0] = seats >= 3 ? p3 : 0;
         instance->mods.pad[1] = seats >= 4 ? p4 : 0;
@@ -685,18 +689,25 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
             if (!rnr_race_close(&instance->machine,&instance->mods)) return 0;
             input_mask = player2 = 0;
         }
+        int opening = rnr_opening_input(&instance->machine,&input_mask,&player2);
         int selecting = rnr_driver_entering(instance->machine.wram);
         int action = rnr_driver_input(&instance->machine,&instance->mods,&input_mask,&player2);
         int shopping = rnr_shop_entering(instance->machine.wram);
         int shop = rnr_shop_input(&instance->machine,&instance->mods,&input_mask,&player2);
         int arriving = rnr_podium_entering(instance->machine.wram);
         int results = rnr_podium_input(&instance->machine,&instance->mods,&input_mask,&player2);
-        if (rnr_running() || action != DRIVER_BRIDGE || shop || results) {
+        int reviewing = rnr_review_entering(instance->machine.wram);
+        int review = rnr_review_input(&instance->machine,&instance->mods,&input_mask,&player2);
+        if (opening || rnr_running() || action != DRIVER_BRIDGE || shop || results || review) {
 #ifdef RNR_FAMILY
             rnr_audio_begin(&instance->machine.apu,sequence,!render_output);
 #endif
             int ok;
-            if (results) {
+            if (opening) {
+                ok = rnr_menu_tick(&instance->machine,opening-1);
+            } else if (review) {
+                ok = rnr_review_advance(&instance->machine,review);
+            } else if (results) {
                 ok = rnr_podium_advance(&instance->machine);
             } else if (shop) {
                 ok = rnr_shop_advance(&instance->machine,shop);
@@ -776,6 +787,10 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
             rnr_mods_before_step(&instance->mods, &instance->machine);
 #ifdef RNR_INDEPENDENT
             const JSCPU *cpu = &instance->machine.cpu;
+            if (cpu->pbr == 0x80 && cpu->pc == 0xa3f2) rnr_opening_step(&instance->machine);
+            if ((cpu->pbr == 0x81 && cpu->pc >= 0xc67d && cpu->pc <= 0xc96b) ||
+                (cpu->pbr == 0x80 && cpu->pc == 0xa3f2))
+                rnr_review_step(&instance->machine,&instance->mods);
             if (((cpu->pbr == 0x81 && cpu->pc >= 0xc690) ||
                  (cpu->pbr == 0x80 && cpu->pc == 0x80c7)) &&
                 !rnr_podium_step(&instance->machine,&instance->mods)) {
@@ -831,6 +846,7 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
         js_v10_2_frame_acknowledge(&instance->machine);
 #ifdef RNR_INDEPENDENT
         const uint8_t *ram = instance->machine.wram;
+        rnr_review_transition(&instance->machine,&instance->mods,reviewing);
         rnr_podium_transition(&instance->machine,&instance->mods,arriving);
         rnr_shop_transition(&instance->machine,&instance->mods,shopping,input_mask,player2);
         rnr_driver_transition(&instance->machine,&instance->mods,selecting,input_mask,player2);
@@ -1075,10 +1091,23 @@ int rnr_recomp_state_read(RockNRollRacingRecomp *instance, const void *data, siz
 #ifdef RNR_INDEPENDENT
 /* Validate the card against the incoming machine before changing live
    audio or inputs. The caller has checked the full session size. */
+int rnr_recomp_valid_opening(const void *data, const RnrOpening *opening) {
+    const RnrRollback *slot = (const RnrRollback *)data;
+    const uint8_t *machine = (const uint8_t *)(slot+1);
+    return rnr_opening_valid(opening,(const JSCPU *)machine,machine + offsetof(JSV10_2Machine,wram));
+}
+
 int rnr_recomp_valid_card(const void *data, const RnrDriverMenu *card, unsigned count) {
     const RnrRollback *slot = (const RnrRollback *)data;
     const uint8_t *ram = (const uint8_t *)(slot+1) + offsetof(JSV10_2Machine,wram);
     return rnr_driver_valid(card,ram,&slot->mods.menus,count);
+}
+
+int rnr_recomp_valid_review(const void *data, const RnrReview *review, unsigned seats,
+                            unsigned tour, unsigned heroes, int champion) {
+    const RnrRollback *slot = (const RnrRollback *)data;
+    const uint8_t *ram = (const uint8_t *)(slot+1) + offsetof(JSV10_2Machine,wram);
+    return rnr_review_valid(review,ram,&slot->mods,seats,tour,heroes,champion);
 }
 
 int rnr_recomp_valid_podium(const void *data, const RnrPodium *podium, unsigned seats) {

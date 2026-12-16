@@ -12,11 +12,12 @@ const read=file=>readFileSync(new URL('../.local/'+file,import.meta.url));
 const m=await create({wasmBinary:read('family/rnr.wasm')});
 const game=prepare(m,read('build/game.rnrlib'),{...original(),laps:[[1,2],[2,2]],tour:{mode:1,target:3}});
 const history=new InputLog();
-atCount(game,4);
+atCount(game,4,true);
 m._rnr_independent(0);
 m._rnr_native_menu(0);
 m._rnr_native_shop(0);
 m._rnr_native_results(0);
+m._rnr_native_review(0);
 let route,age=0,key,round=0,cutoff=0,frames=0,results=0,wasPodium=false;
 const gas=0x8000;
 for(let t=0;t<20000;t++){
@@ -45,6 +46,7 @@ for(let t=0;t<20000;t++){
       m._rnr_native_menu(1);
       m._rnr_native_shop(1);
       m._rnr_native_results(1);
+      m._rnr_native_review(1);
     }
     pads=racePads(ram,route);
   }else{

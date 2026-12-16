@@ -28,25 +28,30 @@ int rnr_shop_scene(const uint8_t *store, unsigned map, unsigned colors,
         shop.shared = 1;
     }
     memset(palette, 0, 512);
-    if (rnr_resource(store, colors, palette, 256) != 256) return 0;
+    unsigned length = colors == 0x6b ? 512 : colors == 0x8e ? 192 : 256;
+    if (rnr_resource(store, colors, palette, length) != length) return 0;
     palette[0] = palette[1] = 0;
-    if (!map) {
-        memset(screen, 0, WIDTH*HEIGHT);
-        return 1;
-    }
+    memset(screen, 0, WIDTH*HEIGHT);
+    if (!map) return 1;
     /* The podium has a second screen to the right. Only the first is visible. */
     uint8_t cells[0x1000];
     unsigned size = map == 0x84 ? 0x1000 : 0x800;
     if (rnr_resource(store, map, cells, size) != size) return 0;
+    return rnr_shop_layer(screen,shop.tiles,sizeof shop.tiles,cells,-1);
+}
+
+int rnr_shop_layer(uint8_t *screen, const uint8_t *tiles, unsigned bytes,
+                   const uint8_t *map, int priority) {
     for (unsigned y = 0; y < HEIGHT; ++y) {
         for (unsigned x = 0; x < WIDTH; ++x) {
-            unsigned cell = rnr_resource_word(cells + (y>>3)*64 + (x>>3)*2);
+            unsigned cell = rnr_resource_word(map + (y>>3)*64 + (x>>3)*2);
+            if (priority >= 0 && ((cell>>13)&1) != (unsigned)priority) continue;
             unsigned tile = cell & 1023;
-            if (tile >= sizeof shop.tiles / 32) return 0;
+            if (tile >= bytes / 32) return 0;
             unsigned u = (cell & 0x4000) ? 7-(x&7) : x&7;
             unsigned v = (cell & 0x8000) ? 7-(y&7) : y&7;
-            unsigned n = pixel(shop.tiles + 32*tile, u, v, 1);
-            screen[y*WIDTH+x] = (uint8_t)(n ? ((cell>>6)&112)+n : 0);
+            unsigned n = pixel(tiles + 32*tile, u, v, 1);
+            if (n) screen[y*WIDTH+x] = (uint8_t)(((cell>>6)&112)+n);
         }
     }
     return 1;
@@ -68,17 +73,18 @@ void rnr_shop_tile(uint8_t *screen, const uint8_t *sheet, unsigned columns,
     }
 }
 
-void rnr_shop_label(uint8_t *screen, unsigned x, unsigned y, unsigned bank, const char *text) {
-    unsigned start = x;
+void rnr_shop_label(uint8_t *screen, int x, unsigned y, unsigned bank, const char *text) {
+    int start = x;
     for (; *text && y <= HEIGHT-8; ++text) {
         if (*text == '\r') { x = start; y += 8; continue; }
-        if (x > WIDTH-8) continue;
+        if (x >= WIDTH) continue;
         unsigned tile = (unsigned char)*text - 32u;
         if (tile < sizeof shop.font / 16) {
             for (unsigned j = 0; j < 8; ++j) {
                 for (unsigned i = 0; i < 8; ++i) {
                     unsigned n = pixel(shop.font + 16*tile, i, j, 0);
-                    if (n) screen[(y+j)*WIDTH+x+i] = (uint8_t)(bank+n);
+                    unsigned dest = (unsigned)x+i;
+                    if (n && dest < WIDTH) screen[(y+j)*WIDTH+dest] = (uint8_t)(bank+n);
                 }
             }
         }

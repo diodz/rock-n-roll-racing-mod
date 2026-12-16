@@ -12,9 +12,11 @@ const period = 1000 / rate;
 let series=null, tourView, fleet;
 function installExtras(rules,independent=true){
   if(independent)m._rnr_independent?.(1);
+  m._rnr_native_opening?.(+independent);
   m._rnr_native_menu?.(+independent);
   m._rnr_native_shop?.(+independent);
   m._rnr_native_results?.(+independent);
+  m._rnr_native_review?.(+independent);
   const opponents=rules.opponents??[0,0,0,0];
   if(!validOpponents(opponents))
     throw Error('Invalid computer driver choices.');

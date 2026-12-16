@@ -23,7 +23,7 @@ m._rnr_native_race(1);
 assert.ok(m._rnr_independent(1));
 assert.ok(m._rnr_native_menu(1));
 assert.ok(m._rnr_native_shop(1));
-assert.ok(m._rnr_native_results(1));
+assert.ok(m._rnr_native_results(1) && m._rnr_native_review(1) && m._rnr_native_opening(1));
 const size=m._rnr_state_size(), ptr=m._malloc(size);
 assert.ok(size && ptr);
 const bytes=(start,n)=>Buffer.from(m.HEAPU8.buffer,start,n);

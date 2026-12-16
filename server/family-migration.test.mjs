@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,legacyPrefix,replayPrefixes,saveCareer} from '../web/family/storage.js';
+import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,legacyPrefix,replayPrefixes,saveCareer} from '../web/family/storage.js';
 import {Session,manifest} from '../web/family/session.js';
-import {catchUp} from '../web/family/game.js';
+import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
 
 const rules=original();
@@ -12,6 +12,7 @@ const mixed={...historical,build:independentBuild,ticks:109,legacyTicks:39,log:[
 const migrated={...mixed,build:menuBuild,ticks:157,menuTicks:109,log:[row(157)]};
 const extended={...migrated,build:shopBuild,ticks:193,shopTicks:157,log:[row(193)]};
 const current={...extended,build:resultsBuild,ticks:237,resultsTicks:193,log:[row(237)]};
+const latest={...current,build:reviewBuild,ticks:289,reviewTicks:237,log:[row(289)]};
 
 test('the legacy prefix covers all historical input and only that input',async()=>{
   assert.ok(canResume(historical,independentBuild));
@@ -28,11 +29,11 @@ test('the legacy prefix covers all historical input and only that input',async()
 });
 
 test('menu cutoffs encompass older race history and stop at the migrating save',async()=>{
-  assert.deepEqual(replayPrefixes(driverProfilesBuild,39),{legacyTicks:39,menuTicks:39,shopTicks:39,resultsTicks:39});
-  assert.deepEqual(replayPrefixes(independentBuild,109),{legacyTicks:0,menuTicks:109,shopTicks:109,resultsTicks:109});
-  assert.deepEqual(replayPrefixes(independentBuild,109,39),{legacyTicks:39,menuTicks:109,shopTicks:109,resultsTicks:109});
-  assert.deepEqual(replayPrefixes(menuBuild,157,39,109),{legacyTicks:39,menuTicks:109,shopTicks:157,resultsTicks:157});
-  assert.deepEqual(replayPrefixes(menuBuild,157),{legacyTicks:0,menuTicks:0,shopTicks:157,resultsTicks:157});
+  assert.deepEqual(replayPrefixes(driverProfilesBuild,39),{legacyTicks:39,menuTicks:39,shopTicks:39,resultsTicks:39,reviewTicks:39,calloutTicks:39,legacyOpening:true});
+  assert.deepEqual(replayPrefixes(independentBuild,109),{legacyTicks:0,menuTicks:109,shopTicks:109,resultsTicks:109,reviewTicks:109,calloutTicks:109,legacyOpening:true});
+  assert.deepEqual(replayPrefixes(independentBuild,109,39),{legacyTicks:39,menuTicks:109,shopTicks:109,resultsTicks:109,reviewTicks:109,calloutTicks:109,legacyOpening:true});
+  assert.deepEqual(replayPrefixes(menuBuild,157,39,109),{legacyTicks:39,menuTicks:109,shopTicks:157,resultsTicks:157,reviewTicks:157,calloutTicks:157,legacyOpening:true});
+  assert.deepEqual(replayPrefixes(menuBuild,157),{legacyTicks:0,menuTicks:0,shopTicks:157,resultsTicks:157,reviewTicks:157,calloutTicks:157,legacyOpening:true});
   for(const save of [historical,mixed,migrated])assert.ok(canResume(save,menuBuild));
   assert.equal(canResume(migrated,independentBuild),false);
   for(const save of [{...historical,menuTicks:38},{...mixed,menuTicks:108},
@@ -43,9 +44,9 @@ test('menu cutoffs encompass older race history and stop at the migrating save',
 });
 
 test('a shop migration retains all earlier cutoffs without extending them on resume',async()=>{
-  assert.deepEqual(replayPrefixes(shopBuild,193,39,109,157),{legacyTicks:39,menuTicks:109,shopTicks:157,resultsTicks:193});
-  assert.deepEqual(replayPrefixes(shopBuild,193),{legacyTicks:0,menuTicks:0,shopTicks:0,resultsTicks:193});
-  assert.deepEqual(replayPrefixes(shopBuild,193,0,0,157),{legacyTicks:0,menuTicks:0,shopTicks:157,resultsTicks:193});
+  assert.deepEqual(replayPrefixes(shopBuild,193,39,109,157),{legacyTicks:39,menuTicks:109,shopTicks:157,resultsTicks:193,reviewTicks:193,calloutTicks:193,legacyOpening:true});
+  assert.deepEqual(replayPrefixes(shopBuild,193),{legacyTicks:0,menuTicks:0,shopTicks:0,resultsTicks:193,reviewTicks:193,calloutTicks:193,legacyOpening:true});
+  assert.deepEqual(replayPrefixes(shopBuild,193,0,0,157),{legacyTicks:0,menuTicks:0,shopTicks:157,resultsTicks:193,reviewTicks:193,calloutTicks:193,legacyOpening:true});
   for(const save of [historical,mixed,migrated,extended])assert.ok(canResume(save,shopBuild));
   assert.equal(canResume(extended,menuBuild),false);
   for(const save of [{...migrated,shopTicks:156},{...extended,menuTicks:158},
@@ -57,8 +58,8 @@ test('a shop migration retains all earlier cutoffs without extending them on res
 
 test('results migration leaves earlier boundaries intact and rejects partial historical results',async()=>{
   assert.deepEqual(replayPrefixes(resultsBuild,237,39,109,157,193),
-    {legacyTicks:39,menuTicks:109,shopTicks:157,resultsTicks:193});
-  assert.deepEqual(replayPrefixes(resultsBuild,237),{legacyTicks:0,menuTicks:0,shopTicks:0,resultsTicks:0});
+    {legacyTicks:39,menuTicks:109,shopTicks:157,resultsTicks:193,reviewTicks:237,calloutTicks:237,legacyOpening:true});
+  assert.deepEqual(replayPrefixes(resultsBuild,237),{legacyTicks:0,menuTicks:0,shopTicks:0,resultsTicks:0,reviewTicks:237,calloutTicks:237,legacyOpening:true});
   for(const save of [historical,mixed,migrated,extended,current])assert.ok(canResume(save,resultsBuild));
   assert.equal(canResume(current,shopBuild),false);
   for(const save of [{...extended,resultsTicks:192},{...current,shopTicks:194},
@@ -68,19 +69,101 @@ test('results migration leaves earlier boundaries intact and rejects partial his
   }
 });
 
+test('review migration preserves old career transitions and rejects inconsistent cutoffs',async()=>{
+  assert.deepEqual(replayPrefixes(reviewBuild,289,39,109,157,193,237),
+    {legacyTicks:39,menuTicks:109,shopTicks:157,resultsTicks:193,reviewTicks:237,calloutTicks:289,legacyOpening:true});
+  assert.deepEqual(replayPrefixes(reviewBuild,289),{legacyTicks:0,menuTicks:0,shopTicks:0,resultsTicks:0,reviewTicks:0,calloutTicks:289,legacyOpening:true});
+  for(const save of [historical,mixed,migrated,extended,current,latest])assert.ok(canResume(save,reviewBuild));
+  assert.equal(canResume(latest,resultsBuild),false);
+  for(const save of [{...current,reviewTicks:236},{...latest,resultsTicks:238},
+    ...[-1,192,290,'237',null,237.2,false,undefined].map(reviewTicks=>({...latest,reviewTicks}))]){
+    assert.equal(canResume(save,reviewBuild),false);
+    await assert.rejects(saveCareer({...save,name:'Bad review cutoff',seats:2}),/input history/);
+  }
+});
+
+test('a career keeps its pre-journal opening across upgrades, even at tick zero',async()=>{
+  for(const ticks of [0,39]){
+    assert.equal(replayPrefixes(reviewBuild,ticks).legacyOpening,true);
+    assert.equal(replayPrefixes(openingBuild,ticks).legacyOpening,false);
+    for(const legacyOpening of [false,true]){
+      assert.ok(canResume({rules,build:openingBuild,ticks,legacyOpening},openingBuild));
+      assert.equal(canResume({rules,build:reviewBuild,ticks,legacyOpening},openingBuild),legacyOpening);
+    }
+  }
+  const upgraded={...latest,build:openingBuild,legacyOpening:true,calloutTicks:254};
+  assert.ok(canResume(upgraded,openingBuild));
+  assert.equal(canResume(upgraded,reviewBuild),false);
+  for(const save of [{...latest,legacyOpening:false},{...upgraded,legacyOpening:false},
+    ...[0,1,null,'true',{},[]].map(legacyOpening=>({...upgraded,legacyOpening}))]){
+    assert.equal(canResume(save,openingBuild),false);
+    await assert.rejects(saveCareer({...save,name:'Bad opening',seats:2}),/input history/);
+  }
+});
+
+test('only an older opening bypasses native control before slot 17 and restores it on failure',()=>{
+  let enabled=1;
+  const calls=[];
+  const game={
+    module:{_rnr_native_opening(n){enabled=n;}},
+    restore(slot){assert.equal(slot,16);calls.length=0;},
+    advance(pads,edges,replay,tick,mute){
+      assert.deepEqual([replay,tick,mute],[true,-1,true]);
+      assert.deepEqual(pads,edges);
+      calls.push([enabled,pads[0]]);
+    },
+    countScreen:()=>calls.length===306,
+    select(n){assert.equal(n,4);},
+    save(slot){assert.equal(slot,17);assert.equal(enabled,calls[0][0]);}
+  };
+  for(const legacy of [true,false,true]){
+    atCount(game,4,legacy);
+    assert.equal(enabled,1);
+    assert.ok(calls.every(([value])=>value===+!legacy));
+    assert.deepEqual(calls.filter(([,button])=>button).map(([,button])=>button),[4096,32768]);
+  }
+  game.advance=()=>{throw Error('Cannot restore title');};
+  assert.throws(()=>atCount(game,4,true),/Cannot restore title/);
+  assert.equal(enabled,1);
+  assert.throws(()=>atCount(game,4,1),/Invalid career opening/);
+});
+
+test('a saved commentary boundary includes older inputs and ends before new play',async()=>{
+  const save={...latest,build:openingBuild,ticks:330,legacyOpening:true,calloutTicks:289,log:[row(330)]};
+  assert.equal(replayPrefixes(reviewBuild,289).calloutTicks,289);
+  assert.equal(replayPrefixes(openingBuild,330).calloutTicks,0);
+  assert.ok(canResume(latest,openingBuild) && canResume(save,openingBuild));
+  assert.ok(!canResume(save,reviewBuild) && !canResume({...latest,calloutTicks:288},openingBuild));
+  for(const calloutTicks of [-1,236,331,'289',null,289.2,false,undefined]){
+    assert.equal(canResume({...save,calloutTicks},openingBuild),false);
+    await assert.rejects(saveCareer({...save,calloutTicks,name:'Bad audio cutoff',seats:2}),/input history/);
+  }
+  for(const start of [0,236,237,288,289,290]){
+    const {game}=recorder();
+    let legacy=0;
+    const modes=[];
+    game.module._rnr_legacy_callouts=value=>{legacy=value;};
+    game.replayRun=(_,count)=>modes.push(...Array(count).fill(legacy));
+    await catchUp(game,new InputLog(save.log).slice(start),start,undefined,undefined,39,109,157,193,237,289);
+    assert.deepEqual(modes,[...Array(289).fill(1),...Array(41).fill(0)].slice(start));
+    assert.equal(legacy,0);
+  }
+});
+
 function recorder(){
   const calls=[];
-  let enabled=1, menus=1, shop=1, results=1;
+  let enabled=1, menus=1, shop=1, results=1, review=1;
   const game={
     module:{_rnr_independent(n){enabled=n;},_rnr_native_menu(n){menus=n;},
-      _rnr_native_shop(n){shop=n;},_rnr_native_results(n){results=n;}},
+      _rnr_native_shop(n){shop=n;},_rnr_native_results(n){results=n;},_rnr_native_review(n){review=n;},
+      _rnr_legacy_callouts(value){game.legacyCalls=value;}},
     replayRun(bits,n){
       assert.deepEqual(bits,row(n).slice(1));
       assert.ok(n>0 && n<=32);
-      calls.push([enabled,n,menus,shop,results]);
+      calls.push([enabled,n,menus,shop,results,review]);
     }
   };
-  return {game,calls,live:()=>[enabled,menus,shop,results]};
+  return {game,calls,live:()=>[enabled,menus,shop,results,review]};
 }
 
 test('a merged input run crosses the boundary once, independent of the anchor',async()=>{
@@ -91,7 +174,7 @@ test('a merged input run crosses the boundary once, independent of the anchor',a
     const {game,calls,live}=recorder();
     const end=await catchUp(game,log.slice(start),start,undefined,undefined,mixed.legacyTicks);
     assert.equal(end,mixed.ticks);
-    assert.deepEqual(live(),[1,1,1,1]);
+    assert.deepEqual(live(),[1,1,1,1,1]);
     const modes=calls.flatMap(([mode,n])=>Array(n).fill(mode));
     assert.deepEqual(modes,[...Array(39).fill(0),...Array(70).fill(1)].slice(start));
   }
@@ -105,66 +188,74 @@ test('one merged run can cross both cutoffs from any checkpoint',async()=>{
     assert.equal(end,migrated.ticks);
     const modes=calls.flatMap(([race,n,menu])=>Array(n).fill([race,menu]));
     assert.deepEqual(modes,[...Array(39).fill([0,0]),...Array(70).fill([1,0]),...Array(48).fill([1,1])].slice(start));
-    assert.deepEqual(live(),[1,1,1,1]);
+    assert.deepEqual(live(),[1,1,1,1,1]);
   }
 });
 
-test('a run spanning all four engine switches splits at the right ticks after a restore',async()=>{
-  const log=new InputLog(current.log);
-  const expected=[...Array(39).fill([0,0,0,0]),...Array(70).fill([1,0,0,0]),
-    ...Array(48).fill([1,1,0,0]),...Array(36).fill([1,1,1,0]),...Array(44).fill([1,1,1,1])];
-  for(const start of [0,17,38,39,40,108,109,110,156,157,158,192,193,194,237]){
+test('a run spanning the five earlier engine switches splits at the right ticks after a restore',async()=>{
+  const log=new InputLog(latest.log);
+  const expected=[...Array(39).fill([0,0,0,0,0]),...Array(70).fill([1,0,0,0,0]),
+    ...Array(48).fill([1,1,0,0,0]),...Array(36).fill([1,1,1,0,0]),
+    ...Array(44).fill([1,1,1,1,0]),...Array(52).fill([1,1,1,1,1])];
+  for(const start of [0,17,38,39,40,108,109,110,156,157,158,192,193,194,236,237,238,289]){
     const {game,calls,live}=recorder();
-    const end=await catchUp(game,log.slice(start),start,undefined,undefined,39,109,157,193);
-    assert.equal(end,current.ticks);
-    const modes=calls.flatMap(([race,n,menu,shop,results])=>Array(n).fill([race,menu,shop,results]));
+    const end=await catchUp(game,log.slice(start),start,undefined,undefined,39,109,157,193,237);
+    assert.equal(end,latest.ticks);
+    const modes=calls.flatMap(([race,n,menu,shop,results,review])=>Array(n).fill([race,menu,shop,results,review]));
     assert.deepEqual(modes,expected.slice(start));
-    assert.deepEqual(live(),[1,1,1,1]);
+    assert.deepEqual(live(),[1,1,1,1,1]);
   }
 });
 
 test('recovery yields with all native modes restored and can be cancelled',async t=>{
   let clock=0;
   t.mock.method(performance,'now',()=>clock+=200);
-  for(const start of [0,39,109,157]){
+  for(const start of [0,39,109,157,193]){
     const {game,calls,live}=recorder();
     let progress;
-    await assert.rejects(catchUp(game,new InputLog(current.log).slice(start),start,tick=>{
+    await assert.rejects(catchUp(game,new InputLog(latest.log).slice(start),start,tick=>{
       progress=tick;
-      assert.deepEqual(live(),[1,1,1,1]);
-    },()=>false,39,109,157,193),/interrupted/);
+      assert.equal(game.legacyCalls,0);
+      assert.deepEqual(live(),[1,1,1,1,1]);
+    },()=>false,39,109,157,193,237),/interrupted/);
     assert.equal(progress,start+32);
-    assert.deepEqual(calls,[[start?1:0,32,start>=109?1:0,start>=157?1:0,0]]);
-    assert.deepEqual(live(),[1,1,1,1]);
+    assert.deepEqual(calls,[[start?1:0,32,start>=109?1:0,start>=157?1:0,start>=193?1:0,0]]);
+    assert.deepEqual(live(),[1,1,1,1,1]);
   }
 });
 
 test('legacy playback releases the override even on failure or early exit',async()=>{
   const {game,calls,live}=recorder();
   await catchUp(game,historical.log,0,undefined,undefined,39);
-  assert.deepEqual(calls,[[0,32,0,0,0],[0,7,0,0,0]]);
-  assert.deepEqual(live(),[1,1,1,1]);
-  game.replayRun=()=>{assert.deepEqual(live(),[0,0,0,0]);throw Error('restore failed');};
+  assert.deepEqual(calls,[[0,32,0,0,0,0],[0,7,0,0,0,0]]);
+  assert.deepEqual(live(),[1,1,1,1,1]);
+  game.replayRun=()=>{
+    assert.deepEqual(live(),[0,0,0,0,0]);
+    assert.equal(game.legacyCalls,1);
+    throw Error('restore failed');
+  };
   await assert.rejects(catchUp(game,historical.log,0,undefined,undefined,39),/restore failed/);
-  assert.deepEqual(live(),[1,1,1,1]);
+  assert.equal(game.legacyCalls,0);
+  assert.deepEqual(live(),[1,1,1,1,1]);
 });
 
 test('creator and guest agree on the cutoff and reject an altered history',async t=>{
   globalThis.document={hidden:false};
   t.after(()=>{delete globalThis.document;});
   const room={id:'race',epoch:2,leader:'A',started:true,seats:2,
-    rules:manifest(resultsBuild,rules,'a'.repeat(64)),
+    rules:manifest(openingBuild,rules,'a'.repeat(64)),
     peers:[{id:'A',mask:1,online:true},{id:'B',mask:2,online:true}]};
   const posts=[],wire=[];
   function peer(id){
     const net={room,device:{id},connected:()=>true,send:bytes=>wire.push(bytes),drain:async()=>{}};
     const session=new Session(net,{post:(type,data)=>posts.push({type,...data}),render:()=>{},hd:()=>false});
-    session.loaded={build:resultsBuild,rulesId:room.rules.rulesId};
+    session.loaded={build:openingBuild,rulesId:room.rules.rulesId};
     t.after(()=>{clearInterval(session.interval);session.reset();});
     return session;
   }
   const host=peer('A'), guest=peer('B');
-  for(const save of [historical,mixed,migrated,extended,current]){
+  const updated={...latest,build:openingBuild,legacyOpening:true,calloutTicks:254};
+  for(const save of [historical,mixed,migrated,extended,current,latest,updated]){
     const id=crypto.randomUUID();
     host.id=id;host.phase='restoring';host.save=save;
     await host.transferSave(id,false);
@@ -173,7 +264,22 @@ test('creator and guest agree on the cutoff and reject an altered history',async
     assert.equal(begin.menuTicks,save.menuTicks??save.ticks);
     assert.equal(begin.shopTicks,save.shopTicks??save.ticks);
     assert.equal(begin.resultsTicks,save.resultsTicks??save.ticks);
-    for(const resultsTicks of [-1,begin.shopTicks-1,save.ticks+1,null,'193',...(save===current?[]:[save.ticks-1])]){
+    assert.equal(begin.reviewTicks,save.reviewTicks??save.ticks);
+    assert.equal(begin.legacyOpening,true);
+    assert.equal(begin.calloutTicks,save.calloutTicks??save.ticks);
+    for(const calloutTicks of [begin.reviewTicks-1,save.ticks+1,null,'289',...(save===updated?[]:[save.ticks-1])]){
+      guest.receive('A',new TextEncoder().encode(JSON.stringify({...begin,calloutTicks})),true);
+      assert.equal(guest.transfer,null);
+    }
+    for(const legacyOpening of [false,'true',null,1]){
+      guest.receive('A',new TextEncoder().encode(JSON.stringify({...begin,legacyOpening})),true);
+      assert.equal(guest.transfer,null);
+    }
+    for(const reviewTicks of [-1,begin.resultsTicks-1,save.ticks+1,null,'237',...(save.reviewTicks===undefined?[save.ticks-1]:[])]){
+      guest.receive('A',new TextEncoder().encode(JSON.stringify({...begin,reviewTicks})),true);
+      assert.equal(guest.transfer,null);
+    }
+    for(const resultsTicks of [-1,begin.shopTicks-1,begin.reviewTicks+1,null,'193',...(save.resultsTicks===undefined?[save.ticks-1]:[])]){
       guest.receive('A',new TextEncoder().encode(JSON.stringify({...begin,resultsTicks})),true);
       assert.equal(guest.transfer,null);
     }
@@ -197,8 +303,25 @@ test('creator and guest agree on the cutoff and reject an altered history',async
       assert.equal(message.menuTicks,begin.menuTicks);
       assert.equal(message.shopTicks,begin.shopTicks);
       assert.equal(message.resultsTicks,begin.resultsTicks);
+      assert.equal(message.reviewTicks,begin.reviewTicks);
+      assert.equal(message.calloutTicks,begin.calloutTicks);
+      assert.equal(message.legacyOpening,begin.legacyOpening);
       assert.equal(message.saveBuild,save.build);
       assert.deepEqual(message.log,save.log);
     }
+  }
+  // New rooms use native control. A migrated empty journal has an
+  // authenticated hash even though both contain zero controller inputs.
+  for(const save of [{log:[],hash:null,ticks:0},{log:[],hash:1234,ticks:0,legacyOpening:true,build:openingBuild}]){
+    const id=crypto.randomUUID();
+    host.id=id;host.phase='restoring';host.save=save;
+    await host.transferSave(id,false);
+    const begin=JSON.parse(new TextDecoder().decode(wire[0]));
+    assert.equal(begin.legacyOpening,!!save.legacyOpening);
+    guest.receive('A',new TextEncoder().encode(JSON.stringify({...begin,legacyOpening:true,hash:null})),true);
+    assert.equal(guest.transfer,null);
+    for(const packet of wire.splice(0))guest.receive('A',packet,true);
+    assert.equal(posts.length,2);
+    for(const message of posts.splice(0))assert.equal(message.legacyOpening,!!save.legacyOpening);
   }
 });

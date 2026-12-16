@@ -78,9 +78,11 @@ else()
         target_compile_definitions(${target} PRIVATE RNR_PHYSICS_NATIVE=1 RNR_INDEPENDENT=1)
         target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_sources(${target} PRIVATE rnr_grid10.c rnr_race_view.c rnr_race_host.c rnr_callouts.c
+          rnr_opening.c rnr_opening_art.c
           rnr_driver_menu.c rnr_driver_art.c
           rnr_shop.c rnr_shop_art.c rnr_garage_art.c rnr_parts_art.c
           rnr_podium.c rnr_results_art.c ../../runtime/rnr_results.c
+          rnr_review.c rnr_review_art.c
           ../../runtime/rnr_race.c ../../runtime/rnr_events10.c ../../runtime/rnr_motion10.c)
       endif()
     endforeach()

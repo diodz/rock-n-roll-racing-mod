@@ -29,7 +29,7 @@ if(drivers.length){
 check(m._rnr_independent(1));
 check(m._rnr_native_menu(1));
 check(m._rnr_native_shop(1));
-check(m._rnr_native_results(1));
+check(m._rnr_native_results(1) && m._rnr_native_review(1) && m._rnr_native_opening(1));
 m._rnr_native_race(1);
 check(m._rnr_play_drivers(4)); // Match the four pads in full session checkpoints.
 const size=m._rnr_state_size(),ptr=m._malloc(size);

@@ -60,17 +60,65 @@ static uint32_t render(unsigned n, int audible) {
     return hash;
 }
 
+static void attacks(void) {
+    const RnrRaceEvents fire = {.fire=1}, idle = {0};
+    race.phase = RACE_GREEN;
+    race.humans = 2;
+    for (unsigned t = 0; t < 2; ++t) {
+        race.tick = t;
+        rnr_callouts_init(&voice,&m,&mods);
+        rnr_callouts_tick(&voice,&race,&fire,0);
+        CHECK(voice.word == 255 && voice.pending_phrase == 3);
+        for (int i = 0; i < 9; ++i) rnr_callouts_tick(&voice,&race,&idle,0);
+        CHECK(voice.word == 17 && voice.follow == 3);
+        rnr_callouts_init(&voice,&m,&mods);
+        rnr_callouts_tick(&voice,&race,&fire,1);
+        CHECK(voice.word == 17 && voice.follow == (t ? 3 : 32));
+    }
+
+    /* A shot overlaps an unrelated AI wreck, on this or the next update. */
+    for (unsigned same = 0; same < 2; ++same) {
+        rnr_callouts_init(&voice,&m,&mods);
+        if (!same) rnr_callouts_tick(&voice,&race,&fire,0);
+        RnrRaceEvents crash = {.wreck=8,.fire=(uint8_t)same};
+        rnr_callouts_tick(&voice,&race,&crash,0);
+        CHECK(voice.word == 255 && !voice.priority);
+    }
+
+    /* Both shoot. P1 has the first seat, but P2 earns the bonus. */
+    RnrRaceEvents both = {.fire=3}, award = {.wreck=1,.knockout=2};
+    rnr_callouts_init(&voice,&m,&mods);
+    rnr_callouts_tick(&voice,&race,&both,0);
+    CHECK(voice.pending_name == 17 && voice.word == 255);
+    rnr_callouts_tick(&voice,&race,&award,0);
+    CHECK(voice.word == 18 && voice.follow == 32 && !voice.priority);
+
+    /* A later award survives the active sentence and cooldown. */
+    race.humans = 4;
+    award = (RnrRaceEvents){.wreck=4,.knockout=8};
+    rnr_callouts_tick(&voice,&race,&award,0);
+    CHECK(voice.pending_name == 40 && voice.pending_phrase == 32);
+    render(300,1);
+    rnr_callouts_tick(&voice,&race,&idle,0);
+    CHECK(voice.word == 40 && voice.follow == 32);
+
+    rnr_callouts_init(&voice,&m,&mods);
+    voice.name[3] = 255;
+    rnr_callouts_tick(&voice,&race,&award,0);
+    CHECK(voice.word == 0 && voice.follow == 255);
+}
+
 int main(void) {
     fixture();
     RnrRaceEvents events = {0};
     rnr_callouts_init(&voice,&m,&mods);
-    rnr_callouts_tick(&voice,&race,&events);
+    rnr_callouts_tick(&voice,&race,&events,0);
     CHECK(voice.word == 38);
     render(200,1);
     race.phase = RACE_GREEN;
     events.boost = 8;
     rnr_callouts_init(&voice,&m,&mods);
-    rnr_callouts_tick(&voice,&race,&events);
+    rnr_callouts_tick(&voice,&race,&events,0);
     CHECK(voice.word == 40 && voice.follow == 7);
     render(41,1);
     RnrCallouts saved = voice;
@@ -85,19 +133,20 @@ int main(void) {
     voice = saved;
     CHECK(render(250,1) == output && !memcmp(&voice,&end,sizeof end));
 
+    attacks();
     rnr_callouts_init(&voice,&m,&mods);
-    events = (RnrRaceEvents){.pickup=1,.finish=2,.boost=8};
+    events = (RnrRaceEvents){.pickup=1,.finish=2,.boost=8,.wreck=4,.knockout=1};
     race.cars[1].place = 1;
-    rnr_callouts_tick(&voice,&race,&events);
+    rnr_callouts_tick(&voice,&race,&events,0);
     CHECK(voice.word == 18 && voice.follow == 10);
     render(300,1);
     m.wram[0x335] = 1;
     rnr_callouts_init(&voice,&m,&mods);
-    rnr_callouts_tick(&voice,&race,&events);
+    rnr_callouts_tick(&voice,&race,&events,0);
     render(300,0);
     int16_t left = -1234, right = 5678;
     rnr_callouts_mix(&voice,&left,&right);
     CHECK(left == -1234 && right == 5678);
-    puts("callouts: countdown, custom names, queue, mute and mid-word restore passed");
+    puts("callouts: countdown, knockout attribution, custom names, queue, mute and mid-word restore passed");
     return 0;
 }

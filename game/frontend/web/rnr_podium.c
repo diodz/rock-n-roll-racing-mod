@@ -99,15 +99,21 @@ void rnr_podium_mix(int16_t *left, int16_t *right) {
     if (menu.state == OPEN) rnr_callouts_mix(&menu.voice,left,right);
 }
 
-/* The compatibility shell still supplies the fades and review prompts.
-   Feed it decisions at the branches that consume them. A loaned P2 slot
-   must never obscure the real second driver's points or identity. */
+/* A loaned P2 slot must never obscure the real second driver's score. */
+unsigned rnr_podium_scores(uint8_t score[4], const uint8_t *r, const RnrMenus *u,
+                           const uint8_t extra[2], unsigned seats) {
+    score[0] = r[0x2a8];
+    score[1] = u->turn ? u->bank[0][23] : r[0x2a9];
+    memcpy(score+2,extra,2);
+    return players(r,seats);
+}
+
+/* The old review branches remain reachable for migrated visits. */
 static void review(JSV10_2Machine *m, const RnrMods *mods) {
     JSCPU *cpu = &m->cpu;
     uint8_t *r = m->wram;
-    unsigned n = players(r,mods->seats);
-    uint8_t score[4] = {r[0x2a8],mods->menus.turn ? mods->menus.bank[0][23] : r[0x2a9],
-                        mods->points[0],mods->points[1]};
+    uint8_t score[4];
+    unsigned n = rnr_podium_scores(score,r,&mods->menus,mods->points,mods->seats);
     int tour = rnr_tour_state.mode;
     int last = rnr_results_final(r[0x299],r[0x29a],r[0x336]);
     unsigned mask = rnr_results_qualified(score,n,r[0x2ab],tour);

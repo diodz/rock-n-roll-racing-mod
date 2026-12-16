@@ -94,7 +94,7 @@ assert.equal(legacy.bytes.length,m._rnr_classic_size());
 check(m._rnr_independent(1));
 check(m._rnr_native_menu(1));
 check(m._rnr_native_shop(1));
-check(m._rnr_native_results(1));
+check(m._rnr_native_results(1) && m._rnr_native_review(1) && m._rnr_native_opening(1));
 assert.ok(m._rnr_state_size()>legacy.bytes.length);
 const migrated=await send('restore',legacy);
 assert.equal(migrated('frame').frame,legacyFrame);
@@ -104,6 +104,21 @@ const upgraded=(await send('save'))('saved');
 assert.equal(upgraded.bytes.length,m._rnr_state_size());
 assert.deepEqual(upgraded.bytes.subarray(0,legacy.bytes.length),legacy.bytes);
 assert.ok(!upgraded.bytes.subarray(legacy.bytes.length).some(Boolean));
+
+// A full save taken just before selecting the difficulty must rebuild
+// its visible cursor even if the compatibility framebuffer was discarded.
+reset();
+const titleCPU=m._rnr_instructions();
+for(let f=1045;f<=1500;f++)step(f===1200?0x1000:f===1350 || f===1400?0x8000:f===1490?0x800:0);
+assert.equal(m._rnr_opening_active(),4);
+assert.equal(m._rnr_instructions(),titleCPU);
+assert.equal(career()[0x13b8],2);
+const opening=save(),level=Buffer.from(bytes(m._rnr_menu_pixels(0,0),opening.pixels.length));
+opening.pixels.fill(0);
+const cold=await send('restore',opening);
+assert.ok(level.equals(Buffer.from(cold('frame').pixels)));
+assert.deepEqual((await send('save'))('saved').bytes,opening.bytes);
+console.log('PASS local difficulty menu restore without a previous frame');
 
 // Restore an in-progress career choice into the actual offline worker.
 // Its parked frame still contains the first portrait. The visible card
@@ -168,6 +183,32 @@ record.setUint32(sessionOffset,hash,true);
 await send('restore',damaged,true);
 assert.deepEqual((await send('save'))('saved').bytes,sold.bytes);
 console.log('PASS local dealer purchase restore, picture and invalid slot rejection');
+
+// Keep the garage visit and test a real offline worker restore on the
+// manual review page. The player cannot promote with zero division points.
+for(let t=0;!m._rnr_shop_active()||career()[0x355]!==10;t++){
+  assert.ok(t<800,'Garage timeout');
+  step();
+}
+step(0x100);step();step(0x100);step();step(0x8000);
+for(let t=0;!m._rnr_review_active();t++){
+  assert.ok(t<800,'Division review timeout');
+  step();
+}
+step(0x100);step();
+const review=save(),dock=Buffer.from(bytes(m._rnr_menu_pixels(0,0),length));
+assert.ok(dock.equals(Buffer.from((await send('restore',review))('frame').pixels)));
+assert.deepEqual((await send('save'))('saved').bytes,review.bytes);
+step();
+const broken=save(),v=new DataView(broken.bytes.buffer,broken.bytes.byteOffset,broken.bytes.byteLength);
+assert.equal(v.getUint32(sessionOffset+4,true),12);
+v.setUint8(offset+18,1); // forged qualification mask, with a matching checksum
+hash=v.getUint32(0,true);
+for(let i=sessionOffset+8;i<offset+28;i+=4)hash=Math.imul(hash^v.getUint32(i,true),16777619);
+v.setUint32(sessionOffset,hash,true);
+await send('restore',broken,true);
+assert.deepEqual((await send('save'))('saved').bytes,review.bytes);
+console.log('PASS local review restore, picture and forged qualification rejection');
 
 function enter(seats) {
   reset();

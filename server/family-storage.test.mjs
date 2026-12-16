@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {InputLog,validateRows,importGame,importCareer,saveCareer,canResume,unifiedBuild,
-  rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,usesLegacyHash} from '../web/family/storage.js';
+  rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,usesLegacyHash} from '../web/family/storage.js';
 import {original} from '../web/family/rules.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256} from '../web/library.js';
 
@@ -17,7 +17,7 @@ test('cross-build replay is restricted to verified releases and their original r
   const roster='7ca5c05724a5c0792d7d497964f29eb0fab9db931596d5aa51c018a60be2cff5';
   const custom={...record,rules:{...rules,drivers:[{}]}};
   assert.ok(canResume(record,build));
-  const releases=[previous,roster,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild];
+  const releases=[previous,roster,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild];
   assert.equal(new Set(releases).size,releases.length);
   for(const [index,source] of releases.entries()){
     assert.equal(usesLegacyHash(source),index<2);
@@ -155,10 +155,12 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       const s=await import('/storage.js');
       const initial=await s.readGame();
       const reject=async f=>{ try { await f(); return false; } catch { return true; } };
-      // Check the previous two IndexedDB schemas on both metadata copies.
-      for(const build of [s.menuBuild,s.shopBuild]){
-        const shopTicks=build===s.shopBuild?input.shopTicks:undefined;
-        const prior=await s.saveCareer({...input,build,shopTicks,resultsTicks:undefined});
+      // Check the previous four IndexedDB schemas on both metadata copies.
+      for(const build of [s.menuBuild,s.shopBuild,s.resultsBuild,s.reviewBuild]){
+        const shopTicks=build===s.menuBuild?undefined:input.shopTicks;
+        const resultsTicks=build===s.resultsBuild || build===s.reviewBuild?input.resultsTicks:undefined;
+        const reviewTicks=build===s.reviewBuild?8:undefined;
+        const prior=await s.saveCareer({...input,build,shopTicks,resultsTicks,reviewTicks,calloutTicks:undefined,legacyOpening:undefined});
         await new Promise((resolve,reject)=>{
           const open=indexedDB.open('rnr-family');
           open.onerror=()=>reject(open.error);
@@ -170,22 +172,38 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
             const entry=index.get(prior.id);
             entry.onsuccess=()=>{
               if(shopTicks===undefined)delete entry.result.shopTicks;
-              delete entry.result.resultsTicks;
+              if(resultsTicks===undefined)delete entry.result.resultsTicks;
+              if(reviewTicks===undefined)delete entry.result.reviewTicks;
+              delete entry.result.calloutTicks;
+              delete entry.result.legacyOpening;
               index.put(entry.result);
               const key=[prior.id,entry.result.slot], stored=revisions.get(key);
               stored.onsuccess=()=>{
                 if(shopTicks===undefined)delete stored.result.meta.shopTicks;
-                delete stored.result.meta.resultsTicks;
+                if(resultsTicks===undefined)delete stored.result.meta.resultsTicks;
+                if(reviewTicks===undefined)delete stored.result.meta.reviewTicks;
+                delete stored.result.meta.calloutTicks;
+                delete stored.result.meta.legacyOpening;
                 revisions.put(stored.result,key);
               };
             };
           };
         });
         const oldIndex=(await s.careers())[0], oldSave=await s.readCareer(prior.id);
-        if(!s.canResume(oldIndex,s.resultsBuild) || !s.canResume(oldSave,s.resultsBuild) ||
-           oldSave.legacyTicks!==3 || oldSave.menuTicks!==7 || oldSave.shopTicks!==(shopTicks??9) || oldSave.resultsTicks!==9)
+        if(!s.canResume(oldIndex,s.openingBuild) || !s.canResume(oldSave,s.openingBuild) ||
+           oldSave.legacyTicks!==3 || oldSave.menuTicks!==7 || oldSave.shopTicks!==(shopTicks??9) ||
+           oldSave.resultsTicks!==(resultsTicks??9) || oldSave.reviewTicks!==(reviewTicks??9) || oldSave.calloutTicks!==9 || !oldSave.legacyOpening)
           throw Error('Could not recover a mixed career from the previous build');
         await s.deleteCareer(prior.id);
+      }
+      for(const legacyOpening of [false,true]){
+        const empty=await s.saveCareer({name:'Empty',build:s.openingBuild,seats:2,
+          hash:1,rules:input.rules,log:[],legacyOpening});
+        const pass='test empty journal';
+        const restored=await s.importCareer(await s.exportCareer(empty.id,pass),pass);
+        if(restored.ticks!==0 || restored.legacyOpening!==legacyOpening)
+          throw Error('Changed opening when exporting empty career');
+        await s.deleteCareer(empty.id);
       }
       const save=await s.saveCareer({...input,token:'do not export',rom:[1,2,3]});
       for(let hash=43;hash<=46;hash++) await s.saveCareer({...save,hash});
@@ -211,13 +229,16 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       const afterDelete=await s.careers();
       return {initial,list,revisions,restored,beforeSave,afterDelete,rejectedSmall,rejectedBad,
         rejectedDamage,differentSalts,noPlaintext};
-    },{...record,build:resultsBuild,legacyTicks:3,menuTicks:7,shopTicks:8,resultsTicks:8});
+    },{...record,build:openingBuild,legacyTicks:3,menuTicks:7,shopTicks:8,resultsTicks:8,reviewTicks:8,calloutTicks:9,legacyOpening:true});
     assert.equal(result.initial,null);
     for(const save of [result.list[0],...result.revisions.slice(0,3),result.restored,result.afterDelete[0]]){
       assert.equal(save.legacyTicks,3);
       assert.equal(save.menuTicks,7);
       assert.equal(save.shopTicks,8);
       assert.equal(save.resultsTicks,8);
+      assert.equal(save.reviewTicks,8);
+      assert.equal(save.calloutTicks,9);
+      assert.equal(save.legacyOpening,true);
     }
     assert.equal(result.list[0].count,3);
     assert.equal(result.list[0].ticks,9);

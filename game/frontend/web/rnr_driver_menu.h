@@ -25,6 +25,7 @@ void rnr_driver_transition(const JSV10_2Machine *m, const RnrMods *mods,
                            int entering, uint16_t a, uint16_t b);
 enum { DRIVER_BRIDGE, DRIVER_IDLE, DRIVER_MOVED };
 int rnr_driver_input(JSV10_2Machine *m, const RnrMods *mods, uint16_t *a, uint16_t *b);
+int rnr_menu_command(JSV10_2Machine *m, unsigned sound, unsigned command);
 int rnr_menu_tick(JSV10_2Machine *m, unsigned sound);
 int rnr_driver_advance(JSV10_2Machine *m, int action);
 

@@ -27,9 +27,9 @@ const timelineExports=['open','step_frame','packet','controls','accept','stop','
   .map(name=>'_rnr_timeline_'+name);
 const contentExports=['_rnr_title','_rnr_save','_rnr_series','_rnr_series_round','_rnr_series_busy','_rnr_series_restart',
   '_rnr_fleet','_rnr_opponents','_rnr_body','_rnr_tour','_rnr_tour_view'];
-const raceExports=['_rnr_independent','_rnr_race_active','_rnr_finish_light','_rnr_ring_stride','_rnr_ring_save','_rnr_ring_load'];
+const raceExports=['_rnr_independent','_rnr_legacy_callouts','_rnr_race_active','_rnr_finish_light','_rnr_ring_stride','_rnr_ring_save','_rnr_ring_load'];
 const cameraExports=['_rnr_camera_reset','_rnr_camera_begin','_rnr_camera_draw'];
-const menuExports=['_rnr_native_menu','_rnr_menu_active','_rnr_native_shop','_rnr_shop_active','_rnr_native_results','_rnr_results_active','_rnr_menu_view','_rnr_menu_pixels','_rnr_count_gold','_rnr_play_status','_rnr_play_milestone'];
+const menuExports=['_rnr_native_opening','_rnr_opening_active','_rnr_native_menu','_rnr_menu_active','_rnr_native_shop','_rnr_shop_active','_rnr_native_results','_rnr_results_active','_rnr_native_review','_rnr_review_active','_rnr_launch_active','_rnr_champion_active','_rnr_menu_view','_rnr_menu_pixels','_rnr_count_gold','_rnr_play_status','_rnr_play_milestone'];
 export function checkLoader(text) {
   if(/\b_rnr_(boot|rom_audit|rom_readers|track_audit|track_window|physics_\w+)\b/.test(text) || !['_rnr_boot_from_bytes','_rnr_step_replay','_rnr_state_write','_rnr_state_read','_rnr_state_hash',
     '_rnr_play_step','_rnr_play_view','_rnr_play_select','_rnr_legacy_hash',...timelineExports,...raceExports,...cameraExports,...contentExports,...menuExports]
@@ -77,9 +77,15 @@ export async function preflight(){
   assert.equal(m._rnr_native_menu(1),1);
   assert.equal(m._rnr_native_shop(1),1);
   assert.equal(m._rnr_native_results(1),1);
+  assert.equal(m._rnr_native_review(1),1);
+  assert.equal(m._rnr_native_opening(1),1);
+  assert.equal(m._rnr_opening_active(),0);
   assert.equal(m._rnr_menu_active(),0);
   assert.equal(m._rnr_shop_active(),0);
   assert.equal(m._rnr_results_active(),0);
+  assert.equal(m._rnr_review_active(),0);
+  assert.equal(m._rnr_launch_active(),0);
+  assert.equal(m._rnr_champion_active(),0);
   const stride=m._rnr_ring_stride();
   assert.ok(stride>0 && !(stride%8) && stride<m._rnr_state_size(),'Expected compact race slots');
   const size=Math.max(1048576,LIBRARY_SIZE), p=m._malloc(size);

@@ -39,29 +39,40 @@ export function prepare(m,library,rules,title=null,independent=true) {
 const idle=[0,0,0,0];
 // Reproduce the same New Game entry from the local title on every device.
 // This also removes arbitrary waits and input timing from the lobby.
-export function atCount(game,seats) {
+export function atCount(game,seats,legacyOpening=false) {
+  if(typeof legacyOpening!=='boolean')throw Error('Invalid career opening.');
   game.restore(16);
-  for(let n=1045;n<1600 && !game.countScreen();n++) {
-    const press=n===1200?4096:n===1350?32768:0;
-    const buttons=press?[press,0,0,0]:idle;
-    game.advance(buttons,buttons,true,-1,true);
+  // Only the first tick after the neutral title can start the new
+  // opening. Slot 17 already records which path owns player setup.
+  if(legacyOpening)game.module._rnr_native_opening(0);
+  try {
+    for(let n=1045;n<1600 && !game.countScreen();n++) {
+      const press=n===1200?4096:n===1350?32768:0;
+      const buttons=press?[press,0,0,0]:idle;
+      game.advance(buttons,buttons,true,-1,true);
+    }
+    game.select(seats);
+    game.save(17);
+  } finally {
+    if(legacyOpening)game.module._rnr_native_opening(1);
   }
-  game.select(seats);
-  game.save(17);
 }
 
 // An input journal is portable between approved browsers. Never interpret a
 // remote game's CPU registers, pointers, RAM, audio or native state blobs.
 export async function catchUp(game,rows,start,onProgress=()=>{},current=()=>true,
-                              legacyTicks=0,menuTicks=legacyTicks,shopTicks=menuTicks,resultsTicks=shopTicks) {
+                              legacyTicks=0,menuTicks=legacyTicks,shopTicks=menuTicks,resultsTicks=shopTicks,
+                              reviewTicks=resultsTicks,calloutTicks=reviewTicks) {
   let t=start, at=performance.now();
   const m=game.module;
-  let legacy=false, oldMenus=false, oldShop=false, oldResults=false;
+  let legacy=false, oldMenus=false, oldShop=false, oldResults=false, oldReview=false, oldCalls=false;
   function release(){
     if(legacy){m._rnr_independent(1);legacy=false;}
     if(oldMenus){m._rnr_native_menu(1);oldMenus=false;}
     if(oldShop){m._rnr_native_shop(1);oldShop=false;}
     if(oldResults){m._rnr_native_results(1);oldResults=false;}
+    if(oldReview){m._rnr_native_review(1);oldReview=false;}
+    if(oldCalls){m._rnr_legacy_callouts(0);oldCalls=false;}
   }
   try {
     for(const [count,...bits] of rows){
@@ -84,9 +95,19 @@ export async function catchUp(game,rows,start,onProgress=()=>{},current=()=>true
           oldResults=t<resultsTicks;
           m._rnr_native_results(oldResults?0:1);
         }
+        if(oldReview!==(t<reviewTicks)){
+          oldReview=t<reviewTicks;
+          m._rnr_native_review(oldReview?0:1);
+        }
+        // Voice commands and their playback positions are part of the vote.
+        if(oldCalls!==(t<calloutTicks)){
+          oldCalls=t<calloutTicks;
+          m._rnr_legacy_callouts(+oldCalls);
+        }
         const n=Math.min(32,left,legacy?legacyTicks-t:Infinity,
                          oldMenus?menuTicks-t:Infinity,oldShop?shopTicks-t:Infinity,
-                         oldResults?resultsTicks-t:Infinity);
+                         oldResults?resultsTicks-t:Infinity,oldReview?reviewTicks-t:Infinity,
+                         oldCalls?calloutTicks-t:Infinity);
         game.replayRun(bits,n);
         t+=n;
         left-=n;

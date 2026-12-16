@@ -45,6 +45,8 @@ test('native menu conversion preserves all color channels, count shades and curs
 test('Family worker transfers only the menu picture and draws HD labels at full brightness',async t=>{
   const m=await createFamily({wasmBinary:read('family/rnr.wasm')});
   const game=prepare(m,read('build/game.rnrlib'),original());
+  // Keep testing the raw compatibility framebuffer used by older saves.
+  m._rnr_native_opening(0);
   let frame;
   globalThis.postMessage=(data,list)=>{frame=structuredClone(data,{transfer:list});game.ack();};
   t.after(()=>{delete globalThis.postMessage;game.dispose();});
@@ -72,4 +74,30 @@ test('Family worker transfers only the menu picture and draws HD labels at full 
   raw(m).fill(0xff000000);
   game.show();
   compare('blank frame',false);
+});
+
+test('native setup draws all four count choices from the library after a muted replay',async t=>{
+  const m=await createFamily({wasmBinary:read('family/rnr.wasm')});
+  const game=prepare(m,read('build/game.rnrlib'),original());
+  t.after(()=>game.dispose());
+  for(let f=1045;f<1400 && !game.countScreen();f++){
+    const pad=[f===1200?4096:f===1350?32768:0,0,0,0];
+    game.advance(pad,pad,true,-1,true);
+  }
+  assert.equal(m._rnr_opening_active(),3);
+  const cpu=m._rnr_instructions(),idle=[0,0,0,0];
+  const readMenu=(choice,locked)=>new Uint32Array(m.HEAPU8.buffer,
+    m._rnr_menu_pixels(choice,locked),256*224).slice();
+  for(let i=0;i<30;i++){
+    game.advance(idle,idle,true,-1,true);
+    const source=readMenu(0,0),hash=game.hash();
+    for(const locked of [false,true])for(const choice of [1,2,3,4]){
+      const expected=source.slice();
+      drawPlayerCount(expected,choice,locked);
+      assert.ok(bytes(expected).equals(bytes(readMenu(choice,locked))));
+      assert.equal(m._rnr_count_gold(),1);
+    }
+    assert.equal(game.hash(),hash);
+  }
+  assert.equal(m._rnr_instructions(),cpu);
 });

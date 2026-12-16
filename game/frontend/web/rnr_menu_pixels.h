@@ -30,7 +30,7 @@ static void rnr_count_digit(uint8_t *shades, const uint8_t *points, int size) {
     }
 }
 
-static void rnr_count_rows(uint32_t *rgba, const uint32_t *source, unsigned choice, int locked) {
+static int rnr_count_rows(uint32_t *rgba, const uint32_t *source, unsigned choice, int locked) {
     static const uint8_t three[] = {
         0,5, 6,0, 19,0, 24,4, 24,10, 20,13, 26,17, 26,23, 20,28,
         5,28, 0,23, 4,18, 9,22, 16,22, 18,20, 18,18, 15,16, 8,16, 8,11,
@@ -78,6 +78,7 @@ static void rnr_count_rows(uint32_t *rgba, const uint32_t *source, unsigned choi
             }
         }
     }
+    return source[9*W+101] == 0xff00e7efu;
 }
 
 static void rnr_convert_pixels(uint32_t *dst, const uint32_t *src, int count) {
@@ -89,7 +90,7 @@ static void rnr_convert_pixels(uint32_t *dst, const uint32_t *src, int count) {
 
 /* Always leave the machine's raw frame intact for classic fallback and saves.
    Return whether the HD labels can be shown without covering a native fade. */
-static int rnr_prepare_menu(uint32_t *rgba, const uint32_t *bgra, unsigned choice, int locked) {
+static inline int rnr_prepare_menu(uint32_t *rgba, const uint32_t *bgra, unsigned choice, int locked) {
     enum { W = RNR_MENU_WIDTH };
     if (choice < 1 || choice > 4) {
         rnr_convert_pixels(rgba, bgra, RNR_MENU_HEIGHT*W);
@@ -98,8 +99,7 @@ static int rnr_prepare_menu(uint32_t *rgba, const uint32_t *bgra, unsigned choic
     uint32_t source[72*W];
     rnr_convert_pixels(rgba, bgra, 96*W);
     rnr_convert_pixels(source, bgra+112*W, 72*W);
-    rnr_count_rows(rgba, source, choice, locked);
-    return source[9*W+101] == 0xff00e7efu;
+    return rnr_count_rows(rgba, source, choice, locked);
 }
 
 #endif

@@ -97,7 +97,10 @@ static void strike(RnrRace *r, const RnrGrid *g, RnrRaceEvents *e,
     e->hit |= 1u << i;
     c->hp = rnr_damage_hit(c->hp,amount).hp;
     if (!c->hp) {
-        if (owner != i && owner < r->humans) r->cars[owner].bonus += 1000;
+        if (owner != i && owner < r->humans) {
+            r->cars[owner].bonus += 1000;
+            e->knockout |= 1u << owner;
+        }
         wreck(r,g,i,e);
     } else if (rotate) {
         c->air = 1;

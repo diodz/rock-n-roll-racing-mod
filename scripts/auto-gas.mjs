@@ -19,7 +19,7 @@ async function check(local,seats,physics){
     const m=await create({wasmBinary});
     if(local) assert(m._rnr_boot());
     else boot(m,read('build/game.rnrlib'));
-    if(independent)assert.ok(m._rnr_independent(1) && m._rnr_native_results(1));
+    if(independent)assert.ok(m._rnr_independent(1) && m._rnr_native_results(1) && m._rnr_native_review(1) && m._rnr_native_opening(1));
     m._rnr_native_race(+!local);
     advanceToTitle(m);
     const size=m._rnr_state_size(),slot=m._malloc(size);

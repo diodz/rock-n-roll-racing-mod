@@ -29,7 +29,7 @@ async function run(seats,ranks,{edited=false,quit=0}={}){
   const game=prepare(m,library,rules);
   // Enable full snapshots before entering a classic grid. The migration
   // boundary is independent for racing, the shop and the podium.
-  assert.ok(m._rnr_native_results(1));
+  assert.ok(m._rnr_native_results(1) && m._rnr_native_review(1));
   m._rnr_independent(0);
   const r=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
   const ports=Math.min(2,seats),award=game.career.gameplay?.prizes??prizes;
@@ -151,6 +151,32 @@ async function run(seats,ranks,{edited=false,quit=0}={}){
     assert.deepEqual([...r.slice(0x299,0x29c)],[0,1,1],'Race index');
     assert.deepEqual(balances(),expected,'Payment changed in the garage');
 
+    // Miss the threshold and let both notices expire. A save during
+    // the exit fade must reopen the same division without paying twice.
+    if(seats===1){
+      game.restore(19);
+      r.set([0,1,7],0x299);
+      r[0x2ab]=5;
+      leave();
+      wait(()=>m._rnr_review_active(),'Missing replay review');
+      const cpu=m._rnr_instructions();
+      for(let i=0;i<599;i++)step();
+      assert.ok(m._rnr_review_active());
+      assert.equal(m._rnr_instructions(),cpu,'Compatibility CPU ran during replay notices');
+      step();
+      assert.ok(!m._rnr_review_active());
+      game.save(18);
+      garage();
+      const replayed=game.hash();
+      game.restore(18);
+      garage();
+      assert.equal(game.hash(),replayed,'Division replay diverged during exit fade');
+      assert.deepEqual([...r.slice(0x299,0x29c)],[0,1,0]);
+      assert.equal(r[0x2a8],0,'Old division points carried over');
+      assert.equal(decimal(r,0x2ac,2),4,'Career points changed on replay');
+      assert.deepEqual(balances(),expected,'Prize changed on replay');
+    }
+
     // Replay this result as a division finale. Only the winner reaches
     // 300 points. A single P3 or P4 qualifier must promote the whole team.
     if(seats===2){
@@ -163,11 +189,32 @@ async function run(seats,ranks,{edited=false,quit=0}={}){
       const profile=i=>[0x29c,0x212,0x2a0,0x2a2,0xdf6,0xdfa,0xdfe,0xe02,0xe33,0xe37,
         0xe3b,0xe6f,0xe73,0xe77,0xe7b,0xe7f,0xe83,0xe87,0xe8b].map(at=>r[at+i]);
       const profiles=[profile(0),profile(1)];
+      assert.ok(m._rnr_review_active());
+      const cpu=m._rnr_instructions();
+      game.save(18);
+      for(let t=0;t<299;t++)step();
+      assert.equal(menuView(m).player,0);
+      step();
+      assert.equal(menuView(m).player,1,'Five-second timer did not reach the P2 decision');
+      game.restore(18);
+      step(accept,1);
+      for(let t=0;t<310;t++)step(accept,1);
+      assert.ok(m._rnr_review_active(),'Held input or timeout chose a solo response');
+      step(accept,0);
+      assert.ok(m._rnr_review_active(),'P1 cannot answer for P2');
+      assert.equal(menuView(m).player,1);
+      assert.equal(m._rnr_instructions(),cpu,'Compatibility CPU ran in division review');
+      game.show();
+      assert.equal(frame.scene.mode,14);
+      assert.ok(new Set(new Uint32Array(frame.pixels)).size>16,'Blank division review');
+      const decision=frame.pixels;
       game.save(18);
       for(const solo of [false,true]){
         game.restore(18);
         // The default choice repeats Division B with both players. A
         // horizontal tap switches to the qualified P2 continuing alone.
+        game.show();
+        assert.deepEqual(frame.pixels,decision,'Split review changed on restore');
         step(solo?0x100:0,1);
         wait(()=>mode()===10,'Missing garage after split',1000,true,1);
         garage(+solo);
@@ -190,6 +237,15 @@ async function run(seats,ranks,{edited=false,quit=0}={}){
         r[0x336]=difficulty;
         r[0x2ab]=3;
         leave();
+        wait(()=>m._rnr_review_active(),'Missing native review');
+        const cpu=m._rnr_instructions();
+        game.save(18);
+        for(let i=0;i<301;i++)step();
+        const notice=game.hash();
+        assert.equal(m._rnr_instructions(),cpu,'Compatibility CPU ran during review timeout');
+        game.restore(18);
+        for(let i=0;i<301;i++)step();
+        assert.equal(game.hash(),notice,'Timed review diverged on restore');
         wait(()=>final?m._rnr_event(5)===1:r[0x29a]===0,'Missing division review',2200,true);
         if(final){
           const winner=heroes[ranks.indexOf(0)];

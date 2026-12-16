@@ -106,7 +106,7 @@ int rnr_driver_input(JSV10_2Machine *m, const RnrMods *mods, uint16_t *a, uint16
     return DRIVER_IDLE;
 }
 
-int rnr_menu_tick(JSV10_2Machine *m, unsigned sound) {
+int rnr_menu_command(JSV10_2Machine *m, unsigned sound, unsigned command) {
     /* Navigation uses the existing menu click. The port handshake is
        shared with the announcer when we return to the transition. */
     if (sound) {
@@ -115,12 +115,16 @@ int rnr_menu_tick(JSV10_2Machine *m, unsigned sound) {
         if (phase == m->wram[0x1a60]) {
             m->wram[0x1a60] ^= 0xc0;
             if (rnr_audio_write(&m->apu,3,sound) ||
-                rnr_audio_write(&m->apu,2,m->wram[0x1a60] | 2)) return 0;
+                rnr_audio_write(&m->apu,2,m->wram[0x1a60] | command)) return 0;
         }
     }
     ++m->frame_sequence;
     m->scheduler.master_clock += 357366;
     return rnr_audio_sync(&m->apu,m->scheduler.master_clock) == JSV10_2_APU_OK;
+}
+
+int rnr_menu_tick(JSV10_2Machine *m, unsigned sound) {
+    return rnr_menu_command(m,sound,2);
 }
 
 int rnr_driver_advance(JSV10_2Machine *m, int action) {
