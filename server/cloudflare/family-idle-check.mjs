@@ -2,7 +2,7 @@
 // phone-sized profile on loopback. Deliberately keep Chrome's timers active
 // while simulating the tab becoming hidden so throttling can't mask a leak.
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {nativeBuild as build} from '../../web/family/engine-pins.js';
 import {once} from 'node:events';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
@@ -11,7 +11,6 @@ import {familyEmulator} from './family-emulator.mjs';
 
 const {chromium}=createRequire(import.meta.url)('playwright');
 const local=file=>readFile(new URL('../../.local/'+file,import.meta.url));
-const build=createHash('sha256').update(await local('family/rnr.wasm')).digest('hex');
 const game=await local('build/game.rnrlib');
 const {site,token,emulator}=await familyEmulator(undefined,{FAMILY_AUTO_GAME:'library'},{game});
 const server=await makeServer();

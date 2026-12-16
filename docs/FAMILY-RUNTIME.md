@@ -1,6 +1,6 @@
 # Family browser runtime
 
-See [Family hosting](FAMILY-HOSTING.md) for setup, local testing and invitations. The family build runs a complete simulation per device. A device with several local seats runs one simulation and draws several cameras.
+See [Family hosting](FAMILY-HOSTING.md) for setup, local testing and invitations. The family build runs a complete simulation per device. A device with several local seats runs one simulation and draws several cameras. The hosted site uses the [Phase 14 engine pair](#14c-hosted-family-site). The regular local server on port 8096 still uses the compatibility build.
 
 ## Build and first run
 
@@ -330,7 +330,74 @@ The map test compares 77 grids covering the original 36 tracks, track 37, an aut
 
 ## Phase 14 compatibility retirement
 
-Keep verified recovery for older careers. Before removing compatibility dependencies, repeat full races and recovery on physical phones and across real online connections. A simulated network and desktop WebKit cannot measure mobile controller response, thermal throttling or actual speaker output. The separate library remains necessary for art, sound and course data.
+### 14A. Isolated Family preview
+
+`python scripts/web.py native-only` builds a separate engine in `.local/native-only/`. To play it on Windows, run `node server/family/server.mjs --native-only --open`. The preview uses port 8097, its own device registry and a separate browser origin. Import your verified local library once and start a new test career. Use `--native-only --link` to retrieve the initial private setup link if needed. Close the server with Ctrl+C. Keep normal careers on the standard Family site.
+
+The preview omits the generated main CPU, instruction timing tables, bus scheduler, PPU and legacy renderer. The build checks the linker's symbol map. The [startup code](../game/runtime/rnr_native_machine.c) initializes the fields that still participate in the checkpoint hash. The sound processor and DSP remain active. The separate library supplies art, sound and course data.
+
+The small binary rejects an older opening before resetting the player count. It also rejects incompatible checkpoints before changing the live race. Raw title snapshots are only for the neutral native title. The portable backup remains an input journal. Use the recovery preview below for historical careers.
+
+### 14B. Recovery for existing careers
+
+Double-click **Play Family preview.cmd** on Windows or run `node server/family/server.mjs --native-only --migration --open`. This opens a separate preview on port 8098. It has its own approval registry, private settings and local saves. For first setup, use the same command with `--link` in place of `--open` if needed. Import your local library, choose **My careers → Import backup**, and use a copy of your encrypted career. **Keep the original backup.** The hosted Phase 14 site can import this backup. Phase 13 and the older standalone server cannot read progress saved with Phase 14.
+
+New games and careers started on the 12B–13 release use the small engine. For a career that started through 12A, including one saved again on a newer build, `legacyFlow` selects the compatibility engine. The worker downloads that engine only when needed, checks its digest and runs the rollback speed and audio test once per worker. The first historical resume can therefore take longer. Returning to the title or starting a modern game switches back to the small engine.
+
+Each peer replays the validated controls and checks the original state hash before voting. When switching engines the worker discards the previous rollback slots and keeps the lighting preference. The primary build ID remains the room identity. The saved flags preserve the opening and loader on subsequent exports. A guest receives no native state and keeps no career. Unknown engine versions cannot migrate. A canceled restore cannot replace the next game.
+
+#### Prepare the local engine pair
+
+Run `node scripts/prepare-compat.mjs` with the verified release in `.local/family/` and preview in `.local/native-only/`. It checks all four hashes before writing to the separate `compat/` and `preview/` subdirectories. You can also pass the release directory and preview directory as two arguments when the regular build outputs have changed. The release directory may contain `verified-rnr.js` and `verified-rnr.wasm` from release verification. Never substitute a more recent gameplay experiment for a verified build.
+
+The local migration server and Cloudflare Worker require an active session and check the [pinned file hashes](../web/family/engine-pins.js) for both engines. No engine, library or career goes into the public shell.
+
+### 14C. Hosted Family site
+
+The normal Family URL now serves the native-only primary engine (459,976 bytes of Wasm). A player who resumes a career with the earlier scene transitions also downloads the 2,689,124-byte recovery engine. The worker keeps its recovery module for that visit. Game data remains separate. The sound processor and DSP still produce game audio. The desktop launcher and local streaming build are unchanged.
+
+The authenticated routes are `/family/build/rnr.js` and `/family/build/rnr.wasm` for current play, and `/family/build/compat/` with the same filenames for recovery. The server selects immutable objects from private storage. Missing files, incorrect hashes and unrecognized career versions prevent a restore. See [deployment and rollback](FAMILY-HOSTING.md#updating-a-private-engine) for updating the matched sets.
+
+### Verify the engines
+
+Build the standard Family engine first and keep its files in place. The checks below use the local game data and disposable sessions.
+
+```powershell
+python scripts/web.py family
+python scripts/web.py native-only
+node scripts/phase14.mjs
+node scripts/intro12.mjs --native-only
+node scripts/opening12.mjs --native-only
+node scripts/options12.mjs --native-only
+node scripts/password12.mjs --native-only
+node scripts/versus12.mjs --native-only
+node scripts/map12.mjs --native-only --race
+node scripts/flow13.mjs --native-only --all
+node scripts/mobile-bench.mjs --reference .local/native-only --opponents --rounds 2
+node scripts/family-simulation-test.mjs --native-only --full-race --objects --auto-gas --verify-audio
+node scripts/family-simulation-test.mjs --native-only --full-race --two --opponents --verify-audio
+node server/check-family-four.mjs --native-only --race --mixed-graphics --tour
+node server/check-family.mjs --native-only --race --lag --relay --backup
+```
+
+The [side-by-side test](../scripts/phase14.mjs) compares cold and mid-race checkpoint bytes, every tick of stereo audio and sampled camera images through the podium. It repeats the race from the input log and checks that a rejected older save leaves the running race unchanged. The intro and track tests keep a compatibility reference for comparison. See [Family hosting](FAMILY-HOSTING.md#check-the-implementation-locally) for the browser and local relay dependencies.
+
+After preparing the engine pair, run the following from the repository root.
+
+```powershell
+node scripts/phase14.mjs --migration
+node server/check-family.mjs --native-only --migration --race --lag --relay --backup
+node server/check-family-four.mjs --native-only --migration --race --mixed-graphics --tour
+$env:RNR_NATIVE_ONLY='1'
+$env:RNR_RACE_PROBE='1'
+node --test scripts/rollback-checkpoint.test.mjs
+```
+
+The two-browser test imports a 12A save during a four-driver race. It checks private engine downloads, host and P3 agreement, guest isolation and another save after a creator reload. The browser checkpoint test uses the frozen pair when `RNR_NATIVE_ONLY=1`. It checks all 26 historical fixtures by default. Use `RNR_HISTORY_SHARD=1/4` through `4/4` to run four independent groups, or `skip` for a quick run without those fixtures. Unset both variables to run the full suite against the regular local build. Deployment preflight checks both loaders and both Wasm modules.
+
+### Device and network checks
+
+Keep a verified recovery path for older careers. Repeat complete races, reconnection and save recovery on physical phones and across real online connections. Test one local driver per phone, including controls, sustained performance and speaker output. Loopback, simulated delay and desktop WebKit cannot establish those results.
 
 ## Verify independent races
 
@@ -433,7 +500,7 @@ Two flags preserve choices made before the first input in a Family journal. The 
 | --- | --- | --- | --- |
 | Through 11D | true | true | Earlier intro, opening and scene changes |
 | 12A | false | true | Earlier intro and scene changes with the native opening |
-| Fresh 12B–13 build | false | false | Native from power-on |
+| Fresh 12B through 14 | false | false | Native from power-on |
 
 A positive `calloutTicks` requires the earlier opening. A migrated career retains its original flags when saved again. A cold replay rebuilds a historical title separately from the current cached title. This lets one worker alternate between new and migrated careers. The migration tests cover the same 4,860 inputs on 11D and 12A, where a change to the speech queue produces different valid hashes.
 

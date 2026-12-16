@@ -262,7 +262,6 @@ static void move(RnrRaceCar *c, const RnrGrid *g, unsigned i, RnrDriveInput inpu
     unsigned wall = contact(g,c);
     if (wall == RNR_WALL_FALL) {
         c->fall = RNR_FALL_TICKS;
-        events->crash |= 1u << i;
     } else if (wall < RNR_WALL_CLEAR) {
         rebound(g,v,wall);
         events->crash |= 1u << i;
@@ -350,7 +349,15 @@ void rnr_motion_coast(RnrRace *r, const RnrGrid *g, unsigned i) {
     RnrTerrain road = rnr_motion_road(g,&next.vehicle);
     elevation(&next,road,g->cars[i].shocks,g->gravity);
     next.road = road;
-    if (road.tile == RNR_FALL_TILE || contact(g,&next) != RNR_WALL_CLEAR) {
+    /* Keep a finisher's jump in flight across a gap. Only a missed
+       landing starts the fall. A grounded car still brakes at the lip. */
+    unsigned wall = contact(g,&next);
+    if (c->air && wall == RNR_WALL_FALL) {
+        next.fall = RNR_FALL_TICKS;
+        *c = next;
+        return;
+    }
+    if (wall != RNR_WALL_CLEAR) {
         v->speed = v->vx = v->vy = 0;
         c->vz = c->air = 0;
         c->height = (uint16_t)(c->road.height*256);

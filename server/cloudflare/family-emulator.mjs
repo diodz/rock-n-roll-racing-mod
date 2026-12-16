@@ -5,11 +5,21 @@ import {relative,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {familyModules} from './family-modules.mjs';
 import assert from 'node:assert/strict';
-import {builds,shell,asset,teamKey,portraitKey} from '../family/assets.mjs';
+import {shell,asset,teamKey,portraitKey} from '../family/assets.mjs';
+import {previewDir,primaryPins,compatDir,pins,verifiedFile} from '../family/compat.mjs';
+import {nativeBuild} from '../../web/family/engine-pins.js';
 import {digest,secret} from '../family/credentials.mjs';
 const require = createRequire(import.meta.url);
 const {Miniflare,convertV4MiniflareOptions} = require('miniflare');
 export async function familyEmulator(token=secret(),bindings={},{game,team,portraits}={}){
+  // Exercise the same private, versioned objects as the live Family site.
+  bindings={FAMILY_ENGINE_SHA256:nativeBuild,...bindings};
+  assert.equal(bindings.FAMILY_ENGINE_SHA256,nativeBuild);
+  const objects=[];
+  for(const [dir,expected] of [[previewDir,primaryPins],[compatDir,pins]]){
+    for(const file of expected.keys())objects.push(['engines/'+expected.get('rnr.wasm')+'/'+file,
+      await verifiedFile(file,new URL(file,dir),expected)]);
+  }
   const directory = new URL('../../.local/family-public/',import.meta.url);
   const files = await readdir(directory,{recursive:true,withFileTypes:true});
   const root = fileURLToPath(directory);
@@ -36,8 +46,7 @@ export async function familyEmulator(token=secret(),bindings={},{game,team,portr
     assert.ok(key);
     await bucket.put(key,bytes);
   }
-  const prefix=bindings.FAMILY_ENGINE_SHA256?'engines/'+bindings.FAMILY_ENGINE_SHA256+'/':'';
-  for (const file of builds) await bucket.put(prefix+file,await readFile(new URL('../../.local/family/'+file,import.meta.url)));
+  for(const [key,data] of objects)await bucket.put(key,data);
   const site = (await emulator.ready).origin;
   return {site,token,emulator};
 }

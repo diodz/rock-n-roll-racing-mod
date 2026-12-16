@@ -63,6 +63,8 @@ The host laptop manages setup, invitations, browser pause and saves, even when a
 
 Auto gas starts on. Hold the bottom face button (Xbox **A**) or your throttle key to coast. Release to accelerate. Click the left stick (**L3**) or use **Controls** to switch to manual gas. Windows keeps any custom L3 binding, so use **F5** if you assigned L3 to another action. Press the shoulder button and steer in the same direction for a sharper turn. Online guests use their own P1 controls for their assigned seat.
 
+On the Marauder and Dirt Devil, tap the rear equipment button (Xbox **B**, SNES **A**) to drop one oil slick. Hold it to lay a trail as you drive. Each oil unit on the dashboard gives you two drops. If the road is blocked or already covered in oil, the game waits for space without spending a drop.
+
 The race waits for every human driver to finish. If a guest disconnects, the game pauses and prompts the host. Choose **Retry** to send a new link, or switch the seat to **Local** so another person can drive the same car and continue that driver's career. **Players** below the game lets the host manage connections and assign local controllers. **Garage → Restart** ends invitations. See [reconnecting](NETPLAY.md#changing-seats-and-reconnecting) for help.
 
 ## Career options
@@ -85,9 +87,11 @@ Press **X** to fire Jump Jets. On Chem VI's third track, jumping from checkpoint
 
 Enter the destination checkpoint by touchdown. Landing, a wreck, recovery or crossing into a new lap ends any unused allowance. Ramps, bounces, Nitro and computer drivers follow the original rules. You still need to cross the finish line after completing the checkpoint sequence.
 
+With either shortcut setting, crossing the stripe in midair counts immediately, even if you leave the side of the track on that same update. If you leave the track before reaching the stripe, the jump misses the line. A missed landing ends in an explosion. You keep the lap or finishing place you earned, and the tow only comes if you have laps left.
+
 These options use existing circuits and vehicles. They leave the ROM and generated instructions unchanged. They skip recorded demos and VS mode. The C API `rnr_recomp_set_mods(game, circuit, speed_percent)` accepts circuit values 0–4 and speed values 75, 100 or 110. The default is `(0, 100)`. Invalid choices return zero and leave both settings unchanged. The settings belong to the session, survive a core reset, and are separate from native machine snapshots. Use the same settings when replaying a snapshot.
 
-`rnr_recomp_set_race(game, circuit, speed_percent, jet_skips)` sets all three options together. Use 0 for Original or 2–6 for Jet-assisted. The runtime tracks the charge at `$80:9917`, credits skipped checkpoints before `$80:B767` and clears unused jumps after the landing check at `$80:92BD`. Browser rollback uses two previously unused bytes. Only native snapshots taken during an active assisted jump use the extended version 3 header. Run `node scripts/jet-shortcuts.mjs` after building the Family engine to replay the Chem VI jump with both cars.
+`rnr_recomp_set_race(game, circuit, speed_percent, jet_skips)` sets all three options together. Use 0 for Original or 2–6 for Jet-assisted. The runtime tracks the charge at `$80:9917`, credits skipped checkpoints before `$80:B767` and clears unused jumps after the landing check at `$80:92BD`. Browser rollback uses two previously unused bytes. Only native snapshots taken during an active assisted jump use the extended version 3 header. Run `node scripts/jet-shortcuts.mjs` after building the Family engine to replay the Chem VI jump with both cars. Run `node scripts/race-edge.mjs` to check held oil, airborne finishes and missed landings.
 
 ## How the changes work
 

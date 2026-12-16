@@ -14,7 +14,7 @@
 enum { PIT_CREW = 1, RESERVE = 2 };
 enum { CLAW, PLASMA, OIL, ROGUE, SUNDOG, SCATTER, NITRO, JETS };
 enum { FLASH = 8, SMOKE, DEBRIS, TRAIL };
-enum { NOTICE_TIME = 20, DROP_GRACE = 20, BOOST_TIME = 20, NO_OWNER = 255 };
+enum { NOTICE_TIME = 20, DROP_GRACE = 20, OIL_DELAY = 2, BOOST_TIME = 20, NO_OWNER = 255 };
 #define DROP_COUNT (sizeof(((RnrRace *)0)->drops) / sizeof(RnrRaceDrop))
 
 static int whole(int32_t n) {
@@ -83,6 +83,7 @@ static void fragments(RnrRace *r, const RnrRaceCar *c, uint8_t model) {
 
 static void wreck(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
     RnrRaceCar *c = &r->cars[i];
+    c->hp = 0;
     c->wreck = RNR_WRECK_TICKS;
     c->boost = c->jet = 0;
     c->vehicle.speed = c->vehicle.vx = c->vehicle.vy = 0;
@@ -113,26 +114,37 @@ static void strike(RnrRace *r, const RnrGrid *g, RnrRaceEvents *e,
     }
 }
 
-/* A fall has a visible descent and a tow back to the last usable road.
-   Both the tow and the explosion leave laps, upgrades and credits intact. */
+/* $80:9A21 finishes the descent before triggering the ordinary explosion.
+   The car keeps its place and lap credit even if the race ended in flight. */
 static void recover(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
     RnrRaceCar *c = &r->cars[i];
     RnrVehicle *v = &c->vehicle;
     if (c->fall) {
-        c->hp = c->jet = c->boost = c->vz = 0;
-        c->air = 1;
+        c->jet = c->boost = c->vz = 0;
+        c->air = 0;
         c->height = 0;
+        /* Motion already advanced the car on the missed landing.
+           The first fall step belongs to the following update. */
+        if (!c->tow) {
+            c->tow = 1;
+            return;
+        }
         RnrFall f = rnr_fall_step(c->fall,(uint8_t)v->vx,(uint8_t)v->vy);
         v->vx = (int8_t)f.vx;
         v->vy = (int8_t)f.vy;
         rnr_vehicle_integrate(v);
         c->fall = f.remaining;
-        if (!c->fall) c->returning = RNR_RETURN_DELAY;
+        if (!c->fall) wreck(r,g,i,e);
         return;
     }
     if (c->wreck) {
         if (--c->wreck) return;
-        c->returning = RNR_WRECK_DELAY;
+        if (c->laps) {
+            c->returning = c->tow ? RNR_RETURN_DELAY : RNR_WRECK_DELAY;
+            if (c->tow) c->air = 1;
+        }
+        c->tow = 0;
+        if (!c->laps) return;
     }
     if (!c->returning) {
         wreck(r,g,i,e);
@@ -248,19 +260,13 @@ static void pickup(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
     else r->drops[item-RNR_GRID_ITEMS] = (RnrRaceDrop){0};
 }
 
-static int place_drop(RnrRace *r, const RnrGrid *g, unsigned seat, unsigned gear) {
-    RnrRaceCar *c = &r->cars[seat];
-    if (c->air || c->road.tile == RNR_FALL_TILE) return 0;
-    if (gear == OIL && seat >= r->humans && c->road.cell < 64) {
-        /* An automated driver should not make its own jump run-up
-           impassable on later laps. Human drivers can still choose to. */
-        unsigned next = g->exits[c->road.cell];
-        if (g->grid[16*c->road.cell+13] == 1 ||
-            ((c->road.tile == 4 || c->road.tile == 5) && next < 64 &&
-             g->grid[16*next] == RNR_FALL_TILE)) return 0;
-    }
-    unsigned x = item_x(c), y = item_y(g,c);
+static int try_drop(RnrRace *r, const RnrGrid *g, RnrRaceCar *c, unsigned gear,
+                    unsigned x, unsigned y) {
     if (x >= 383 || y >= 114) return 0;
+    if (gear == OIL) {
+        for (unsigned col = x; col <= x+1; ++col)
+            if (g->oil_blocked[y][col/8] & (1u << (col&7))) return 0;
+    }
     for (unsigned i = 0; i < g->item_count; ++i) {
         const RnrRaceItem *p = &g->items[i];
         if (!r->taken[i] && p->row == y && x <= p->col+1u && p->col <= x+1u) return 0;
@@ -283,6 +289,23 @@ static int place_drop(RnrRace *r, const RnrGrid *g, unsigned seat, unsigned gear
     return 1;
 }
 
+static int place_drop(RnrRace *r, const RnrGrid *g, unsigned seat, unsigned gear) {
+    RnrRaceCar *c = &r->cars[seat];
+    if (c->air || c->road.tile == RNR_FALL_TILE) return 0;
+    if (gear == OIL && seat >= r->humans && c->road.cell < 64) {
+        /* An automated driver should not make its own jump run-up
+           impassable on later laps. Human drivers can still choose to. */
+        unsigned next = g->exits[c->road.cell];
+        if (g->grid[16*c->road.cell+13] == 1 ||
+            ((c->road.tile == 4 || c->road.tile == 5) && next < 64 &&
+             g->grid[16*next] == RNR_FALL_TILE)) return 0;
+    }
+    unsigned x = item_x(c), y = item_y(g,c);
+    if (try_drop(r,g,c,gear,x,y)) return 1;
+    /* $80:E0D3 tries two neighboring starts for the two-tile slick.
+       A blocked attempt spends nothing and can retry while held. */
+    return gear == OIL && (try_drop(r,g,c,gear,x+1,y) || (x && try_drop(r,g,c,gear,x-1,y)));
+}
 
 static int8_t cap_road_speed(int8_t speed) {
     return speed < -10 ? -10 : speed > 10 ? 10 : speed;
@@ -644,10 +667,13 @@ static void action(RnrRace *r, const RnrGrid *g, unsigned i, uint16_t pad, RnrRa
         e->forward |= 1u << i;
         e->fire |= 1u << i;
     }
-    if ((edge & RACE_A) && c->charges[1] && !c->rear_delay &&
+    /* Only oil uses the held rear button ($80:AFF6 and $80:B042). */
+    uint16_t rear = gear[1] == OIL && i < r->humans ? pad : edge;
+    if ((rear & RACE_A) && c->charges[1] && !c->rear_delay &&
         (gear[1] == SCATTER ? launch(r,i,SCATTER) : place_drop(r,g,i,gear[1]))) {
         --c->charges[1];
-        c->rear_delay = 4;
+        c->rear_delay = gear[1] == OIL ? OIL_DELAY : 4;
+        if (gear[1] == OIL) e->oil |= 1u << i;
         e->fire |= 1u << i;
     }
     if ((edge & RACE_X) && c->charges[2] && !c->boost && !c->air) {
@@ -681,7 +707,10 @@ void rnr_events_tick(RnrRace *r, const RnrGrid *g, const uint16_t pads[4], RnrRa
     for (unsigned i = 0; i < 4; ++i) {
         RnrRaceCar *c = &r->cars[i];
         if (c->pickup_time && !--c->pickup_time) c->pickup = 0;
-        if (!c->laps) continue;
+        if (!c->laps) {
+            if (c->fall || c->wreck) recover(r,g,i,e);
+            continue;
+        }
         if (c->damage_delay) --c->damage_delay;
         if (c->item_delay) --c->item_delay;
         if (c->rear_delay) --c->rear_delay;

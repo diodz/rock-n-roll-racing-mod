@@ -2,7 +2,7 @@
 // restores in the shared garage, where each pad has an independent cursor.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import create from '../.local/family/rnr.js';
+import {loadFamilyModule} from './fixtures/family-module.mjs';
 import {prepare} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
 import {designs} from '../web/motorsport.js';
@@ -11,7 +11,7 @@ import {createRaceViews} from '../web/race-views.js';
 import {racePads} from './fixtures/race-pads.mjs';
 
 const read=file=>readFileSync(new URL('../.local/'+file,import.meta.url));
-const m=await create({wasmBinary:read('family/rnr.wasm')});
+const m=await loadFamilyModule();
 const game=prepare(m,read('build/game.rnrlib'),original());
 const r=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
 const start=0x1000,ok=0x8000,up=0x800,down=0x400,left=0x200,right=0x100,select=0x2000;

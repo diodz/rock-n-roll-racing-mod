@@ -1,5 +1,8 @@
 // Run on an isolated origin with the real family engine. Browser
 // requests are intercepted. No server, live game, invite or network is used.
+// RNR_NATIVE_ONLY=1 selects the candidate primary. RNR_HISTORY_SHARD=1/4
+// through 4/4 distribute the historical fixtures round-robin across runs.
+// Set it to skip for the short suite, or leave unset for all 26 histories.
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
@@ -8,6 +11,14 @@ import assert from 'node:assert/strict';
 test('creator checkpoint survives reload, rejects tampering and remains local', async t => {
   const {chromium,webkit} = createRequire(import.meta.url)('playwright');
   const useWebKit = process.env.RNR_WEBKIT;
+  const candidate = process.env.RNR_NATIVE_ONLY === '1';
+  const engineDir = candidate ? '.local/native-only/preview/' : '.local/family/';
+  const shard = process.env.RNR_HISTORY_SHARD ?? '1/1';
+  const lengths=[180,...Array(14).fill(1260),4800,5400,5640,5760,6000,6000,6000,7380,6900,4860,4860];
+  const [part,total]=shard.split('/').map(Number);
+  assert.ok(shard==='skip' || (/^[1-9]\d*\/[1-9]\d*$/.test(shard) && part<=total && total<=lengths.length),
+    'RNR_HISTORY_SHARD must be skip or one-based N/M with 1 <= N <= M <= 26');
+  const indices=lengths.map((_,i)=>i).filter(i=>i%total===part-1);
   const browser = await (useWebKit ? webkit : chromium).launch({
     headless:true, executablePath:useWebKit || process.env.RNR_TEST_CHROME
   });
@@ -15,14 +26,26 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
   const page = await browser.newPage({serviceWorkers:'block'});
   const root = 'http://127.0.0.1:54881/';
   const path = file => fileURLToPath(new URL('../' + file, import.meta.url));
-  const denied = [];
-  await page.context().route('**/*', route => {
+  const denied = [], compatRequests=[];
+  let corruptCompat=false, suspendCompat;
+  await page.context().route('**/*', async route => {
     const url = route.request().url(), file = url.slice(root.length);
     if (url.startsWith(root) && route.request().method() === 'GET') {
       if (!file) return route.fulfill({contentType:'text/html',body:'<input type=file>'});
       if (file === 'family/build/rnr.js' || file === 'family/build/rnr.wasm') {
-        return route.fulfill({path:path('.local/family/' + file.slice(13)),
+        return route.fulfill({path:path(engineDir + file.slice(13)),
           contentType:file.endsWith('.wasm') ? 'application/wasm' : 'text/javascript'});
+      }
+      if(candidate && (file==='family/build/compat/rnr.wasm' || file==='family/build/compat/rnr.js')){
+        const name=file.split('/').at(-1), wasm=name==='rnr.wasm';
+        compatRequests.push(name);
+        if(wasm && suspendCompat)await suspendCompat();
+        // Serve a valid but wrong Wasm module once. A compile error alone
+        // must not satisfy the integrity test. All subsequent fetches recover.
+        const wrong=wasm && corruptCompat;
+        if(wrong)corruptCompat=false;
+        return route.fulfill({path:path((wrong?engineDir:'.local/native-only/compat/')+name),
+          contentType:wasm?'application/wasm':'text/javascript'});
       }
       if (/^(family\/)?[a-z-]+\.js$/.test(file))
         return route.fulfill({path:path('web/' + file),contentType:'text/javascript'});
@@ -34,21 +57,24 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
   async function load() {
     await page.goto(root);
     await page.locator('input').setInputFiles(path(".local/rom/Rock n' Roll Racing (USA).sfc"));
-    await page.evaluate(async () => {
+    await page.evaluate(async candidate => {
       const {default:createRacer} = await import('/family/build/rnr.js');
       const {prepare,atCount,catchUp} = await import('/family/game.js');
       const {original,digest,fingerprint} = await import('/family/rules.js');
-      const {importGame}=await import('/family/storage.js');
+      const {importGame,flowBuild,nativeBuild}=await import('/family/storage.js');
       const bytes = await importGame(document.querySelector('input').files[0]);
       const wasmBinary = new Uint8Array(await (await fetch('/family/build/rnr.wasm')).arrayBuffer());
       const m = await createRacer({wasmBinary});
+      if ((m._rnr_native_only?.()===1)!==candidate) throw Error('Unexpected Family engine');
+      const build=await digest(wasmBinary);
+      if(build!==(candidate?nativeBuild:flowBuild))throw Error('Primary engine does not match its migration target');
       const rules = {...original(),laps:[[1,2]]};
       const game = prepare(m,bytes,rules);
       const log = [[180,0,0,0,0,0,0,0,0]];
       atCount(game,4);
-      Object.assign(window,{game,catchUp,log,build:await digest(wasmBinary),m,bytes,
+      Object.assign(window,{game,catchUp,log,build,m,bytes,
         rulesId:await fingerprint(rules),cache:await import('/family/checkpoint.js')});
-    });
+    },candidate);
   }
   await load();
   const meta = await page.evaluate(async () => {
@@ -64,7 +90,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     return data;
   });
   await load();
-  await page.evaluate(() => {
+  const installHelpers=()=>page.evaluate(() => {
     window.record = async (key,action) => {
       const db = await new Promise(resolve => {
         const req = indexedDB.open('rnr-family-resume');
@@ -103,6 +129,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       return {worker,exchange};
     };
   });
+  await installHelpers();
   const results = await page.evaluate(async meta => {
     const check = (change={},current=true) => cache.restoreCheckpoint(game,{...meta,...change},()=>current);
     const original = game.hash();
@@ -142,9 +169,73 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
   assert.deepEqual(results,{misses:Array(9).fill(false),unchanged:true,restored:true,hash:meta.hash,
     coldHash:meta.hash,old:false,wasGood:true,count:2,corrupt:false,protectedState:true,nativeOnly:true,cleared:0});
   console.log(useWebKit ? 'WebKit' : 'Chromium', 'verified local hash', results.hash);
-  await t.test('one worker can alternate fresh and historical openings at tick zero',async()=>{
+  if(candidate)await t.test('fresh play and Phase 13 saves need only the primary engine',async()=>{
     await page.evaluate(async()=>{
-      const {reviewBuild,openingBuild}=await import('/family/storage.js');
+      const {flowBuild}=await import('/family/storage.js');
+      const {original}=await import('/family/rules.js');
+      const {worker,exchange}=workerSession();
+      try{
+        await exchange({type:'load',library:bytes,rules:{...original(),laps:[[1,2]]},qualified:build,hd:false},'loaded');
+        const align=(change,want='aligned')=>exchange({type:'align',saveBuild:build,build,rulesId,seats:4,
+          session:crypto.randomUUID(),mask:15,owner:true,log:[],hash:null,...change},want);
+        const fresh=await align({});
+        const migrated=await align({saveBuild:flowBuild,hash:906519973,log});
+        const next=await exchange({type:'checkpoint'},'checkpoint');
+        if(!fresh.nativeOnly || !migrated.nativeOnly || migrated.hash!==906519973 ||
+           next.build!==build || next.hash!==migrated.hash || next.ticks!==180 ||
+           next.legacyOpening || next.legacyFlow)throw Error('Wrong Phase 13 migration');
+        await align({legacyFlow:true},'error');
+        await align({saveBuild:'f'.repeat(64),legacyFlow:true,hash:0},'error');
+      }finally{worker.terminate();}
+    });
+    assert.deepEqual(compatRequests,[],'Downloaded compatibility files for a native or invalid save');
+  });
+  if(candidate)await t.test('a canceled historical download cannot take over a new game',async()=>{
+    const pending=Promise.withResolvers(), resume=Promise.withResolvers();
+    suspendCompat=()=>{pending.resolve();return resume.promise;};
+    let timeout;
+    try{
+      await page.evaluate(async()=>{
+        const {openingBuild}=await import('/family/storage.js');
+        const {original}=await import('/family/rules.js');
+        const {worker,exchange}=window.late=workerSession();
+        const rules={...original(),laps:[[1,2]]};
+        await exchange({type:'load',library:bytes,rules,qualified:build,hd:false},'loaded');
+        const request={type:'align',build,rulesId,seats:4,owner:true,mask:15,log:[]};
+        const old=crypto.randomUUID();
+        late.events=[];
+        worker.addEventListener('message',({data})=>{
+          if(data.type==='error'||(data.session===old && data.type!=='progress'))late.events.push(data.type);
+        });
+        worker.postMessage({...request,session:old,saveBuild:openingBuild,hash:2183659335});
+        late.fresh={...request,session:crypto.randomUUID(),saveBuild:build,hash:906519973,log};
+      });
+      await Promise.race([pending.promise,new Promise((_,reject)=>{
+        timeout=setTimeout(()=>reject(Error('No compatibility download')),10000);
+      })]);
+      const fresh=await page.evaluate(()=>late.exchange(late.fresh,'aligned'));
+      assert.equal(fresh.nativeOnly,true);
+      resume.resolve();
+      const {saved,events}=await page.evaluate(async()=>{
+        await late.exchange({type:'local',hd:false},'metrics');
+        await late.exchange(late.fresh,'aligned');
+        const saved=await late.exchange({type:'checkpoint'},'checkpoint');
+        return {saved,events:late.events};
+      });
+      assert.equal(saved.hash,906519973);
+      assert.equal(saved.legacyFlow,false);
+      assert.deepEqual(events,[]);
+      assert.deepEqual(compatRequests,['rnr.wasm']);
+    }finally{
+      clearTimeout(timeout);
+      suspendCompat=null;
+      resume.resolve();
+      await page.evaluate(()=>{window.late?.worker.terminate();delete window.late;});
+    }
+  });
+  await t.test('one worker can alternate fresh and historical openings at tick zero',async()=>{
+    await page.evaluate(async candidate=>{
+      const {reviewBuild,openingBuild,flowBuild}=await import('/family/storage.js');
       const {original}=await import('/family/rules.js');
       const {worker,exchange}=workerSession();
       try{
@@ -154,12 +245,17 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
           build,rulesId,seats:4,session:crypto.randomUUID(),mask:15,owner:true,
           hash:null,log:[],...change},want);
         const fresh=await align({});
+        if(fresh.nativeOnly!==candidate)throw Error('Wrong primary engine');
         // The 12A opening is native, but its intro and transitions used
         // the compatibility engine. Keep that path on a new export.
         const opening=await align({saveBuild:openingBuild,hash:2183659335});
         const snapshot=await exchange({type:'checkpoint'},'checkpoint');
-        if(snapshot.legacyOpening || !snapshot.legacyFlow || snapshot.hash!==opening.hash ||
+        if(opening.nativeOnly!==false || snapshot.build!==build ||
+           snapshot.legacyOpening || !snapshot.legacyFlow || snapshot.hash!==opening.hash ||
            snapshot.ticks || opening.hash===fresh.hash)throw Error('Lost the 12A loader');
+        const modern=await align({saveBuild:flowBuild,hash:906519973,log});
+        if(modern.nativeOnly!==candidate || modern.hash!==906519973)
+          throw Error('Phase 13 save did not return to the primary engine');
         await align({hash:opening.hash,legacyFlow:false},'mismatch');
         if((await align({hash:opening.hash,legacyFlow:true})).hash!==opening.hash)
           throw Error('Could not resume 12A after a fresh game');
@@ -170,11 +266,16 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
         if(!converted.legacyOpening || !converted.legacyFlow || converted.ticks || converted.hash!==old.hash ||
            converted.build!==build || old.hash===fresh.hash)throw Error('Lost the original opening');
         await align({hash:old.hash,legacyOpening:false},'mismatch');
-        if((await align({hash:old.hash,legacyOpening:true})).hash!==old.hash ||
-           (await align({})).hash!==fresh.hash)throw Error('Wrong opening in slot 17');
+        if((await align({hash:old.hash,legacyOpening:true})).hash!==old.hash)
+          throw Error('Wrong opening in slot 17');
+        await exchange({type:'local',hd:false},'metrics');
+        const again=await align({});
+        if(again.hash!==fresh.hash || again.nativeOnly!==candidate)
+          throw Error('Fresh session did not return to the primary engine');
       }finally{worker.terminate();}
-    });
+    },candidate);
   });
+  const compatAfterSwitch=compatRequests.length;
   await t.test('a failed native archive is not submitted again on stop',async()=>{
     const errors=await page.evaluate(async()=>{
       const {RollbackTimeline}=await import('/family/timeline.js');
@@ -458,11 +559,65 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     assert.equal(vote,cold.state.menu);
     assert.equal(recovered,cold.state.menu);
   });
-  await t.test('historical backups replay on the worker and new progress resumes using only the native hash',async()=>{
-    const histories=await page.evaluate(async({customLog,raceLog,turningLog,secondGrid,garageLog,reviewLog,shortLog,retire8CD,retire8E})=>{
+  assert.equal(compatRequests.length,compatAfterSwitch,'Fresh workers fetched compatibility files');
+  if(candidate)await t.test('reject the wrong compatibility engine, retry, reload and resume as a guest',async()=>{
+    const start=compatRequests.length;
+    corruptCompat=true;
+    const {id,message}=await page.evaluate(async()=>{
+      const {openingBuild,saveCareer}=await import('/family/storage.js');
+      const {original}=await import('/family/rules.js');
+      const rules={...original(),laps:[[1,2]]};
+      const {worker,exchange}=workerSession();
+      try{
+        await exchange({type:'load',library:bytes,rules,qualified:build,hd:false},'loaded');
+        const align=(change,want='aligned')=>exchange({type:'align',build,rulesId,seats:4,owner:true,
+          mask:15,session:crypto.randomUUID(),...change},want);
+        const old={saveBuild:openingBuild,hash:2501915454,log};
+        const {message}=await align(old,'error');
+        await exchange({type:'checkpoint',kind:'pausedSave'},'saveUnavailable');
+        const fresh=await align({saveBuild:build,hash:null,log:[]});
+        if(!fresh.nativeOnly)throw Error('Rejected secondary module broke primary');
+        const vote=await align(old);
+        const next=await exchange({type:'checkpoint'},'checkpoint');
+        if(vote.nativeOnly!==false || next.build!==build || next.hash!==old.hash ||
+           next.legacyOpening || !next.legacyFlow || next.ticks!==180)
+          throw Error('Retry did not migrate the original 12A save');
+        const saved=await saveCareer({...next,name:'Compatibility retry',rules,seats:4});
+        return {id:saved.id,message};
+      }finally{worker.terminate();}
+    });
+    assert.match(message,/compatibility engine/i);
+    assert.deepEqual(compatRequests.slice(start),['rnr.wasm','rnr.wasm','rnr.js'],
+      'Expected digest validation before importing the compatibility loader');
+    // Reopen the persisted career after an actual navigation. The guest
+    // receives only the portable metadata and log in a separate worker.
+    await load();
+    await installHelpers();
+    await page.evaluate(async id=>{
+      const {readCareer,exportCareer,importCareer}=await import('/family/storage.js');
+      const saved=await readCareer(id), pass='re-exported test career';
+      const imported=await importCareer(await exportCareer(id,pass),pass);
+      for(const [owner,source] of [[true,saved],[false,imported]]){
+        if(source.build!==build || source.legacyOpening || !source.legacyFlow)
+          throw Error('Re-export lost the compatibility flag');
+        const {worker,exchange}=workerSession();
+        try{
+          const loaded=await exchange({type:'load',library:bytes,rules:source.rules,qualified:build,hd:false},'loaded');
+          const vote=await exchange({type:'align',build,saveBuild:source.build,rulesId:loaded.rulesId,
+            seats:source.seats,owner,mask:owner?15:4,session:crypto.randomUUID(),log:source.log,
+            hash:source.hash,legacyOpening:source.legacyOpening,legacyFlow:source.legacyFlow},'aligned');
+          if(vote.nativeOnly!==false || vote.hash!==2501915454 || vote.ticks!==180)
+            throw Error('Owner or guest resumed a different 12A opening');
+          if(!owner)await exchange({type:'checkpoint',kind:'pausedSave'},'saveUnavailable');
+        }finally{worker.terminate();}
+      }
+    },id);
+  });
+  await t.test('historical backups replay on the worker and new progress resumes using only the native hash',
+    {skip:shard==='skip'},async()=>{
+    const histories=await page.evaluate(async({indices,customLog,raceLog,turningLog,secondGrid,garageLog,reviewLog,shortLog,retire8CD,retire8E})=>{
       const storage=await import('/family/storage.js');
       const {original}=await import('/family/rules.js');
-      if(build!==storage.flowBuild)throw Error('Verify the built engine before pinning a migration target');
       const driver={name:'NOVA',planet:'EARTH',role:0,bonus:[1,16,0,0],portrait:btoa('\x02'.repeat(2080)),voice:''};
       // Recorded independently against the last JS and first native builds.
       const nativeHash=1525589678, jsHash=2251792515;
@@ -542,7 +697,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
           const vote=await align(old);
           const next=await exchange({type:'checkpoint'},'checkpoint');
           const expected=storage.usesLegacyHash(source.build)?(drivers?nativeHash:1004246068):source.hash;
-          if(vote.hash!==next.hash || vote.hash!==expected || next.build!==build ||
+          if(vote.nativeOnly!==false || vote.hash!==next.hash || vote.hash!==expected || next.build!==build ||
              next.legacyTicks!==raceTicks || next.menuTicks!==menuTicks || next.shopTicks!==shopTicks ||
              next.resultsTicks!==resultsTicks || next.reviewTicks!==reviewTicks || next.calloutTicks!==calloutTicks ||
              next.legacyOpening!==legacyOpening || !next.legacyFlow ||
@@ -570,7 +725,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
           if(progress.legacyTicks!==raceTicks || progress.menuTicks!==menuTicks || progress.shopTicks!==shopTicks ||
              progress.resultsTicks!==resultsTicks || progress.reviewTicks!==reviewTicks || progress.calloutTicks!==calloutTicks ||
              progress.legacyOpening!==legacyOpening || !progress.legacyFlow ||
-             restored.hash!==progress.hash || restored.ticks<=old.ticks)
+             restored.nativeOnly!==false || restored.hash!==progress.hash || restored.ticks<=old.ticks)
             throw Error('New progress did not survive a second cold resume');
           if(source.build===storage.openingBuild)await align({...next,legacyFlow:false},'mismatch');
           if(source.build===storage.reviewBuild){
@@ -603,20 +758,22 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
             await align({...next,legacyTicks:4592},'mismatch');
           }
           const guest=await align(old,'aligned',false);
-          if(guest.hash!==vote.hash)throw Error('P3 reconstructed a different race');
+          if(guest.nativeOnly!==false || guest.hash!==vote.hash)throw Error('P3 reconstructed a different race');
           await exchange({type:'checkpoint',kind:'pausedSave'},'saveUnavailable');
           return old.ticks;
         }finally{worker.terminate();}
       }
       const ticks=[];
-      for(const save of saves){
+      for(const i of indices){
+        const save=saves[i];
         try{ticks.push(await replay(save));}
         catch(e){throw Error('Migration from '+save.build+' failed. '+e.message);}
       }
       return ticks;
-    },{customLog,raceLog,turningLog,secondGrid,garageLog,reviewLog,shortLog:[idle(180)],
+    },{indices,customLog,raceLog,turningLog,secondGrid,garageLog,reviewLog,shortLog:[idle(180)],
       retire8CD:[...twoRetired,idle(39)],retire8E:[...twoRetired,idle(159)]});
-    assert.deepEqual(histories,[180,...Array(14).fill(1260),4800,5400,5640,5760,6000,6000,6000,7380,6900,4860,4860]);
+    assert.deepEqual(histories,indices.map(i=>lengths[i]));
+    console.log('Verified historical fixture numbers',indices.map(i=>i+1).join(','));
   });
   if (process.env.RNR_RACE_PROBE === '1') {
     const report = await page.evaluate(async () => {

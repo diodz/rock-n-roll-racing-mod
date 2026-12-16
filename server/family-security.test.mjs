@@ -4,9 +4,10 @@ import {once} from 'node:events';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {WebSocket} from 'ws';
 import {makeFamilyServer} from './family/server.mjs';
-import {securitySuite} from './family/suite.mjs';
+import {client,generate,securitySuite,signed} from './family/suite.mjs';
 import {asset,autoGame,libraryKey,validGameSize,teamKey} from './family/assets.mjs';
 import {FamilyCoordinator} from './family/coordinator.mjs';
 import {iceConfig} from './family/credentials.mjs';
@@ -71,6 +72,7 @@ test('family release refuses a private loader, a missing rollback ABI and embedd
   assert.doesNotThrow(()=>checkLoader(current));
   assert.throws(()=>checkLoader(current.replace('_rnr_menu_view','')),/Wrong game engine/);
   assert.throws(()=>checkLoader(current+' _rnr_rom_audit'),/Wrong game engine/);
+  assert.throws(()=>checkLoader(current+' _rnr_native_only'),/Wrong game engine/);
   assert.throws(()=>checkLoader(current+' _rnr_track_audit'),/Wrong game engine/);
   assert.throws(()=>checkLoader(current+' _rnr_track_window'),/Wrong game engine/);
   assert.throws(()=>checkLoader(current+' _rnr_physics_stats'),/Wrong game engine/);
@@ -114,6 +116,66 @@ test('family loopback service gates private artifacts and authenticates each dev
     server.closeFamily();
     await rm(dir, {recursive:true, force:true});
   }
+});
+
+test('only a live local native preview can request the two compatibility engine files', async t => {
+  const dir=await mkdtemp(join(tmpdir(),'family-preview-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const paths=['rnr.js','rnr.wasm'].map(file=>'/family/build/compat/'+file);
+  for(const path of paths)assert.equal(asset(path),undefined);
+  async function start(buildDir) {
+    const server=await makeFamilyServer({stateDir:dir,buildDir,env:{}});
+    t.after(()=>server.closeFamily());
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    return {origin:'http://127.0.0.1:'+server.address().port,server};
+  }
+  for(const other of [undefined,join(dir,'native-only'),fileURLToPath(new URL('../.local/native-only/',import.meta.url))]){
+    const {origin}=await start(other);
+    for(const path of paths)assert.equal((await fetch(origin+path)).status,404);
+  }
+  const {origin,server}=await start(fileURLToPath(new URL('../.local/native-only/preview/',import.meta.url)));
+  const post=(path,body)=>fetch(origin+'/family/'+path,{method:'POST',body:JSON.stringify(body),
+    headers:{Origin:origin,'Content-Type':'application/json'}});
+  const {challenge}=await (await post('challenge',{})).json();
+  const login=await post('login',{...await signed(await generate(),challenge),
+    name:'Preview',kind:'admin',token:server.adminToken});
+  assert.equal(login.status,200);
+  const headers={Cookie:login.headers.get('Set-Cookie').split(';')[0]};
+  for(const path of paths){
+    assert.equal((await fetch(origin+path)).status,403);
+    assert.equal((await fetch(origin+path,{headers,method:'HEAD'})).status,403);
+  }
+  // The client can observe its close before the server has detached it.
+  const detached=new Promise(resolve=>server.once('upgrade',(_req,socket)=>socket.once('close',resolve)));
+  const ws=new WebSocket(origin.replace('http:', 'ws:')+'/family/rooms','rnr-family-v1',{origin,headers});
+  await once(ws,'open');
+  await client(ws).rpc('ping');
+  for(const path of paths){
+    assert.equal((await fetch(origin+path,{headers:{...headers,'Sec-Fetch-Site':'cross-site'}})).status,403);
+    assert.equal((await fetch(origin+path,{headers,method:'PUT'})).status,405);
+    const file=path.split('/').at(-1);
+    // The server suite can run in a fresh checkout before either build.
+    const expected=await readFile(new URL('../.local/native-only/compat/'+file,import.meta.url)).catch(e=>{
+      if(e.code!=='ENOENT')throw e;
+    });
+    const get=await fetch(origin+path,{headers});
+    assert.equal(get.status,expected?200:404);
+    assert.equal(get.headers.get('Cache-Control'),'private, no-store');
+    if(!expected)continue;
+    assert.equal(get.headers.get('Content-Type'),file==='rnr.js'?'text/javascript':'application/wasm');
+    assert.equal(get.headers.get('Cross-Origin-Resource-Policy'),'same-origin');
+    assert.ok(Buffer.from(await get.arrayBuffer()).equals(expected));
+    const head=await fetch(origin+path,{headers,method:'HEAD'});
+    assert.equal(head.status,200);
+    assert.equal(Number(head.headers.get('Content-Length')),expected.length);
+    assert.equal((await head.arrayBuffer()).byteLength,0);
+  }
+  for(const file of ['rnr.js.map','game.rnrlib','game/usa-v1.sfc',teamKey,'worker.js','rnr.wasm/extra'])
+    assert.equal((await fetch(origin+'/family/build/compat/'+file,{headers})).status,404);
+  ws.close();
+  await detached;
+  for(const path of paths)assert.equal((await fetch(origin+path,{headers})).status,403);
 });
 
 test('login accepts omitted Content-Length and limits actual bytes even across chunks', async () => {

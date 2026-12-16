@@ -57,6 +57,8 @@ The browser requests matching portraits when it launches a roster. The hosted ro
 
 ## Check the implementation locally
 
+To reproduce the hosted version on loopback, [prepare both engine pairs](FAMILY-RUNTIME.md#prepare-the-local-engine-pair) and run `node server/family/server.mjs --native-only --migration --open`. The local Worker tests and deployment preflight use these same frozen files, independently of rebuilds on port 8096.
+
 ```powershell
 node --test server/family-security.test.mjs server/family-settings-sync.test.mjs server/local-family-settings.test.mjs
 node server/family/check-mesh.mjs
@@ -64,6 +66,7 @@ node server/family/check-mesh.mjs --worker
 node server/cloudflare/family-check.mjs
 node server/cloudflare/family-stage.mjs
 node server/cloudflare/family-preflight.mjs
+node server/cloudflare/family-engine-check.mjs
 node server/cloudflare/family-shell.mjs
 npx wrangler@4 deploy --dry-run --config server/cloudflare/family.toml
 ```
@@ -103,14 +106,26 @@ node server/check-family.mjs --worker --race --edited --backup
 
 These steps provision external services and can incur charges. Use an authorized account and a new, dedicated HTTPS subdomain in an active Cloudflare zone. The checked-in configuration has no public route, disables the workers.dev address and preview URLs, and uses the private bucket `rnr-family-private-build`. Choose another name in both the configuration and commands if that name already belongs to another project.
 
-1. Complete the local checks above. The release check compares staged files byte for byte with the source, verifies the family loader and the rollback interface, rejects raw images and corrupt libraries, and checks both artifacts and initialized memory for private game data. Verify the intended Cloudflare account. Create a private bucket and upload the two cartridge-free artifacts from the family build. Leave public bucket access, development URLs and bucket custom domains disabled. See [Wrangler R2 commands](https://developers.cloudflare.com/workers/wrangler/commands/r2/).
+1. Complete the local checks above. The release check compares all public files with the source, verifies each loader and rollback interface, and checks both engines and initialized memory for private game data. Verify the intended Cloudflare account. Create a private bucket for a new site only. Keep public bucket access, development URLs and bucket custom domains disabled. See [Wrangler R2 commands](https://developers.cloudflare.com/workers/wrangler/commands/r2/).
 
    ```powershell
    npx wrangler@4 login
    npx wrangler@4 whoami
    npx wrangler@4 r2 bucket create rnr-family-private-build
-   npx wrangler@4 r2 object put rnr-family-private-build/rnr.js --file .local/family/rnr.js --remote
-   npx wrangler@4 r2 object put rnr-family-private-build/rnr.wasm --file .local/family/rnr.wasm --remote
+   $pins = node --input-type=module -e "import {nativeBuild,flowBuild} from './web/family/engine-pins.js'; console.log(JSON.stringify({preview:nativeBuild,compat:flowBuild}))" | ConvertFrom-Json
+   foreach ($folder in 'preview','compat') {
+     $id = $pins.$folder
+     foreach ($file in 'rnr.js','rnr.wasm') {
+       $key = "rnr-family-private-build/engines/$id/$file"
+       $source = ".local/native-only/$folder/$file"
+       npx wrangler@4 r2 object put $key --file $source --remote
+       if ($LASTEXITCODE) { throw "Upload failed for $key" }
+       $copy = ".local/native-only/$folder/verified-$file"
+       npx wrangler@4 r2 object get $key --file $copy --remote
+       if ($LASTEXITCODE -or (Get-FileHash $copy).Hash -ne (Get-FileHash $source).Hash) { throw "Check failed for $key" }
+     }
+   }
+   node server/cloudflare/family-preflight.mjs
    npx wrangler@4 deploy --config server/cloudflare/family.toml
    ```
 
@@ -140,11 +155,13 @@ These steps provision external services and can incur charges. Use an authorized
    npx wrangler@4 deploy --config server/cloudflare/family-site.toml
    ```
 
-5. Check the public root and verify that anonymous requests for `/family/build/rnr.js` and `/family/build/rnr.wasm` return 403. Check that `/local/engine`, `/build/rnr.js` and `/.local/rom/` return 404. Open the private administrator link once on your own device. Confirm a second profile cannot reuse it. Approve a trusted sibling through a single-use device link and confirm that they can host with the first browser closed.
+5. Run `node server/cloudflare/family-live-check.mjs https://race.example.org` with your actual origin. Add `--auto-game` if private game setup is enabled. This compares the public site against staging and confirms that signed-out visitors cannot access either engine, private storage or lobby resources. Open the private administrator link once on your own device. Confirm a second profile cannot reuse it. Approve a trusted sibling through a single-use device link and confirm that they can host with the first browser closed.
 
 ### Updating a private engine
 
-For an existing site, stage the public files and run `node server/cloudflare/family-preflight.mjs`. Use the reported lowercase Wasm SHA-256 for the release folder. Upload only the Family loader and Wasm to `engines/<sha256>/rnr.js` and `engines/<sha256>/rnr.wasm` in the private bucket. Download both objects and verify their hashes against preflight. Set `FAMILY_ENGINE_SHA256` under `[vars]` in the private site configuration and deploy that Worker with the matching public shell. This keeps the two files and career migration rules together across releases. Leave earlier objects available for rollback. A site with no version configured continues to read the original two keys at the bucket root.
+The hosted site uses [two private engines](FAMILY-RUNTIME.md#14c-hosted-family-site). Update the primary loader and engine digests in [engine-pins.js](../web/family/engine-pins.js), preserving the previous primary in the ordered career release history. Keep `flowBuild` and its loader fixed for old careers. Verify historical replay, the new size and exports, and the matching configuration in the deployment template and your private site file. The Worker enables the recovery routes only for the pinned primary build.
+
+For an existing site, record the current Worker version and keep its assets. Run `node server/cloudflare/family-stage.mjs` followed by `node server/cloudflare/family-preflight.mjs`. Upload only the new primary loader and Wasm to the private release folder, using the upload loop above with just `'preview'`. Check both existing recovery files against preflight as well. Set `FAMILY_ENGINE_SHA256` in the private site's `[vars]` to the primary Wasm hash. Deploy with the existing site configuration, then run the live check. Leave previous objects intact for rollback. Deploy between races because active invitations and rooms may close when the Worker restarts.
 
 ### Optional automatic first load
 
@@ -172,7 +189,7 @@ For a driving test, use the same private input with `node server/check-family.mj
 
 Add `--compare` to either Cloudflare test to check automatic selection with real measurements. For a manual relay-only test, open the creator page with `?relay=1` and send fresh race invitations. They inherit that setting. A relay-only browser requires TURN on each of its links. Check **Network** on each device during the race. Test on both home networks and a cellular connection, then change Wi-Fi networks mid-race. Compare the slowest player's input response, stalls, correction depth and audio across repeated races. Use the players’ actual networks to measure long-distance performance.
 
-For an upgrade, save the current Worker version ID and matching private artifacts before replacing either R2 object. Schedule an interruption, stage and verify the new shell, then update the matched artifacts and deploy. For a bad release, use [Wrangler deployment and rollback commands](https://developers.cloudflare.com/workers/wrangler/commands/workers/) to restore the previous compatible Worker and shell, then re-upload both matching private files. Worker rollback leaves R2 objects and stored device approvals unchanged.
+Use [Wrangler rollback](https://developers.cloudflare.com/workers/wrangler/commands/workers/) to restore the previous Worker and shell. The previous version still references its own private objects. Restore its corresponding local configuration before any subsequent deploy. Worker rollback leaves device approvals and stored objects intact. **Keep pre-upgrade career backups.** Phase 13 cannot load a career saved or re-exported with Phase 14, even if it began on an older version. Those journals can be opened again once Phase 14 is restored.
 
 ```powershell
 npx wrangler@4 deployments list --config server/cloudflare/family-site.toml

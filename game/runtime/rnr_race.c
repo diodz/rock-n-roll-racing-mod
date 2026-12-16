@@ -51,7 +51,7 @@ static void place(RnrRace *r, unsigned i, int retired) {
     }
 }
 
-static void progress(RnrRace *r, const RnrGrid *g, unsigned i, uint8_t from, RnrRaceEvents *ev) {
+static void progress(RnrRace *r, const RnrGrid *g, unsigned i, RnrTerrain from, RnrRaceEvents *ev) {
     RnrRaceCar *c = &r->cars[i];
     if (!c->laps || !c->hp || c->returning || c->fall || c->wreck) return;
     const uint8_t *m = g->markers;
@@ -59,7 +59,7 @@ static void progress(RnrRace *r, const RnrGrid *g, unsigned i, uint8_t from, Rnr
     if (c->stalled < UINT16_MAX) ++c->stalled;
     if (c->wrong_way) --c->wrong_way;
     uint8_t cell = c->road.cell;
-    if (c->road.row < 8 && c->road.col < 8 && cell != from && c->cursor < RNR_LAP_READY) {
+    if (c->road.row < 8 && c->road.col < 8 && cell != from.cell && c->cursor < RNR_LAP_READY) {
         unsigned k = c->cursor;
         if (c->jet && i < r->humans && m[k] != cell && m[k+1] != cell) {
             for (unsigned j = 2; j <= g->jet_skips && k+j < RNR_LAP_READY; ++j) {
@@ -80,7 +80,10 @@ static void progress(RnrRace *r, const RnrGrid *g, unsigned i, uint8_t from, Rnr
         }
     }
     if (!c->air) c->jet = 0;
-    if (rnr_lap_line(c->cursor,c->road.tile,c->road.u,c->road.v) != RNR_LINE_CROSS) return;
+    /* $80:91DA updates u/v before $80:B605 checks the previous tile.
+       A jump can leave the road sideways on the very update it crosses
+       the stripe. The following update no longer has the finish tile. */
+    if (rnr_lap_line(c->cursor,from.tile,c->road.u,c->road.v) != RNR_LINE_CROSS) return;
     c->cursor = c->stalled = c->elapsed = c->wrong_way = c->jet = 0;
     c->reverse = rnr_lap_wrong_way(0,m,RNR_GRID_MARKERS);
     c->laps = rnr_lap_remaining(c->laps);
@@ -135,6 +138,17 @@ static void podium(RnrRace *r) {
     r->phase = RACE_PODIUM;
 }
 
+/* Keep the last five updates for the normal fade. A human who crossed
+   over the edge still gets to see the impact before the awards. */
+static int finishing_jump(const RnrRace *r) {
+    for (unsigned i = 0; i < r->humans; ++i) {
+        const RnrRaceCar *c = &r->cars[i];
+        if (r->retired & (1u << i)) continue;
+        if (c->fall || c->wreck || (c->hp && c->air)) return 1;
+    }
+    return 0;
+}
+
 /* Latch short button taps on every display frame. Advance the world once
    per three frames, independently of rendering, audio and wall time. */
 void rnr_race_tick(RnrRace *r, const RnrGrid *g, const uint16_t pads[4], RnrRaceEvents *ev) {
@@ -172,17 +186,16 @@ void rnr_race_tick(RnrRace *r, const RnrGrid *g, const uint16_t pads[4], RnrRace
     if (r->tick % 3) return;
     if (r->phase == RACE_GRID) {
         if (!--r->countdown) r->phase = RACE_GREEN;
-    } else if (r->phase == RACE_FINISH && !g->refined) {
+    } else if (r->phase == RACE_FINISH && !g->refined && !finishing_jump(r)) {
         if (!--r->countdown) podium(r);
     } else {
         /* Assigned places are immutable. Keep the camera on the rolling
            car and let unfinished opponents race through the cooldown. */
         int closing = r->phase == RACE_FINISH;
-        if (g->refined)
-            for (unsigned i = 0; i < 4; ++i)
-                if (!r->cars[i].laps) rnr_motion_coast(r,g,i);
-        uint8_t from[4];
-        for (unsigned i = 0; i < 4; ++i) from[i] = r->cars[i].road.cell;
+        for (unsigned i = 0; i < 4; ++i)
+            if (!r->cars[i].laps && (g->refined || r->cars[i].air)) rnr_motion_coast(r,g,i);
+        RnrTerrain from[4];
+        for (unsigned i = 0; i < 4; ++i) from[i] = r->cars[i].road;
         rnr_motion_tick(r,g,input,ev);
         rnr_events_tick(r,g,input,ev);
         for (unsigned i = 0; i < 4; ++i) {
@@ -190,7 +203,9 @@ void rnr_race_tick(RnrRace *r, const RnrGrid *g, const uint16_t pads[4], RnrRace
             r->cars[i].last_pad = input[i];
         }
         standings(r,g);
-        if (closing && !--r->countdown) podium(r);
+        if (closing && (r->countdown != 6 || !finishing_jump(r))) {
+            if (!--r->countdown) podium(r);
+        }
     }
     memset(r->pressed,0,sizeof r->pressed);
 }

@@ -16,6 +16,7 @@ import {SERIES,exampleSeries} from '../web/track-data.js';
 import {designs} from '../web/motorsport.js';
 import {original,rulePack} from '../web/family/rules.js';
 import {raceInput} from '../web/family/benchmark.js';
+import {loadFamilyModule} from './fixtures/family-module.mjs';
 import {racePads} from './fixtures/race-pads.mjs';
 
 const path=s=>new URL('../.local/'+s,import.meta.url);
@@ -25,6 +26,9 @@ const gas=32768, left=512, right=256;
 // unless --physics-native selects the instrumented build.
 const {values:{reference:baseline}}=parseArgs({options:{reference:{type:'string'}},strict:false});
 const physicsNative=process.argv.includes('--physics-native');
+const nativeOnly=process.argv.includes('--native-only');
+if(nativeOnly)assert.ok(!physicsNative && baseline===undefined,
+  '--native-only cannot be combined with --physics-native or --reference');
 const useOpponents=process.argv.includes('--opponents');
 const fullRace=process.argv.includes('--full-race');
 const useObjects=process.argv.includes('--objects');
@@ -80,14 +84,13 @@ async function verifySettlement(game,ram,history,agreed,expectedHash,finish,seat
   }
 }
 
-async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNative,fullRace,useObjects,baseline}) {
+async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNative,nativeOnly,fullRace,useObjects,baseline}) {
   const native=physicsNative && measure;
   const compareBytes=measure && (native || !!baseline);
   async function load(predecessor){
-    const loader=predecessor && baseline?pathToFileURL(resolve(baseline,'rnr.js')):
-      path(native && !predecessor?'physics-native/rnr.js':'family/rnr.js');
-    const {default:create}=await import(loader);
-    const m=await create({wasmBinary:readFileSync(new URL('rnr.wasm',loader))});
+    const override=predecessor && baseline?pathToFileURL(resolve(baseline,'rnr.js')):
+      native && !predecessor?path('physics-native/rnr.js'):undefined;
+    const m=await loadFamilyModule(nativeOnly,override);
     if(predecessor || !native)assert.equal(typeof m._rnr_physics_stats,'undefined','Expected a Family release');
     return m;
   }
@@ -402,6 +405,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
       }
     }
     const start=measure && performance.now();
+    const priorBatches=batches;
     const result=tl.step(input);
     if(measure && game.racing() && result.advanced)
       (result.replayed ? corrected : normal).push(performance.now()-start);
@@ -410,6 +414,10 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
       assert.deepEqual(reference.step(input),result);
       compareState?.(tl.tick);
       assert.deepEqual(actual,expected,'Changed PCM at tick '+tl.tick);
+      // The unfiltered module independently identifies every altered
+      // record. A steering correction can leave the entire soundtrack intact.
+      const changed=expected.some(([,replay])=>replay);
+      assert.equal(batches-priorBatches,+changed,'Expected one batch per changed step at '+tl.tick);
       actual.length=expected.length=0;
     }
     assert.ok(history.ticks>=tl.agreed && history.ticks<=tl.confirmed);
@@ -460,7 +468,7 @@ async function main() {
       bonus:[0,0,0,0],ability:1+i%2,portrait:Buffer.alloc(2080,2).toString('base64'),voice:''}));
   }
   const workers=masks.map((mask,id)=>new Worker(new URL(import.meta.url),{
-    workerData:{id,mask,seats,rules,measure:singleView && !id,verifyAudio,autoGas,physicsNative,fullRace,useObjects,baseline}
+    workerData:{id,mask,seats,rules,measure:singleView && !id,verifyAudio,autoGas,physicsNative,nativeOnly,fullRace,useObjects,baseline}
   }));
   const exchange=async next=>Promise.all(workers.map(async (w,i)=>{
     const received=once(w,'message');
@@ -523,7 +531,9 @@ async function main() {
           const {view}=final[0];
           assert(view.images>350 && view.replayed>0);
           assert(view.batches<=view.replacements && view.replacements<view.replayed);
-          if(seats===4 && !rules.circuit && !rules.tour)
+          // Require multi-tick coverage on the scripted inputs that cause
+          // sound effects. A full lap driven with steering alone may not.
+          if(seats===4 && !rules.circuit && !rules.tour && (!fullRace || useObjects))
             assert(view.batches>0 && view.batches<view.replacements,'Expected multiple changed ticks in a correction batch');
           if(verifyAudio)assert.equal(view.audioChecks,view.replayed);
           console.log('One camera, simulated packet delivery, including presentation work',JSON.stringify(view));

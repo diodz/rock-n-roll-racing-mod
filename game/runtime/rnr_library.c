@@ -1,5 +1,7 @@
 #include "rnr_library.h"
+#ifndef RNR_NATIVE_ONLY
 #include "js_v10_2_timing.h"
+#endif
 #include <string.h>
 
 /* This layout is immutable across games. Only offsets, never pointers or
@@ -55,6 +57,7 @@ unsigned rnr_library_at(unsigned offset) {
     return 0;
 }
 
+#ifndef RNR_NATIVE_ONLY
 /* Interrupt dummy reads and a few data lookups can alias instruction
    operands. Consult the existing compiled timing records for those bytes.
    An instruction can begin at most three bytes before the requested byte.
@@ -75,9 +78,16 @@ static uint8_t alias_byte(unsigned offset) {
     return 0;
 }
 
+#endif
+
 uint8_t rnr_library_byte(const uint8_t *store, unsigned offset) {
     unsigned pos = rnr_library_at(offset);
+#ifdef RNR_NATIVE_ONLY
+    /* Match the sparse library view and map builder for all data gaps. */
+    return pos ? store[pos] : 0;
+#else
     return pos ? store[pos] : alias_byte(offset);
+#endif
 }
 
 /* The hand-written map builders consume only data. Never populate holes

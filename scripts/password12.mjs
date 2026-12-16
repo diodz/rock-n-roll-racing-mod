@@ -2,12 +2,12 @@
 // were recorded independently in the device's pre-12B build.
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
-import create from '../.local/family/rnr.js';
+import {loadFamilyModule} from './fixtures/family-module.mjs';
 import {prepare} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
 
 const read=path=>readFileSync(new URL('../.local/'+path,import.meta.url));
-const m=await create({wasmBinary:read('family/rnr.wasm')});
+const m=await loadFamilyModule();
 const game=prepare(m,read('build/game.rnrlib'),original());
 const r=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
 const a=0x80,start=0x1000,left=0x200,right=0x100,up=0x800,down=0x400;

@@ -4,6 +4,7 @@
 #include "rnr_race_view.h"
 #include "rnr_library.h"
 #include "rnr_damage.h"
+#include "rnr_respawn.h"
 #include <string.h>
 
 static unsigned word(const uint8_t *p) {
@@ -97,7 +98,7 @@ static void driver(JSV10_2Machine *m, const RnrGridCar *base, const RnrRace *rac
     r[0xb50+i] = 0;
     r[0xc7a+i] = v->heading;
     r[0xc86+i] = c->returning != 0;
-    r[0xcc1+i] = c->wreck || c->fall;
+    r[0xcc1+i] = c->wreck;
     /* The offline race-pad fixtures steer from road cells and gates. */
     r[0xc31+i] = c->road.cell;
     r[0xc35+i] = c->road.tile;
@@ -107,7 +108,7 @@ static void driver(JSV10_2Machine *m, const RnrGridCar *base, const RnrRace *rac
     r[0xc45+i] = c->elapsed;
     r[0xc4d+i] = c->rank;
     r[0xc7e + i] = c->air;
-    r[0xc82+i] = c->fall;
+    r[0xc82+i] = c->fall == RNR_FALL_TICKS ? 0 : c->fall;
     r[0xcdd+i] = c->road.u;
     r[0xce1+i] = c->road.v;
     r[0xdf2+i] = base->model;

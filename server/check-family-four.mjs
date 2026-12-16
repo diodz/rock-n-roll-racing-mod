@@ -2,7 +2,7 @@
 // cartridge itself. Skip the one-time performance probe only, using the same
 // build digest a previously qualified device would have cached.
 import {createRequire} from 'node:module';
-import {createHash} from 'node:crypto';
+import {build,buildDir} from './family/test-build.mjs';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -13,9 +13,8 @@ import {makeFamilyServer} from './family/server.mjs';
 
 const {chromium}=createRequire(import.meta.url)('playwright');
 const game=await readFile(new URL("../.local/rom/Rock n' Roll Racing (USA).sfc",import.meta.url));
-const build=createHash('sha256').update(await readFile(new URL('../.local/family/rnr.wasm',import.meta.url))).digest('hex');
 const temp=await mkdtemp(join(tmpdir(),'family-four-'));
-const server=await makeFamilyServer({stateDir:temp,env:{}});
+const server=await makeFamilyServer({stateDir:temp,env:{},buildDir});
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const hosted=process.argv.includes('--worker') ?

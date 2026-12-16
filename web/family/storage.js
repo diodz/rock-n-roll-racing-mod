@@ -2,6 +2,8 @@
 // Career files never include session credentials or native state. The creator
 // may have a separate encrypted local checkpoint cache for faster resuming.
 import {digest,validateRules} from './rules.js';
+import {flowBuild,nativeBuild} from './engine-pins.js';
+export {flowBuild,nativeBuild};
 import {clearCheckpoints} from './checkpoint.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256,SOURCE_SHA256,packLibrary} from '../library.js';
 
@@ -291,13 +293,13 @@ export const shopBuild='4a4183ac29b3198dc5a0132efba49fff2941f1e55aea90d40e04259a
 export const resultsBuild='4ba59a0a3b2443040dc7496c599c778750160cbbcb2aabbee6233ac1ccc3a3f5';
 export const reviewBuild='59ef74bdcb3525e58a79325f0c6c619abef0031149dda0feb386f35972f37982';
 export const openingBuild='5daaca1553d6e160b0dd478afcbfe6e144c9ed30c2cbf0ae541f703b8d00957b';
-export const flowBuild='4ac6ae86924100ee7362aab6a0488224caf70f33800794f6132a59cc182c93a1';
+export const firstNativeBuild='ad376f74f22a8f67555c8cfb06f17c632c22685fb50da0faea0a93973219372a';
 // Only the two original engines included the JS career in their hash.
 // The new timeline leaves the native session checksum unchanged.
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,nativeBuild];
 // Each engine switch has its own prefix of historical input. A release
 // before the switch must replay the entire log in the preceding mode.
 // Newer releases keep the original boundary even as the journal grows.
@@ -352,6 +354,8 @@ export function canResume(save,build){
     const {fleet,tour,drivers}=save.rules;
     if(fleet || tour || (drivers!==undefined && (!Array.isArray(drivers) || drivers.length>6 || drivers.some(d=>!d || d.ability))))return false;
   }
+  // Forward migration is limited to engines with verified input replays.
+  // Do not silently accept saves from an unrelated build in development.
   return save.build===build || (source>=0 && releases.indexOf(build)>source);
 }
 

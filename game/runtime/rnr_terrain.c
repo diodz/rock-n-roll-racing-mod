@@ -38,10 +38,11 @@ RnrTerrain rnr_terrain_sample(const uint8_t *grid, uint8_t row, uint8_t col,
                               const uint8_t *selectors, int16_t x, int16_t y,
                               int8_t vx, int8_t vy) {
     RnrTerrain road = {.row = row, .col = col, .tile = 23};
+    /* A sideways exit can still cross the stripe on the final row. */
+    road.u = (uint8_t)(axis_u(x,y) - 192*col);
     road.v = (uint8_t)(axis_v(x,y) - 192*row);
     if (row >= 8) return road;
     road.cell = (uint8_t)(8*row);
-    road.u = (uint8_t)(axis_u(x,y) - 192*col);
     if (col >= 8) return road;
     road.cell += col;
     const uint8_t *cell = grid + 16*road.cell;

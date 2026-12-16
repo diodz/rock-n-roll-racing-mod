@@ -1,14 +1,13 @@
 // Run after family-stage.mjs. The local Worker, device and saved preferences
 // are disposable. Observe the actual input words sent to the game worker.
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {nativeBuild as build} from '../../web/family/engine-pins.js';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {familyEmulator} from './family-emulator.mjs';
 
 const {chromium}=createRequire(import.meta.url)('playwright');
 const local=file=>readFile(new URL('../../.local/'+file,import.meta.url));
-const build=createHash('sha256').update(await local('family/rnr.wasm')).digest('hex');
 const game=await local('build/game.rnrlib');
 const {site,token,emulator}=await familyEmulator(undefined,
   {FAMILY_AUTO_GAME:'library',FAMILY_ENGINE_SHA256:build},{game});

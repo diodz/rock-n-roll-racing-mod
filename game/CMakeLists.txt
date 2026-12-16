@@ -15,8 +15,18 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-file(GLOB V10_2_SCPU_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/generated/current/v10_2/scpu/*.c")
+option(RNR_NATIVE_ONLY "Build the browser engine without compatibility CPU or video execution" OFF)
+if(RNR_NATIVE_ONLY)
+    if(NOT EMSCRIPTEN)
+        message(FATAL_ERROR "RNR_NATIVE_ONLY requires the browser toolchain")
+    endif()
+    set(machine_sources runtime/rnr_native_machine.c)
+else()
+    file(GLOB V10_2_SCPU_SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/generated/current/v10_2/scpu/*.c")
+    set(cpu_video_sources runtime/v05c_static_cpu.c runtime/v10_2_ppu.c runtime/v10_2_renderer.c)
+    set(machine_sources runtime/v10_2_machine.c generated/current/v10_2/timing/js_v10_2_timing.c)
+endif()
 file(GLOB V10_2_SMP_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/generated/current/v10_2/smp/*.cpp")
 
@@ -25,15 +35,12 @@ add_library(rnr_v10_2_scpu STATIC
     runtime/rnr_gameplay.c
     runtime/rnr_mods.c
     runtime/rnr_roster.c
-    runtime/v05c_static_cpu.c
-    runtime/v10_2_ppu.c
-    runtime/v10_2_renderer.c
+    ${cpu_video_sources}
     runtime/v10_2_apu.cpp
     runtime/v10_2_audio/smp/smp.cpp
     runtime/v10_2_audio/dsp/project_static_dsp.c
     runtime/v10_2_audio/sc_static_apu.cpp
-    runtime/v10_2_machine.c
-    generated/current/v10_2/timing/js_v10_2_timing.c
+    ${machine_sources}
     ${V10_2_SMP_SOURCES}
     ${V10_2_SCPU_SOURCES})
 
@@ -42,9 +49,14 @@ target_include_directories(rnr_v10_2_scpu PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/runtime/v10_2_audio"
     "${CMAKE_CURRENT_SOURCE_DIR}/runtime/v10_2_audio/smp"
     "${CMAKE_CURRENT_SOURCE_DIR}/runtime/v10_2_audio/dsp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/generated/current/v10_2/smp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/generated/current/v10_2/scpu"
-    "${CMAKE_CURRENT_SOURCE_DIR}/generated/current/v10_2/timing")
+    "${CMAKE_CURRENT_SOURCE_DIR}/generated/current/v10_2/smp")
+if(RNR_NATIVE_ONLY)
+    target_compile_definitions(rnr_v10_2_scpu PUBLIC RNR_NATIVE_ONLY=1)
+else()
+    target_include_directories(rnr_v10_2_scpu PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/generated/current/v10_2/scpu"
+        "${CMAKE_CURRENT_SOURCE_DIR}/generated/current/v10_2/timing")
+endif()
 
 target_compile_definitions(rnr_v10_2_scpu PRIVATE SC_SMP_AOT=1)
 if(MSVC)
@@ -67,7 +79,12 @@ if(EMSCRIPTEN)
   set_source_files_properties(runtime/v10_2_audio/sc_static_apu.cpp PROPERTIES
     COMPILE_OPTIONS "-Wno-nested-anon-types;-Wno-nontrivial-memcall")
   add_subdirectory(frontend/web)
-  if(NOT RNR_ROM_AUDIT)
+  if(RNR_NATIVE_ONLY)
+    if(RNR_ROM_AUDIT OR RNR_PHYSICS_CHECK OR NOT RNR_PHYSICS_NATIVE)
+      message(FATAL_ERROR "RNR_NATIVE_ONLY requires native physics and cannot run compatibility diagnostics")
+    endif()
+    target_sources(rnr_v10_2_scpu PRIVATE runtime/rnr_audio.cpp)
+  elseif(NOT RNR_ROM_AUDIT)
     # Only the generated shard calls have resolved a context to a template.
     # Keep the template bodies, native build and audit dispatcher unchanged.
     set(dispatch_shards ${V10_2_SCPU_SOURCES})

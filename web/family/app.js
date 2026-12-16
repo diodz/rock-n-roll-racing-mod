@@ -4,7 +4,7 @@ import {FamilyNet} from './net.js';
 import {Session,manifest,verify} from './session.js';
 import {Diagnostics} from './diagnostics.js';
 import {readGame,importGame,downloadGame,removeGame,persistentStorage,careers,saveCareer,readCareer,
-        deleteCareer,exportCareer,importCareer,canResume} from './storage.js';
+        deleteCareer,exportCareer,importCareer,canResume,nativeBuild} from './storage.js';
 import {original,validateRules,describe,details} from './rules.js';
 import {parsePreset,readChoice,refreshChoice,setApplied} from './editor-presets.js';
 import {openEditor} from './editor.js';
@@ -836,6 +836,8 @@ function fileDialog(s){
 async function library(){
   dialog('My careers');
   const entries=await careers();
+  if(session.loaded?.build===nativeBuild)body.append(make('p',
+    'Back up your career before switching devices. Only this browser saves your progress.'));
   body.append(make('p',entries.length?'Resume with the same drivers. You can change who controls each seat.':'Your online careers will appear here. Start a multiplayer game to create one.'));
   for(const c of entries){
     const section=make('section'),actions=make('div',null,'bar');

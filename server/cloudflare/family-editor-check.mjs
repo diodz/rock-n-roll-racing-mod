@@ -1,7 +1,7 @@
 // Run after family-stage.mjs with the local family engine and game copy.
 // Disposable profiles talk only to the local Worker. No production invitations.
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {nativeBuild as build} from '../../web/family/engine-pins.js';
 import {mkdir,readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
@@ -12,7 +12,6 @@ import {fields,fingerprint,fromPreset,original} from '../../web/family/rules.js'
 
 const {chromium}=createRequire(import.meta.url)('playwright');
 const game=await readFile(new URL("../../.local/rom/Rock n' Roll Racing (USA).sfc",import.meta.url));
-const build=createHash('sha256').update(await readFile(new URL('../../.local/family/rnr.wasm',import.meta.url))).digest('hex');
 const evidence=new URL('../../.cache/family-editor-check/',import.meta.url);
 await mkdir(evidence,{recursive:true});
 const {site,token,emulator}=await familyEmulator();

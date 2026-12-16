@@ -44,6 +44,7 @@ const idle=[0,0,0,0];
 export function atCount(game,seats,legacyOpening=false,legacyFlow=legacyOpening) {
   if(typeof legacyOpening!=='boolean')throw Error('Invalid career opening.');
   if(typeof legacyFlow!=='boolean' || (legacyOpening && !legacyFlow))throw Error('Invalid career loader.');
+  if(legacyFlow && game.module._rnr_native_only?.())throw Error('Open this older career in the standard Family game.');
   game.restore(16);
   // Both pre-12A and 12A journals used the compatibility intro. Slot
   // 16 keeps the neutral native title available for the next new game.
@@ -71,6 +72,7 @@ export async function catchUp(game,rows,start,onProgress=()=>{},current=()=>true
                               reviewTicks=resultsTicks,calloutTicks=reviewTicks) {
   let t=start, at=performance.now();
   const m=game.module;
+  if(calloutTicks && m._rnr_native_only?.())throw Error('Open this older career in the standard Family game.');
   let legacy=false, oldMenus=false, oldShop=false, oldResults=false, oldReview=false, oldCalls=false;
   function release(){
     if(legacy){m._rnr_independent(1);legacy=false;}

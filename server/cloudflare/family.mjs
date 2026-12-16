@@ -3,14 +3,32 @@ import {asset, builds, fileHeaders, headers, downloadError, validGameSize, teamK
   maxPortraitBytes, validPortrait} from '../family/assets.mjs';
 import {FamilyCoordinator} from '../family/coordinator.mjs';
 import {readShared, saveShared, sharedKey, SharedError} from '../family/shared-settings.mjs';
+import {flowBuild,flowLoader,nativeBuild,nativeLoader} from '../../web/family/engine-pins.js';
+import {digest} from '../../web/family/rules.js';
 
 const refuse = status => new Response(null, {status, headers});
+// Route both requests through the same live-session check. No client can
+// supply a bucket key or choose a release by changing the request URL.
+function resolveAsset(path,env) {
+  if (env.FAMILY_ENGINE_SHA256 === nativeBuild) {
+    const compat = path === '/family/build/compat/rnr.js' || path === '/family/build/compat/rnr.wasm';
+    const entry = asset(compat ? path.replace('/compat/', '/') : path,env);
+    if (entry?.private && builds.includes(entry.file)) {
+      const engine = compat ? flowBuild : nativeBuild;
+      const loader = compat ? flowLoader : nativeLoader;
+      return {...entry,engine,sha:entry.file === 'rnr.js' ? loader : engine};
+    }
+    return entry;
+  }
+  return asset(path,env);
+}
+
 export default {
   async fetch(request, env) {
     const {pathname, origin, protocol, hostname} = new URL(request.url);
     if (protocol !== 'https:' && hostname !== '127.0.0.1') return refuse(403);
     const api = ['/family/challenge', '/family/login', '/family/rooms', '/family/ice'].includes(pathname);
-    const entry = asset(pathname,env);
+    const entry = resolveAsset(pathname,env);
     if (entry?.game || entry?.portrait) {
       const failure = downloadError(request,entry,env);
       if (failure) return refuse(failure);
@@ -28,7 +46,7 @@ export default {
     let key = entry.file;
     if (entry.private && builds.includes(key) && env.FAMILY_ENGINE_SHA256) {
       if (!/^[a-f0-9]{64}$/.test(env.FAMILY_ENGINE_SHA256)) return refuse(503);
-      key = 'engines/' + env.FAMILY_ENGINE_SHA256 + '/' + key;
+      key = 'engines/' + (entry.engine ?? env.FAMILY_ENGINE_SHA256) + '/' + key;
     }
     const source = entry.private
       ? await env.FAMILY_BUILD.get(key)
@@ -44,6 +62,17 @@ export default {
       return new Response(bytes,{headers:fileHeaders(entry.file,origin)});
     }
     if (!source || source.status && source.status !== 200) return refuse(404);
+    if (entry.sha) {
+      // Verify the exact bytes returned, including for HEAD. Bound memory
+      // before reading an unexpected object in the private bucket.
+      if (source.size > 4 * 1024 * 1024) {
+        await source.body.cancel();
+        return refuse(502);
+      }
+      const bytes = await source.arrayBuffer();
+      if (await digest(bytes) !== entry.sha) return refuse(502);
+      return new Response(request.method === 'GET' ? bytes : null, {headers:fileHeaders(entry.file,origin)});
+    }
     if (entry.game && !validGameSize(entry.file,source.size)) {
       await source.body.cancel();
       return refuse(502);
@@ -84,7 +113,7 @@ export class Family extends DurableObject {
     const lobby = this.lobby;
     lobby.tick();
     const session = lobby.session(request);
-    if (asset(path)?.private) return refuse(lobby.authorized(session) ? 204 : 403);
+    if (resolveAsset(path,this.env)?.private) return refuse(lobby.authorized(session) ? 204 : 403);
     if (path !== '/family/rooms') {
       return lobby.endpoint(request, request.headers.get('CF-Connecting-IP') || 'local');
     }

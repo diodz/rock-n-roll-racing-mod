@@ -118,7 +118,7 @@ int rnr_race_advance(JSV10_2Machine *m, const uint16_t pads[4]) {
     projected = 0;
     /* Clock presentation audio from display frames alone. No audio
        result or port affects the race model. */
-    unsigned effect = ev.wreck ? 9 : ev.hit ? 5 : ev.pickup ? 28 : ev.fire ? 11 :
+    unsigned effect = ev.wreck ? 9 : ev.hit ? 5 : ev.pickup ? 28 : ev.oil ? 16 : ev.fire ? 11 :
                       ev.jump || ev.boost ? 4 : ev.crash ? 12 : ev.lap ? 28 : 0;
     return rnr_sound_tick(m,&run.sound_phase,effect,2);
 }

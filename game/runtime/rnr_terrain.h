@@ -14,8 +14,8 @@ typedef struct {
 } RnrTerrain;
 
 /* grid is an 8 x 8 array of 16-byte cells. selectors supplies the 20
-   height selectors for tiles 4..23. An invalid row leaves u and cell
-   unused. An invalid column leaves cell at the beginning of its row. */
+   height selectors for tiles 4..23. A valid axis still supplies its local
+   coordinate when the other axis is outside the course. */
 RnrTerrain rnr_terrain_sample(const uint8_t *grid, uint8_t row, uint8_t col,
                               const uint8_t *selectors, int16_t x, int16_t y,
                               int8_t vx, int8_t vy);

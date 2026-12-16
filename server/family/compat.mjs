@@ -1,0 +1,22 @@
+// Freeze both release pairs independently of the working build directories.
+import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {flowBuild,flowLoader,nativeBuild,nativeLoader} from '../../web/family/engine-pins.js';
+
+export const compatDir=new URL('../../.local/native-only/compat/',import.meta.url);
+export const previewDir=new URL('../preview/',compatDir);
+export const primaryPins=new Map([
+  ['rnr.wasm',nativeBuild],
+  ['rnr.js',nativeLoader]
+]);
+export const pins=new Map([
+  ['rnr.wasm',flowBuild],
+  ['rnr.js',flowLoader]
+]);
+
+export async function verifiedFile(name,source=new URL(name,compatDir),expected=pins){
+  const bytes=await readFile(source);
+  if(createHash('sha256').update(bytes).digest('hex')!==expected.get(name))
+    throw Error('Unexpected '+(expected===pins?'compatibility':'preview')+' engine file '+name+'. Use the verified Family pair.');
+  return bytes;
+}

@@ -90,6 +90,52 @@ static void pickups(void) {
     CHECK(!e.pickup && c[2].hp == 12 && c[2].charges[2] == 1);
 }
 
+static void held_oil(void) {
+    for (unsigned model = 2; model <= 3; ++model) {
+        RnrRaceCar *c = setup(1);
+        g.cars[0].model = (uint8_t)model;
+        g.cars[0].equipment[1] = 2;
+        c->charges[1] = 4;
+        step(RACE_A);
+        CHECK(e.oil == 1 && !e.forward && c->charges[1] == 3 && c->rear_delay == 2);
+        CHECK(r.drops[0].col == 72 && r.drops[0].row == 66);
+        c->vehicle.x += 4*256;
+        step(RACE_A);
+        CHECK(!e.fire && c->rear_delay == 1);
+        step(RACE_A);
+        CHECK(e.oil && c->charges[1] == 2 && r.drops[1].col == 74);
+        for (int t=0; t<5; ++t) step(RACE_A);
+        CHECK(!e.fire && !c->rear_delay && c->charges[1] == 2);
+        c->vehicle.x -= 8*256;
+        step(RACE_A);
+        CHECK(e.oil && c->charges[1] == 1 && r.drops[2].col == 70);
+        c->vehicle.x -= 16*256;
+        wait_ticks(4);
+        CHECK(c->charges[1] == 1 && !r.drops[3].tile);
+        step(RACE_A);
+        CHECK(!c->charges[1] && e.oil && !e.knockout);
+    }
+    RnrRaceCar *c = setup(1);
+    g.cars[0].equipment[1] = 2;
+    g.oil_blocked[66][9] = 3;
+    step(RACE_A);
+    CHECK(!e.fire && !c->rear_delay && c->charges[1] == 3);
+    c->vehicle.x += 8*256;
+    step(RACE_A);
+    CHECK(e.oil && c->charges[1] == 2);
+
+    /* Mines and scatter still need distinct presses. */
+    for (int gear=0; gear<=5; gear+=5) {
+        c = setup(1);
+        g.cars[0].equipment[1] = (uint8_t)gear;
+        step(RACE_A);
+        CHECK(e.fire && !e.oil);
+        c->vehicle.x += 60*256;
+        for (int t=0; t<6; ++t) step(RACE_A);
+        CHECK(c->charges[1] == 2);
+    }
+}
+
 static void hazards(void) {
     RnrRaceCar *c = setup(2);
     step(RACE_A);
@@ -199,8 +245,16 @@ static void recovery(void) {
     c->vehicle.x += 129*256;
     c->vehicle.y -= 80*256;
     c->vehicle.vx = -9;
-    wait_ticks(RNR_FALL_TICKS);
-    CHECK(!c->hp && c->returning && !c->wreck && !e.wreck);
+    int32_t landing_x = c->vehicle.x;
+    step(0);
+    CHECK(c->fall == RNR_FALL_TICKS && c->vehicle.x == landing_x);
+    wait_ticks(RNR_FALL_TICKS-1);
+    CHECK(c->hp && c->fall == 1 && !c->returning && !e.wreck);
+    step(0);
+    CHECK(!c->hp && !c->returning && c->wreck == RNR_WRECK_TICKS && e.wreck == 1);
+    CHECK(!e.knockout && !c->bonus && r.objects[3].kind);
+    wait_ticks(RNR_WRECK_TICKS);
+    CHECK(c->returning && !c->wreck && !e.wreck);
     for (unsigned n = 0; n < 60 && !c->hp; ++n) step(0);
     CHECK(e.return_car == 1 && c->hp == 6 && c->air && c->vz == RNR_RETURN_LIFT);
     CHECK(c->vehicle.x == c->safe_x && c->vehicle.y == c->safe_y && c->next == 57);
@@ -260,6 +314,7 @@ static void rollback(void) {
 
 int main(void) {
     pickups();
+    held_oil();
     hazards();
     effects();
     recovery();

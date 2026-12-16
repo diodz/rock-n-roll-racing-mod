@@ -7,7 +7,7 @@ export function familyModules() {
   const paths=[
     'server/cloudflare/family.mjs','server/family/assets.mjs','server/family/coordinator.mjs',
     'server/family/credentials.mjs','server/family/shared-settings.mjs',
-    'web/family/rules.js','web/characters.js','web/motorsport.js','web/course-catalog.js','web/track-data.js'
+    'web/family/engine-pins.js','web/family/rules.js','web/characters.js','web/motorsport.js','web/course-catalog.js','web/track-data.js'
   ];
   return {modulesRoot:fileURLToPath(root),
     modules:paths.map(path=>({type:'ESModule',path:fileURLToPath(new URL(path,root))}))};

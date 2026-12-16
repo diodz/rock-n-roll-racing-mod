@@ -2,13 +2,14 @@ import createRacer from './build/rnr.js';
 import {boot,captureTitle,createTitle,prepare,atCount,catchUp} from './game.js';
 import {qualify} from './benchmark.js';
 import {RollbackTimeline} from './timeline.js';
-import {InputLog,validateRows,canResume,usesLegacyHash,replayPrefixes} from './storage.js';
+import {InputLog,validateRows,canResume,usesLegacyHash,replayPrefixes,flowBuild,nativeBuild} from './storage.js';
 import {digest,fingerprint,validateRules} from './rules.js';
 import {cacheTitle,readTitle,cacheCheckpoint,restoreCheckpoint} from './checkpoint.js';
 
 const send=(type,fields={})=>postMessage({type,...fields});
 const period=1000*655171/39375000;
 let game, build, rulesId, activeRules, timeline, journal, seats, owner, session, generation=0;
+let engines, lighting, localSleep;
 let controls=[0,0,0,0], edges=[0,0,0,0], muted=0, mode='idle';
 let sampledAt;
 let target=0,lastReport=0,frames=0,latest=0,dirty=0,lastSave=0,lastMark;
@@ -132,11 +133,61 @@ async function load({library,rules,qualified,hd,light}){
   activeRules=validateRules(rules);
   const cached=await prior;
   const title=cached || fresh || createTitle(m,library);
+  // Only the pinned release can switch modules. Keep enough to return to
+  // its own title without fetching the user's library or the primary again.
+  engines=build===nativeBuild && m._rnr_native_only?.()===1
+    ? {library,primary:{create:createRacer,wasmBinary,title}} : null;
+  lighting=light;
   game=prepare(m,library,activeRules,title);
   game.setSound(playback);
   if(!cached && title)await optionalStorage(cacheTitle(build,title));
   game.display(15,hd,light);
   game.show();send('loaded',{build,rulesId});
+}
+async function compatibility(current){
+  const response=await fetch('./build/compat/rnr.wasm',{cache:'no-store'});
+  if(!current())return;
+  if(!response.ok)throw Error('Compatibility engine unavailable. Check your connection and reopen the game.');
+  const wasmBinary=new Uint8Array(await response.arrayBuffer());
+  if(await digest(wasmBinary)!==flowBuild)
+    throw Error('Unexpected compatibility engine. Restore the verified Family build.');
+  if(!current())return;
+  const {default:create}=await import('./build/compat/rnr.js');
+  return {create,wasmBinary};
+}
+// The room and portable save always use the primary build ID. The verified
+// journal determines the local implementation, never a peer-supplied URL.
+async function selectEngine(legacy,token,id){
+  if(!engines)return;
+  const native=!legacy;
+  if((game.module._rnr_native_only?.()===1)===native)return;
+  const current=()=>token===generation;
+  const progress=(message,percent=0)=>{if(current())send('progress',{session:id,message,percent});};
+  if(legacy)progress('Loading the compatibility engine');
+  const target=legacy ? engines.compat ?? await compatibility(current) : engines.primary;
+  if(!current())return;
+  const m=await target.create({wasmBinary:target.wasmBinary});
+  if(!current())return;
+  if((m._rnr_native_only?.()===1)!==native)throw Error('Incompatible Family engine loader.');
+  if(legacy && !engines.compat){
+    // Test the secondary engine independently, once per worker. Keep the
+    // result out of the primary engine's title cache and qualification key.
+    boot(m,engines.library);
+    const test=await qualify(m,percent=>{
+      if(!current())throw Error('Recovery was interrupted.');
+      progress('Testing compatibility engine',percent);
+    },()=>{target.title=captureTitle(m);});
+    if(!current())return;
+    if(!test.pass)throw Error(test.reason+' Close busy apps and retry, or switch devices.');
+    engines.compat=target;
+  }
+  // familyEngine owns module globals. Release its pool before rebinding
+  // them. No anchors, timeline or trusted slots survive a module change.
+  game.dispose();
+  timeline=journal=null;anchors=[];loadedSeats=0;owner=false;
+  game=prepare(m,engines.library,activeRules,target.title);
+  game.setSound(playback);
+  game.display(15,false,lighting);
 }
 async function align(d){
   stop();
@@ -147,8 +198,11 @@ async function align(d){
   const end=validateRows(log,d.seats);
   const prefixes=replayPrefixes(saveBuild,end,d.legacyTicks,d.menuTicks,d.shopTicks,d.resultsTicks,d.reviewTicks,d.calloutTicks,d.legacyOpening,d.legacyFlow);
   const migrating=saveBuild!==build;
-  if(!canResume({build:saveBuild,rules:activeRules},build) || (hash==null && (end || migrating || prefixes.legacyFlow)))
+  if(!canResume({build:saveBuild,rules:activeRules},build) ||
+     (hash==null ? end || migrating || prefixes.legacyFlow : !Number.isInteger(hash) || hash<0 || hash>0xffffffff))
     throw Error('This career needs a verified save from a compatible engine.');
+  await selectEngine(prefixes.legacyFlow,token,d.session);
+  if(token!==generation)return;
   const incoming=new InputLog(log);
   // Never accelerate migrations from a checkpoint. Recreate the full
   // journal and check the source engine's hash on every peer first.
@@ -217,7 +271,15 @@ async function align(d){
     send:(packet,reliable)=>send('packet',{packet,reliable})
   });
   if(activeRules.tour && game.status.champion!==undefined)game.show();
-  send('aligned',{session,hash:agreedHash,ticks:end});
+  send('aligned',{session,hash:agreedHash,ticks:end,nativeOnly:game.module._rnr_native_only?.()===1});
+}
+async function local(d,token){
+  owner=false;timeline=null;localSleep=d.sleep;lighting=d.light;
+  await selectEngine(false,token);
+  if(token!==generation)return;
+  game.restore(16);game.display(15,d.hd,lighting);clear();
+  if(localSleep)mode='sleep';
+  else start('local');
 }
 let loadedSeats=0, loadedLegacyOpening=false, loadedLegacyFlow=false;
 self.onmessage=({data:d})=>{
@@ -227,12 +289,14 @@ self.onmessage=({data:d})=>{
         sink?.close();sink=d.source;soundEpoch=d.epoch;
         break;
       case 'load':load(d).catch(fail);break;
-      case 'local':
-        timeline=null;game.restore(16);game.display(15,d.hd,d.light);clear();
-        if(d.sleep){generation++;mode='sleep';}
-        else start('local');
+      case 'local':{
+        stop();
+        const token=generation;
+        local(d,token).catch(e=>{if(token===generation)fail(e);});
         break;
+      }
       case 'localVisibility':
+        localSleep=d.sleep;
         // Invalidate scheduled ticks without rewinding the solo game. The
         // fresh target on wake also prevents a burst of catch-up frames.
         if(d.sleep && mode==='local'){generation++;mode='sleep';clear();}
@@ -248,7 +312,7 @@ self.onmessage=({data:d})=>{
       case 'run':
         if(d.session===session && timeline && !timeline.frozen){clear();start('room');}
         break;
-      case 'display':game?.display(d.mask,d.hd,d.light);break;
+      case 'display':lighting=d.light;game?.display(d.mask,d.hd,d.light);break;
       case 'ack':game?.ack();break;
       case 'input':
         for(let i=0;i<4;i++){

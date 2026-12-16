@@ -4,7 +4,7 @@
 // Pass --race to drive four full races against the reference and rewind.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import create from '../.local/family/rnr.js';
+import {loadFamilyModule} from './fixtures/family-module.mjs';
 import {boot} from '../web/family/game.js';
 import {fromPreset,rulePack} from '../web/family/rules.js';
 import {createEditorModel} from '../web/family/editor-model.js';
@@ -14,7 +14,7 @@ import {firstSeries,installSeries,FIRST_TRACK,SERIES} from '../web/track-data.js
 import {racePads,raceRoute} from './fixtures/race-pads.mjs';
 
 const read=path=>readFileSync(new URL('../.local/'+path,import.meta.url));
-const wasmBinary=read('family/rnr.wasm'),library=read('build/game.rnrlib');
+const library=read('build/game.rnrlib');
 const data=libraryView(library),word=p=>data[p]|data[p+1]<<8;
 const all=[];
 for(let planet=0;planet<6;planet++){
@@ -30,7 +30,7 @@ const divisions=all.filter(row=>!row.race).map(row=>({...row,division:0,difficul
 const fleet=fleetBytes({cars:designs,seats:[1,2,3,1]});
 
 async function engine(flow,players,family=false){
-  const m=await create({wasmBinary});
+  const m=await loadFamilyModule(flow && process.argv.includes('--native-only'));
   boot(m,library);
   if(family){
     // Use a synthetic driver and the editor's public schema. The private

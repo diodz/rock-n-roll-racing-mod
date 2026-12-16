@@ -50,6 +50,9 @@ static int in_memory(const void *data, size_t size) {
 }
 
 #ifdef RNR_FAMILY
+#ifdef RNR_NATIVE_ONLY
+EMSCRIPTEN_KEEPALIVE int rnr_native_only(void) { return 1; }
+#endif
 /* The caller can free the staging buffer immediately after boot. */
 EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_boot_from_bytes(const uint8_t *bytes, size_t size) {
 #ifdef RNR_LIBRARY
@@ -64,7 +67,9 @@ EMSCRIPTEN_KEEPALIVE const uint8_t *rnr_boot_from_bytes(const uint8_t *bytes, si
     if (game) rnr_recomp_destroy(game);
     game = NULL;
     error[0] = 0;
+#ifndef RNR_NATIVE_ONLY
     js_v10_2_batch_bus(1);
+#endif
     if (!rnr_recomp_create(&game, bytes, size, error, sizeof(error))) return NULL;
     if (!rnr_session_init(game, 0)) return NULL;
     return rnr_recomp_rom(game);
@@ -79,6 +84,9 @@ EMSCRIPTEN_KEEPALIVE int rnr_step_replay(uint16_t p1, uint16_t p2) {
 }
 #ifdef RNR_LIBRARY
 EMSCRIPTEN_KEEPALIVE int rnr_title(void) {
+#ifdef RNR_NATIVE_ONLY
+    if (!rnr_recomp_title_load(game, "/race.scsnap", error, sizeof(error))) return 0;
+#endif
 #ifdef RNR_INDEPENDENT
     rnr_race_reset();
     rnr_opening_restore(NULL);
@@ -87,7 +95,11 @@ EMSCRIPTEN_KEEPALIVE int rnr_title(void) {
     rnr_podium_restore(NULL);
     rnr_review_restore(NULL);
 #endif
+#ifdef RNR_NATIVE_ONLY
+    return 1;
+#else
     return rnr_recomp_title_load(game, "/race.scsnap", error, sizeof(error));
+#endif
 }
 #endif
 EMSCRIPTEN_KEEPALIVE size_t rnr_state_size(void) {
@@ -265,10 +277,18 @@ EMSCRIPTEN_KEEPALIVE unsigned rnr_native_frames(void) {
 }
 #ifdef RNR_LIBRARY
 EMSCRIPTEN_KEEPALIVE unsigned rnr_native_waits(void) {
+#ifdef RNR_NATIVE_ONLY
+    return 0;
+#else
     return js_v10_2_wait_instructions();
+#endif
 }
 EMSCRIPTEN_KEEPALIVE unsigned rnr_native_polls(void) {
+#ifdef RNR_NATIVE_ONLY
+    return 0;
+#else
     return js_v10_2_sound_poll_instructions();
+#endif
 }
 #endif
 #ifdef RNR_INDEPENDENT
@@ -326,8 +346,13 @@ static int native_frame(uint32_t *rgba, const uint8_t *r) {
 #endif
 
 static const uint32_t *legacy_pixels(void) {
+#ifdef RNR_NATIVE_ONLY
+    strcpy(error,"No native scene to draw.");
+    return NULL;
+#else
     rnr_recomp_require_pixels(game);
     return rnr_recomp_frame_bgra(game);
+#endif
 }
 
 static const uint32_t *draw_menu(uint32_t *rgba, unsigned choice, int locked, int *gold) {
@@ -485,13 +510,23 @@ EMSCRIPTEN_KEEPALIVE size_t rnr_read_audio(void) {
     return rnr_recomp_audio_read(game, samples, 8192);
 }
 EMSCRIPTEN_KEEPALIVE int rnr_save(void) {
+#ifdef RNR_NATIVE_ONLY
+    if (!rnr_flow_intro(rnr_recomp_ram(game)) || rnr_recomp_current_frame(game) != 1045u) {
+        strcpy(error,"Only the native title can be cached. Use a full checkpoint for a game.");
+        return 0;
+    }
+#else
 #ifdef RNR_INDEPENDENT
     if (!rnr_flow_active(rnr_recomp_ram(game)))
 #endif
         rnr_recomp_require_pixels(game);
+#endif
     return rnr_recomp_snapshot_save(game, "/race.scsnap", error, sizeof(error));
 }
 EMSCRIPTEN_KEEPALIVE int rnr_restore(void) {
+#ifdef RNR_NATIVE_ONLY
+    if (!rnr_recomp_snapshot_load(game, "/race.scsnap", error, sizeof(error))) return 0;
+#endif
     rnr_recomp_release_drivers(game);
 #ifdef RNR_INDEPENDENT
     rnr_race_reset();
@@ -501,5 +536,9 @@ EMSCRIPTEN_KEEPALIVE int rnr_restore(void) {
     rnr_podium_restore(NULL);
     rnr_review_restore(NULL);
 #endif
+#ifdef RNR_NATIVE_ONLY
+    return 1;
+#else
     return rnr_recomp_snapshot_load(game, "/race.scsnap", error, sizeof(error));
+#endif
 }

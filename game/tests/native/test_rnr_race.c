@@ -1,6 +1,9 @@
 /* Standalone simulation, no browser, game library, CPU or audio device. */
 #include "rnr_race.h"
 #include "rnr_lap.h"
+#include "rnr_motion10.h"
+#include "rnr_respawn.h"
+#include "rnr_damage.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -57,6 +60,87 @@ static void retire(unsigned i) {
     frame(i,RACE_START);
     CHECK(!r.paused && !r.cars[i].laps && r.retired & (1u<<i));
     frame(0,0);
+}
+
+/* Starting on the stripe's outer edge, travel eight pixels across it and
+   eight pixels sideways in the same update. Both orientations are legal. */
+static RnrRaceCar *approach(int vertical, unsigned laps) {
+    prepare();
+    g.refined = 1;
+    g.start = 27;
+    g.grid[16*27] = vertical ? 22 : 21;
+    g.grid[16*27+3] = 2;
+    g.selectors[18] = 3;
+    g.exits[27] = vertical ? 19 : 26;
+    g.cars[0].vehicle = (RnrVehicle){
+        .x=(vertical ? 563 : 498)*256,.y=(vertical ? 53 : 62)*256,
+        .heading=vertical ? 0 : 16,.vx=vertical ? 32 : -32,.speed=32
+    };
+    CHECK(rnr_race_begin(&r,&g,1));
+    r.phase = RACE_GREEN;
+    RnrRaceCar *c = r.cars;
+    c->cursor = RNR_LAP_READY;
+    c->laps = (uint8_t)laps;
+    c->bonus = 1000;
+    rnr_motion_jet(c);
+    CHECK(c->road.cell == 27 && (vertical ? c->road.u : c->road.v) == 187);
+    return c;
+}
+
+static void airborne_finish(void) {
+    for (int vertical=0; vertical<2; ++vertical) {
+        RnrRaceCar *c = approach(vertical,1);
+        wait_frames(3);
+        CHECK(c->road.tile == RNR_FALL_TILE && c->air && !c->fall);
+        CHECK(ev.finish == 1 && ev.lap == 1 && !c->laps && c->place == 0);
+        CHECK(r.phase == RACE_FINISH && r.finished == 1 && !c->returning);
+        RnrRace crossing = r;
+        unsigned effects = 0, descent = 0, explosion = 0;
+        for (unsigned n=0; n<80 && r.phase != RACE_PODIUM; ++n) {
+            wait_frames(3);
+            CHECK(!ev.lap && !ev.finish && !ev.knockout && !ev.return_car);
+            CHECK(c->place == 0 && !c->laps && c->bonus == 1000);
+            if (c->fall) ++descent;
+            if (ev.wreck & 1) {
+                ++effects;
+                CHECK(descent == RNR_FALL_TICKS && c->wreck == RNR_WRECK_TICKS);
+            }
+            if (c->wreck) ++explosion;
+        }
+        CHECK(r.phase == RACE_PODIUM && effects == 1 && explosion == RNR_WRECK_TICKS);
+        CHECK(!c->returning && !c->hp && r.finished == 1);
+
+        /* Carry the landing strip far enough for the full jump. */
+        r = crossing;
+        for (int cell=0; cell<64; ++cell) {
+            if (cell == 27) continue;
+            g.grid[16*cell] = 4;
+            memset(g.grid+16*cell+3,2,7);
+        }
+        for (int n=0; n<35; ++n) {
+            wait_frames(3);
+            CHECK(!(ev.wreck & 1) && !c->fall && !c->wreck && c->hp);
+        }
+        CHECK(r.phase == RACE_PODIUM && !c->air && c->place == 0);
+
+        c = approach(vertical,2);
+        wait_frames(3);
+        CHECK(ev.lap == 1 && !ev.finish && c->laps == 1 && !c->cursor);
+        CHECK(c->charges[0] == 2 && c->air);
+        c = approach(vertical,1);
+        c->cursor = 1;
+        wait_frames(3);
+        CHECK(c->laps && !ev.finish && !ev.lap);
+
+        /* Leaving the finish cell an update early must not turn the
+           entire adjacent cell into a second finish line. */
+        c = approach(vertical,1);
+        c->vehicle.y += 2*256;
+        wait_frames(3);
+        CHECK(c->road.tile == RNR_FALL_TILE && c->laps && !ev.lap);
+        wait_frames(3);
+        CHECK(c->laps && !ev.lap);
+    }
 }
 
 int main(void) {
@@ -136,6 +220,7 @@ int main(void) {
     wait_frames(45);
     CHECK(r.phase == RACE_PODIUM && !r.retired && r.cars[0].place == 0);
     CHECK(r.cars[2].place == 1 && r.cars[3].place == 2 && r.cars[1].place == 3);
-    printf("PASS independent clock, pause, lap, jet credit, podium and rewind (%zu bytes)\n",sizeof r);
+    airborne_finish();
+    printf("PASS clock, pause, lap, jet credit, airborne finish, podium and rewind (%zu bytes)\n",sizeof r);
     return 0;
 }

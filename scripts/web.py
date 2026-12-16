@@ -129,10 +129,12 @@ def open_game(port, online=False, mods=False, launch=True):
         sys.exit("Open the game address shown above in Chrome.")
 
 
-def build(jobs, family=False, audit=False, physics=False, native_physics=False):
+def build(jobs, family=False, audit=False, physics=False, native_physics=False, native_only=False):
     physics = physics or native_physics
-    if (audit or physics) and not family:
+    if (audit or physics or native_only) and not family:
         raise ValueError('Diagnostics require a separate family build')
+    if native_only and (audit or physics):
+        raise ValueError('The native-only candidate cannot run compatibility diagnostics')
     if audit and physics:
         raise ValueError('The physics check requires the library engine')
     if not audit:
@@ -160,6 +162,8 @@ def build(jobs, family=False, audit=False, physics=False, native_physics=False):
         out = out.with_name(out.name + '-audit')
     elif physics:
         out = out.with_name(out.name + ('-physics-native' if native_physics else '-physics'))
+    elif native_only:
+        out = out.with_name(out.name + '-native-only')
     sdk = Path(os.environ.get("EMSDK", sdk_default))
     compiler = sdk / "upstream/emscripten"
     tool = compiler / "cmake/Modules/Platform/Emscripten.cmake"
@@ -174,6 +178,7 @@ def build(jobs, family=False, audit=False, physics=False, native_physics=False):
                     f"-DCMAKE_TOOLCHAIN_FILE={tool.as_posix()}", "-DCMAKE_BUILD_TYPE=Release",
                     f"-DCMAKE_MAKE_PROGRAM={Path(ninja).as_posix()}",
                     "-DRNR_ROM_AUDIT=" + ("ON" if audit else "OFF"),
+                    "-DRNR_NATIVE_ONLY=" + ("ON" if native_only else "OFF"),
                     "-DRNR_PHYSICS_CHECK=" + ("ON" if physics else "OFF"),
                     "-DRNR_PHYSICS_NATIVE=" + ("ON" if not audit and
                                               (native_physics or not physics) else "OFF")],
@@ -190,7 +195,16 @@ def build(jobs, family=False, audit=False, physics=False, native_physics=False):
         # Never pull from the private output directory, even if a previous
         # embedded build exists. No title snapshot, ROM import or public copy.
         engine = out / "frontend/web/family"
-        if audit:
+        if native_only:
+            # Link-time optimization can remove individual functions. Reject
+            # any surviving compatibility dispatcher, scheduler or renderer.
+            symbols = (engine / "rnr.js.symbols").read_text(encoding="utf-8")
+            forbidden = ("js_v10_2_compact", "js_v10_2_step", "js_v10_2_timing",
+                         "js_v10_2_scheduler", "js_v10_2_ppu", "jsv10_2_ppu", "rnr_dispatch")
+            if ":rnr_native_only" not in symbols or any(name in symbols for name in forbidden):
+                sys.exit("Unexpected compatibility code or missing native-only marker in symbol map")
+            folder, label = "native-only", "offline native-only Family"
+        elif audit:
             folder, label = "rom-audit", "offline trace"
         elif native_physics:
             folder, label = "physics-native", "experimental native physics"
@@ -217,7 +231,7 @@ def build(jobs, family=False, audit=False, physics=False, native_physics=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("build", "family", "audit", "physics", "physics-native", "run", "serve", "test", "open", "online"))
+    parser.add_argument("command", choices=("build", "family", "audit", "physics", "physics-native", "native-only", "run", "serve", "test", "open", "online"))
     parser.add_argument("--jobs", type=int, default=6)
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
@@ -230,9 +244,9 @@ if __name__ == "__main__":
     if args.command in ("open", "online"):
         open_game(args.port, online=args.command=="online")
     elif args.command != "serve":
-        build(args.jobs, family=args.command in ("family", "audit", "physics", "physics-native"),
+        build(args.jobs, family=args.command in ("family", "audit", "physics", "physics-native", "native-only"),
               audit=args.command == "audit", physics=args.command == "physics",
-              native_physics=args.command == "physics-native")
+              native_physics=args.command == "physics-native", native_only=args.command == "native-only")
     if args.command in ("serve", "run"):
         subprocess.run(["node", "server/server.mjs", "--port", str(args.port)], cwd=ROOT, check=True)
     if args.command == "test":

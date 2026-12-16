@@ -4,7 +4,12 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "v05c_static_cpu.h"
+#ifdef RNR_NATIVE_ONLY
+/* Checkpoints reserve a null pointer here. No timing tables are linked. */
+typedef struct JSV10_2TimingPlan JSV10_2TimingPlan;
+#else
 #include "js_v10_2_timing.h"
+#endif
 #include "v10_2_ppu.h"
 #include "v10_2_apu.h"
 

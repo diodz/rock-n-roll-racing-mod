@@ -31,6 +31,8 @@ typedef struct {
     uint16_t item_count, speed_percent;
     uint32_t seed;
     RnrRaceItem items[RNR_GRID_ITEMS];
+    /* One bit per map tile where the road cannot accept an oil slick. */
+    uint8_t oil_blocked[114][384/8];
     RnrGridCar cars[4];
     uint8_t refined; /* Preserve the original AI and finish for older journals. */
 } RnrGrid;
@@ -43,7 +45,7 @@ typedef struct {
     uint16_t height, pickup, last_pad, wrong_way, stalled;
     uint8_t hp, laps, cursor, credit, elapsed, rank, place, previous, next;
     uint8_t air, vz, cooldown, boost, jet, fall, wreck, returning, charges[3];
-    uint8_t safe_cell, safe_heading, pickup_time, slip, damage_delay, item_delay, rear_delay, invincible, shield, oil, terrain_time, terrain_direction, lap_bonus, reverse, coast, power;
+    uint8_t safe_cell, safe_heading, pickup_time, tow, damage_delay, item_delay, rear_delay, invincible, shield, oil, terrain_time, terrain_direction, lap_bonus, reverse, coast, power;
 } RnrRaceCar;
 typedef struct {
     int32_t x,y;
@@ -67,7 +69,7 @@ typedef struct {
     uint8_t hit, wreck, pickup, fire, boost, jump, lap, finish, return_car, crash;
     uint8_t knockout; /* Human drivers who earned an attack bonus this tick. */
     /* Keep the shared fire sound separate from the announcer's triggers. */
-    uint8_t forward, warp, spin, mine, hammered, reverse_gate, smoke;
+    uint8_t forward, oil, warp, spin, mine, hammered, reverse_gate, smoke;
 } RnrRaceEvents; /* car masks, consumed once at the end of this tick */
 
 uint32_t rnr_race_random(RnrRace *race);

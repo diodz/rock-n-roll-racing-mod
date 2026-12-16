@@ -9,6 +9,7 @@ import {readPortrait} from './portrait-file.mjs';
 import {settingsFile} from './settings-file.mjs';
 import {FamilyCoordinator} from './coordinator.mjs';
 import {digest, secret} from './credentials.mjs';
+import {verifiedFile,previewDir,primaryPins} from './compat.mjs';
 
 const fromRoot = path => fileURLToPath(new URL('../../' + path, import.meta.url));
 export async function makeFamilyServer({
@@ -21,6 +22,9 @@ export async function makeFamilyServer({
   try { registry = JSON.parse(await readFile(file, 'utf8')); }
   catch (e) { if (e.code !== 'ENOENT') throw e; }
   const sharedSettings=settingsFile(buildDir);
+  // Only the local native preview can recover older journals with the
+  // release engine. Do not add these paths to the shared asset manifest.
+  const preview = resolve(buildDir) === resolve(fileURLToPath(previewDir));
   const lobby = new FamilyCoordinator({
     env:{...env, FAMILY_ADMIN_HASH:await digest(bootstrap)}, registry,
     sharedSettings, readTeam:sharedSettings.readTeam,
@@ -40,7 +44,9 @@ export async function makeFamilyServer({
     try {
       if (!allowed(req)) return refuse(403);
       const url = new URL(req.url, origin());
-      const entry = asset(url.pathname,env);
+      const compat = preview && (url.pathname === '/family/build/compat/rnr.js' ||
+                                    url.pathname === '/family/build/compat/rnr.wasm');
+      const entry = asset(compat ? url.pathname.replace('/compat/', '/') : url.pathname,env);
       if (entry?.game || entry?.portrait) {
         const failure=downloadError(new Request(url,{method:req.method,headers:req.headers}),entry,env);
         if (failure) return refuse(failure);
@@ -59,7 +65,11 @@ export async function makeFamilyServer({
       if (!entry) return refuse(404);
       if (entry.private && !lobby.authorized(lobby.session(new Request(url, {headers:req.headers})))) return refuse(403);
       let bytes;
-      if (entry.portrait) {
+      if (compat) {
+        bytes = await verifiedFile(entry.file);
+      } else if (preview && entry.private && primaryPins.has(entry.file)) {
+        bytes = await verifiedFile(entry.file,new URL(entry.file,previewDir),primaryPins);
+      } else if (entry.portrait) {
         const portrait=await readPortrait(buildDir,entry.file);
         if (portrait.status!==200) return refuse(portrait.status);
         bytes=portrait.bytes;
@@ -107,13 +117,27 @@ export async function makeFamilyServer({
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const pending = fromRoot('.local/family-state/bootstrap.url.txt');
+  // Separate the browser origin, approval registry and private settings
+  // from the regular game. Never reuse an approved release origin for QA.
+  const nativeOnly = process.argv.includes('--native-only');
+  const migration = process.argv.includes('--migration');
+  if(migration && !nativeOnly)throw Error('Use --native-only with --migration.');
+  const previewMode = migration ? 'migration' : nativeOnly ? 'native-only' : null;
+  const stateDir = fromRoot('.local/'+(previewMode||'family')+'-state');
+  const pending = resolve(stateDir,'bootstrap.url.txt');
   if (process.argv.includes('--link')) {
     try { console.log(await readFile(pending,'utf8')); }
     catch { console.log('No pending administrator link. Reopen the site in the approved browser.'); }
     process.exit(0);
   }
-  const port=Number(process.env.FAMILY_PORT || 8096);
+  const port=Number(migration ? process.env.RNR_MIGRATION_PORT || 8098 :
+    nativeOnly ? process.env.RNR_NATIVE_PORT || 8097 : process.env.FAMILY_PORT || 8096);
+  if(migration && (port===8097 || port===Number(process.env.RNR_NATIVE_PORT)))
+    throw Error('Choose an RNR_MIGRATION_PORT separate from the build preview.');
+  if(nativeOnly && !migration && (port===8098 || port===Number(process.env.RNR_MIGRATION_PORT)))
+    throw Error('Choose an RNR_NATIVE_PORT separate from the recovery preview.');
+  if (nativeOnly && (port===8096 || port===Number(process.env.FAMILY_PORT)))
+    throw Error('Choose an RNR_NATIVE_PORT separate from the usual Family game.');
   const address='http://127.0.0.1:'+port+'/';
   const open = process.argv.includes('--open') && process.platform === 'win32';
   const launch = url => spawn('rundll32.exe', ['url.dll,FileProtocolHandler',url],
@@ -122,19 +146,22 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     // A second double-click reuses the running service and its device keys.
     const reply=await fetch(address,{redirect:'manual',signal:AbortSignal.timeout(1800)}).catch(()=>null);
     if(reply){
-      if(!reply.ok || !(await reply.text()).includes('· Family play</title>'))
+      if(!reply.ok || reply.headers.get('X-RNR-Preview')!==previewMode ||
+         !(await reply.text()).includes('· Family play</title>'))
         throw Error('Another program is using the family port.');
       const first=(await readFile(pending,'utf8').catch(()=>'')).trim();
       launch(first.startsWith(address) && /^#admin=[\w-]{43}$/.test(first.slice(address.length))?first:address);
       process.exit(0);
     }
   }
-  const server = await makeFamilyServer();
+  const buildDir = nativeOnly ? (await import('./test-build.mjs')).buildDir : undefined;
+  const server = await makeFamilyServer({stateDir,buildDir});
+  if(nativeOnly)server.prependListener('request',(_req,res)=>res.setHeader('X-RNR-Preview',previewMode));
   server.listen(port, '127.0.0.1', async () => {
     const url = 'http://127.0.0.1:' + server.address().port + '/' +
       (server.adminToken ? '#admin=' + server.adminToken : '');
-    console.log('Family play',address);
-    if(server.adminToken) console.log('First run. To retrieve the private setup link, run node server/family/server.mjs --link');
+    console.log(migration ? 'Family recovery preview, import a backup copy' : nativeOnly ? 'Native-only test, use a new career' : 'Family play',address);
+    if(server.adminToken) console.log('First run. To retrieve the private setup link, run node server/family/server.mjs'+(nativeOnly?' --native-only':'')+(migration?' --migration':'')+' --link');
     if (server.adminToken) await writeFile(pending, url, {mode:0o600});
     else await rm(pending, {force:true});
     if (open) launch(url);

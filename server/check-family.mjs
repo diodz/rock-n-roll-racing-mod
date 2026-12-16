@@ -2,16 +2,19 @@
 // disposable contexts. Only --cloudflare-turn uses an external relay.
 // --worker --auto-game puts the local game in a disposable private R2 bucket.
 // --worker --race --edited --championship tests shared tracks and career recovery.
+// --native-only --backup --migration imports a recorded 12A race with a new guest.
 import {createRequire} from 'node:module';
 import {mkdtemp,rm,readFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {build,buildDir} from './family/test-build.mjs';
 import {makeFamilyServer} from './family/server.mjs';
 import {liveTurnBindings} from './family/test-turn-bindings.mjs';
 import {SERIES,FIRST_TRACK,starterTrack} from '../web/track-data.js';
+const migration=process.argv.includes('--migration');
+if(migration && !process.argv.includes('--backup'))throw Error('Use --backup with --migration.');
 const env=liveTurnBindings(), cloud=!!env.FAMILY_TURN_KEY_ID;
 const library=process.argv.includes('--library');
 const autoGame=library || process.argv.includes('--auto-game');
@@ -32,16 +35,16 @@ const temp=await mkdtemp(join(tmpdir(),'family-game-'));
 const evidence=join(tmpdir(),'rnr-family-evidence');
 await mkdir(evidence,{recursive:true});
 const game=await readFile(new URL(library?'../.local/build/game.rnrlib':"../.local/rom/Rock n' Roll Racing (USA).sfc",import.meta.url));
-const server=await makeFamilyServer({stateDir:temp,env});
+const server=await makeFamilyServer({stateDir:temp,env,buildDir});
 server.listen(0,'127.0.0.1');await once(server,'listening');
 const bindings=autoGame?{...env,FAMILY_AUTO_GAME:library?'library':'1'}:env;
 const hosted=process.argv.includes('--worker') ?
   await (await import('./cloudflare/family-emulator.mjs')).familyEmulator(server.adminToken,bindings,autoGame?{game}:undefined):null;
 const url=hosted ? hosted.site+'/' : 'http://127.0.0.1:'+server.address().port+'/';
-const build=createHash('sha256').update(await readFile(new URL('../.local/family/rnr.wasm',import.meta.url))).digest('hex');
 const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome',args:['--autoplay-policy=no-user-gesture-required','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
 const pages=[],errors=[];
 const gameRequests=new Map();
+const compatResponses=new Map();
 async function checkGame(p,expected=1){
   if(!autoGame)return;
   assert.equal(gameRequests.get(p),expected,'Unexpected number of game downloads');
@@ -68,11 +71,17 @@ async function wait(p,selector,timeout=40000){
   if(await p.locator('#title').textContent()==='Unable to start')
     throw Error('Startup failed. '+await p.locator('#message').innerText());
 }
-async function player(href,mobile=false){
+async function player(href,mobile=false,historical=false){
   const ctx=await browser.newContext({viewport:mobile?{width:393,height:852}:{width:1152,height:820},hasTouch:mobile,isMobile:mobile});
   const p=await ctx.newPage();pages.push(p);
   const guest=new URL(href).hash.startsWith('#race=');
   gameRequests.set(p,0);
+  if(migration)ctx.on('response',response=>{
+    const prefix=url+'family/build/compat/';
+    if(!response.url().startsWith(prefix))return;
+    if(!compatResponses.has(p))compatResponses.set(p,[]);
+    compatResponses.get(p).push([response.url().slice(prefix.length),response.status()]);
+  });
   if(relay)await ctx.route('**/family/ice',async route=>{
     const res=await route.fetch();
     assert.equal(res.status(),200);
@@ -104,8 +113,9 @@ async function player(href,mobile=false){
     if(req.url().includes('/local/')||req.postDataBuffer()?.length>16384)errors.push('Unexpected private request');
   });
   p.on('response',r=>{if(r.status()>=400)console.log(r.status(),new URL(r.url()).pathname);});
-  if(!process.argv.includes('--cold'))await ctx.addInitScript(build=>localStorage.setItem('family-tested',build),build);
-  else {
+  const cold=process.argv.includes('--cold');
+  if(!cold)await ctx.addInitScript(build=>localStorage.setItem('family-tested',build),build);
+  if(cold || migration){
     // Log timings only, with no input or career data.
     await ctx.addInitScript(()=>{
       window.Worker=class extends Worker{
@@ -113,6 +123,7 @@ async function player(href,mobile=false){
           super(...args);
           this.addEventListener('message',({data})=>{
             if(data.type==='tested')console.info('Race qualification '+JSON.stringify(data.test));
+            if(data.type==='aligned')window.lastAlignment=[data.ticks,data.hash,data.nativeOnly];
           });
         }
       };
@@ -120,12 +131,12 @@ async function player(href,mobile=false){
     p.on('console',m=>{if(m.text().startsWith('Race qualification '))console.log(m.text());});
   }
   const [login]=await Promise.all([p.waitForResponse(url+'family/login'),p.goto(href)]);
-  if(championship && guest){
+  if(championship && guest && !historical){
     const {preview}=await login.json();
     assert.equal(preview.rules.rules.circuit,SERIES);
     assert.deepEqual(preview.rules.rules.series,cup,'Invitation changed the edited championship');
   }
-  if(custom && guest){
+  if(custom && guest && !historical){
     const preview=(await login.json()).preview;
     assert.equal(preview.names[7],'RIVER');
     assert.equal(preview.abilities[7],2);
@@ -136,7 +147,10 @@ async function player(href,mobile=false){
     await wait(p,guest?'#join':'#sound',guest?8000:100000);
     await checkGame(p,guest?0:1);
   }else await wait(p,'#select',8000);
-  assert.ok(p.url()===url+(forced && !href.includes('#device=')?'?relay=1':''),'Invitation URL was not cleared');
+  // Only the first creator uses forced relay. An approved device starts
+  // its own rooms using automatic routing.
+  const expectedSearch=forced && !historical && !href.includes('#device=')?'?relay=1':'';
+  assert.ok(p.url()===url+expectedSearch,'Invitation URL was not cleared');
   assert.match(await p.title(),/Family play/);
   await p.evaluate(()=>document.fonts.ready);
   await shot(p,mobile?'guest':'setup');
@@ -144,7 +158,97 @@ async function player(href,mobile=false){
   return p;
 }
 async function tap(p,key){await p.keyboard.down(key);await sleep(85);await p.keyboard.up(key);}
+async function importBackup(p,pass,buffer,name){
+  await p.getByText('Import backup').click();
+  await p.getByLabel('Passphrase').fill(pass);
+  const [chooser]=await Promise.all([p.waitForEvent('filechooser'),p.getByText('Select backup').click()]);
+  await chooser.setFiles({name:'test.rnrcareer',mimeType:'application/octet-stream',buffer});
+  await p.locator('#body section').filter({hasText:name}).getByText('Continue').click();
+  await wait(p,'#start:enabled',25000);
+}
+// Recorded separately on 12A (scripts/rollback-checkpoint.test.mjs). P3
+// chooses NOVA. The final input after the grid exercises the voice queue.
+const race12A={name:'12A migration',ticks:4860,hash:3262188057};
+async function historicalBackup(p,pass){
+  return Buffer.from(await p.evaluate(async ({pass,race})=>{
+    const storage=await import('/family/storage.js');
+    const {original}=await import('/family/rules.js');
+    const idle=n=>[n,0,0,0,0,0,0,0,0];
+    function press(i,key=32768){
+      const row=idle(1);
+      row[i]=row[4+i]=key;
+      return row;
+    }
+    const log=[idle(72),press(1),idle(356),press(1),idle(355),press(2),
+      idle(285),press(3,512),idle(69),press(3),idle(355),press(4),idle(280),press(1),
+      idle(440),press(2),idle(411),press(3),idle(341),press(4,512),idle(69),press(4),
+      idle(435),press(1),idle(268),press(2),idle(268),press(3),idle(268),press(4),
+      idle(306),[207,32768,32768,32768,32768,0,0,0,0],press(1,16384),idle(59)];
+    const driver={name:'NOVA',planet:'EARTH',role:0,bonus:[1,16,0,0],portrait:btoa('\x02'.repeat(2080)),voice:''};
+    const rules={...original(),laps:[[1,2]],drivers:[driver],opponents:[1,2,9,5]};
+    const saved=await storage.saveCareer({...race,seats:4,build:storage.openingBuild,rules,log});
+    if(saved.ticks!==race.ticks)throw Error('12A input fixture changed');
+    return [...new Uint8Array(await (await storage.exportCareer(saved.id,pass)).arrayBuffer())];
+  },{pass,race:race12A}));
+}
+async function checkMigration(host,pass,backup){
+  await host.locator('#pause').click();
+  await host.locator('#exit').click();
+  await host.locator('#careers').click();
+  await host.getByText(/Back up your career before switching devices/).waitFor();
+  await importBackup(host,pass,backup,race12A.name);
+  await host.locator('.seat').nth(2).getByText('Online').click();
+  const link=await host.getByLabel('Private invitation').inputValue();
+  await host.locator('#close').click();
+  const guest=await player(link,true,true);
+  await guest.locator('#join').click();
+  await wait(guest,'#lobby',100000);
+  await wait(host,'#start:enabled',18000);
+  assert.equal(compatResponses.size,0,'Compatibility code fetched before a historical resume');
+  async function resume({hash,ticks}){
+    await host.locator('#start').click();
+    await Promise.all([host,guest].map(async p=>{
+      await wait(p,'#pause',100000);
+      assert.deepEqual(await p.evaluate(()=>window.lastAlignment),[ticks,hash,false]);
+      await p.waitForFunction(t=>{
+        const view=document.querySelector('#stage').dataset;
+        return view.racing==='true' && Number(view.agreed)>=t+60;
+      },ticks);
+    }));
+  }
+  await resume(race12A);
+  for(const p of [host,guest])assert.deepEqual(compatResponses.get(p)?.sort(),[['rnr.js',200],['rnr.wasm',200]]);
+  await host.locator('#pause').click();
+  await wait(host,'#exit:enabled');
+  const saved=await host.waitForFunction(async ({name,ticks})=>{
+    const {careers}=await import('/family/storage.js');
+    const entry=(await careers()).find(c=>c.name===name);
+    return entry?.ticks>ticks && entry;
+  },race12A);
+  const progress=await host.evaluate(async (entry)=>{
+    const {exportCareer,importCareer}=await import('/family/storage.js');
+    const key=crypto.randomUUID();
+    const backup=await importCareer(await exportCareer(entry.id,key),key);
+    const {build,hash,ticks,legacyFlow,legacyOpening}=backup;
+    return {build,hash,ticks,legacyFlow,legacyOpening};
+  },saved);
+  assert.equal(progress.build,build);
+  assert.equal(progress.legacyFlow,true);
+  assert.equal(progress.legacyOpening,false);
+  assert.equal(await guest.evaluate(async ()=>{
+    const {careers}=await import('/family/storage.js');
+    return (await careers()).length;
+  }),0,'Guest kept a copy of the creator’s career');
+  await host.reload();
+  await wait(host,'#start:enabled',30000);
+  await resume(progress);
+  console.log('PASS 12A encrypted backup, authenticated compatibility load, P3 guest and creator reload at',progress.ticks);
+}
 try{
+  if(migration)for(const file of ['rnr.js','rnr.wasm']){
+    const denied=await fetch(url+'family/build/compat/'+file);
+    assert.equal(denied.status,403,'Unauthenticated compatibility download');
+  }
   const a=await player(url+(forced?'?relay=1':'')+'#admin='+server.adminToken);
   await wait(a,'#sound',100000);
   console.log('title',await state(a));
@@ -342,6 +446,7 @@ try{
     const [download]=await Promise.all([a.waitForEvent('download'),a.getByText('Download backup').click()]);
     const backup=await readFile(await download.path());
     assert.equal(backup.includes(game),false);
+    const historical=migration && await historicalBackup(a,pass);
     await a.locator('#devices').click();
     await a.getByText('Create approval link').click();
     const approval=await a.getByLabel('Private invitation').inputValue();
@@ -351,15 +456,12 @@ try{
     await c.locator('#careers').click();
     await c.getByText('Import backup').waitFor();
     assert.equal(await c.locator('#body section').count(),0);
-    await c.getByText('Import backup').click();
-    await c.getByLabel('Passphrase').fill(pass);
-    const [chooser]=await Promise.all([c.waitForEvent('filechooser'),c.getByText('Select backup').click()]);
-    await chooser.setFiles({name:'test.rnrcareer',mimeType:'application/octet-stream',buffer:backup});
-    await c.locator('#body section').first().getByText('Continue').click();
-    await wait(c,'#start:enabled',25000);await c.locator('#start').click();
+    await importBackup(c,pass,backup,'Family race');
+    await c.locator('#start').click();
     await wait(c,'#pause',100000);
     if(racing)await c.waitForFunction(()=>document.getElementById('stage').dataset.racing==='true');
     console.log('PASS approved browser hosted and restored the encrypted backup with the first two browsers closed');
+    if(migration)await checkMigration(c,pass,historical);
   }
   assert.deepEqual(errors,[]);
   if(autoGame){

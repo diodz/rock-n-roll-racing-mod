@@ -55,8 +55,18 @@ static int items(RnrGrid *g, const uint8_t *r) {
                 used[clone] = 1;
             }
             const uint8_t *tiles = r + 0x189c0 + offset;
+            unsigned front = word(r + 0x3500 + 192*y + 2*strip);
+            if ((front & 1) || front >= 5320) return 0;
+            unsigned road = word(r + 0x15dc0 + front);
+            if ((road & 7) || road >= 6064) return 0;
             for (unsigned i = 0; i < 4; ++i) {
                 unsigned tile = word(tiles + 2*i) & 0x23ff;
+                /* $80:E328 requires plain road under both halves. An
+                   existing pickup can be collected, so test it at runtime. */
+                unsigned x = 4*strip+i;
+                if ((word(r+0x189c0+road+2*i) & 0x3c00) != 0x0400 ||
+                    ((tile & 0x2000) && tile < (0x2000 | RNR_TILE_OIL)))
+                    g->oil_blocked[y][x/8] |= 1u << (x&7);
                 if (tile >= (0x2000 | RNR_TILE_OIL) && ref < 0x2800) return 0;
                 if (pending) {
                     if (tile != pending) return 0;
@@ -67,13 +77,12 @@ static int items(RnrGrid *g, const uint8_t *r) {
                 if ((tile & 1) || g->item_count >= RNR_GRID_ITEMS) return 0;
                 pending = tile+1;
                 RnrRaceItem *item = &g->items[g->item_count++];
-                int x = (int)(4*strip + i);
                 item->tile = (uint16_t)(tile & 0x3ff);
                 item->col = (uint16_t)x;
                 item->row = (uint16_t)y;
                 /* Invert the contact projection at the center of the
                    16 by 8 pair. Ground height is applied by the sampler. */
-                item->x = (int16_t)(4*x + 4 - 240);
+                item->x = (int16_t)(4*(int)x + 4 - 240);
                 item->y = (int16_t)(8*(int)y + 4 - 256 - g->pickup_offset);
             }
         }

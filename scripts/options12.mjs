@@ -1,13 +1,13 @@
 // Drive the shared options screen through real garage turns and checkpoints.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import create from '../.local/family/rnr.js';
+import {loadFamilyModule} from './fixtures/family-module.mjs';
 import {atCount,prepare} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
 import {menuView} from '../web/new-game.js';
 
 const read=file=>readFileSync(new URL('../.local/'+file,import.meta.url));
-const m=await create({wasmBinary:read('family/rnr.wasm')});
+const m=await loadFamilyModule();
 const game=prepare(m,read('build/game.rnrlib'),original());
 const r=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
 const confirm=0x8000,up=0x800,down=0x400,left=0x200,right=0x100;

@@ -305,16 +305,22 @@ unsigned rnr_recomp_native_frames(const RockNRollRacingRecomp *instance) {
     return instance ? instance->native_frames : 0;
 }
 
+#ifndef RNR_NATIVE_ONLY
 void rnr_recomp_require_pixels(RockNRollRacingRecomp *instance) {
     if (!instance || !instance->pixels_pending) return;
     js_v10_2_ppu_flush_rows(&instance->machine.ppu);
     convert_frame(instance);
     instance->pixels_pending = 0;
 }
+#endif
 
 static void begin_video_frame(RockNRollRacingRecomp *instance, int defer) {
     instance->pixels_pending = 0;
+#ifndef RNR_NATIVE_ONLY
     js_v10_2_ppu_defer(defer);
+#else
+    (void)defer;
+#endif
 }
 #endif
 
@@ -692,7 +698,9 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
     if (result) memset(result, 0, sizeof(*result));
     for (frame = 0u; frame < frame_count; ++frame) {
         uint64_t sequence = js_v10_2_frame_sequence(&instance->machine);
+#ifndef RNR_NATIVE_ONLY
         uint32_t watchdog = 0u;
+#endif
 #ifdef RNR_INDEPENDENT
         if (rnr_flow_active(instance->machine.wram) || (!sequence && rnr_flow_enabled())) {
             uint16_t pads[] = {input_mask,player2,normalize_pad(instance->mods.pad[0]),
@@ -716,6 +724,12 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
             if (render_output) ++instance->native_frames;
             continue;
         }
+#endif
+#ifdef RNR_NATIVE_ONLY
+        set_instance_error(instance,"This game needs the compatibility engine.");
+        return 0;
+#else
+#ifdef RNR_INDEPENDENT
         if (rnr_running() && rnr_running_race()->phase == RACE_PODIUM) {
             if (!rnr_race_close(&instance->machine,&instance->mods)) return 0;
             input_mask = player2 = 0;
@@ -889,6 +903,7 @@ static int advance_frames(RockNRollRacingRecomp *instance, uint16_t input_mask,
             return 0;
         }
 #endif
+#endif /* !RNR_NATIVE_ONLY */
     }
     if (result) {
         result->route_continued = 1u;
@@ -944,11 +959,15 @@ const uint8_t *rnr_recomp_rom(const RockNRollRacingRecomp *instance) {
 }
 
 int rnr_recomp_replay(RockNRollRacingRecomp *instance, uint16_t p1, uint16_t p2) {
+#ifdef RNR_NATIVE_ONLY
+    return advance_frames(instance, p1, p2, 1, 0, NULL, NULL, NULL);
+#else
     int ok;
     js_v10_2_ppu_skip_pixels(1);
     ok = advance_frames(instance, p1, p2, 1, 0, NULL, NULL, NULL);
     js_v10_2_ppu_skip_pixels(0);
     return ok;
+#endif
 }
 
 /* Worker-private slots at the end of a frame, after draining PCM. Sources
@@ -1130,6 +1149,15 @@ int rnr_recomp_valid_opening(const void *data, const RnrOpening *opening) {
 
 int rnr_recomp_valid_flow(const void *data, unsigned count) {
     const RnrRollback *slot = (const RnrRollback *)data;
+#ifdef RNR_NATIVE_ONLY
+    /* The first native tick writes the scene tag. Before that only a
+       cold checkpoint is meaningful. Check before the audio restore. */
+    const uint8_t *prefix = (const uint8_t *)(slot+1);
+    uint64_t sequence;
+    memcpy(&sequence,prefix+PPU_PIXELS+PPU_TAIL,sizeof sequence);
+    if (slot->instructions || (!!sequence != rnr_flow_active(prefix+offsetof(JSV10_2Machine,wram))))
+        return 0;
+#endif
     return rnr_flow_valid((const uint8_t *)(slot+1) + offsetof(JSV10_2Machine,wram),count);
 }
 
@@ -1479,6 +1507,16 @@ static int load_snapshot(RockNRollRacingRecomp *instance, const char *path,
         set_error(error, error_capacity, "Expected the first interactive title frame.");
         goto done;
     }
+#ifdef RNR_NATIVE_ONLY
+    /* A raw machine snapshot lacks the session and race records. Only
+       the neutral native title can be restored without those records. */
+    if (header.instruction_count || loaded_machine->frame_sequence != 1045u ||
+        !rnr_flow_intro(loaded_machine->wram) || loaded_machine->wram[0x355] != 12 ||
+        loaded_machine->wram[0x330] || !rnr_flow_valid(loaded_machine->wram,RNR_ROSTER)) {
+        set_error(error, error_capacity, "Expected a native title snapshot.");
+        goto done;
+    }
+#endif
     *old_machine = instance->machine;
     if (!js_v10_2_apu_snapshot_save(&instance->machine.apu,
                                     old_apu, apu_size)) {
@@ -1520,7 +1558,9 @@ static int load_snapshot(RockNRollRacingRecomp *instance, const char *path,
 #ifdef __EMSCRIPTEN__
     begin_video_frame(instance, 0);
 #endif
+#ifndef RNR_NATIVE_ONLY
     convert_frame(instance);
+#endif
     set_error(error, error_capacity, "");
     ok = 1;
 done:

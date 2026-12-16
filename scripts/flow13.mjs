@@ -3,14 +3,14 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import create from '../.local/family/rnr.js';
+import {loadFamilyModule} from './fixtures/family-module.mjs';
 import {atCount,catchUp,prepare} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
 import {InputLog} from '../web/family/storage.js';
 import {racePads,raceRoute} from './fixtures/race-pads.mjs';
 
 const read=name=>readFileSync(new URL('../.local/'+name,import.meta.url));
-const m=await create({wasmBinary:read('family/rnr.wasm')});
+const m=await loadFamilyModule();
 const idle=[0,0,0,0];
 const sampleHash=block=>createHash('sha256').update(block).digest('hex');
 const song=()=>m.HEAPU8[m._rnr_career_ram()+0x1fd07];

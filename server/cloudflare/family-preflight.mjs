@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {shell,sourceFile,builds} from '../family/assets.mjs';
 import {LIBRARY_SIZE,LIBRARY_SHA256} from '../../web/library.js';
+import {compatDir,pins,previewDir,primaryPins,verifiedFile} from '../family/compat.mjs';
 
 const root=new URL('../../',import.meta.url), staged=new URL('.local/family-public/',root);
 const sha=data=>createHash('sha256').update(data).digest('hex');
@@ -30,18 +31,25 @@ const contentExports=['_rnr_title','_rnr_save','_rnr_series','_rnr_series_round'
 const raceExports=['_rnr_independent','_rnr_legacy_callouts','_rnr_race_active','_rnr_finish_light','_rnr_ring_stride','_rnr_ring_save','_rnr_ring_load'];
 const cameraExports=['_rnr_camera_reset','_rnr_camera_begin','_rnr_camera_draw'];
 const menuExports=['_rnr_native_flow','_rnr_native_opening','_rnr_opening_active','_rnr_native_menu','_rnr_menu_active','_rnr_native_shop','_rnr_shop_active','_rnr_native_results','_rnr_results_active','_rnr_native_review','_rnr_review_active','_rnr_launch_active','_rnr_champion_active','_rnr_menu_view','_rnr_menu_pixels','_rnr_count_gold','_rnr_play_status','_rnr_play_milestone'];
-export function checkLoader(text) {
-  if(/\b_rnr_(boot|rom_audit|rom_readers|track_audit|track_window|physics_\w+)\b/.test(text) || !['_rnr_boot_from_bytes','_rnr_step_replay','_rnr_state_write','_rnr_state_read','_rnr_state_hash',
-    '_rnr_play_step','_rnr_play_view','_rnr_play_select','_rnr_legacy_hash',...timelineExports,...raceExports,...cameraExports,...contentExports,...menuExports]
-     .every(key=>text.includes(key)))throw Error('Wrong game engine. Rebuild the family target.');
+const required=['_rnr_boot_from_bytes','_rnr_step_replay','_rnr_state_write','_rnr_state_read','_rnr_state_hash',
+  '_rnr_play_step','_rnr_play_view','_rnr_play_select','_rnr_legacy_hash',...timelineExports,...raceExports,...cameraExports,...contentExports,...menuExports];
+function checkRole(text,native) {
+  if(/\b_rnr_(boot|rom_audit|rom_readers|track_audit|track_window|physics_\w+)\b/.test(text) ||
+    /\b_rnr_native_only\b/.test(text)!==native || !required.every(key=>text.includes(key)))
+    throw Error('Wrong game engine. Rebuild the family target.');
 }
-export async function loadFamilyEngine(loader,binary,game) {
+async function instantiate(loader,binary,game,native) {
   const m=await loader({wasmBinary:binary});
   // Emscripten can split a private library across data segments and omit
   // zero runs. Inspect their assembled contents before staging any input.
   rejectPrivate(m.HEAPU8,game);
+  if(native)assert.equal(m._rnr_native_only?.(),1,'Expected the native-only primary engine.');
+  else assert.equal(m._rnr_native_only,undefined,'The native-only test build cannot recover historical careers.');
   return m;
 }
+// Standalone checks have no trusted primary pair or fallback for old saves.
+export function checkLoader(text){checkRole(text,false);}
+export function loadFamilyEngine(loader,binary,game){return instantiate(loader,binary,game,false);}
 export async function preflight(){
   const list=await readdir(staged,{recursive:true,withFileTypes:true});
   const files=list.filter(f=>!f.isDirectory());
@@ -59,20 +67,29 @@ export async function preflight(){
     assert.ok(data.equals(await readFile(new URL(sourceFile(file),root))),'Stale public file. Restage '+file);
     release.update(file+'\0'+sha(data));
   }
-  for(const name of builds)assert.ok((await lstat(new URL('.local/family/'+name,root))).isFile());
-  const js=new URL('.local/family/rnr.js',root), wasm=new URL('.local/family/rnr.wasm',root);
-  const source=await readFile(js), binary=await readFile(wasm);
-  checkLoader(source.toString('utf8'));rejectPrivate(source,game);rejectPrivate(binary,game);
+  const {js,wasm}=await verifyPair(previewDir,primaryPins,game);
+  const compat=await verifyPair(compatDir,pins,game);
+  return {files:files.length,shell:release.digest('hex'),js,wasm,comparedLocalCopy:!!game,compat};
+}
+async function verifyPair(dir,expected,game){
+  const native=expected===primaryPins;
+  assert.ok((await lstat(dir)).isDirectory(),'Expected a plain engine directory.');
+  for(const name of builds)assert.ok((await lstat(new URL(name,dir))).isFile());
+  // Optimized exports have short names. Pin both files before executing
+  // either one, since a mismatched loader can hide the native-only flag.
+  const js=new URL('rnr.js',dir), wasm=new URL('rnr.wasm',dir);
+  const source=await verifiedFile('rnr.js',js,expected), binary=await verifiedFile('rnr.wasm',wasm,expected);
+  assert.equal(binary.length,native?459976:2689124,'Unexpected Family engine size.');
+  checkRole(source.toString('utf8'),native);rejectPrivate(source,game);rejectPrivate(binary,game);
   const loader=(await import(js.href)).default;
-  const m=await loadFamilyEngine(loader,binary,game);
+  const m=await instantiate(loader,binary,game,native);
   assert.equal(m._rnr_boot,undefined);
   assert.equal(m._rnr_rom_audit,undefined);
   assert.equal(m._rnr_rom_readers,undefined);
   assert.equal(m._rnr_track_audit,undefined);
   assert.equal(m._rnr_track_window,undefined);
   assert.ok(!Object.keys(m).some(key=>key.startsWith('_rnr_physics_')),'Experimental physics build');
-  assert.equal(typeof m._rnr_boot_from_bytes,'function');
-  for(const name of [...timelineExports,...raceExports,...cameraExports,...contentExports,...menuExports])assert.equal(typeof m[name],'function',name);
+  for(const name of required)assert.equal(typeof m[name],'function',name);
   assert.equal(m._rnr_independent(1),1);
   assert.equal(m._rnr_native_flow(1),1);
   assert.equal(m._rnr_native_menu(1),1);
@@ -97,6 +114,6 @@ export async function preflight(){
   assert.equal(m._rnr_boot_from_bytes(p,LIBRARY_SIZE),0);
   assert.match(m.UTF8ToString(m._rnr_error()),/SHA-256|checksum/i);
   m._free(p);
-  return {files:files.length,shell:release.digest('hex'),js:sha(source),wasm:sha(binary),comparedLocalCopy:!!game};
+  return {js:sha(source),wasm:sha(binary)};
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url)console.log(await preflight());

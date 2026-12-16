@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,legacyPrefix,replayPrefixes,saveCareer} from '../web/family/storage.js';
+import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,nativeBuild,legacyPrefix,replayPrefixes,saveCareer} from '../web/family/storage.js';
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
@@ -119,6 +119,26 @@ test('12A keeps the native title and legacy loaders across upgrades and later sa
   }
 });
 
+test('the pinned preview accepts forward upgrades and never grants a downgrade',()=>{
+  const unknown='a'.repeat(64);
+  for(const ticks of [0,39]){
+    for(const build of [openingBuild,reviewBuild,flowBuild,firstNativeBuild,nativeBuild]){
+      const source={rules,build,ticks};
+      assert.ok(canResume(source,nativeBuild));
+      assert.equal(canResume(source,unknown),false);
+      const prefixes=replayPrefixes(build,ticks);
+      const old=build===openingBuild || build===reviewBuild;
+      assert.equal(prefixes.legacyFlow,old);
+      const copy={...source,build:nativeBuild,...prefixes};
+      assert.ok(canResume(copy,nativeBuild));
+      assert.ok(!canResume(copy,firstNativeBuild));
+      assert.ok(!canResume(copy,flowBuild));
+      assert.ok(!canResume({...copy,legacyOpening:true,legacyFlow:false},nativeBuild));
+      assert.ok(!canResume({...copy,build:unknown},nativeBuild));
+    }
+  }
+});
+
 test('only an older opening bypasses native control before slot 17 and restores it on failure',()=>{
   let enabled=1;
   const calls=[];
@@ -148,6 +168,14 @@ test('only an older opening bypasses native control before slot 17 and restores 
   assert.throws(()=>atCount(game,4,1),/Invalid career opening/);
   assert.throws(()=>atCount(game,4,true,false),/Invalid career loader/);
   assert.throws(()=>atCount(game,4,false,null),/Invalid career loader/);
+});
+
+test('native-only games reject an old loader or replay prefix before touching the current session',async()=>{
+  const game={module:{_rnr_native_only:()=>1},restore(){assert.fail('Unexpected restore');}};
+  assert.throws(()=>atCount(game,4,true),/standard Family/);
+  assert.throws(()=>atCount(game,4,false,true),/standard Family/);
+  await assert.rejects(catchUp(game,[[1,0,0,0,0,0,0,0,0]],0,undefined,undefined,1),/standard Family/);
+  await assert.rejects(catchUp(game,[],0,undefined,undefined,0,0,0,0,0,1),/standard Family/);
 });
 
 test('a saved commentary boundary includes older inputs and ends before new play',async()=>{
@@ -261,17 +289,18 @@ test('legacy playback releases the override even on failure or early exit',async
   assert.deepEqual(live(),[1,1,1,1,1]);
 });
 
-test('creator and guest agree on the cutoff and reject an altered history',async t=>{
+for(const target of [flowBuild,nativeBuild])
+test('creator and guest agree on the cutoff and reject an altered history on '+target.slice(0,8),async t=>{
   globalThis.document={hidden:false};
   t.after(()=>{delete globalThis.document;});
   const room={id:'race',epoch:2,leader:'A',started:true,seats:2,
-    rules:manifest(flowBuild,rules,'a'.repeat(64)),
+    rules:manifest(target,rules,'a'.repeat(64)),
     peers:[{id:'A',mask:1,online:true},{id:'B',mask:2,online:true}]};
   const posts=[],wire=[];
   function peer(id){
     const net={room,device:{id},connected:()=>true,send:bytes=>wire.push(bytes),drain:async()=>{}};
     const session=new Session(net,{post:(type,data)=>posts.push({type,...data}),render:()=>{},hd:()=>false});
-    session.loaded={build:flowBuild,rulesId:room.rules.rulesId};
+    session.loaded={build:target,rulesId:room.rules.rulesId};
     t.after(()=>{clearInterval(session.interval);session.reset();});
     return session;
   }
@@ -342,13 +371,15 @@ test('creator and guest agree on the cutoff and reject an altered history',async
   // authenticated hash even though both contain zero controller inputs.
   for(const save of [{log:[],hash:null,ticks:0},{log:[],hash:1234,ticks:0,legacyOpening:true,build:openingBuild},
     {log:[],hash:532,ticks:0,legacyOpening:false,build:openingBuild},
-    {log:[],hash:532,ticks:0,legacyOpening:false,legacyFlow:true,build:flowBuild}]){
+    {log:[],hash:532,ticks:0,legacyOpening:false,legacyFlow:true,build:flowBuild},
+    {log:[],hash:532,ticks:0,legacyOpening:false,legacyFlow:true,build:target},
+    {log:[],hash:321,ticks:0,legacyOpening:false,legacyFlow:false,build:flowBuild}]){
     const id=crypto.randomUUID();
     host.id=id;host.phase='restoring';host.save=save;
     await host.transferSave(id,false);
     const begin=JSON.parse(new TextDecoder().decode(wire[0]));
     assert.equal(begin.legacyOpening,!!save.legacyOpening);
-    assert.equal(begin.legacyFlow,save.hash!==null);
+    assert.equal(begin.legacyFlow,save.legacyFlow??(save.hash!==null));
     guest.receive('A',new TextEncoder().encode(JSON.stringify({...begin,legacyFlow:true,hash:null})),true);
     assert.equal(guest.transfer,null);
     guest.receive('A',new TextEncoder().encode(JSON.stringify({...begin,legacyOpening:true,hash:null})),true);

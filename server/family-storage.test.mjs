@@ -146,7 +146,7 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       if(url===origin+'/') return route.fulfill({contentType:'text/html',body:'<input type="file">'});
       for(const name of ['characters.js','library.js','course-catalog.js','track-data.js','motorsport.js']) if(url===origin+'/'+name)
         return route.fulfill({contentType:'text/javascript',path:fileURLToPath(new URL('../web/'+name,import.meta.url))});
-      for(const name of ['storage.js','rules.js','checkpoint.js']) if(url===origin+'/'+name)
+      for(const name of ['storage.js','rules.js','checkpoint.js','engine-pins.js']) if(url===origin+'/'+name)
         return route.fulfill({contentType:'text/javascript',path:fileURLToPath(new URL('../web/family/'+name,import.meta.url))});
       return route.abort();
     });
@@ -353,5 +353,5 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       });
       assert.equal(verified,true);
     }
-    assert.ok(requests.every(url=>['/','/rules.js','/characters.js','/library.js','/course-catalog.js','/track-data.js','/motorsport.js','/storage.js','/checkpoint.js','/favicon.ico'].includes(url.slice(origin.length))));
+    assert.ok(requests.every(url=>['/','/rules.js','/characters.js','/library.js','/course-catalog.js','/track-data.js','/motorsport.js','/storage.js','/checkpoint.js','/engine-pins.js','/favicon.ico'].includes(url.slice(origin.length))));
   });
