@@ -21,7 +21,7 @@ typedef struct {
    Slope impulses are for the new heading, after steering. */
 typedef struct {
     uint8_t base_speed, limit, acceleration, grip, damping, boost;
-    uint8_t airborne, inhibit_grip, disabled;
+    uint8_t airborne, jet, inhibit_grip, disabled;
     int8_t drag, incline, slope_x, slope_y;
     uint8_t road_level;
 } RnrHandling;

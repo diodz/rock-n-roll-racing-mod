@@ -676,7 +676,7 @@ static void action(RnrRace *r, const RnrGrid *g, unsigned i, uint16_t pad, RnrRa
     const uint8_t *gear = g->cars[i].equipment;
     uint16_t edge = i < r->humans ? (uint16_t)((pad & ~c->last_pad) | r->pressed[i])
                                   : automatic(r,g,i);
-    unsigned movement = 3;
+    unsigned nitro = 3, jets = 3;
     for (unsigned s = 0; s < 3; ++s) {
         unsigned id = gear[s];
         /* Oil alone repeats while held ($80:AFF6 and $80:B042). */
@@ -691,22 +691,25 @@ static void action(RnrRace *r, const RnrGrid *g, unsigned i, uint16_t pad, RnrRa
             c->rear_delay = id == OIL ? OIL_DELAY : 4;
             if (id == OIL) e->oil |= 1u << i;
         } else {
-            /* Fire before takeoff, regardless of slot order. Only one
-               movement action may spend a charge per press (Y, A, X). */
-            if (movement == 3) movement = s;
+            /* Taps on adjacent frames can reach the same physics update.
+               Resolve both after ground weapons, regardless of slot order. */
+            if (id == JETS) jets = s;
+            else nitro = s;
             continue;
         }
         --c->charges[s];
         e->fire |= 1u << i;
     }
-    if (movement < 3 && !c->boost && !c->air) {
-        --c->charges[movement];
-        if (gear[movement] == JETS) {
-            rnr_motion_jet(c);
-            e->jump |= 1u << i;
-        } else {
+    if (!c->air) {
+        if (nitro < 3 && !c->boost) {
+            --c->charges[nitro];
             c->boost = BOOST_TIME;
             e->boost |= 1u << i;
+        }
+        if (jets < 3) {
+            --c->charges[jets];
+            rnr_motion_jet(c);
+            e->jump |= 1u << i;
         }
     }
     if (c->boost && !(c->boost & 1)) exhaust(r,c);

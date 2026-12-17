@@ -106,6 +106,23 @@ static void longitudinal(void) {
     car = rolling(41);
     rnr_vehicle_drive(&car, coast, road);
     CHECK(car.vx == 48);
+
+    /* A ramp still coasts. A paid jet launch under Nitro gains the
+       normal thrust with no new grip or lateral steering in the air. */
+    road.airborne = 1;
+    car = rolling(30);
+    car.vy = 7;
+    rnr_vehicle_drive(&car, gas, road);
+    CHECK(car.vx == 30 && car.vy == 7);
+    road.jet = 1;
+    rnr_vehicle_drive(&car, coast, road);
+    CHECK(car.vx == 42 && car.vy == 7);
+    rnr_vehicle_drive(&car, coast, road);
+    CHECK(car.vx == 48 && car.vy == 7);
+    road.base_speed = 38;
+    road.boost = 1;
+    rnr_vehicle_drive(&car, coast, road);
+    CHECK(car.vx == 48 && car.vy == 7);
 }
 
 static void traction(void) {

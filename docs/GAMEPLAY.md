@@ -63,7 +63,7 @@ The host laptop manages setup, invitations, browser pause and saves, even when a
 
 Auto gas starts on. Hold the bottom face button (Xbox **A**) or your throttle key to coast. Release to accelerate. Click the left stick (**L3**) or use **Controls** to switch to manual gas. Windows keeps any custom L3 binding, so use **F5** if you assigned L3 to another action. Press the shoulder button and steer in the same direction for a sharper turn. Online guests use their own P1 controls for their assigned seat.
 
-The [Family Dirt Devil](MOTORSPORT.md#phase-21--flexible-equipment) uses Xbox **X** for Rogue Missiles, **B** for Lightning Nitro and **Y** for Locust Jump Jets. Let the boost end before jumping. Each item has its own upgrade level. Choose **Vehicles** to change the button assignments.
+The [Family Dirt Devil](MOTORSPORT.md#phase-21--flexible-equipment) uses Xbox **X** for Rogue Missiles, **B** for Lightning Nitro and **Y** for Locust Jump Jets. Tap **Y** during Nitro or press **B + Y** together for a boosted jump. Each item has its own upgrade level. Choose **Vehicles** to change the button assignments.
 
 In Original, the Marauder and Dirt Devil use Xbox **B** (SNES **A**) for oil. Tap the assigned oil button to drop one slick or hold it to lay a trail. Each oil unit on the dashboard gives you two drops. If the road is blocked or already covered in oil, the game waits for space without spending a drop.
 

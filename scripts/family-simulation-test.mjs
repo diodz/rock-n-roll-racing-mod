@@ -124,6 +124,8 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
   const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
   const turns=[], history=new InputLog(), packets=[], confirmedHashes=new Map();
   let previous,started,raceTick,resumed=false,finish;
+  const testBoostJump=useObjects && rules.vehicles && !rules.fleet;
+  let boostedJump=false;
   const normal=[], corrected=[];
   let images=0, replacements=0, batches=0, replayed=0, audioChecks=0;
   const actual=[], expected=[], prior=new Map();
@@ -273,6 +275,12 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
         // steering. Vary by seat to exercise other players' corrections.
         for(let i=0;i<seats;i++){
           const phase=(tl.tick-raceTick+19*i)%180;
+          // A Family Dirt Devil taps Jets four frames after Nitro, while
+          // remote peers can still be predicting the first press.
+          if(testBoostJump && live[0xdf2+i]===2){
+            if(phase===64)pads[i]|=0x40;
+            if(live[0xe5b+i] && live[0xc7e+i] && !live[0xe91+4*7+i])boostedJump=true;
+          }
           if(phase%60===0)pads[i]|=[0x4000,0x80,0x40][phase/60];
         }
       }
@@ -319,6 +327,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
       tl.rewindToConfirmed();
       assert.equal(tl.tick,history.ticks);
       if(fullRace)assert.ok(finish && finish.tick<=msg.agreed,'Unconfirmed podium');
+      if(testBoostJump)assert.ok(boostedJump,'No Dirt Devil spent Jump Jets under Nitro');
       let physics;
       if(compareBytes){
         assert.equal(reference.rewindToConfirmed(),tl.tick);

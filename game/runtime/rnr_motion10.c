@@ -230,6 +230,7 @@ static void move(RnrRaceCar *c, const RnrGrid *g, unsigned i, RnrDriveInput inpu
                                 input.automatic ? 0 : g->speed_percent);
     h.boost = c->boost;
     h.airborne = c->air;
+    h.jet = c->jet;
     h.incline = c->road.slope;
     int powered = input.throttle && !input.brake;
     int jumping = powered && !v->slip && ramp(g,c->road.cell);

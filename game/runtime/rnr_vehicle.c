@@ -92,6 +92,11 @@ static int8_t capped(int value, unsigned limit) {
     return (int8_t)(limit ? clamp(v, (int)limit) : v);
 }
 
+static unsigned boost_limit(RnrHandling road) {
+    unsigned limit = road.base_speed + (road.boost < 5 ? road.boost : 5);
+    return limit > 48 ? 48 : limit;
+}
+
 void rnr_vehicle_drive(RnrVehicle *car, RnrDriveInput input, RnrHandling road) {
     if (road.disabled) return;
     if (car->slip) {
@@ -111,14 +116,20 @@ void rnr_vehicle_drive(RnrVehicle *car, RnrDriveInput input, RnrHandling road) {
     unsigned limit = road.limit;
     if (road.airborne) {
         limit = 48;
+        /* Nitro and Jets can start together before the wheels get a
+           drive tick. Thrust adds forward speed only, keeping the launch
+           momentum as Nitro tapers. Ordinary ramp jumps still coast. */
+        if (road.jet && road.boost) {
+            int target = (int)boost_limit(road);
+            if (forward < target) forward = forward + 12 < target ? forward + 12 : target;
+        }
     } else {
         if (side > -5 && side < 5) side = 0;
         else side += side < 0 ? road.damping : -road.damping;
 
         int slow = forward > -5 && forward < 5;
         if (road.boost) {
-            limit = road.base_speed + (road.boost < 5 ? road.boost : 5);
-            if (limit > 48) limit = 48;
+            limit = boost_limit(road);
             forward += 12;
         } else if (input.brake || input.throttle) {
             if (carry(&car->power_phase, road.acceleration)) {

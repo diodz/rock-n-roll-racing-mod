@@ -25,6 +25,8 @@ const edited=toRules(editor,{...editor.original,startingCash:250000,difficulty:3
 const remapped=structuredClone(edited);
 remapped.vehicles[2].equipment=[7,6,3];
 remapped.fleet.cars[0].equipment=[2,7,3];
+const spares=structuredClone(edited);
+spares.vehicles[2].equipment=[7,3,6]; // P3 buys two Jets and three Nitro charges
 
 async function boot(target,rules){
   const local=target==='local';
@@ -101,7 +103,8 @@ function inspect(game,r,seats,rules){
   if(seats===4){
     const p3=game.career.drivers[0];
     assert.deepEqual(p3.levels,[1,1,1,1,1,0,2]);
-    const equipmentBill=rules===remapped?6000+2*20000:20000+2*24000;
+    const [x,,y]=cars[2].equipment,price={3:20000,6:24000,7:6000};
+    const equipmentBill=price[x]+2*price[y];
     assert.equal(p3.cash,250000-18000-40000-30000-24000-20000-equipmentBill);
   }
 }
@@ -210,13 +213,14 @@ async function test(target,rules,seats,id){
     const charge=0xe91+4*id+shooter;
     const before=view()[charge];
     assert.ok(before);
-    const dual=rules===family || rules===remapped;
+    const dual=[family,remapped,spares].includes(rules);
+    const button=type=>[fire,0x80,0x40][rules.vehicles[2].equipment.indexOf(type)];
     const ammo=()=>[3,6,7].map(type=>view()[0xe91+4*type+shooter]);
     const stock=ammo();
     game.save(18);
-    function fireAndDrive(){
+    function fireAndDrive(simultaneous){
       const pads=idle.slice();
-      pads[shooter]=rules===remapped?0x40:fire;
+      pads[shooter]=dual?button(id):fire;
       step(pads);
       for(let t=0;t<6 && view()[charge]===before;t++)step(idle);
       const r=view();
@@ -227,24 +231,43 @@ async function test(target,rules,seats,id){
       const route=raceRoute(r),laps=r[0xef1+shooter];
       if(dual){
         const [missiles,nitro,jets]=stock;
-        const jump=rules===remapped?fire:0x40;
-        function press(button){
+        const boost=button(6),jump=button(7);
+        function press(mask){
           const next=racePads(view(),route);
-          next[shooter]|=button;
+          next[shooter]|=mask;
           step(next);
           for(let i=0;i<3;i++)step(racePads(view(),route));
         }
         assert.deepEqual(ammo(),[missiles-1,nitro,jets]);
-        press(0x80); // The old oil button
-        assert.ok(view()[0xe5b+shooter]>0,'Nitro did not engage');
+        const timer=()=>view()[0xe5b+shooter];
+        const airborne=()=>view()[0xc7e+shooter];
+        if(simultaneous){
+          press(boost|jump);
+        }else{
+          press(boost);
+          const remaining=timer();
+          assert.ok(remaining,'Nitro did not engage');
+          assert.equal(airborne(),0);
+          assert.deepEqual(ammo(),[missiles-1,nitro-1,jets]);
+          press(jump);
+          assert.ok(timer()<remaining,'Jump restarted Nitro');
+        }
+        assert.ok(timer(),'Nitro did not stay active at takeoff');
+        assert.ok(airborne(),'Jump Jets did not lift the boosted car');
         assert.equal(view()[0xe91+4*2+shooter],0,'Oil still equipped');
-        press(jump);
-        assert.deepEqual(ammo(),[missiles-1,nitro-1,jets],'Blocked jump spent a charge');
-        for(let t=0;t<100 && view()[0xe5b+shooter];t++)step(racePads(view(),route));
-        assert.equal(view()[0xe5b+shooter],0);
-        press(jump);
-        assert.ok(view()[0xc7e+shooter],'Jump Jets did not lift the car');
         assert.deepEqual(ammo(),stock.map(n=>n-1));
+        // Replay the same stretch of flight with and without a fresh press.
+        // Both movement slots have spare charges on the upgraded P3 kit.
+        const speed=()=>view()[0x48+shooter];
+        const flight=()=>[airborne(),view()[0xa45+shooter],speed(),timer(),...ammo()];
+        const launchSpeed=speed();
+        game.save(19);
+        press(0);
+        assert.ok(airborne() && speed()>launchSpeed && speed()<=48,'No forward Nitro thrust in flight');
+        const uninterrupted=flight();
+        game.restore(19);
+        press(boost|jump);
+        assert.deepEqual(flight(),uninterrupted,'Midair press retriggered movement or spent another charge');
         const {hud}=createRaceViews(m).render(15,{wide:true,hd:false},[]).views.find(v=>v.car===shooter);
         assert.deepEqual(hud.charges,hud.equipment.map(type=>view()[0xe91+4*type+shooter]));
       }
@@ -254,12 +277,18 @@ async function test(target,rules,seats,id){
       if(dual)assert.deepEqual(ammo(),stock,'Missile, Nitro and Jets must all refill');
       return game.hash();
     }
-    const hash=fireAndDrive();
-    game.restore(18);
-    assert.equal(view()[charge],before);
-    assert.equal(fireAndDrive(),hash,'Dealer rollback diverged');
+    for(const simultaneous of dual?[false,true]:[false]){
+      if(simultaneous)game.restore(18);
+      const hash=fireAndDrive(simultaneous);
+      game.restore(18);
+      assert.equal(view()[charge],before);
+      if(dual)assert.deepEqual(ammo(),stock,'Rollback lost equipment charges');
+      assert.equal(fireAndDrive(simultaneous),hash,'Dealer rollback diverged');
+    }
     assert.equal(m._rnr_instructions(),0);
-    console.log('PASS',target,dual?'Missiles, Nitro and Jets':rules===edited?'edited':'Original',seats+'P grid, HUD, firing, lap refill and rollback');
+    const label=dual?'Nitro + Jets, staggered and simultaneous ('+rules.vehicles[2].equipment+')':
+      rules===edited?'edited':'Original';
+    console.log('PASS',target,label,seats+'P grid, HUD, firing, lap refill and rollback');
   }finally{game.dispose();}
 }
 
@@ -271,6 +300,7 @@ for(const target of targets.length?targets:['family','local']){
   await test(target,edited,2,4);     // Fleet Sundog
   await test(target,edited,4,3);     // P3 upgraded Rogue
   await test(target,remapped,4,3);   // P3 Jets and Rogue swapped, P2 Fleet oil on X
+  await test(target,spares,4,3);     // P3 Jets and Nitro can both be pressed again in flight
   await versus(target);
   const p1={...fleet,seats:[1,0,0,0]};
   await promotion(target,{vehicles},false);

@@ -244,20 +244,32 @@ static void flexible_equipment(void) {
         }
     }
 
-    /* Family Dirt Devil. Simultaneous inputs fire a missile and select
-       Nitro first. A blocked jump must not consume the X charge. */
+    /* Family Dirt Devil. Weapons, Nitro and Jump Jets can all start in
+       one update. Neither a hold nor a second midair tap spends more. */
     RnrRaceCar *c = setup(1);
     memcpy(g.cars[0].equipment,(uint8_t[]){3,6,7},3);
     step(RACE_Y | RACE_A | RACE_X);
-    CHECK(e.forward && r.objects[0].kind == 3 && e.boost && !e.jump && !e.oil);
-    CHECK(c->charges[0] == 2 && c->charges[1] == 2 && c->charges[2] == 3);
+    CHECK(e.forward && r.objects[0].kind == 3 && e.boost && e.jump && !e.oil);
+    CHECK(c->charges[0] == 2 && c->charges[1] == 2 && c->charges[2] == 2);
+    CHECK(c->boost == 20 && c->jet && c->air);
+    step(RACE_A | RACE_X);
+    CHECK(!e.jump && !e.boost && c->boost == 19);
     step(0);
-    step(RACE_X);
-    CHECK(!e.jump && c->charges[2] == 3);
-    wait_ticks(17);
-    CHECK(c->boost == 1);
-    step(RACE_X);
-    CHECK(!c->boost && e.jump && c->jet && c->charges[2] == 2);
+    step(RACE_A | RACE_X);
+    CHECK(!e.jump && !e.boost && c->charges[1] == 2 && c->charges[2] == 2);
+
+    /* Hitting Jets at any point in the burst keeps the remaining time.
+       Pressing Nitro again alongside it must not reset the timer. */
+    for (unsigned delay = 1; delay <= 20; ++delay) {
+        c = setup(1);
+        memcpy(g.cars[0].equipment,(uint8_t[]){3,6,7},3);
+        step(RACE_A);
+        CHECK(e.boost && !e.jump && c->boost == 20);
+        wait_ticks(delay-1);
+        step(delay==20 ? RACE_X : RACE_A | RACE_X);
+        CHECK(e.jump && !e.boost && c->jet && c->air && c->boost == 20-delay);
+        CHECK(c->charges[1] == 2 && c->charges[2] == 2);
+    }
     step(RACE_A);
     CHECK(!e.boost && c->charges[1] == 2);
 
@@ -265,8 +277,8 @@ static void flexible_equipment(void) {
     c = setup(1);
     memcpy(g.cars[0].equipment,(uint8_t[]){7,6,0},3);
     step(RACE_Y | RACE_A | RACE_X);
-    CHECK(e.jump && !e.boost && e.fire && r.drops[0].tile == RNR_TILE_HAZARD);
-    CHECK(c->charges[0] == 2 && c->charges[1] == 3 && c->charges[2] == 2);
+    CHECK(e.jump && e.boost && e.fire && r.drops[0].tile == RNR_TILE_HAZARD);
+    CHECK(c->charges[0] == 2 && c->charges[1] == 2 && c->charges[2] == 2);
 
     /* Multiple front weapons share their firing delay, not ammo. Reserve
        still refills the X slot even when all three are weapons. */
