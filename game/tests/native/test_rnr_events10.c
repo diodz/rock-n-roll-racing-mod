@@ -224,6 +224,66 @@ static void effects(void) {
     for (unsigned i = 0; i < 4; ++i) CHECK(!r.objects[i].kind);
 }
 
+static void flexible_equipment(void) {
+    const uint16_t button[3] = {RACE_Y,RACE_A,RACE_X};
+    for (unsigned s = 0; s < 3; ++s) {
+        for (unsigned id = 0; id < 8; ++id) {
+            RnrRaceCar *c = setup(1);
+            for (unsigned j = 0; j < 3; ++j)
+                g.cars[0].equipment[(s+j)%3] = (uint8_t)((id+j)%8);
+            step(button[s]);
+            for (unsigned j = 0; j < 3; ++j) CHECK(c->charges[j] == (s == j ? 2 : 3));
+            CHECK(e.fire == (id < 6) && e.forward == (id == 1 || id == 3 || id == 4));
+            CHECK(e.oil == (id == 2) && e.boost == (id == 6) && e.jump == (id == 7));
+            if (id == 0 || id == 2) {
+                CHECK(r.drops[0].tile == (id == 0 ? RNR_TILE_HAZARD : RNR_TILE_OIL));
+                c->vehicle.x += 4*256;
+                for (unsigned n = 0; n < 4; ++n) step(button[s]);
+                CHECK(c->charges[s] == (id == 2 ? 1 : 2));
+            } else if (id < 6) CHECK(r.objects[0].kind == id);
+        }
+    }
+
+    /* Family Dirt Devil. Simultaneous inputs fire a missile and select
+       Nitro first. A blocked jump must not consume the X charge. */
+    RnrRaceCar *c = setup(1);
+    memcpy(g.cars[0].equipment,(uint8_t[]){3,6,7},3);
+    step(RACE_Y | RACE_A | RACE_X);
+    CHECK(e.forward && r.objects[0].kind == 3 && e.boost && !e.jump && !e.oil);
+    CHECK(c->charges[0] == 2 && c->charges[1] == 2 && c->charges[2] == 3);
+    step(0);
+    step(RACE_X);
+    CHECK(!e.jump && c->charges[2] == 3);
+    wait_ticks(17);
+    CHECK(c->boost == 1);
+    step(RACE_X);
+    CHECK(!c->boost && e.jump && c->jet && c->charges[2] == 2);
+    step(RACE_A);
+    CHECK(!e.boost && c->charges[1] == 2);
+
+    /* A ground weapon on X must still deploy before a jump on Y. */
+    c = setup(1);
+    memcpy(g.cars[0].equipment,(uint8_t[]){7,6,0},3);
+    step(RACE_Y | RACE_A | RACE_X);
+    CHECK(e.jump && !e.boost && e.fire && r.drops[0].tile == RNR_TILE_HAZARD);
+    CHECK(c->charges[0] == 2 && c->charges[1] == 3 && c->charges[2] == 2);
+
+    /* Multiple front weapons share their firing delay, not ammo. Reserve
+       still refills the X slot even when all three are weapons. */
+    c = setup(1);
+    memcpy(g.cars[0].equipment,(uint8_t[]){1,3,4},3);
+    step(RACE_A | RACE_X);
+    CHECK(e.forward && c->charges[1] == 2 && c->charges[2] == 3);
+    wait_ticks(4);
+    step(RACE_X);
+    CHECK(e.forward && c->charges[2] == 2);
+    g.cars[0].ability = 2;
+    g.item_count = 1;
+    g.items[0] = (RnrRaceItem){.col=72,.row=66,.tile=RNR_TILE_MONEY};
+    step(0);
+    CHECK(e.pickup && c->charges[1] == 2 && c->charges[2] == 3);
+}
+
 static void recovery(void) {
     RnrRaceCar *c = setup(2);
     c[1].hp = 2;
@@ -317,6 +377,7 @@ int main(void) {
     held_oil();
     hazards();
     effects();
+    flexible_equipment();
     recovery();
     credit();
     rollback();

@@ -5,7 +5,7 @@ import {bonusUnits,maxDrivers,talentNames} from './characters.js';
 const abilityHints=[
   'Optional for human players. Computer drivers keep their usual behavior.',
   'Cash and charge pickups also restore 2 HP, up to your armor limit.',
-  'Cash and repair pickups also refill 1 X charge, up to your installed capacity.'
+  'Cash and repair pickups also restore one use of the Y button item (P1 key S), up to its installed capacity.'
 ];
 
 export const bonusHint='Bonuses match Select Hero. +1 acceleration adds 16 to the car’s acceleration. +1 jump adds 8 to its jump rating.';

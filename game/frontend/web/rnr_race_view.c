@@ -2,6 +2,7 @@
    descriptors. Project one race snapshot into that format. There is no
    projected state to carry into a prediction or a corrected frame. */
 #include "rnr_race_view.h"
+#include "rnr_equipment.h"
 #include "rnr_library.h"
 #include "rnr_damage.h"
 #include "rnr_respawn.h"
@@ -119,7 +120,7 @@ static void driver(JSV10_2Machine *m, const RnrGridCar *base, const RnrRace *rac
     r[0xefd+i] = c->place;
     for (unsigned j = 0; j < 3; ++j) {
         unsigned id = base->equipment[j];
-        r[0xe33+4*j+i] = (uint8_t)(j == 2 ? id-6 : id);
+        r[0xe33+4*j+i] = (uint8_t)rnr_equip_encode(j,id);
         r[0xe91+4*id+i] = c->charges[j];
     }
     pose(m,i,base->model,c);

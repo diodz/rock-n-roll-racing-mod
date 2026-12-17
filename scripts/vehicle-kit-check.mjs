@@ -22,6 +22,9 @@ Object.assign(vehicles[2],{equipment:[3,5,6],armor:[3,7,9,11],capacity:[2,1,3]})
 const fleet={cars:[designs[0]],seats:[0,1,0,1]};
 const edited=toRules(editor,{...editor.original,startingCash:250000,difficulty:3},
   {...original(),vehicles,fleet});
+const remapped=structuredClone(edited);
+remapped.vehicles[2].equipment=[7,6,3];
+remapped.fleet.cars[0].equipment=[2,7,3];
 
 async function boot(target,rules){
   const local=target==='local';
@@ -78,18 +81,19 @@ function inspect(game,r,seats,rules){
     const design=i<seats && rules.fleet?.seats[i]?rules.fleet.cars[0]:null;
     const car=cars[r[0xdf2+i]],level=r[0xdfe+i];
     const hp=design?.stats[5]??car.armor?.[level]??(6+2*level);
-    const [front,rear,boost]=(design??car).equipment;
+    const [x,b,y]=(design??car).equipment;
     assert.equal(r[0xedf+i],hp,'Armor for car '+i);
-    assert.deepEqual([r[0xe33+i],r[0xe37+i],r[0xe3b+i]+6],[front,rear,boost],'Kit for car '+i);
+    assert.ok(r[0xe3b+i]<8);
+    assert.deepEqual([r[0xe33+i],r[0xe37+i],(r[0xe3b+i]+6)&7],[x,b,y],'Kit for car '+i);
     if(i>=seats){
       // With the difficulty override CPU cars on this grid receive four
       // uses per slot before the model limit. Rookie receives none.
       for(const [slot,id] of car.equipment.entries())
-        assert.equal(r[0xe91+4*id+i],rules===edited?Math.min(4,car.capacity[slot]):0,'CPU allowance');
+        assert.equal(r[0xe91+4*id+i],rules===edited||rules===remapped?Math.min(4,car.capacity[slot]):0,'CPU allowance');
       continue;
     }
     const hud=views.find(v=>v.car===i).hud;
-    assert.deepEqual(hud.equipment,[front,boost,rear]);
+    assert.deepEqual(hud.equipment,[x,y,b]);
     assert.deepEqual(hud.charges,i===2?[2,3,1]:[1,1,1]);
     assert.equal(hud.hp,hp);
     assert.equal(hud.maxHp,hp);
@@ -97,7 +101,8 @@ function inspect(game,r,seats,rules){
   if(seats===4){
     const p3=game.career.drivers[0];
     assert.deepEqual(p3.levels,[1,1,1,1,1,0,2]);
-    assert.equal(p3.cash,250000-18000-40000-30000-24000-20000-20000-2*24000);
+    const equipmentBill=rules===remapped?6000+2*20000:20000+2*24000;
+    assert.equal(p3.cash,250000-18000-40000-30000-24000-20000-equipmentBill);
   }
 }
 
@@ -184,7 +189,8 @@ async function promotion(target,overrides,custom){
     assert.equal(hud.seats,1);
     assert.equal(hud.player,1);
     assert.equal(cars.find(c=>c.car===0).frame===-1,custom,'Incorrect solo body');
-    assert.deepEqual(hud.equipment,custom?[4,6,2]:[3,6,5]);
+    const [x,b,y]=custom?overrides.fleet.cars[0].equipment:overrides.vehicles[2].equipment;
+    assert.deepEqual(hud.equipment,[x,y,b]);
     assert.deepEqual(hud.charges,[2,1,1]);
     assert.equal(hud.hp,custom?4:3);
     assert.equal(hud.maxHp,hud.hp);
@@ -204,10 +210,13 @@ async function test(target,rules,seats,id){
     const charge=0xe91+4*id+shooter;
     const before=view()[charge];
     assert.ok(before);
+    const dual=rules===family || rules===remapped;
+    const ammo=()=>[3,6,7].map(type=>view()[0xe91+4*type+shooter]);
+    const stock=ammo();
     game.save(18);
     function fireAndDrive(){
       const pads=idle.slice();
-      pads[shooter]=fire;
+      pads[shooter]=rules===remapped?0x40:fire;
       step(pads);
       for(let t=0;t<6 && view()[charge]===before;t++)step(idle);
       const r=view();
@@ -216,9 +225,33 @@ async function test(target,rules,seats,id){
       const frames=id===3?[64,66,68,70,72]:id===4?[108]:[74,76,78,96,98];
       assert.ok(tiles.some(t=>frames.includes(t)),'Missing projectile for equipment '+id);
       const route=raceRoute(r),laps=r[0xef1+shooter];
+      if(dual){
+        const [missiles,nitro,jets]=stock;
+        const jump=rules===remapped?fire:0x40;
+        function press(button){
+          const next=racePads(view(),route);
+          next[shooter]|=button;
+          step(next);
+          for(let i=0;i<3;i++)step(racePads(view(),route));
+        }
+        assert.deepEqual(ammo(),[missiles-1,nitro,jets]);
+        press(0x80); // The old oil button
+        assert.ok(view()[0xe5b+shooter]>0,'Nitro did not engage');
+        assert.equal(view()[0xe91+4*2+shooter],0,'Oil still equipped');
+        press(jump);
+        assert.deepEqual(ammo(),[missiles-1,nitro-1,jets],'Blocked jump spent a charge');
+        for(let t=0;t<100 && view()[0xe5b+shooter];t++)step(racePads(view(),route));
+        assert.equal(view()[0xe5b+shooter],0);
+        press(jump);
+        assert.ok(view()[0xc7e+shooter],'Jump Jets did not lift the car');
+        assert.deepEqual(ammo(),stock.map(n=>n-1));
+        const {hud}=createRaceViews(m).render(15,{wide:true,hd:false},[]).views.find(v=>v.car===shooter);
+        assert.deepEqual(hud.charges,hud.equipment.map(type=>view()[0xe91+4*type+shooter]));
+      }
       for(let t=0;t<3000 && view()[0xef1+shooter]===laps;t++)step(racePads(view(),route));
       assert.equal(view()[0xef1+shooter],laps-1,'First lap timeout');
       assert.equal(view()[charge],before,'Lap refill lost the purchased tier');
+      if(dual)assert.deepEqual(ammo(),stock,'Missile, Nitro and Jets must all refill');
       return game.hash();
     }
     const hash=fireAndDrive();
@@ -226,7 +259,7 @@ async function test(target,rules,seats,id){
     assert.equal(view()[charge],before);
     assert.equal(fireAndDrive(),hash,'Dealer rollback diverged');
     assert.equal(m._rnr_instructions(),0);
-    console.log('PASS',target,rules===family?'Family':rules===edited?'edited':'Original',seats+'P grid, HUD, firing, lap refill and rollback');
+    console.log('PASS',target,dual?'Missiles, Nitro and Jets':rules===edited?'edited':'Original',seats+'P grid, HUD, firing, lap refill and rollback');
   }finally{game.dispose();}
 }
 
@@ -237,11 +270,13 @@ for(const target of targets.length?targets:['family','local']){
   await test(target,family,2,3);     // Rogue
   await test(target,edited,2,4);     // Fleet Sundog
   await test(target,edited,4,3);     // P3 upgraded Rogue
+  await test(target,remapped,4,3);   // P3 Jets and Rogue swapped, P2 Fleet oil on X
   await versus(target);
   const p1={...fleet,seats:[1,0,0,0]};
   await promotion(target,{vehicles},false);
   await promotion(target,{vehicles,fleet:p1},false);
   await promotion(target,{vehicles,fleet},true);
+  await promotion(target,{fleet:remapped.fleet},true);
   // Older RNF1 input histories always read the first seat's design in
   // solo races. Retain their original simulation and replay hashes.
   await promotion(target,{fleet:p1},true);

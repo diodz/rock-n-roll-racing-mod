@@ -1,4 +1,5 @@
 #include "rnr_hud.h"
+#include "rnr_equipment.h"
 #ifdef RNR_INDEPENDENT
 #include "rnr_race_host.h"
 #include <string.h>
@@ -131,15 +132,17 @@ void rnr_hud(RnrRaster *r, int car, int seats, int x, int y, int max_hp,
     if (r->height == 224 || !grid) label(r, 8, 76, name);
     if (grid) label(r, x + 16, y - ram[0xa45 + car] - 5, name);
 
-    /* Read all four drivers directly as at $80:C87D. The prepared display
-       counts only cover the first two. The right item 2 counts pairs. */
-    int left = ram[0xe33 + car], middle = ram[0xe3b + car], right = ram[0xe37 + car];
-    int l = ram[0xe91 + car + 4 * left], m = ram[0xea9 + car + 4 * middle];
-    int amount = ram[0xe91 + car + 4 * right];
-    int last = right == 2 ? (amount + 1) / 2 : amount;
-    equipment(r, center, left, l);
-    equipment(r, center + 32, middle + 6, m);
-    equipment(r, center + 64, right, last);
+    /* Display order matches the pad's X/Y/B layout. Oil counts pairs
+       regardless of which button deploys it. */
+    static const uint8_t order[] = {0,2,1};
+    for (int i = 0; i < 3; ++i) {
+        unsigned slot = order[i];
+        unsigned id = rnr_equip_decode(slot,ram[0xe33 + car + 4 * slot]);
+        int amount = id < 8 ? ram[0xe91 + car + 4 * id] : 0;
+        out[4+i] = id == 2 ? (amount + 1) / 2 : amount;
+        out[7+i] = id;
+        if (id < 8) equipment(r, center + 32*i, id, out[4+i]);
+    }
     if (car < seats) notice(r, car, center, pickup);
 
     /* Fixed layout shared with the remastered HUD adapter. */
@@ -147,12 +150,6 @@ void rnr_hud(RnrRaster *r, int car, int seats, int x, int y, int max_hp,
     out[1] = ram[0xefd + car];
     out[2] = ram[0xedf + car];
     out[3] = max_hp < 0 ? 6 + 2 * ram[0xdfe + car] : max_hp;
-    out[4] = l;
-    out[5] = m;
-    out[6] = last;
-    out[7] = left;
-    out[8] = middle + 6;
-    out[9] = right;
     out[10] = seats;
     out[11] = grid;
     out[12] = player;

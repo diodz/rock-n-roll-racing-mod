@@ -383,7 +383,7 @@ try {
   assert(await button('Add driver').isDisabled());
   assert.equal(await custom.locator('.cc-picks button').count(),8);
   await ability.selectOption('2');
-  await custom.getByText(/refill 1 X charge/).waitFor();
+  await custom.getByText(/restore one use of the Y button item/).waitFor();
   assert.equal(await page.locator('#canvas').evaluate(n=>n.scrollWidth<=n.clientWidth),true);
   await click('Discard');
   await click('Shred');

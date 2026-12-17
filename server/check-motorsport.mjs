@@ -126,6 +126,9 @@ async function run(mobile){
     assert.notEqual(await pose(),before);
     await field('Vehicle name').fill('Atlas II');
     await field('Paint').selectOption('2');
+    await field('B button').selectOption('6');
+    assert.equal(await field('Y button').inputValue(),'5','Atlas swaps nitro and scatterpack');
+    await field('Y button').selectOption('7');
     await field('Armor base').fill('10');
     assert.ok(await editor.getByText('Use these rules',{exact:true}).isDisabled());
     await field('Armor gain').fill('2');
@@ -149,6 +152,8 @@ async function run(mobile){
     assert.equal(await field('P4 vehicle').inputValue(),'2');
     await field('Edit vehicle').selectOption('1');
     assert.equal(await field('Armor gain').inputValue(),'2');
+    assert.equal(await field('B button').inputValue(),'6');
+    assert.equal(await field('Y button').inputValue(),'7');
     await click('Remove');
     assert.equal(await field('P4 vehicle').inputValue(),'0');
     assert.equal(await field('P3 vehicle').inputValue(),'2');
@@ -158,7 +163,8 @@ async function run(mobile){
     // pack. It still needs a separate slot, pinned to the model setup.
     await click('Vehicles');
     await click('Dirt Devil');
-    await field('Front weapon').selectOption('3');
+    await field('X button').selectOption('3');
+    await field('B button').selectOption('6');
     await click('Orange');
     await click('Silver');
     await apply();
@@ -170,9 +176,11 @@ async function run(mobile){
     await p.click('#editRules');
     await click('Vehicles');
     await click('Dirt Devil');
-    assert.equal(await field('Front weapon').inputValue(),'3');
+    assert.equal(await field('X button').inputValue(),'3');
+    assert.equal(await field('B button').inputValue(),'6');
+    assert.equal(await field('Y button').inputValue(),'7');
     assert.equal(await editor.locator('.ed-paint[aria-pressed=true]').count(),7);
-    await field('Front weapon').selectOption('4');
+    await field('X button').selectOption('4');
     await apply();
     assert.ok(await p.locator('#restore').isDisabled());
     await p.click('#editRules');

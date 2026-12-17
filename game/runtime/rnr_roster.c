@@ -1,4 +1,5 @@
 #include "rnr_roster.h"
+#include "rnr_equipment.h"
 #include "rnr_rom_audit.h"
 #include "rnr_gameplay.h"
 #ifdef RNR_LIBRARY
@@ -74,8 +75,8 @@ void rnr_roster_pickup(const RnrMods *mods, JSV10_2Machine *m, unsigned car, uns
         if (health < limit)
             r[0xedf + car] = (uint8_t)(health + 2 > limit ? limit : health + 2);
     } else if (ability == RNR_RESERVE && (tile == 0x3fa || tile == 0x3fe)) {
-        unsigned type = r[0xe3b + car], slot = car + 4 * type;
-        if (type <= 1 && r[0xea9 + slot] < r[0xe87 + slot]) ++r[0xea9 + slot];
+        unsigned type = rnr_equip_decode(2,r[0xe3b + car]), slot = car + 4 * type;
+        if (type < 8 && r[0xe91 + slot] < r[0xe6f + slot]) ++r[0xe91 + slot];
     }
 }
 

@@ -1,6 +1,7 @@
 /* Native grid construction. Career progress and the editor's chosen
    terrain are independent. Only the latter changes the grip modifiers. */
 #include "rnr_grid12.h"
+#include "rnr_equipment.h"
 #include "rnr_fleet.h"
 #include "rnr_gameplay.h"
 #include "rnr_map12.h"
@@ -95,9 +96,9 @@ static int opponent(JSV10_2Machine *m, const RnrMods *mods, unsigned i,
     r[0x2a2+i] = r[0xe2d+i] = paint;
     ++r[0xe32];
     for (unsigned j=0; j<3; ++j) {
-        unsigned offset = j == 2 ? 6 : 0;
         unsigned id = RNR_BUS_DATA(store,0x21b1+5*j+model);
-        r[0xe33+4*j+i] = demo ? id : rnr_model_gear(model,j,id+offset)-offset;
+        unsigned type = rnr_model_gear(model,j,rnr_equip_decode(j,id));
+        r[0xe33+4*j+i] = demo ? id : rnr_equip_encode(j,type);
     }
     if (demo) {
         static const uint8_t preset[] = {44,240,208,8,48};
@@ -136,9 +137,8 @@ static int drivers(JSV10_2Machine *m, const RnrMods *mods, unsigned planet, unsi
         r[0xefd+i] = 8;
         r[0xc39+i] = r[0xc41+i] = 0;
         for (unsigned j=0; j<3; ++j) {
-            unsigned id = r[0xe33+4*j+i];
-            if (id >= (j == 2 ? 2u : 6u)) return 0;
-            unsigned type = id+(j == 2 ? 6 : 0);
+            unsigned type = rnr_equip_decode(j,r[0xe33+4*j+i]);
+            if (type >= 8) return 0;
             unsigned slot = 4*type+i;
             /* A computer keeps its difficulty allowance up to the same
                model limit. Never inherit a Fleet from an empty seat. */

@@ -1,6 +1,7 @@
 #include "rnr_versus.h"
 #include "rnr_career.h"
 #include "rnr_driver_menu.h"
+#include "rnr_equipment.h"
 #include "rnr_flow.h"
 #include "rnr_fleet.h"
 #include "rnr_sprite12.h"
@@ -46,7 +47,7 @@ int rnr_versus_valid(const uint8_t *r, unsigned count) {
             (i > v.player || (i == v.player && v.message != RNR_SHOP_SUCCESS)));
         if (r[0x29c+i] >= count || (waiting ? model != 8 || r[0x2a2+i] > 5 :
             model >= 5 || !rnr_paint_available(model,r[0x2a2+i])) ||
-            (!waiting && (r[0xe33+i] >= 6 || r[0xe37+i] >= 6 || r[0xe3b+i] >= 2))) return 0;
+            (!waiting && !rnr_shop_kit_valid(r+0xe33+i,4))) return 0;
         for (unsigned j=0; j<2; ++j) {
             unsigned pair = r[0x2ac+2*i+j];
             if (pair > 0x99 || (pair&15) > 9) return 0;
@@ -80,7 +81,7 @@ int rnr_versus_valid(const uint8_t *r, unsigned count) {
         static const uint8_t choices[] = {7,6,8,8,8};
         if (v.next && v.next != HUB) return 0;
         if (r[0xdf5] >= 5 || r[0xe30] > 9 || r[CURSOR] >= choices[r[0xdf5]] ||
-            r[0x2bd] >= 6 || r[0x2be] >= 6 || r[0x2bf] >= 2) return 0;
+            !rnr_shop_kit_valid(r+0x2bd,1)) return 0;
         for (unsigned i=0; i<7; ++i)
             if (rnr_part_level(r,i) != rnr_part_limit(r,v.player,i)) return 0;
         return 1;
@@ -96,14 +97,11 @@ int rnr_versus_valid(const uint8_t *r, unsigned count) {
     return 0;
 }
 
-static void parts(uint8_t *r, const uint8_t *store, unsigned player) {
+static void parts(uint8_t *r, unsigned player) {
     unsigned model = r[0x2a0+player];
     r[0xdf5] = model;
     r[0xe30] = r[0x2a2+player];
-    for (unsigned i=0; i<3; ++i) {
-        unsigned gear = r[0xe33+4*i+player] + (i == 2 ? 6 : 0);
-        r[0x2bd+i] = RNR_BUS_DATA(store,0xaf18+gear);
-    }
+    rnr_shop_labels(r,player);
     memset(r+0x2e1,3,4);
     memset(r+0x2b5,7,8);
     for (unsigned i=0; i<3; ++i)
@@ -115,10 +113,8 @@ static void purchase(uint8_t *r, const uint8_t *store, unsigned player) {
     r[0x2a0+player] = model;
     r[0x2a2+player] = r[0xe2d];
     for (unsigned i=0; i<3; ++i) {
-        unsigned offset = i == 2 ? 6 : 0;
-        unsigned stock = RNR_BUS_DATA(store,0x21b1+5*i+model)+offset;
-        unsigned type = rnr_dealer_gear(player,model,i,stock);
-        r[0xe33+4*i+player] = type-offset;
+        unsigned type = rnr_shop_item(store,player,model,i);
+        r[0xe33+4*i+player] = rnr_equip_encode(i,type);
         r[0xe6f+4*type+player] = rnr_dealer_capacity(player,model,i);
     }
 }
@@ -134,7 +130,7 @@ static void hub(uint8_t *r, RnrVersus *v, JSV10_2Machine *m, const RnrMods *mods
     r[0x2b0] = r[0x29c];
     r[0xdf4] = pair ? r[0x2a1] : RNR_BUS_DATA(store,0xb64e + planet);
     r[0xe2f] = pair ? r[0x2a3] : 8;
-    parts(r,store,0);
+    parts(r,0);
     rnr_garage_layout(m,mods);
     memset(r+CURSOR+1,0,2);
 }
@@ -163,7 +159,7 @@ static void enter(JSV10_2Machine *m, const RnrMods *mods, RnrVersus *v, unsigned
         rnr_shop_preview(r,NULL);
         break;
     case HUB: hub(r,v,m,mods); break;
-    case PARTS: parts(r,m->rom,v->player); break;
+    case PARTS: parts(r,v->player); break;
     case PLANET: r[CURSOR] = r[0x299]; break;
     case OPTIONS: rnr_options_start(m,mods,v->player,v->held[v->player]); break;
     case RESULTS:

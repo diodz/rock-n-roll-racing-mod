@@ -1,4 +1,5 @@
 #include "rnr_map12.h"
+#include "rnr_equipment.h"
 #include "rnr_resource.h"
 #include <string.h>
 
@@ -111,8 +112,14 @@ void rnr_map12_start(uint8_t *r, unsigned seats) {
     if (next >= 64 || beyond >= 64) return;
     unsigned a = r[0x1b00+16*next], b = r[0x1b00+16*beyond];
     if ((a >= 8 && (a < 20 || a == 23)) || (b >= 8 && (b < 20 || b == 23))) return;
-    for (unsigned i=seats; i<4; ++i)
-        if (r[0xe25+i] && !r[0xe3b+i] && r[0xea9+i]) rnr_track_random(r+0x1f45);
+    for (unsigned i=seats; i<4; ++i) {
+        if (!r[0xe25+i] || !r[0xea9+i]) continue;
+        for (unsigned j=0; j<3; ++j) {
+            if (rnr_equip_decode(j,r[0xe33+4*j+i]) != 6) continue;
+            rnr_track_random(r+0x1f45);
+            break;
+        }
+    }
 }
 
 int rnr_map12(JSV10_2Machine *m, const RnrMods *mods, unsigned planet,

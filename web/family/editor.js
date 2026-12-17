@@ -14,7 +14,7 @@ import {listPresets,savePreset,deletePreset,savedLabel,parsePreset,familySnapsho
 import {editorArt} from './editor-art.js';
 
 import {fleetEditor} from './fleet-editor.js';
-import {tourNames,stockVehicles,dealerPaints,slots,gearNames} from '../motorsport.js';
+import {tourNames,stockVehicles,dealerPaints,slots,gearNames,gearButtons} from '../motorsport.js';
 
 const heroes=roster.slice(0,15);
 const pages={Race:'frames',Economy:'economy',Vehicles:'vehicles',Fleet:'fleet',Upgrades:'upgrades',
@@ -63,7 +63,7 @@ const choices=(name,options,current,onchange)=>{
   return select;
 };
 function labeled(text,control){
-  const label=el('label','ed-choice',text);label.append(control);return label;
+  const label=el('label','ed-choice');label.append(text,control);return label;
 }
 function readLaps(text){
   if(!text.trim())return [];
@@ -333,6 +333,42 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const item=strip.children[selected];
     strip.scrollLeft=item.offsetLeft-(strip.clientWidth-item.offsetWidth)/2;
   }
+  function loadout(setup,base){
+    const kit=block(base?'ed-car-kit':'fleet-kit');
+    // Wire order is SNES Y/A/X. The browser and touch pad show Xbox labels.
+    slots.forEach((options,i)=>{
+      const key=gearButtons[i],name=key+' button';
+      const part=choices(name,options.map(id=>[id,gearNames[id]]),setup.equipment[i],n=>{
+        const other=setup.equipment.indexOf(n);
+        if(other!==-1)setup.equipment[other]=setup.equipment[i];
+        setup.equipment[i]=n;
+        refresh();
+      });
+      const image=block('ed-gear-icon'),price=el('span','ed-gear-price');
+      const label=el('span','ed-gear-label',name);
+      label.append(price);
+      const row=block('ed-gear-row',image,labeled(label,part));
+      let previous;
+      updates.push(()=>{
+        const id=setup.equipment[i];
+        if(previous===id)return;
+        previous=id;
+        part.value=id;
+        image.replaceChildren(art.part('Equipment',id));
+        price.textContent=cash(values['price.'+equipment[id]]);
+        if(base)part.classList.toggle('ed-altered',id!==base.equipment[i]);
+      });
+      if(base){
+        const limit=choices(key+' charge limit',Array.from({length:7},(_,j)=>[j+1,j+1]),
+          setup.capacity[i],n=>{setup.capacity[i]=n;refresh();});
+        row.append(labeled('Max',limit));
+        updates.push(()=>limit.classList.toggle('ed-altered',setup.capacity[i]!==base.capacity[i]));
+      }
+      kit.append(row);
+    });
+    return block('ed-stack',kit,hint('Xbox and touch X, B, Y match P1 keys A, F, S. Pick an equipped item to swap buttons.'),
+      hint((base?'Each button starts with one charge. Max sets its limit. ':'')+'Set prices per charge in Upgrades → Equipment.'));
+  }
   function dealer(){
     picker(models,car,art.car,i=>car=i,'ed-cars');
     const key='car.'+car+'.';
@@ -362,23 +398,6 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const paint=block('ed-stack',section('Dealer paint',()=>setup.paints=base.paints,all),paintChoices,
       hint('Choose at least five colors. Players pick one at the dealership.'));
 
-    const kit=block('ed-car-kit');
-    slots.forEach((options,i)=>{
-      const slot=['Front','Rear','Boost'][i],name=i===2?slot:slot+' weapon';
-      const part=choices(name,options.map(id=>[id,gearNames[id]]),setup.equipment[i],n=>{
-        setup.equipment[i]=n;
-        image.replaceChildren(art.part('Equipment',n));
-        refresh();
-      });
-      const image=block('ed-gear-icon',art.part('Equipment',setup.equipment[i]));
-      const limit=choices(slot+' charge limit',Array.from({length:7},(_,j)=>[j+1,j+1]),
-        setup.capacity[i],n=>{setup.capacity[i]=n;refresh();});
-      kit.append(image,labeled(name,part),labeled('Max',limit));
-      updates.push(()=>{
-        part.classList.toggle('ed-altered',setup.equipment[i]!==base.equipment[i]);
-        limit.classList.toggle('ed-altered',setup.capacity[i]!==base.capacity[i]);
-      });
-    });
     const armor=block('ed-car-armor');
     const inherited=[0,1,2,3].map(i=>values['upgrade.health.'+i]);
     const help=hint('');
@@ -411,7 +430,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     });
     const weapons=block('ed-stack',section('Equipment',()=>{
       setup.equipment=base.equipment.slice();setup.capacity=base.capacity.slice();
-    }),kit,hint('Max sets the charge limit at the parts shop. Each slot starts with one charge.'));
+    }),loadout(setup,base));
     const performance=block('ed-stack',section('Armor HP',()=>setup.armor=null),armor,help,
       heading('Base performance',k=>k.startsWith(key)),
       ...['topSpeed','acceleration','tireGrip','cornering','jump'].map(s=>field(key+s,labels[s],{slider:true})),tip);
@@ -444,7 +463,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       const grid=el('div','ed-equipment');
       equipment.forEach((item,i)=>grid.append(block('ed-piece',art.part(group,i),field('price.'+item,art.partName(group,i)))));
       content.append(heading('Equipment prices',k=>equipment.some(name=>k==='price.'+name)),grid,
-        hint('Each price buys one additional charge. Prices change in $1,000 steps.'));
+        hint('Each price buys one additional charge on any car or button. Prices change in $1,000 steps.'));
       return;
     }
     const stats=effects[group],price='price.'+group.toLowerCase()+'.';
@@ -626,7 +645,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   }
   const state={index:0,angle:29};
   function garage(){
-    content.append(fleetEditor({fleet,setFleet:next=>fleet=next,button,block,hint,title,choices,labeled,
+    content.append(fleetEditor({fleet,setFleet:next=>fleet=next,button,block,hint,title,choices,labeled,loadout,
       refresh,rerender:render,state}));
   }
   const sections={Race:race,Fleet:garage,Economy:economy,Vehicles:dealer,Drivers:drivers,Upgrades:upgrades,Difficulty:difficulty,Presets:presets};

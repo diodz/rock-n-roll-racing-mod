@@ -2,6 +2,7 @@
 #include "rnr_paint.h"
 #include "rnr_resource.h"
 #include "rnr_roster.h"
+#include "rnr_shop.h"
 #include <string.h>
 
 int rnr_sprite12(JSV10_2Machine *m, unsigned seats) {
@@ -65,9 +66,8 @@ void rnr_garage_layout(JSV10_2Machine *m, const RnrMods *mods) {
     /* The second profile can temporarily belong to P3/P4. Use the
        active visit's inventory just as the parts screen does. */
     for (unsigned row=0; row<3; ++row) {
-        unsigned kind = r[0x2bd+row];
-        if (kind >= (row == 2 ? 2u : 6u)) continue;
-        if (row == 2) kind += 6;
+        unsigned kind = rnr_gear_label(r,4+row);
+        if (kind >= 8) continue;
         obj[18+4*row] = 0x20+2*kind;
         obj[19+4*row] = RNR_BUS_DATA(store,0xb30b+kind);
         unsigned level = r[0x2b5+kind];

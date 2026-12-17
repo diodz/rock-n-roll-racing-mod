@@ -28,12 +28,25 @@ function sharedRules(rules) {
   }
 }
 
-function decodeDocument(text) {
+async function decodeDocument(text) {
   try {
     if (typeof text!=='string' || new TextEncoder().encode(text).length>maxSharedBytes) throw Error();
     const saved=JSON.parse(text);
-    if (!revisionOK(saved?.revision) || Object.keys(saved).length!==2) throw Error();
-    return {revision:saved.revision,rules:sharedRules(saved.rules),team:null};
+    if (!revisionOK(saved?.revision)) throw Error();
+    const legacy=!Object.hasOwn(saved,'equipmentVersion');
+    if (legacy ? Object.keys(saved).length!==2 :
+        saved.equipmentVersion!==2 || Object.keys(saved).length!==3) throw Error();
+    const rules=sharedRules(saved.rules);
+    let revision=saved.revision;
+    // Only the previous shared Family kit inherits the new default. Give
+    // followers a new revision without writing on read. Explicit oil choices
+    // saved from this editor survive refresh, even with the same three IDs.
+    const devil=rules.vehicles?.[2];
+    if (legacy && (!devil || devil.equipment.join(',')==='3,2,7')) {
+      if (devil) devil.equipment[1]=6;
+      revision=await digest('equipment-v2\n'+revision);
+    }
+    return {revision,rules,team:null};
   } catch {
     throw invalid();
   }
@@ -48,7 +61,7 @@ export async function readShared({readDocument,readTeam}) {
     const bytes=await readTeam();
     if (bytes!=null && !validTeam(bytes)) throw invalid();
     const team=bytes==null ? null : new TextDecoder('utf-8',{ignoreBOM:true}).decode(bytes);
-    const revision=await digest(team===null ? 'empty' : 'team\n'+team);
+    const revision=await digest('equipment-v2\n'+(team===null ? 'empty' : 'team\n'+team));
     return {revision,rules:null,team};
   } catch (e) {
     if (e instanceof SharedError) throw e;
@@ -68,7 +81,7 @@ export async function saveShared(store,request,check=()=>{}) {
   if (request.revision!==current.revision)
     throw new SharedError(409,'Family settings changed. Reload Family before saving again.');
   const revision=secret();
-  const text=JSON.stringify({revision,rules});
+  const text=JSON.stringify({revision,rules,equipmentVersion:2});
   if (new TextEncoder().encode(text).length>maxSharedBytes)
     throw new SharedError(400,'Invalid Family settings.');
   try {

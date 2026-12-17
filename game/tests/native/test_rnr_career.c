@@ -135,6 +135,16 @@ static int bank_and_rules(void) {
     CHECK(p3->cash == 1345000 && p3->paint == 5 && p3->hero == 4 && p3->model == 2);
     CHECK(p3->levels[0] == 3 && p3->levels[3] == 2 && p3->levels[4] == 1 &&
           p3->levels[5] == 3 && p3->levels[6] == 6);
+    /* Two boosts on separate buttons, with missiles on the third. The
+       profile stores levels by button, the borrowed wallet by item ID. */
+    bank[8] = 7;
+    bank[9] = 6;
+    bank[10] = 5; /* missile ID 3 in the third slot */
+    bank[17] = 3;
+    bank[14] = 5;
+    rnr_career_finish_turn(&c,menus,2);
+    CHECK(p3->levels[4] == 6 && p3->levels[5] == 2 && p3->levels[6] == 4);
+    CHECK((rnr_career_pack(p3) >> 8) == (6u | 2u<<3 | 4u<<6));
     ram[0x299] = 5;
     ram[0x29c] = 3;
     rnr_career_begin(&c,&rules,4,ram);

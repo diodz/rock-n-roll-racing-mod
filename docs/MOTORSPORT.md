@@ -12,24 +12,36 @@ These additions share the [course and planet system from 5A–5C](COURSES.md). B
 
 Use **Presets → Original → Use these rules** to return to the unmodified settings. To move a complete preset between browsers, choose **Export** under **Presets**, then **Import** on the other device. A cup export in the track editor carries only its schedule and tracks. Presets can include portraits and name recordings, so share them privately.
 
+## Phase 21 · Flexible equipment
+
+Choose **Presets → Family → Use these rules** before starting a career. Buy the Dirt Devil and keep the seat on **Dealer car** in Fleet. The dashboard shows the three items in the same left, top and right order as the face buttons.
+
+| Xbox or touch | P1 key | SNES | Family Dirt Devil | Original Dirt Devil |
+| --- | --- | --- | --- | --- |
+| X | A | Y | Rogue Missile | VK Plasma Rifle |
+| B | F | A | Lightning Nitro | BF’s Slipsauce |
+| Y | S | X | Locust Jump Jets | Locust Jump Jets |
+
+Tap **B** to boost on the ground. Once the boost ends, tap **Y** to jump. Pressing jump during Nitro or boosting in midair leaves the blocked item's charge available. The first movement button in X, B, Y order wins a simultaneous press. Missiles still work during Nitro.
+
+Under **Vehicles**, pick any three different items for a model. Choose an item already on another button to swap the two. The same controls work for a design under **Fleet**. Guns always fire forward and traps always go behind the car. Weapons facing the same direction share a cooldown. Nitro and Jump Jets each have a separate supply, shop price and upgrade level. **Upgrades → Equipment** sets the price per extra charge for each item across all cars.
+
+Pick **Use these rules** to apply your choices locally or to your next room. To share them with other hosts use **Presets → Save Family settings**. Everyone joining a room gets the same setup.
+
 ## Phase 20 · Dealer cars
 
-Choose **Presets → Family → Use these rules** before starting a career. The Dirt Devil gets the **Rogue Missile** up front and keeps Slipsauce and Jump Jets. The other four cars keep their usual equipment. Each model adds **orange, silver, purple and white** to the five standard paints. At the dealer, move down to the color, confirm it, then return to **Buy**. A color another player owns is reserved.
-
-Use **Vehicles** to change just one model. For example, select **Dirt Devil**, change **Front weapon** and check the preview. Pick **Use these rules** to apply your choices locally or to your next room. To publish them to other hosts use **Presets → Save Family settings**. Everyone joining a room gets the same setup.
+The other four Family cars keep their usual equipment. Each model adds **orange, silver, purple and white** to the five standard paints. At the dealer, move down to the color, confirm it, then return to **Buy**. A color another player owns is reserved.
 
 | Setting | Effect |
 | --- | --- |
-| Front weapon | Plasma rifle, Rogue Missile or Sundog Beam |
-| Rear weapon | Bear Claw Mine, Slipsauce or Scatterpack |
-| Boost | Nitro or Jump Jets |
+| X, B or Y button | Plasma Rifle, Rogue Missile, Sundog Beam, Bear Claw Mine, Slipsauce, Scatterpack, Nitro or Jump Jets |
 | Max | One to seven units per slot, including the one supplied with a new car. Oil gives two uses per unit. Prices follow the equipped item. |
 | Armor HP | Base health plus three upgrade levels, from 1 to 12 HP. Reset the section to follow the shared **Upgrades → Armor** values. |
 | Dealer paint | Enable at least five colors per model. The editor preview shows how each paint looks on that car. |
 
 Model settings apply to human and computer cars. To use them, keep **Fleet** on **Dealer car** for that seat. Assigned Fleet designs have their own equipment, armor, paint and performance. **Family** preserves the host's race configuration. **Original** resets race options and restores the plasma Dirt Devil and five dealership colors. Both keep your computer difficulty settings.
 
-Older shared Family settings pick up the new dealer defaults once. Existing careers and named presets keep their original setups. Normal saves remember the selected paint. The short legacy password format can only encode the five standard colors, so extra paints use a standard color when restored from a password.
+The previous shared Family combination of missiles, oil and jets picks up Nitro once. Other custom combinations, existing careers and named presets keep their equipment. To restore oil for future Family races, set **B button** to **BF’s Slipsauce** and save Family settings. Normal saves remember the selected paint. The short legacy password records levels by button and supports the five standard colors. Restore it with the same equipment rules to get the same items.
 
 ## 5D · Fleet
 
@@ -40,7 +52,7 @@ Keep up to eight designs in a preset. Each has its own name, body, paint, perfor
 | **Fleet** | Select a racing design per human seat. This choice follows the seat between races and after reconnecting. |
 | **Vehicles** | Tune dealer prices and the standard vehicle models. The purchased chassis still sets the cost, what the dealer offers and which upgrades you own. Changing chassis keeps the assigned design. |
 | **Base / Gain / Max** | Base is the level-zero rating. Gain is the total across three upgrade levels, rounded at each level. Max shows the fully upgraded value before driver bonuses. Speed caps at 48 and armor at 12. |
-| **Equipment** | Choose the front, rear and boost slots. The matching items appear in the parts shop. Installed levels determine charges. |
+| **Equipment** | Assign three different items to X, B and Y. The matching items appear in the parts shop. Installed levels determine charges. |
 
 Engine levels affect speed and acceleration. Tires affect grip and cornering. Suspension affects jumps. Armor controls health and repair limits. The editor rejects invalid combinations before applying. Body and paint change appearance only. The dealer still displays the purchased chassis. The race renderer draws the custom vehicle in 32 headings, with the game's existing special poses and destruction effects.
 
@@ -52,7 +64,7 @@ The roster has 15 built-in heroes and room for eight custom drivers. Follow [Cre
 | --- | --- |
 | None | Standard pickup behavior |
 | Pit Crew | Cash or a charge also restores up to 2 HP, limited by the installed armor. |
-| Reserve | Cash or repair also restores one X charge, limited by installed capacity. |
+| Reserve | Cash or repair also restores one use of the Y button item (P1 key S, SNES X), limited by installed capacity. |
 
 The original pickup reward still applies. The added ability travels with the driver. Old drivers default to None. The invitation preview includes names and abilities. Only joined participants receive the portrait and voice data needed for the session.
 
@@ -86,6 +98,7 @@ Build both browser targets first. Use the [family testing setup](FAMILY-RUNTIME.
 node --test server/*.test.mjs scripts/*.test.mjs
 node scripts/fleet-check.mjs
 node scripts/vehicle-kit-check.mjs
+node scripts/password12.mjs
 node scripts/dealer-paints.mjs --screenshots
 node server/check-vehicle-editor.mjs
 node scripts/family-simulation-test.mjs --vehicles --mesh --full-race --verify-audio --objects

@@ -132,6 +132,47 @@ static void evade(void) {
     CHECK(c->air && c->charges[2] == 6);
 }
 
+static void mixed_loadouts(void) {
+    /* Jets win a safe pass even with Nitro installed. */
+    RnrRaceCar *c = setup(1);
+    memcpy(g.cars[1].equipment,(uint8_t[]){7,6,3},3);
+    c->charges[0] = c->charges[1] = 1;
+    RnrRaceEvents e = choose();
+    CHECK(e.jump == 2 && !e.boost && !c->charges[0] && c->charges[1] == 1);
+
+    /* With no traffic the Family Dirt Devil can still choose Nitro on A. */
+    c = setup(1);
+    memcpy(g.cars[1].equipment,(uint8_t[]){3,6,7},3);
+    c->charges[0] = c->charges[1] = 1;
+    r.cars[0].laps = 0;
+    r.random = 3;
+    RnrRace saved = r;
+    e = choose();
+    CHECK(e.boost == 2 && !e.jump && !e.fire && !c->charges[1] && c->charges[2] == 7);
+    RnrRace end = r;
+    r = saved;
+    CHECK(choose().boost == 2 && !memcmp(&end,&r,sizeof r));
+
+    /* Forward shots can use X after the other launchers run dry. */
+    c = setup(1);
+    memcpy(g.cars[1].equipment,(uint8_t[]){1,4,3},3);
+    r.cars[0].road.u = (uint8_t)(c->road.u + 60);
+    r.random = 17;
+    e = choose();
+    CHECK(e.forward == 2 && !e.boost && r.objects[0].kind == 3 && c->charges[2] == 6);
+
+    /* A following car triggers a rear attack on Y, never a forward shot. */
+    c = setup(1);
+    memcpy(g.cars[1].equipment,(uint8_t[]){2,3,1},3);
+    c->charges[0] = 1;
+    c->road.u = 95;
+    r.cars[0].road.u = 38;
+    r.cars[0].road.v = c->road.v;
+    r.random = 17;
+    e = choose();
+    CHECK(e.oil == 2 && !e.forward && !c->charges[0] && c->charges[2] == 7);
+}
+
 static void coast(void) {
     RnrRaceCar *c = setup(1);
     c->laps = 0;
@@ -201,6 +242,7 @@ int main(void) {
     pass(1); pass(-1); pass(8); pass(-8);
     unsafe();
     evade();
+    mixed_loadouts();
     coast();
     finish();
     return 0;

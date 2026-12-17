@@ -1,4 +1,4 @@
-import {designs,bodies,paints,stats,limits,kits,slots} from '../motorsport.js';
+import {designs,bodies,paints,stats,limits} from '../motorsport.js';
 import {pose} from '../coachwork.js';
 
 function element(tag,cls,text){
@@ -15,7 +15,7 @@ function preview(car,angle=29){
   return canvas;
 }
 const menu=list=>list.map((name,i)=>[i,name]);
-export function fleetEditor({fleet,setFleet,button,block,hint,title,choices,labeled,refresh,rerender,state}){
+export function fleetEditor({fleet,setFleet,button,block,hint,title,choices,labeled,loadout,refresh,rerender,state}){
   const cars=fleet?.cars??[],picked=Math.min(cars.length-1,state.index);
   const root=block('ed-stack');
   function add(index){
@@ -97,11 +97,7 @@ export function fleetEditor({fleet,setFleet,button,block,hint,title,choices,labe
     update();table.append(total);
   });
   tune.append(table,hint('Gain is the total increase across three upgrade levels, before driver bonuses. Speed tops out at 48 and armor at 12.'));
-  root.append(block('ed-split',showroom,tune),title('Equipment'),
-    block('fleet-kit',...slots.map((options,i)=>{
-      const label=['Y · Front','A · Rear','X · Boost'][i];
-      return labeled(label,choices(label,options.map(id=>[id,kits[id]]),car.equipment[i],n=>{car.equipment[i]=n;refresh();}));
-    })),
+  root.append(block('ed-split',showroom,tune),title('Equipment'),loadout(car),
     hint('Buy a chassis and upgrade it at the regular shop. Custom designs keep their performance and equipment when the chassis changes. Unused seats stay computer controlled.'));
   return root;
 }

@@ -2,7 +2,8 @@
 // Career files never include session credentials or native state. The creator
 // may have a separate encrypted local checkpoint cache for faster resuming.
 import {digest,validateRules} from './rules.js';
-import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild} from './engine-pins.js';
+import {flexibleKit} from '../motorsport.js';
+import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build} from './engine-pins.js';
 export {flowBuild,nativeBuild,firstNativeBuild,previousBuild};
 import {clearCheckpoints} from './checkpoint.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256,SOURCE_SHA256,packLibrary} from '../library.js';
@@ -298,7 +299,7 @@ export const openingBuild='5daaca1553d6e160b0dd478afcbfe6e144c9ed30c2cbf0ae541f7
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,nativeBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,nativeBuild];
 
 // A room negotiates the current website build. Each validated journal then
 // chooses its own engine locally. Re-exported pre-12B saves keep their loader
@@ -358,6 +359,10 @@ export function canResume(save,build){
   // can only open saves of their own exact version.
   const source=releases.indexOf(save.build);
   if(save.rules.vehicles && source>=0 && source<=releases.indexOf(soundtrackBuild))return false;
+  if(source>=0 && source<=releases.indexOf(dealer20Build)){
+    for(const rows of [save.rules.vehicles,save.rules.fleet?.cars])
+      if(rows!==undefined && (!Array.isArray(rows) || rows.some(flexibleKit)))return false;
+  }
   if(save.rules.opponents && source>=0 && source<releases.indexOf(driverProfilesBuild))return false;
   if(save.rules.jetSkips && source>=0 && source<releases.indexOf(jetBuild))return false;
   if(save.rules.series && source>=0 && source<releases.indexOf(seriesBuild))return false;

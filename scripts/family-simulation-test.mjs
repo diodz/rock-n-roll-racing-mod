@@ -260,7 +260,8 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
         if(rules.vehicles)for(let car=0;car<seats;car++){
           const model=ram[0xdf2+car];
           const design=rules.fleet?.cars[rules.fleet.seats[car]-1];
-          const actual=[ram[0xe33+car],ram[0xe37+car],6+ram[0xe3b+car]];
+          assert.ok(ram[0xe3b+car]<8);
+          const actual=[ram[0xe33+car],ram[0xe37+car],(6+ram[0xe3b+car])&7];
           assert.deepEqual(actual,(design??rules.vehicles[model]).equipment,'Equipment on P'+(car+1));
         }
       }

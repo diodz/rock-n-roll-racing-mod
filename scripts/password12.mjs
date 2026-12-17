@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import {loadFamilyModule} from './fixtures/family-module.mjs';
 import {prepare} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
+import {fleetBytes,stockVehicles} from '../web/motorsport.js';
+import {menuView} from '../web/new-game.js';
 
 const read=path=>readFileSync(new URL('../.local/'+path,import.meta.url));
 const m=await loadFamilyModule();
@@ -72,6 +74,70 @@ function toEnd(slot){
 function garage(){
   wait(()=>r[0x355]===10 && r[0x35f]===15,420);
   assert.ok(m._rnr_shop_active(),'Password missed the native garage');
+}
+
+function dealerKits(){
+  // This Dirt Devil password has 4/5/3 units and $342,000. The code
+  // stores levels by button. Changing the kit must leave it identical.
+  enter(1);
+  type(0,'X8W82S8W0C9Q');
+  toEnd(0);
+  game.save(18);
+  function options(){
+    tap(left);tap(a);
+    wait(()=>m._rnr_options_active());
+    return picture();
+  }
+  tap(a);garage();
+  const reference=options(),models=stockVehicles();
+  const prices=[20,14,20,20,20,24,24,6],labels=[5,3,4,2,1,0,7,6];
+  const icons=[68,12,64,8,4,0,76,72],capacity=[5,6,4];
+  const cash=()=>Number(Buffer.from(r.subarray(0xe06,0xe0a)).reverse().toString('hex'));
+  function tiles(first){
+    const {sprites}=menuView(m);
+    return [0,1,2].map(n=>sprites[4*(first+n)+2]);
+  }
+  const p=m._malloc(fleetBytes(null,models).length);
+  assert.ok(p);
+  let tested=0;
+  try{
+    for(let i=0;i<8;i++)for(let j=0;j<8;j++)for(let k=0;k<8;k++){
+      const equipment=[i,j,k];
+      if(new Set(equipment).size!==3)continue;
+      assert.ok(m._rnr_fleet(0,0));
+      game.restore(18);
+      models[2]={...models[2],equipment,capacity};
+      const bytes=fleetBytes(null,models);
+      m.HEAPU8.set(bytes,p);
+      assert.ok(m._rnr_fleet(p,bytes.length));
+      tap(a);garage();
+      assert.deepEqual(tiles(4),equipment.map(id=>32+2*labels[id]));
+      game.save(19);
+      assert.ok(options().equals(reference),'Password changed for kit '+equipment);
+      game.restore(19);
+      tap(right);tap(a);
+      wait(()=>r[0x355]===4 && m._rnr_shop_active());
+      assert.deepEqual(tiles(18),equipment.map(id=>icons[id]));
+      let wallet=342000;
+      // Attempt to exceed each cap by one. The third button is in
+      // the middle of the Dirt Devil's socket diagram.
+      for(const [slot,...keys] of [[0,down,right],[2,right,right],[1,up]]){
+        for(const key of keys)tap(key);
+        const id=equipment[slot];
+        assert.equal(r[0xe6f+4*id],capacity[slot]-1);
+        tap(a);tap(a);
+        wallet-=1000*prices[id];
+        assert.equal(cash(),wallet);
+        assert.equal(r[0xe6f+4*id],capacity[slot]);
+      }
+      tested++;
+    }
+    assert.equal(tested,336);
+    console.log('PASS all 336 Dirt Devil kits, password levels, options, garage and parts icons, prices and limits');
+  }finally{
+    m._rnr_fleet(0,0);
+    m._free(p);
+  }
 }
 
 try{
@@ -153,6 +219,7 @@ try{
   assert.equal(r[0x26f],6);
   assert.ok(picture().some(Boolean));
   console.log('PASS native password 1P/2P, keyboard, invalid, clear, equipment, cash, garage, grid, Hall of Heroes, replay and audio');
+  dealerKits();
 }finally{
   game.dispose();
 }

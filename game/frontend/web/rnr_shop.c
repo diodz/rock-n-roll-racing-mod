@@ -1,6 +1,7 @@
 #include "rnr_shop.h"
 #include "rnr_career.h"
 #include "rnr_driver_menu.h"
+#include "rnr_equipment.h"
 #include "rnr_fleet.h"
 #include "rnr_flow.h"
 #include "rnr_library.h"
@@ -66,19 +67,37 @@ static void pay(uint8_t *r, unsigned price) {
    rows and the profile's inventory. Use one mapping for all three views. */
 static const uint8_t gear_id[] = {5,4,3,1,2,0,7,6};
 static const uint8_t part_id[] = {0,2,1,3};
+
+unsigned rnr_shop_item(const uint8_t *store, unsigned player, unsigned model, unsigned slot) {
+    unsigned stock = rnr_equip_decode(slot,RNR_BUS_DATA(store,0x21b1+5*slot+model));
+    return rnr_dealer_gear(player,model,slot,stock);
+}
+
+/* Both the profile's item IDs and the shop's text indices use the
+   original slot encoding. Convert to absolute IDs before either lookup. */
+void rnr_shop_labels(uint8_t *r, unsigned player) {
+    for (unsigned i=0; i<3; ++i) {
+        unsigned type = rnr_equip_decode(i,r[0xe33+4*i+player]);
+        r[0x2bd+i] = rnr_equip_encode(i,rnr_equip_label(type));
+    }
+}
+
+int rnr_shop_kit_valid(const uint8_t *codes, unsigned stride) {
+    uint8_t ids[3];
+    for (unsigned i=0; i<3; ++i) ids[i] = rnr_equip_decode(i,codes[i*stride]);
+    return rnr_equip_valid(ids);
+}
+
 void rnr_shop_inventory(JSV10_2Machine *m) {
     uint8_t *r = m->wram;
     unsigned slot = r[0x33c];
     for (unsigned i=0; i<4; ++i) r[0x2e1+i] = r[0xdf6+4*part_id[i]+slot];
     for (unsigned i=0; i<8; ++i) r[0x2b5+i] = r[0xe6f+4*gear_id[i]+slot];
-    for (unsigned i=0; i<3; ++i) {
-        unsigned type = r[0xe33+4*i+slot] + (i==2 ? 6 : 0);
-        r[0x2bd+i] = RNR_BUS_DATA(m->rom,0xaf18+type);
-    }
+    rnr_shop_labels(r,slot);
 }
 
 unsigned rnr_gear_label(const uint8_t *r, unsigned kind) {
-    return r[0x2bd+kind-4] + (kind == 6 ? 6 : 0);
+    return rnr_equip_decode(kind-4,r[0x2bd+kind-4]);
 }
 
 unsigned rnr_part_index(const uint8_t *store, unsigned model, unsigned cursor) {
@@ -132,7 +151,7 @@ int rnr_shop_valid(const RnrShop *v, const uint8_t *r, const RnrMenus *u, unsign
                r[0xdf2]<5 && r[0xdf3]<5 && r[0xdf4]<5 &&
                v->cursor < 2+rnr_paint_count(model) && rnr_paint_available(model,v->paint);
     }
-    if (v->state == SOLD || v->animation || r[0x2bd]>=6 || r[0x2be]>=6 || r[0x2bf]>=2) return 0;
+    if (v->state == SOLD || v->animation || !rnr_shop_kit_valid(r+0x2bd,1)) return 0;
     if (v->mode == SHOP_GARAGE)
         return v->cursor < 5 && r[0x29c+r[0x33c]] < count && r[0x2a0+r[0x33c]] < 5 &&
                r[0x2a2+r[0x33c]] <= 9 && r[0xdf4] < 5 && r[0xe2f] <= 9;
@@ -238,12 +257,10 @@ static int dealer(JSV10_2Machine *m, const RnrMods *mods, unsigned edge) {
         for (unsigned i=0; i<4; ++i) r[0xdf6+4*i+slot] = 0;
         for (unsigned i=0; i<8; ++i) r[0xe6f+4*i+slot] = r[0x2b5+i] = 1;
         for (unsigned i=0; i<3; ++i) {
-            unsigned offset = i == 2 ? 6 : 0;
-            unsigned stock = RNR_BUS_DATA(m->rom,0x21b1+5*i+model) + offset;
-            unsigned type = rnr_dealer_gear(menu.player,model,i,stock);
-            r[0xe33+4*i+slot] = type-offset;
-            r[0x2bd+i] = RNR_BUS_DATA(m->rom,0xaf18+type);
+            unsigned type = rnr_shop_item(m->rom,menu.player,model,i);
+            r[0xe33+4*i+slot] = rnr_equip_encode(i,type);
         }
+        rnr_shop_labels(r,slot);
         menu.state = SOLD;
         menu.message = RNR_SHOP_SUCCESS;
         return LOWER;

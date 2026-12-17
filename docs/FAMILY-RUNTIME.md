@@ -362,6 +362,14 @@ The worker downloads a recovery engine only on demand and tests its speed once p
 
 The regular launcher uses port 8096. The migration preview on 8098 has a separate origin and approval registry. The single-engine previews on 8097 and 8099 are for isolated tests. The [embedded laptop launcher](DEVELOPMENT.md#browser-startup) has a separate local recovery path for older quicksaves.
 
+## Phase 21 flexible equipment
+
+Family build `d6e9ff2c` is 392,136 bytes before compression. Dealer and Fleet rows use three distinct equipment IDs in the existing SNES Y, A, X order. The [browser controls](MOTORSPORT.md#phase-21--flexible-equipment) label them X, B, Y. The [equipment adapter](../game/runtime/rnr_equipment.h) keeps third-slot Nitro and Jump Jets codes at 0 and 1 for historical replay. Charge counters, prices, effects, AI and dashboard icons follow the item. The password still carries three tiers by button.
+
+Only shared settings inherit the new Family Dirt Devil. The server derives a new revision on read for the previous default and tags subsequent saves so hosts can choose oil again. Phase 20 journals keep their recorded kit. Older builds cannot claim a journal with a combination that was unavailable at the time.
+
+Run `node scripts/vehicle-kit-check.mjs` for both browser engines and `node scripts/password12.mjs` for all 336 ordered kits. Run `node server/check-family.mjs --worker --race --backup --edited --auto-game --migration=dealer` for the new invitation, Phase 20 encrypted backup, third-seat guest and creator reload on loopback.
+
 ## Phase 20 dealer configurations
 
 The Phase 20 Family engine `b612974e` is 393,971 bytes before compression and includes the private soundtrack. The optional [dealer configuration](MOTORSPORT.md#phase-20--dealer-cars) belongs to the rules fingerprint and the native state. The editor, invitation, career and shared settings all use the same five validated rows. Without those rows, earlier journals keep the original loadouts, dealer controls and state format. Phase 18, 19 and soundtrack journals replay on the primary engine. Use `node server/check-family.mjs --worker --race --backup --edited --auto-game --migration=soundtrack` to check an edited invitation and a recovery from the soundtrack release on loopback. Use `--migration=network` for Phase 19.

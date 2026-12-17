@@ -1,4 +1,5 @@
 #include "rnr_fleet.h"
+#include "rnr_equipment.h"
 #include "rnr_roster.h"
 #include <string.h>
 
@@ -22,18 +23,12 @@ typedef struct {
 _Static_assert(sizeof(Dealer) == RNR_MODEL_ROW, "RNF2 row");
 static Dealer dealer[RNR_MODEL_COUNT];
 
-static int valid_gear(const uint8_t *gear) {
-    return (gear[0] == 1 || gear[0] == 3 || gear[0] == 4) &&
-           (gear[1] == 0 || gear[1] == 2 || gear[1] == 5) &&
-           (gear[2] == 6 || gear[2] == 7);
-}
-
 static unsigned paint_mask(const Dealer *d) {
     return d->paints[0] | (unsigned)d->paints[1] << 8;
 }
 
 static int valid_model(const Dealer *d) {
-    if (!valid_gear(d->gear)) return 0;
+    if (!rnr_equip_valid(d->gear)) return 0;
     for (unsigned i = 0; i < 3; ++i)
         if (!d->capacity[i] || d->capacity[i] > 7) return 0;
     for (unsigned i = 0; i < 4; ++i)
@@ -66,7 +61,7 @@ static int valid(const Design *v) {
     static const uint8_t max_gain[] = {6,20,14,3,12};
     for (unsigned i = 0; i < 5; ++i)
         if (v->base[i] < lo[i] || v->base[i] > hi[i] || v->gain[i] > max_gain[i]) return 0;
-    return valid_gear(v->gear) &&
+    return rnr_equip_valid(v->gear) &&
            v->armor && v->armor + v->armor_gain <= 12;
 }
 
@@ -146,12 +141,12 @@ static void fleet_dealer(const RnrMods *mods, uint8_t *r) {
     /* The native garage borrows the second wallet during extra turns.
        Supply its three equipment labels before it stores the IDs. Thus
        shop names, prices, icons and installed tiers use the selected kit. */
-    static const uint8_t label[] = {5,3,4,2,1,0,1,0};
     unsigned car = r[0x33c];
     if (car == 1 && mods->menus.turn) car = mods->menus.turn;
     car = rnr_fleet_seat(r,car);
     if (car >= 4 || !assigned[car].armor) return;
-    for (unsigned i = 0; i < 3; ++i) r[0x2bd+i] = label[assigned[car].gear[i]];
+    for (unsigned i = 0; i < 3; ++i)
+        r[0x2bd+i] = rnr_equip_encode(i,rnr_equip_label(assigned[car].gear[i]));
 }
 
 static void grid(const RnrMods *mods, uint8_t *r, unsigned car, unsigned seat) {
@@ -163,19 +158,24 @@ static void grid(const RnrMods *mods, uint8_t *r, unsigned car, unsigned seat) {
     for (unsigned i = 0; i < 5; ++i)
         r[stat[i]+car] = (uint8_t)(v->base[i] + bonus(r[level[i]+car], v->gain[i]));
 
+    /* Read all three tiers before writing any. A Fleet can swap items
+       between buttons, including ones restored by an old password. */
+    uint8_t levels[3];
     for (unsigned i = 0; i < 3; ++i) {
-        unsigned address = 0xe33 + 4*i + car, offset = i == 2 ? 6 : 0;
-        unsigned old = offset + r[address], id = v->gear[i];
+        unsigned old = rnr_equip_decode(i,r[0xe33 + 4*i + car]);
+        levels[i] = old < 8 ? r[0xe6f + 4*old + car] : 1;
+    }
+    for (unsigned i = 0; i < 3; ++i) {
+        unsigned id = v->gear[i];
         if (car >= 2) {
             /* The extra profiles store levels by button. Only P1/P2 have
                doubled type-2 capacity when the game fills live charges. */
             unsigned count = 1u + ((mods->profile[car-2].upgrades >> (8+3*i)) & 7u);
             r[0xe6f + 4*id + car] = (uint8_t)(id == 2 ? 2*count : count);
-        } else if (old != id && old < 8) {
-            /* A password may restore the chassis's original kit. */
-            r[0xe6f + 4*id + car] = r[0xe6f + 4*old + car];
+        } else {
+            r[0xe6f + 4*id + car] = levels[i];
         }
-        r[address] = (uint8_t)(id - offset);
+        r[0xe33 + 4*i + car] = (uint8_t)rnr_equip_encode(i,id);
     }
 }
 

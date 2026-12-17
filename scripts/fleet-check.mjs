@@ -42,7 +42,7 @@ function registry(m) {
   assert.equal(m._rnr_fleet(0xffffffff,bytes.length),0);
   assert.equal(set(bytes.slice(0,-1)),0);
   for(const [i,n] of [[0,1],[4,0],[4,9],[5,5],[8,5],[9,27],[10,209],[11,127],[12,9],[13,65],
-    [14,7],[15,21],[16,15],[17,4],[18,13],[19,2],[20,1],[21,5],[22,0],[23,8]]){
+    [14,7],[15,21],[16,15],[17,4],[18,13],[19,0],[20,6],[21,8],[22,0],[23,8]]){
     const invalid=bytes.slice();
     invalid[i]=n;
     assert.equal(set(invalid),0,'Invalid RNF1 field '+i);
@@ -70,7 +70,7 @@ function registry(m) {
   assert.equal(m._rnr_state_read(state,n),0);
   // Reject bad seat IDs, sockets, mixed armor inheritance, caps and colors
   // even in the last model. Failed registrations leave every row intact.
-  for(const [i,value] of [[5,1],[9,2],[10,3],[11,4],[14,2],[15,13],[16,0],[17,8],[19,255],[20,4],[66,8],[67,0]]){
+  for(const [i,value] of [[5,1],[9,5],[10,3],[11,8],[14,2],[15,13],[16,0],[17,8],[19,255],[20,4],[66,8],[67,0]]){
     const bad=dealer.slice();
     bad[i]=value;
     assert.equal(set(bad),0,'Invalid RNF2 field '+i);

@@ -12,5 +12,6 @@ export const mobile17Build='bd741b6fa43a930aac173cc9860c250e0981416498278ee9e421
 // Journals through Phase 19 carry no dealer configuration.
 export const network19Build='b524be0b91454955939442a035723e909764ef83889a68dc941fb67c04cbb5f6';
 export const soundtrackBuild='4c500e2909ce516dab4360b9df8f4e57cae179290ad97a37647fcd84a85ab5b7';
-export const nativeBuild='b612974e876646d7a321569c13f5867d21a6931722d53c80b2a028789fa08bf2';
-export const nativeLoader='f93d8cb4b51190aed057534baafe6ab0e6c61c924636d33c4ff4189ef5e2e595';
+export const dealer20Build='b612974e876646d7a321569c13f5867d21a6931722d53c80b2a028789fa08bf2';
+export const nativeBuild='d6e9ff2cf4f75c04b5364dcb2430050566e25416212905abad23ad8e3761890f';
+export const nativeLoader='5cdcfc1748a89b319cc716d02dc4dfa91a3093e754237627125f05497fe9a1c3';

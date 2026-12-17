@@ -1,6 +1,7 @@
 /* One-way adapter from the browser's course, garage and art loaders.
    Neither the physics clock nor a race snapshot needs the machine. */
 #include "rnr_grid10.h"
+#include "rnr_equipment.h"
 #include "rnr_flow.h"
 #include "rnr_library.h"
 #include "rnr_pickup.h"
@@ -144,8 +145,8 @@ static int drivers(RnrGrid *g, const uint8_t *r, const RnrMods *mods, const uint
         car->handling.drag = g->drag;
         car->handling.road_level = g->gravity;
         for (unsigned slot = 0; slot < 3; ++slot) {
-            unsigned type = r[0xe33 + 4*slot + i] + (slot == 2 ? 6u : 0u);
-            if (type > 7 || (slot < 2 && type > 5)) return 0;
+            unsigned type = rnr_equip_decode(slot,r[0xe33 + 4*slot + i]);
+            if (type >= 8) return 0;
             car->equipment[slot] = (uint8_t)type;
             car->charges[slot] = r[0xe91 + 4*type + i];
             /* A newly occupied extra seat on Rookie gets the same
@@ -153,6 +154,7 @@ static int drivers(RnrGrid *g, const uint8_t *r, const RnrMods *mods, const uint
             if (!r[0x31c] && i >= 2 && i < mods->seats && !r[0xe6f + 4*type + i] && !car->charges[slot])
                 car->charges[slot] = type == 2 ? 2 : 1;
         }
+        if (!rnr_equip_valid(car->equipment)) return 0;
     }
     return 1;
 }

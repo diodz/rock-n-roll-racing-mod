@@ -37,6 +37,32 @@ async function signIn(server,key) {
   return client(ws).rpc;
 }
 
+test('only shared Phase 20 Dirt Devil defaults inherit Nitro, and a deliberate oil edit persists',async()=>{
+  const revision='d'.repeat(43);
+  const rules={...original(),vehicles:familyVehicles()};
+  rules.vehicles[2].capacity=[4,2,3];
+  rules.vehicles[2].equipment=[3,2,7];
+  rules.vehicles[4].armor=[4,5,6,9];
+  let text=JSON.stringify({revision,rules});
+  const store={readDocument:async()=>text,writeDocument:async value=>{text=value;}};
+  const next=await readShared(store);
+  assert.notEqual(next.revision,revision);
+  const expected=structuredClone(rules);
+  expected.vehicles[2].equipment=[3,6,7];
+  assert.deepEqual(next.rules,expected);
+  assert.deepEqual(await readShared(store),next);
+  assert.equal(text,JSON.stringify({revision,rules}));
+  await assert.rejects(saveShared(store,{revision,rules}),/settings changed/);
+  const saved=await saveShared(store,{revision:next.revision,rules});
+  assert.deepEqual(await readShared(store),saved);
+  assert.deepEqual(saved.rules,rules);
+  rules.vehicles[2].equipment=[4,2,7];
+  text=JSON.stringify({revision,rules});
+  assert.deepEqual(await readShared(store),{revision,rules,team:null});
+  text=JSON.stringify({revision,rules,equipmentVersion:3});
+  await assert.rejects(readShared(store),/Invalid saved/);
+});
+
 test('normal local Family upgrade retains device approval, roster and settings across restart',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'family-sync-'));
   const options={buildDir:dir,stateDir:dir,env:{}};

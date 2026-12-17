@@ -1,9 +1,10 @@
 #include "rnr_password.h"
+#include "rnr_equipment.h"
 #include "rnr_fleet.h"
 #include "rnr_paint.h"
 #include "rnr_resource.h"
 #include "rnr_roster.h"
-#include "rnr_shop_art.h"
+#include "rnr_shop.h"
 #include <string.h>
 
 /* Passwords carry 44 bits of driver and career data under a 16-bit
@@ -45,7 +46,7 @@ static int encode(uint8_t *out, const uint8_t *r, unsigned slot) {
     static const unsigned levels[] = {0xdfe,0xe02,0xdfa,0xdf6};
     for (unsigned i=0; i<4; ++i) data = (data<<2) | (p[levels[i]] & 3);
     for (int i=2; i>=0; --i) {
-        unsigned id = p[0xe33+4*i] + (i == 2 ? 6 : 0);
+        unsigned id = rnr_equip_decode(i,p[0xe33+4*i]);
         if (id >= 8) return 0;
         data = (data<<3) | (p[0xe6f+4*id] & 7);
     }
@@ -130,11 +131,9 @@ static void install(JSV10_2Machine *m, const Profile *v, unsigned slot) {
     p[0xe02] = v->level[2];
     p[0xdfe] = v->level[3];
     for (unsigned i=0; i<3; ++i) {
-        unsigned offset = i == 2 ? 6 : 0;
-        unsigned type = RNR_BUS_DATA(m->rom,0x21b1+5*i+v->model) + offset;
-        unsigned id = rnr_dealer_gear(slot,v->model,i,type);
+        unsigned id = rnr_shop_item(m->rom,slot,v->model,i);
         unsigned max = rnr_dealer_capacity(slot,v->model,i);
-        p[0xe33+4*i] = id-offset;
+        p[0xe33+4*i] = rnr_equip_encode(i,id);
         p[0xe6f+4*id] = v->gear[i] > max ? max : v->gear[i];
     }
 }

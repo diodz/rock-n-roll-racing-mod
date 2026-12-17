@@ -53,8 +53,13 @@ async function run(local){
   const btn=name=>panel.getByRole('button',{name,exact:true});
   const input=name=>panel.getByLabel(name,{exact:true});
   const click=name=>btn(name).click();
+  const loadout=()=>panel.locator('.ed-gear-row').evaluateAll(rows=>rows.map(row=>({
+    item:+row.querySelector('select').value,
+    price:row.querySelector('.ed-gear-price').textContent,
+    icon:row.querySelector('canvas').toDataURL()
+  })));
   const check=async label=>{
-    const overflow=await panel.evaluate(el=>[el,...el.querySelectorAll('.ed-content,.ed-car-kit,.ed-paints,.ed-car-armor')]
+    const overflow=await panel.evaluate(el=>[el,...el.querySelectorAll('.ed-content,.ed-car-kit,.ed-gear-row,.ed-gear-label,.ed-paints,.ed-car-armor,.fleet-kit')]
       .filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.className));
     assert.deepEqual(overflow,[],label);
     if(screenshots)await panel.screenshot({path:output+'/'+(safari?'webkit-':'')+(local?'local':'family')+'-'+label+'.png'});
@@ -63,9 +68,10 @@ async function run(local){
   for(const [index,model] of modelNames.entries()){
     await click(model);
     const stock=stockVehicles()[index];
-    for(const [i,label] of ['Front weapon','Rear weapon','Boost'].entries()){
+    for(const [i,label] of ['X button','B button','Y button'].entries()){
       assert.equal(+await input(label).inputValue(),stock.equipment[i]);
       assert.deepEqual(await input(label).evaluate(s=>Array.from(s.options,o=>+o.value)),slots[i]);
+      assert.equal(new Set(slots[i]).size,8);
     }
     const unique=await panel.locator('.ed-paint canvas').evaluateAll(c=>new Set(c.map(a=>a.toDataURL())).size);
     assert.equal(unique,9,model+' paint previews');
@@ -92,7 +98,7 @@ async function run(local){
   await click('Presets');
   await click('Family');
   await click('Vehicles');
-  assert.equal(await input('Front weapon').inputValue(),'3');
+  assert.deepEqual((await loadout()).map(x=>x.item),[3,6,7]);
   assert.equal(await panel.locator('.ed-paint[aria-pressed=true]').count(),9);
   for(const [width,height] of [[1280,840],[1024,768],[768,1024],[640,320],[390,844],[320,568]]){
     await p.setViewportSize({width,height});
@@ -107,25 +113,35 @@ async function run(local){
       await panel.locator('.ed-content').evaluate(n=>n.scrollTop=0);
     }
   }
+  await click('Upgrades');
+  await click('Equipment');
+  await input('Lightning Nitro').fill('17000');
+  await click('Vehicles');
+  const family=await loadout();
+  assert.equal(family[1].price,'$17,000');
+  assert.equal(new Set(family.map(x=>x.icon)).size,3);
   for(const [,name] of dealerPaints.slice(0,5))await click(name);
   assert.ok(await btn('Use these rules').isDisabled());
   await click('Black');
   assert.ok(await btn('Use these rules').isEnabled());
-  await input('Rear weapon').selectOption('5');
-  await input('Boost').selectOption('6');
-  await input('Front charge limit').selectOption('3');
-  await input('Rear charge limit').selectOption('6');
-  await input('Boost charge limit').selectOption('1');
+  await input('X charge limit').selectOption('3');
+  await input('B charge limit').selectOption('6');
+  await input('Y charge limit').selectOption('1');
+  await input('X button').selectOption('6');
+  assert.deepEqual(await loadout(),[family[1],family[0],family[2]],'Swap gear, price and art together');
+  await input('Y button').selectOption('3');
+  assert.deepEqual(await loadout(),[family[1],family[2],family[0]]);
+  assert.equal(await input('B charge limit').inputValue(),'6','Limits stay with the button');
   await input('Armor level 0 health').fill('12');
   assert.ok(await btn('Use these rules').isDisabled());
   await click('Reset Armor HP');
   const vehicles=familyVehicles();
-  vehicles[2]={equipment:[3,5,6],capacity:[3,6,1],armor:[3,5,7,12],paints:0x3c4};
+  vehicles[2]={equipment:[6,7,3],capacity:[3,6,1],armor:[3,5,7,12],paints:0x3c4};
   for(const [i,hp] of vehicles[2].armor.entries())await input('Armor level '+i+' health').fill(String(hp));
   await click('Marauder');
-  assert.equal(await input('Front weapon').inputValue(),'1');
+  assert.equal(await input('X button').inputValue(),'1');
   await click('Dirt Devil');
-  assert.equal(await input('Rear weapon').inputValue(),'5');
+  assert.equal(await input('B button').inputValue(),'7');
   await click('Presets');
   assert.equal(await btn('Family').getAttribute('aria-pressed'),'false');
   const [download]=await Promise.all([p.waitForEvent('download'),click('Export')]);
@@ -144,20 +160,34 @@ async function run(local){
   await click('Use these rules');
   assert.deepEqual(await p.evaluate(()=>window.result.rules.vehicles),stockVehicles());
   await click('Vehicles');
-  await input('Front weapon').selectOption('3');
+  await input('X button').selectOption('3');
   await click('Presets');
   await click('Family');
   await click('Vehicles');
-  assert.equal(await input('Front weapon').inputValue(),'1');
-  await input('Front weapon').selectOption('3');
-  await input('Front charge limit').selectOption('4');
+  assert.equal(await input('X button').inputValue(),'1');
+  await input('X button').selectOption('3');
+  await input('X charge limit').selectOption('4');
   await click('Reset Equipment');
-  assert.equal(await input('Front weapon').inputValue(),'1');
-  assert.equal(await input('Front charge limit').inputValue(),'7');
+  assert.equal(await input('X button').inputValue(),'1');
+  assert.equal(await input('X charge limit').inputValue(),'7');
   await click('Discard');
   assert.ok(await btn('Discard').isDisabled());
+  await click('Fleet');
+  await click('Add Atlas');
+  const atlas=await loadout();
+  await input('B button').selectOption('6');
+  assert.deepEqual(await loadout(),[atlas[0],atlas[2],atlas[1]]);
+  await input('Y button').selectOption('7');
+  assert.ok(await btn('Use these rules').isEnabled());
+  for(const [width,height] of [[320,568],[900,800],[1280,840]]){
+    await p.setViewportSize({width,height});
+    await panel.locator('.fleet-kit').evaluate(n=>n.scrollIntoView({block:'center'}));
+    await check('fleet-'+width);
+  }
+  await click('Use these rules');
+  assert.deepEqual(await p.evaluate(()=>window.result.rules.fleet.cars[0].equipment),[3,6,7]);
   assert.deepEqual(errors,[]);
   await p.close();
-  console.log('PASS',local?'laptop':'Family','dealer equipment, paint, armor, presets, narrow and desktop layouts');
+  console.log('PASS',local?'laptop':'Family','dealer and Fleet gear swaps, prices, caps, paint, armor, presets, narrow and desktop layouts');
 }
 try{await run(false);await run(true);}finally{await browser.close();}

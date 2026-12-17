@@ -37,8 +37,8 @@ body:has(#panel.editing[open]){overflow:hidden}
 .fleet-tune{display:grid;align-items:center;grid-template-columns:minmax(75px,1.3fr) repeat(2,minmax(58px,1fr)) minmax(36px,.6fr);gap:10px}
 .fleet-tune input{padding:5px 7px;width:100%;font:inherit}
 .fleet-tune output{color:var(--mint);font-weight:bold}
-#body .fleet-kit label,#body .fleet-assign label{align-items:stretch;flex-direction:column;gap:4px}
-#body :is(.fleet-kit,.fleet-assign) label select{max-width:100%;width:100%;padding-inline:6px}
+#body .fleet-assign label{align-items:stretch;flex-direction:column;gap:4px}
+#body .fleet-assign label select{max-width:100%;width:100%;padding-inline:6px}
 @media(max-width:850px){
   .fleet-starters,.fleet-assign,.fleet-tune{gap:6px}
   .fleet-assign{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -105,12 +105,15 @@ body:has(#panel.editing[open]){overflow:hidden}
 #panel button.ed-pick[aria-pressed=true]{color:var(--mint)}
 #panel .ed-cars .ed-pick{padding:0;border:0;font-size:15px}
 .ed-pick[aria-pressed=true] .ed-thumb{border-color:var(--mint)}
-.ed-car-kit,.ed-car-armor,.ed-paints{display:grid;align-items:end;gap:10px}
-.ed-car-kit{grid-template-columns:42px minmax(0,1fr) 63px}
+.ed-car-kit,.ed-gear-row,.ed-car-armor,.ed-paints{display:grid;align-items:end;gap:10px}
+.ed-gear-row{grid-template-columns:42px minmax(0,1fr)}
+.ed-car-kit .ed-gear-row{grid-template-columns:42px minmax(0,1fr) 63px}
+.ed-gear-label{display:flex;justify-content:space-between;gap:4px}
+.ed-gear-price{font-variant-numeric:tabular-nums}
 .ed-car-armor{grid-template-columns:repeat(4,minmax(0,1fr))}
 .ed-gear-icon canvas{display:block;width:42px;height:42px;object-fit:contain;image-rendering:pixelated}
-#panel #body :is(.ed-car-kit,.ed-car-armor) label{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:4px;font-size:15px;color:var(--muted)}
-#panel #body :is(.ed-car-kit,.ed-car-armor) :is(select,input){
+#panel #body :is(.ed-gear-row,.ed-car-armor) label{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:4px;font-size:15px;color:var(--muted)}
+#panel #body :is(.ed-gear-row,.ed-car-armor) :is(select,input){
   width:100%;max-width:100%;padding:6px;font-size:16px;color:#fff
 }
 #panel #body .ed-car-armor input{text-align:center;appearance:textfield;-moz-appearance:textfield}
@@ -221,6 +224,11 @@ body:has(#panel.editing[open]){overflow:hidden}
   .ed-active{font-size:14px}
   #body .ed-choice{flex-wrap:wrap}
   #body .ed-choice select{max-width:100%;width:auto}
+}
+@media(max-width:360px){
+  .ed-car-kit .ed-gear-row{grid-template-columns:36px minmax(0,1fr) 56px;gap:6px}
+  .ed-car-kit .ed-gear-icon canvas{width:36px;height:36px;margin-bottom:3px}
+  #panel #body .ed-car-kit select{padding-inline:4px}
 }
 @media(orientation:landscape) and (max-height:600px){
   #panel.editing{width:100vw;height:100dvh;max-width:100vw;max-height:100dvh;border:0;border-radius:0}

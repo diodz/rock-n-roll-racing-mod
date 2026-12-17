@@ -29,6 +29,9 @@ int rnr_shop_input(JSV10_2Machine *m, const RnrMods *mods, uint16_t *a, uint16_t
 int rnr_shop_advance(JSV10_2Machine *m, int action);
 
 RnrShopView rnr_dealer_view(const uint8_t *r);
+unsigned rnr_shop_item(const uint8_t *store, unsigned player, unsigned model, unsigned slot);
+void rnr_shop_labels(uint8_t *r, unsigned player);
+int rnr_shop_kit_valid(const uint8_t *codes, unsigned stride);
 unsigned rnr_part_index(const uint8_t *store, unsigned model, unsigned cursor);
 unsigned rnr_part_kind(const uint8_t *store, unsigned index);
 unsigned rnr_gear_label(const uint8_t *r, unsigned kind);

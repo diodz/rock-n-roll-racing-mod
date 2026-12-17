@@ -84,11 +84,12 @@ static void description(uint8_t *screen, const uint8_t *store, const uint8_t *r,
         rnr_shop_label(screen,104,32,0,rnr_shop_text(store,0x5c));
     } else {
         unsigned kind = rnr_part_kind(store,index), level = rnr_part_level(r,kind);
-        unsigned item = kind < 4 ? 0x23+4*kind+level : 0x34+rnr_gear_label(r,kind);
+        unsigned label = kind < 4 ? 0 : rnr_gear_label(r,kind);
+        unsigned item = kind < 4 ? 0x23+4*kind+level : 0x34+label;
         int full = level >= rnr_part_limit(r,shop->player,kind);
-        unsigned next = full ? 0x5f : kind < 4 ? item+1 : 0x61+rnr_gear_label(r,kind);
+        unsigned next = full ? 0x5f : kind < 4 ? item+1 : 0x61+label;
         rnr_shop_label(screen,104,32,0,rnr_shop_text(store,item));
-        rnr_shop_label(screen,104,48,0,rnr_shop_text(store,kind<4 ? 0x5d : kind==6 ? 0x60 : 0x5e));
+        rnr_shop_label(screen,104,48,0,rnr_shop_text(store,kind<4 ? 0x5d : label>=6 ? 0x60 : 0x5e));
         rnr_shop_label(screen,104,56,0,rnr_shop_text(store,next));
         if (!full) {
             rnr_shop_money(cash,rnr_part_price(r,kind));

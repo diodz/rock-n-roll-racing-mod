@@ -4,10 +4,21 @@ import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBu
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {network19Build,soundtrackBuild} from '../web/family/engine-pins.js';
-import {familyVehicles} from '../web/motorsport.js';
+import {network19Build,soundtrackBuild,dealer20Build} from '../web/family/engine-pins.js';
+import {familyVehicles,designs} from '../web/motorsport.js';
 
 const rules=original();
+test('Phase 20 replays saved oil but cannot have recorded flexible dealer or Fleet buttons',()=>{
+  const vehicles=familyVehicles();
+  const saved={build:dealer20Build,rules:{...rules,vehicles}};
+  assert.equal(canResume(saved,nativeBuild),false);
+  vehicles[2].equipment=[3,2,7];
+  assert.ok(canResume(saved,nativeBuild));
+  assert.deepEqual(replayEngine(nativeBuild,dealer20Build,false),{role:'primary',careerBuild:nativeBuild});
+  const fleet={seats:[1,0,0,0],cars:[{...designs[0],equipment:[6,7,3]}]};
+  assert.equal(canResume({build:dealer20Build,rules:{...rules,fleet}},nativeBuild),false);
+  assert.ok(canResume({build:nativeBuild,rules:{...rules,fleet}},nativeBuild));
+});
 test('Phase 19 and soundtrack journals retain their equipment and Phase 20 rules cannot enter an older engine',()=>{
   const edited={...rules,vehicles:familyVehicles()};
   assert.ok(canResume({build:nativeBuild,rules:edited},nativeBuild));

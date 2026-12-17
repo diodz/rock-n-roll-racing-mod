@@ -1,4 +1,5 @@
 #include "rnr_career.h"
+#include "rnr_equipment.h"
 #ifdef RNR_LIBRARY
 #include "rnr_fleet.h"
 #endif
@@ -355,7 +356,7 @@ void rnr_career_finish_turn(RnrCareer *c, const uint8_t *menus, unsigned car) {
     }
     for (unsigned i = 0; i < 4; ++i) d->levels[i] = bank[4+i];
     for (unsigned i = 0; i < 3; ++i) {
-        unsigned type = bank[8+i] + (i == 2 ? 6u : 0u);
+        unsigned type = rnr_equip_decode(i,bank[8+i]);
         unsigned charges = type < 8 ? bank[11+type] : 0;
         d->levels[4+i] = charges ? charges-1 : 0;
     }

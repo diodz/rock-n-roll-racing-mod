@@ -208,7 +208,9 @@ try {
       assert.equal(await pick.getAttribute('aria-pressed'),'true');
       await collect();
       if(section==='Vehicles' && i===2) {
-        assert.equal(await input(p,'Front weapon').inputValue(),'3');
+        assert.equal(await input(p,'X button').inputValue(),'3');
+        assert.equal(await input(p,'B button').inputValue(),'6');
+        assert.equal(await input(p,'Y button').inputValue(),'7');
         await fill(p,'car.2.price',25000);
         await fill(p,'car.2.topSpeed',39);
         await shot(p,'desktop-vehicles');
@@ -528,10 +530,12 @@ try {
   await fill(p,'startingCash',71000);
   await click(p,'Vehicles');
   await p.locator('#panel button[data-index="3"]').click();
-  await input(p,'Front weapon').selectOption('4');
-  await input(p,'Rear charge limit').selectOption('4');
+  await input(p,'X button').selectOption('4');
+  await input(p,'B button').selectOption('7');
+  assert.equal(await input(p,'Y button').inputValue(),'2');
+  await input(p,'B charge limit').selectOption('4');
   const sharedVehicles=familyVehicles();
-  sharedVehicles[3].equipment[0]=4;
+  sharedVehicles[3].equipment=[4,7,2];
   sharedVehicles[3].capacity[1]=4;
   await click(p,'Race');
   await input(p,'Speed').selectOption('110');

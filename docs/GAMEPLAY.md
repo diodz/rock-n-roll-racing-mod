@@ -14,7 +14,7 @@ All four seats share **Select Hero**, locally and online. Use **Left / Right** t
 
 Custom drivers buy cars, upgrade parts, earn money and points, and appear on the podium and in the Hall of Heroes. The announcer uses the uploaded name clip with the usual race commentary. Without a clip the spoken name is silent.
 
-Custom drivers can have one **Driver ability** in addition to their bonuses. **Pit Crew** adds up to 2 HP to a cash or charge pickup, capped by the installed armor. **Reserve** adds 1 X charge to a cash or repair pickup, capped by the installed Nitro or Jump Jets capacity. Both keep the usual pickup effect. Computer drivers and existing presets without an ability keep their usual behavior. When the hero card needs to fit several bonuses alongside an ability, **A** means acceleration and **J** means jump.
+Custom drivers can have one **Driver ability** in addition to their bonuses. **Pit Crew** adds up to 2 HP to a cash or charge pickup, capped by the installed armor. **Reserve** restores one use of the equipment assigned to Xbox **Y** (P1 key **S**, SNES **X**) on cash or repair pickups, up to its installed capacity. Both keep the usual pickup effect. Computer drivers and existing presets without an ability keep their usual behavior. When the hero card needs to fit several bonuses alongside an ability, **A** means acceleration and **J** means jump.
 
 **Select Hero** and the **Drivers** editor use the same points for every driver. A +1 bonus adds 16 to the car's acceleration, 8 to its jump rating, or 1 to its top speed or cornering. Bonuses stack with installed parts. Snake Sanders has +1 top speed and +1 acceleration, so a stock Dirt Devil goes from 36 to 37 top speed and from 160 to 176 acceleration.
 
@@ -58,12 +58,14 @@ The host laptop manages setup, invitations, browser pause and saves, even when a
 | Throttle / confirm | D | Z | 1 | 1 |
 | Steer left / right | ← / → | J / L | 4 / 6 | 4 / 6 |
 | Brake while steering straight | ↓ | K | 5 | 5 |
-| Equipment A / Y / X | F / A / S | X / C / V | 2 / 3 / 0 | 2 / 3 / 0 |
+| Equipment Xbox X / B / Y | A / F / S | C / X / V | 3 / 2 / 0 | 3 / 2 / 0 |
 | Shoulder L / R | E / R | U / O | 7 / 9 | 7 / 9 |
 
 Auto gas starts on. Hold the bottom face button (Xbox **A**) or your throttle key to coast. Release to accelerate. Click the left stick (**L3**) or use **Controls** to switch to manual gas. Windows keeps any custom L3 binding, so use **F5** if you assigned L3 to another action. Press the shoulder button and steer in the same direction for a sharper turn. Online guests use their own P1 controls for their assigned seat.
 
-On the Marauder and Dirt Devil, tap the rear equipment button (Xbox **B**, SNES **A**) to drop one oil slick. Hold it to lay a trail as you drive. Each oil unit on the dashboard gives you two drops. If the road is blocked or already covered in oil, the game waits for space without spending a drop.
+The [Family Dirt Devil](MOTORSPORT.md#phase-21--flexible-equipment) uses Xbox **X** for Rogue Missiles, **B** for Lightning Nitro and **Y** for Locust Jump Jets. Let the boost end before jumping. Each item has its own upgrade level. Choose **Vehicles** to change the button assignments.
+
+In Original, the Marauder and Dirt Devil use Xbox **B** (SNES **A**) for oil. Tap the assigned oil button to drop one slick or hold it to lay a trail. Each oil unit on the dashboard gives you two drops. If the road is blocked or already covered in oil, the game waits for space without spending a drop.
 
 The race waits for every human driver to finish. If a guest disconnects, the game pauses and prompts the host. Choose **Retry** to send a new link, or switch the seat to **Local** so another person can drive the same car and continue that driver's career. **Players** below the game lets the host manage connections and assign local controllers. **Garage → Restart** ends invitations. See [reconnecting](NETPLAY.md#changing-seats-and-reconnecting) for help.
 
@@ -77,13 +79,13 @@ Open **Garage** in the browser or press **F4** in the Windows launcher to adjust
 | Circuit 1–4 | Each subsequent race uses the selected course number on the current planet. Choose Original order to resume the schedule. The career race counter continues to advance. |
 | Speed limit 75%, Original or 110% | The next vehicle update adjusts the normal speed limit of human drivers, rounded to whole game units and capped at 48. Boosts, collisions, surface conditions and upgrades can affect actual speed. CPU drivers retain their own limits. |
 | Shortcuts · Original | The default. You can miss one checkpoint and regain credit at the next one. |
-| Shortcuts · Jet-assisted | Select a limit from 2 to 6. A human driving a Marauder or Dirt Devil can spend a Jump Jets charge to skip that many consecutive checkpoints once during the jump. |
+| Shortcuts · Jet-assisted | Select a limit from 2 to 6. A human driving any car equipped with Jump Jets can spend a charge to skip that many consecutive checkpoints once during the jump. |
 
 ### Jet-assisted shortcuts
 
 Choose **Garage → Shortcuts → Jet-assisted · 6 checkpoints** for the current game. To remember it for new games, choose **Garage → Gameplay editor → Race → Shortcuts → Use these rules**. In Family play, the host uses **Rules → Race → Shortcuts**. The invitation shows the limit for everyone.
 
-Press **X** to fire Jump Jets. On Chem VI's third track, jumping from checkpoint 3 to 10 skips checkpoints 4 through 9. At the six-checkpoint setting you get credit for all seven steps, including checkpoint 10. At five, the game keeps waiting for an earlier checkpoint. Checkpoints are invisible track cells, so crossing one in flight counts too.
+Press the Jump Jets button (normally Xbox **Y**, SNES **X**). On Chem VI's third track, jumping from checkpoint 3 to 10 skips checkpoints 4 through 9. At the six-checkpoint setting you get credit for all seven steps, including checkpoint 10. At five, the game keeps waiting for an earlier checkpoint. Checkpoints are invisible track cells, so crossing one in flight counts too.
 
 Enter the destination checkpoint by touchdown. Landing, a wreck, recovery or crossing into a new lap ends any unused allowance. Ramps, bounces, Nitro and computer drivers follow the original rules. You still need to cross the finish line after completing the checkpoint sequence.
 

@@ -13,6 +13,13 @@
 
 enum { PIT_CREW = 1, RESERVE = 2 };
 enum { CLAW, PLASMA, OIL, ROGUE, SUNDOG, SCATTER, NITRO, JETS };
+/* Slots own buttons and stock. Equipment determines aim and cooldown. */
+static const uint16_t buttons[3] = {RACE_Y,RACE_A,RACE_X};
+enum { FORWARD_SHOT, REAR_SHOT, SPEED_BOOST, JET_JUMP, ACTION_COUNT };
+static const uint8_t actions[] = {
+    [CLAW]=REAR_SHOT, [PLASMA]=FORWARD_SHOT, [OIL]=REAR_SHOT, [ROGUE]=FORWARD_SHOT,
+    [SUNDOG]=FORWARD_SHOT, [SCATTER]=REAR_SHOT, [NITRO]=SPEED_BOOST, [JETS]=JET_JUMP
+};
 enum { FLASH = 8, SMOKE, DEBRIS, TRAIL };
 enum { NOTICE_TIME = 20, DROP_GRACE = 20, OIL_DELAY = 2, BOOST_TIME = 20, NO_OWNER = 255 };
 #define DROP_COUNT (sizeof(((RnrRace *)0)->drops) / sizeof(RnrRaceDrop))
@@ -249,6 +256,7 @@ static void pickup(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
             if (tile == RNR_TILE_MONEY) c->bonus += 1000;
             if (base->ability == PIT_CREW && tile != RNR_TILE_REPAIR && c->hp < base->hp)
                 c->hp = c->hp+2 > base->hp ? base->hp : (uint8_t)(c->hp+2);
+            /* Reserve restores the X slot, whatever is installed there. */
             if (base->ability == RESERVE && tile != RNR_TILE_CHARGE && c->charges[2] < base->charges[2])
                 ++c->charges[2];
             c->pickup = tile;
@@ -542,7 +550,7 @@ static void update(RnrRace *r, const RnrGrid *g, RnrRaceObject *o, RnrRaceEvents
 }
 
 
-static RnrRivalCar rival(const RnrRaceCar *c, const RnrGridCar *base) {
+static RnrRivalCar rival(const RnrRaceCar *c) {
     uint8_t heading;
     switch (c->next - c->road.cell) {
     case -1: heading = 12; break;
@@ -556,8 +564,7 @@ static RnrRivalCar rival(const RnrRaceCar *c, const RnrGridCar *base) {
         .cell=c->road.cell,.next=c->next,.u=c->road.u,.v=c->road.v,
         /* The rival gate calls this field cooldown, but it reads the
            previous live placing. Only the leader is a forward target. */
-        .route=heading,.heading=c->vehicle.heading,.cooldown=c->rank,
-        .mode=base->equipment[2] == JETS
+        .route=heading,.heading=c->vehicle.heading,.cooldown=c->rank
     };
 }
 
@@ -599,7 +606,7 @@ static int clear_lane(const RnrRaceCar *c, const RnrRaceCar *other) {
 }
 
 /* A following car on an adjacent path can appear close laterally.
-   Check the actual headway before using the rear slot. */
+   Check the actual headway before using a rear weapon. */
 static int following(const RnrRaceCar *c, const RnrRaceCar *other) {
     int step = c->next - c->road.cell;
     if (other->air || other->invincible || other->next-other->road.cell != step ||
@@ -614,30 +621,39 @@ static int following(const RnrRaceCar *c, const RnrRaceCar *other) {
    A failed attempt cannot consume stock or create a cooldown. */
 static uint16_t automatic(RnrRace *r, const RnrGrid *g, unsigned i) {
     RnrRaceCar *c = &r->cars[i];
-    RnrRivalCar a = rival(c,&g->cars[i]);
-    if (g->refined && a.mode && !c->air && c->charges[2] && c->vehicle.speed >= 18 &&
-        rnr_motion_jump_clear(r,g,i,imminent(r,i))) return RACE_X;
-    if (c->charges[0] || c->charges[1] || (!g->refined && a.mode && c->charges[2])) {
+    /* Prefer the first stocked weapon in each direction. Roll only once
+       per opportunity, keeping the stock loadouts' random stream intact. */
+    uint16_t use[ACTION_COUNT] = {0};
+    for (unsigned s = 0; s < 3; ++s) {
+        unsigned gear = g->cars[i].equipment[s];
+        if (gear > JETS || !c->charges[s]) continue;
+        if (!use[actions[gear]]) use[actions[gear]] = buttons[s];
+    }
+    RnrRivalCar a = rival(c);
+    a.mode = !!use[JET_JUMP];
+    if (g->refined && use[JET_JUMP] && !c->air && !c->boost && c->vehicle.speed >= 18 &&
+        rnr_motion_jump_clear(r,g,i,imminent(r,i))) return use[JET_JUMP];
+    if (use[FORWARD_SHOT] || use[REAR_SHOT] || (!g->refined && use[JET_JUMP])) {
         for (unsigned j = 0; j < 4; ++j) {
             if (i == j) continue;
-            RnrRivalPlan p = rnr_rival_plan(a,rival(&r->cars[j],&g->cars[j]));
-            if (p.gate == RNR_RIVAL_FORWARD && c->charges[0] && !c->item_delay &&
+            RnrRivalPlan p = rnr_rival_plan(a,rival(&r->cars[j]));
+            if (p.gate == RNR_RIVAL_FORWARD && use[FORWARD_SHOT] && !c->item_delay &&
                 (!g->refined || clear_lane(c,&r->cars[j])) &&
-                rnr_rival_roll(p.gate,(uint8_t)rnr_race_random(r))) return RACE_Y;
-            if (p.gate == RNR_RIVAL_NEAR && c->charges[1] && !c->rear_delay &&
+                rnr_rival_roll(p.gate,(uint8_t)rnr_race_random(r))) return use[FORWARD_SHOT];
+            if (p.gate == RNR_RIVAL_NEAR && use[REAR_SHOT] && !c->rear_delay &&
                 (!g->refined || (!c->air && !c->shield && c->vehicle.speed >= 16 &&
                                  following(c,&r->cars[j]))) &&
-                rnr_rival_roll(p.gate,(uint8_t)rnr_race_random(r))) return RACE_A;
-            if (!g->refined && a.mode && !c->air && c->charges[2] &&
+                rnr_rival_roll(p.gate,(uint8_t)rnr_race_random(r))) return use[REAR_SHOT];
+            if (!g->refined && use[JET_JUMP] && !c->air && !c->boost &&
                 (p.gate == RNR_RIVAL_FALLBACK || p.gate == RNR_RIVAL_FORWARD) &&
-                rnr_rival_roll(RNR_RIVAL_FALLBACK,(uint8_t)rnr_race_random(r))) return RACE_X;
+                rnr_rival_roll(RNR_RIVAL_FALLBACK,(uint8_t)rnr_race_random(r))) return use[JET_JUMP];
         }
     }
-    if (c->air || c->boost || !rnr_boost_ready(a.mode,c->charges[2]) || !rnr_boost_tile(a.tile) ||
+    if (c->air || c->boost || !use[SPEED_BOOST] || !rnr_boost_tile(a.tile) ||
         a.next >= 64 || c->vehicle.speed < 18 || !rnr_rival_aligned(a.heading)) return 0;
     unsigned far = rnr_boost_cell(a.cell,a.next);
     if (far >= 64 || !rnr_boost_tile(g->grid[16*a.next]) || !rnr_boost_tile(g->grid[16*far])) return 0;
-    return rnr_rival_roll(RNR_RIVAL_BOOST,(uint8_t)rnr_race_random(r)) ? RACE_X : 0;
+    return rnr_rival_roll(RNR_RIVAL_BOOST,(uint8_t)rnr_race_random(r)) ? use[SPEED_BOOST] : 0;
 }
 
 static void exhaust(RnrRace *r, const RnrRaceCar *c) {
@@ -660,25 +676,32 @@ static void action(RnrRace *r, const RnrGrid *g, unsigned i, uint16_t pad, RnrRa
     const uint8_t *gear = g->cars[i].equipment;
     uint16_t edge = i < r->humans ? (uint16_t)((pad & ~c->last_pad) | r->pressed[i])
                                   : automatic(r,g,i);
-    if ((edge & RACE_Y) && c->charges[0] && !c->item_delay &&
-        (gear[0] == PLASMA || gear[0] == ROGUE || gear[0] == SUNDOG) && launch(r,i,gear[0])) {
-        --c->charges[0];
-        c->item_delay = gear[0] == ROGUE ? 5 : 4;
-        e->forward |= 1u << i;
+    unsigned movement = 3;
+    for (unsigned s = 0; s < 3; ++s) {
+        unsigned id = gear[s];
+        /* Oil alone repeats while held ($80:AFF6 and $80:B042). */
+        uint16_t trigger = id == OIL && i < r->humans ? pad : edge;
+        if (!(trigger & buttons[s]) || !c->charges[s] || id > JETS) continue;
+        if (actions[id] == FORWARD_SHOT) {
+            if (c->item_delay || !launch(r,i,id)) continue;
+            c->item_delay = id == ROGUE ? 5 : 4;
+            e->forward |= 1u << i;
+        } else if (actions[id] == REAR_SHOT) {
+            if (c->rear_delay || !(id == SCATTER ? launch(r,i,id) : place_drop(r,g,i,id))) continue;
+            c->rear_delay = id == OIL ? OIL_DELAY : 4;
+            if (id == OIL) e->oil |= 1u << i;
+        } else {
+            /* Fire before takeoff, regardless of slot order. Only one
+               movement action may spend a charge per press (Y, A, X). */
+            if (movement == 3) movement = s;
+            continue;
+        }
+        --c->charges[s];
         e->fire |= 1u << i;
     }
-    /* Only oil uses the held rear button ($80:AFF6 and $80:B042). */
-    uint16_t rear = gear[1] == OIL && i < r->humans ? pad : edge;
-    if ((rear & RACE_A) && c->charges[1] && !c->rear_delay &&
-        (gear[1] == SCATTER ? launch(r,i,SCATTER) : place_drop(r,g,i,gear[1]))) {
-        --c->charges[1];
-        c->rear_delay = gear[1] == OIL ? OIL_DELAY : 4;
-        if (gear[1] == OIL) e->oil |= 1u << i;
-        e->fire |= 1u << i;
-    }
-    if ((edge & RACE_X) && c->charges[2] && !c->boost && !c->air) {
-        --c->charges[2];
-        if (gear[2] == JETS) {
+    if (movement < 3 && !c->boost && !c->air) {
+        --c->charges[movement];
+        if (gear[movement] == JETS) {
             rnr_motion_jet(c);
             e->jump |= 1u << i;
         } else {
