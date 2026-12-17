@@ -5,7 +5,7 @@
 // --race --compare --relay --handoff tests in-race network changes on loopback.
 // --race --field-sample --direct or --relay saves 60s loopback reports from both ends.
 // --backup --migration imports a recorded 12A race with a new guest.
-// --backup --migration=flow|first|previous|mobile exercises later release journals.
+// --backup --migration=flow|first|previous|mobile|network|soundtrack exercises later release journals.
 import {createRequire} from 'node:module';
 import {mkdtemp,rm,readFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -13,13 +13,13 @@ import {join} from 'node:path';
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
 import {build,buildDir} from './family/test-build.mjs';
-import {flowBuild,firstBuild,previousBuild,mobile17Build} from '../web/family/engine-pins.js';
+import {flowBuild,firstBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild} from '../web/family/engine-pins.js';
 import {openingBuild} from '../web/family/storage.js';
 import {makeFamilyServer} from './family/server.mjs';
 import {liveTurnBindings} from './family/test-turn-bindings.mjs';
 import {SERIES,FIRST_TRACK,starterTrack} from '../web/track-data.js';
 const migration=process.argv.includes('--migration')?'opening':process.argv.find(a=>a.startsWith('--migration='))?.slice(12);
-if(migration!==undefined && !['opening','flow','first','previous','mobile'].includes(migration))throw Error('Unknown migration fixture.');
+if(migration!==undefined && !['opening','flow','first','previous','mobile','network','soundtrack'].includes(migration))throw Error('Unknown migration fixture.');
 if(migration && !process.argv.includes('--backup'))throw Error('Use --backup with --migration.');
 const env=liveTurnBindings(), cloud=!!env.FAMILY_TURN_KEY_ID;
 const library=process.argv.includes('--library');
@@ -184,6 +184,8 @@ async function importBackup(p,pass,buffer,name){
 // P3 chooses NOVA. A voice queue input exercises the 12A transition.
 // A later 60-tick held input produces distinct old and updated race hashes.
 const fixture={
+  soundtrack:{name:'Soundtrack',build:soundtrackBuild,role:'primary',hash:3402656941,ticks:4920},
+  network:{name:'Phase 19',build:network19Build,role:'primary',hash:3402656941,ticks:4920},
   mobile:{name:'Phase 17',build:mobile17Build,role:'primary',hash:3402656941,ticks:4920},
   opening:{name:'12A',build:openingBuild,role:'compat',hash:3262188057,ticks:4860},
   flow:{name:'12B-13',build:flowBuild,role:'compat',hash:932671019,ticks:4920},
@@ -228,7 +230,7 @@ async function checkMigration(host,pass,backup){
   await wait(host,'#start:enabled',18000);
   assert.equal(compatResponses.size,0,'Compatibility code fetched before a historical resume');
   const {role}=fixture;
-  const savedBuild=migration==='opening'||migration==='mobile'?build:fixture.build;
+  const savedBuild=['opening','mobile','network','soundtrack'].includes(migration)?build:fixture.build;
   async function resume({hash,ticks}){
     await host.locator('#start').click();
     await Promise.all([host,guest].map(async p=>{
@@ -281,6 +283,9 @@ try{
     await a.locator('#rules').click();
     await a.getByRole('button',{name:'Presets',exact:true}).click();
     await a.getByRole('button',{name:'Family',exact:true}).click();
+    await a.getByRole('button',{name:'Vehicles',exact:true}).click();
+    await a.locator('#panel button[data-index="2"]').click();
+    assert.equal(await a.getByLabel('Front weapon',{exact:true}).inputValue(),'3');
     await a.getByRole('button',{name:'Race',exact:true}).click();
     if(championship){
       await a.getByRole('button',{name:'Track editor',exact:true}).click();
@@ -346,6 +351,8 @@ try{
   assert.ok(await b.locator('#rules').isHidden());
   if(edited){
     const summary=await b.locator('#preview').innerText();
+    assert.match(summary,/Dirt Devil · Rogue Missile/);
+    assert.match(summary,/All nine dealer colors/);
     if(custom)assert.match(summary,/RIVER · Reserve/);
     if(championship){
       if(custom){

@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {familyEmulator} from './family-emulator.mjs';
 import {teamKey} from '../family/assets.mjs';
 import {createEditorModel} from '../../web/family/editor-model.js';
+import {familyVehicles} from '../../web/motorsport.js';
 import {fields,fingerprint,fromPreset,original} from '../../web/family/rules.js';
 
 const {chromium}=createRequire(import.meta.url)('playwright');
@@ -207,6 +208,7 @@ try {
       assert.equal(await pick.getAttribute('aria-pressed'),'true');
       await collect();
       if(section==='Vehicles' && i===2) {
+        assert.equal(await input(p,'Front weapon').inputValue(),'3');
         await fill(p,'car.2.price',25000);
         await fill(p,'car.2.topSpeed',39);
         await shot(p,'desktop-vehicles');
@@ -261,12 +263,13 @@ try {
   assert.ok(data.length<65536 && !data.includes(game) && !data.includes(token));
   const preset=JSON.parse(data);
   assert.deepEqual(Object.keys(preset).sort(),['race','values','version']);
-  assert.deepEqual(preset.race,{speed:110,circuit:3,laps:[[1,3],[36,5]],opponents});
+  const vehicles=familyVehicles();
+  assert.deepEqual(preset.race,{speed:110,circuit:3,laps:[[1,3],[36,5]],opponents,vehicles});
   assert.equal(Object.keys(preset.values).length,152);
   for(const [key,value] of Object.entries({startingCash:62000,'prize.4':6000,'car.2.price':25000,
     'car.2.topSpeed':39,'driver.14.topSpeed':4,'driver.14.jump':9,'upgrade.health.1':9,'price.nitro':17000,
     'points.multi.0':1200,difficulty:2}))assert.equal(preset.values[key],value,key);
-  const edited={...fromPreset(preset),speed:110,circuit:3,laps:[[1,3],[36,5]],opponents};
+  const edited={...fromPreset(preset),speed:110,circuit:3,laps:[[1,3],[36,5]],opponents,vehicles};
   await apply(p,edited);
   await p.reload();
   await ready(p,edited);
@@ -287,7 +290,7 @@ try {
   await click(p,'Difficulty');
   assert.equal(await input(p,'Computer drivers').inputValue(),'0');
   assert.ok(await input(p,'P4 skill').isDisabled(),'Personal presets must keep the host profiles');
-  const follow={...fromPreset({version:1,values:{...preset.values,difficulty:0}}),speed:110,circuit:3,laps:[[1,3],[36,5]]};
+  const follow={...fromPreset({version:1,values:{...preset.values,difficulty:0}}),speed:110,circuit:3,laps:[[1,3],[36,5]],vehicles};
   await apply(p,follow);
 
   await open(p);
@@ -494,7 +497,7 @@ try {
   assert.equal(await button(phone,'Family').getAttribute('aria-pressed'),'false');
   await click(phone,'Family');
   assert.equal(await button(phone,'Family').getAttribute('aria-pressed'),'true');
-  const teamRules={...fromPreset({...shared,values:{...shared.values,difficulty:2}}),speed:75};
+  const teamRules={...fromPreset({...shared,values:{...shared.values,difficulty:2}}),speed:75,vehicles};
   await apply(phone,teamRules);
   await phone.evaluate(rules=>localStorage.setItem('family-gameplay-presets-v1',
     JSON.stringify([{name:'Family',rules}])),fromPreset(trio));
@@ -523,6 +526,13 @@ try {
     await click(device,'Economy');
   }
   await fill(p,'startingCash',71000);
+  await click(p,'Vehicles');
+  await p.locator('#panel button[data-index="3"]').click();
+  await input(p,'Front weapon').selectOption('4');
+  await input(p,'Rear charge limit').selectOption('4');
+  const sharedVehicles=familyVehicles();
+  sharedVehicles[3].equipment[0]=4;
+  sharedVehicles[3].capacity[1]=4;
   await click(p,'Race');
   await input(p,'Speed').selectOption('110');
   await click(p,'Difficulty');
@@ -550,7 +560,7 @@ try {
   assert.equal(await field(phone,'startingCash').inputValue(),'71000');
   const updated={...shared,drivers:shared.drivers.map((d,i)=>i?d:{...d,name:'NOVA'})};
   const expected=(startingCash,difficulty,speed)=>({...fromPreset({...updated,
-    values:{...shared.values,startingCash,difficulty}}),speed});
+    values:{...shared.values,startingCash,difficulty}}),speed,vehicles:sharedVehicles});
   await apply(phone,expected(71000,2,75));
   await apply(p,expected(71000,3,110));
   // Save from a non-administrator. A device following Family automatically

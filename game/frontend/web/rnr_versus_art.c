@@ -33,7 +33,7 @@ int rnr_versus_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets
         return rnr_shop_art(rgba,store,&view);
     }
     case SHOP_PARTS: {
-        RnrShop view = {.cursor=cursor,.ticks=v.ticks};
+        RnrShop view = {.cursor=cursor,.ticks=v.ticks,.player=v.player};
         return rnr_parts_view(rgba,store,r,&view);
     }
     case SHOP_OPTIONS: return rnr_options_art(rgba,store,r);

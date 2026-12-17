@@ -1,4 +1,5 @@
 import {bonusUnits,maxDrivers,talentNames} from './characters.js';
+import {modelNames,gearNames,stockGear} from './motorsport.js';
 
 // Names, labels and prices for the current presentation.
 // Preserve the seven original IDs in saves. Rivals follow in podium order.
@@ -58,15 +59,12 @@ export function setCharacters(pack){
   }
   return portraits;
 }
-export const models=['Battle Trak','Havac','Dirt Devil','Marauder','Air Blade'];
+export const models=modelNames;
 export const prices=[110000,130000,18000,18000,70000];
 export const planets=['Chem VI','Drakonis','Bogmire','New Mojave','NHO','Inferno'];
 export const lengths=[8,10,12,14,14,14];
 const parts=['Engine','Tires','Armor','Suspension'];
 const costs=[[40000,70000,110000],[30000,50000,70000],[24000,48000,64000],[20000,40000,60000]];
-const equipment=[[3,5,6],[4,5,6],[1,2,7],[1,2,7],[3,0,6]];
-const names=['Bear Claw Mine','VK Plasma Rifle',"BF’s Slipsauce",'Rogue Missile','Sundog Beam',
-  'K.OS Scatterpack','Lightning Nitro','Locust Jump Jets'];
 const charges=[20000,14000,20000,20000,20000,24000,24000,6000];
 
 // Display data for pit labels, podium cards and older journal verification.
@@ -101,11 +99,11 @@ export function partList(d,gameplay) {
   const items=[];
   for(let i=0;i<7;i++) {
     if(i===1 && d.model<2 || i===3 && d.model===1) continue;
-    const type=i<4?null:(d.equipment??equipment[d.model])[i-4];
-    const level=d.levels[i], max=i<4?3:6;
-    const price=level===max ? null : i<4 ? (gameplay?.costs??costs)[i][level]
+    const type=i<4?null:(d.equipment??stockGear[d.model])[i-4];
+    const level=d.levels[i], max=i<4?3:(d.capacity?.[i-4]??7)-1;
+    const price=level>=max ? null : i<4 ? (gameplay?.costs??costs)[i][level]
       : (gameplay?.charges??charges)[type];
-    const name=i<4 ? parts[i] : names[type];
+    const name=i<4 ? parts[i] : gearNames[type];
     items.push({i,name,level,max,price});
   }
   return items;

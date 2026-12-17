@@ -9,7 +9,7 @@ import {LIBRARY_SIZE,libraryView} from './library.js';
 
 const rate = 39375000 / 655171;
 const period = 1000 / rate;
-let series=null, tourView, fleet;
+let series=null, tourView, fleet, vehicles;
 function installExtras(rules,independent=true){
   if(independent)m._rnr_independent?.(1);
   m._rnr_native_flow?.(+independent);
@@ -25,6 +25,7 @@ function installExtras(rules,independent=true){
     throw Error('Update the game to use custom computer drivers.');
   installMotorsport(m,rules);
   fleet=rules.fleet;
+  vehicles=rules.vehicles;
   tourView=rules.tour?new Uint32Array(m.HEAPU8.buffer,m._rnr_tour_view(),28):null;
 }
 let m, title, running = false, timer, next = 0, outstanding = 0;
@@ -253,7 +254,7 @@ async function offlineMessage({data}) {
         menuScene=createMenuScenes(showroom,rom);
         views=createRaceViews(m);
         outstanding=0;
-        session=sessionView(m,gameplay,fleet);
+        session=sessionView(m,gameplay,fleet,vehicles);
         publishCareer();
         title=data.title instanceof Uint8Array || data.title instanceof ArrayBuffer
           ? {bytes:new Uint8Array(data.title),shared:true} : null;
@@ -394,7 +395,7 @@ export function familyEngine(module,base,config,assetPack,independent=true) {
   individual=true;
   m._rnr_native_race?.(1);
   outstanding=0;
-  session=sessionView(m,gameplay,fleet);
+  session=sessionView(m,gameplay,fleet,vehicles);
   const size=m._rnr_state_size(), slots=20;
   const ringBytes=16*(m._rnr_ring_stride?.()??size);
   const pool=m._malloc(ringBytes+4*size);

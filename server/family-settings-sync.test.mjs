@@ -11,6 +11,7 @@ import {FamilyCoordinator} from './family/coordinator.mjs';
 import {readShared,saveShared} from './family/shared-settings.mjs';
 import {client,generate,signed} from './family/suite.mjs';
 import {fields,original} from '../web/family/rules.js';
+import {familyVehicles} from '../web/motorsport.js';
 
 async function listen(server) {
   server.listen(0,'127.0.0.1');
@@ -61,7 +62,9 @@ test('normal local Family upgrade retains device approval, roster and settings a
     assert.equal(initial.rules,null);
     const driver={name:'DRIVER',planet:'EARTH',role:0,bonus:[0,16,8,1],
       portrait:Buffer.alloc(2080).toString('base64'),voice:''};
-    const rules={...original(),settings:fields.map(([,min])=>min),drivers:[driver]};
+    const rules={...original(),settings:fields.map(([,min])=>min),drivers:[driver],vehicles:familyVehicles()};
+    rules.vehicles[1].armor=[2,5,8,10];
+    rules.vehicles[3].capacity=[3,1,4];
     await settings({revision:initial.revision,rules:{...rules,opponents:[0,1,5,9]}},400);
     const first=await host('familySave',{revision:initial.revision,rules});
     assert.deepEqual(await settings(),first);

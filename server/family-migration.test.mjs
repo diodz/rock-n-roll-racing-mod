@@ -4,8 +4,20 @@ import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBu
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
+import {network19Build,soundtrackBuild} from '../web/family/engine-pins.js';
+import {familyVehicles} from '../web/motorsport.js';
 
 const rules=original();
+test('Phase 19 and soundtrack journals retain their equipment and Phase 20 rules cannot enter an older engine',()=>{
+  const edited={...rules,vehicles:familyVehicles()};
+  assert.ok(canResume({build:nativeBuild,rules:edited},nativeBuild));
+  for(const build of [network19Build,soundtrackBuild]){
+    assert.ok(canResume({build,rules},nativeBuild));
+    assert.equal(canResume({build,rules:edited},nativeBuild),false);
+    assert.equal(canResume({build:nativeBuild,rules:edited},build),false);
+    assert.deepEqual(replayEngine(nativeBuild,build,false),{role:'primary',careerBuild:nativeBuild});
+  }
+});
 const row=n=>[n,32768,0,0,0,0,0,0,0];
 const historical={build:driverProfilesBuild,ticks:39,log:[row(39)],hash:1234,rules};
 const mixed={...historical,build:independentBuild,ticks:109,legacyTicks:39,log:[row(109)]};

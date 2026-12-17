@@ -44,23 +44,38 @@ export function palette(bytes) {
   return Array.from({length:bytes.length/2}, (_,i) => color(bytes,2*i));
 }
 
+// Five light-to-dark shades, in the native palette's 5-bit channels.
+// White has no source table. Never read the data after the purple ramp.
+const whitePaint=[[31,31,31],[29,30,31],[25,26,28],[18,19,21],[11,12,14]];
+// Large garage sprites need stronger separation between orange and yellow,
+// and between silver and black. Keep these in sync with rnr_paint.h.
+const garagePaint={
+  6:[[31,24,15],[31,15,4],[31,10,0],[23,5,0],[13,2,0]],
+  7:[[31,31,31],[26,27,30],[19,21,24],[12,14,17],[6,7,10]],
+  8:[[26,16,31],[21,9,26],[16,5,21],[11,2,15],[6,0,8]],
+  9:whitePaint
+};
+function raceColor(rom,id,k) {
+  if(garagePaint[id] && k>=1 && k<=5)return garagePaint[id][k-1].map(expand);
+  return color(rom,0x590d+32*(id===9||id>=6&&k>=6?0:id)+2*k);
+}
 function carPalettes(rom) {
   const common = palette(unpack(rom, 0x21)).slice(0,32);
   const paints = palette(unpack(rom, 0x25));
-  return Array.from({length:9}, (_,id) => {
+  return Array.from({length:10}, (_,id) => {
     const colors = common.slice();
     // The garage ($81:953F) supplies full paint ramps for five colors.
     const offset = id<6 ? rom[0x9570+id] : 255;
     if (offset!==255) {
       for (let i=0; i<16; i++) colors[16+i] = paints[offset/2+i];
     } else {
-      // Other drivers use the track palette ($80:CD91). Interpolate its
-      // five paint shades while preserving the garage's metal highlights.
-      const shades = Array.from({length:5}, (_,i) => color(rom,0x590d+id*32+2*(i+1)));
+      // Interpolate five paint shades while preserving the metal highlights.
+      const shades = garagePaint[id]?.slice() ??
+        Array.from({length:5}, (_,i) => raceColor(rom,id,i+1).map(c=>c>>3));
       shades.push([0,0,0]);
       for (let i=0; i<14; i++) {
-        const t = i*5/14, k = Math.floor(t);
-        colors[16+i] = shades[k].map((c,j) => Math.round(c+(shades[k+1][j]-c)*(t-k)));
+        const k = Math.floor(i*5/14), s = i*5%14;
+        colors[16+i] = shades[k].map((c,j) => expand(Math.floor((c*(14-s)+shades[k+1][j]*s+7)/14)));
       }
     }
     return colors;
@@ -296,12 +311,12 @@ export function createMenuScenes({drivers,models,paints},rom) {
   // Match the completed frame instead of predicting it from a timer.
   function dealer(r,rgba,art,slot) {
     const model=r.models[slot], paint=r.paints[slot];
-    if(model>=5 || paint>=9) return;
+    if(model>=5 || paint>=10) return;
     const p=(2+slot)*4,x=r.sprites[p]+8,y=r.sprites[p+1]+8,flip=!!(r.sprites[p+3]&64);
     if(x>208 || y>176) return;
-    const key=model*9+paint;
+    const key=model*10+paint;
     if(!showroomFrames.has(key)) {
-      const colors=Array.from({length:16},(_,k)=>color(rom,0x590d+32*(paint>=6 && k>=6?0:paint)+2*k));
+      const colors=Array.from({length:16},(_,k)=>raceColor(rom,paint,k));
       showroomFrames.set(key,Array.from({length:45},(_,i)=>{
         const frame=model*45+i, addr=0x50000+frame*0x480;
         return decodePicture(rom.subarray(addr,addr+0x480),null,colors,48);

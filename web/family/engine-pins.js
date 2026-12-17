@@ -9,5 +9,8 @@ export const firstLoader=previousLoader;
 // Phase 18 changes when live pads are queued. Recorded pads, simulation
 // and the native audio queue replay identically on the current engine.
 export const mobile17Build='bd741b6fa43a930aac173cc9860c250e0981416498278ee9e4213c99f963780c';
-export const nativeBuild='4c500e2909ce516dab4360b9df8f4e57cae179290ad97a37647fcd84a85ab5b7';
-export const nativeLoader='31ba03482a6001fcb60a88e1e505f60781e25b8894119138af685f50621d8c3e';
+// Journals through Phase 19 carry no dealer configuration.
+export const network19Build='b524be0b91454955939442a035723e909764ef83889a68dc941fb67c04cbb5f6';
+export const soundtrackBuild='4c500e2909ce516dab4360b9df8f4e57cae179290ad97a37647fcd84a85ab5b7';
+export const nativeBuild='b612974e876646d7a321569c13f5867d21a6931722d53c80b2a028789fa08bf2';
+export const nativeLoader='f93d8cb4b51190aed057534baafe6ab0e6c61c924636d33c4ff4189ef5e2e595';

@@ -87,7 +87,7 @@ function surface(w,h){
   const ctx=canvas.getContext('2d');
   ctx.imageSmoothingEnabled=false;return ctx;
 }
-const paints=['#4252c6','#bd5200','#464749','#efef00','#d51711','#008400','#fa8100','#bebebe','#8f228c'];
+const paints=['#4252c6','#bd5200','#464749','#efef00','#d51711','#008400','#fa8100','#bebebe','#8f228c','#fafcff'];
 function applyPaint(image,mask,paint){
   if(!mask||!paints[paint])return image;
   const w=image.width,h=image.height;

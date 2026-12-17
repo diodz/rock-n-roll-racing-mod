@@ -1,6 +1,7 @@
 // Browser-only preferences for future races. Career snapshots, invitations
 // and the imported game are managed separately and never enter this library.
 import {fromPreset, original, validateRules} from './rules.js';
+import {familyVehicles} from '../motorsport.js';
 import {createEditorModel, exportPreset, presetName, valuesFor, toRules, familyRules, familySettings, useFamily} from './editor-model.js';
 
 const appliedKey = 'family-applied-rules-v2';
@@ -28,7 +29,12 @@ export function familySnapshot(model, data) {
     const seed=parseTeam(team);
     return {revision,rules:familyRules(model,original(),0,seed),keepDrivers:!seed};
   }
-  return {revision,rules:familySettings(model,validateRules(rules))};
+  // Apply the new default only to a shared Family document from before
+  // dealer tuning. Saved careers, named presets and explicit stock choices
+  // never inherit a different vehicle setup.
+  const shared=validateRules(rules);
+  shared.vehicles??=familyVehicles();
+  return {revision,rules:familySettings(model,shared)};
 }
 
 // The revision is a preference of this browser, never part of the rules
@@ -46,7 +52,7 @@ export function encodeChoice(rules,revision) {
 export async function refreshChoice(gameBytes, choice, read) {
   if(!choice.revision)return choice;
   const data=await read();
-  if(data.revision===choice.revision)return choice;
+  if(data.revision===choice.revision && choice.rules.vehicles)return choice;
   const model=createEditorModel(gameBytes);
   const snapshot=familySnapshot(model,data);
   const rules=useFamily(model,choice.rules,valuesFor(model,choice.rules).difficulty,snapshot);
@@ -154,7 +160,7 @@ export function parsePreset(text,baseRules=original()) {
   }
   const race = file.race;
   if (!race || typeof race !== 'object' || !['speed','circuit','laps'].every(k=>Object.hasOwn(race,k)) ||
-      Object.keys(race).some(k=>!['speed','circuit','laps','jetSkips','series','fleet','tour','opponents'].includes(k)))
+      Object.keys(race).some(k=>!['speed','circuit','laps','jetSkips','series','fleet','vehicles','tour','opponents'].includes(k)))
     throw Error('Check the speed, circuit and track laps in this preset.');
   return validateRules({v:1,settings,...race,...roster});
 }

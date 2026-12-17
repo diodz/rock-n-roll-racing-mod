@@ -1,14 +1,18 @@
-// Requires both browser builds. Every sale is made with controller input.
-// The repair case temporarily substitutes one tile in a rollback snapshot.
+// Requires both native browser builds. Every sale and repair is reached
+// through controller input, including the damage and repair course below.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import createFamily from '../.local/family/rnr.js';
-import createLocal from '../web/build/rnr.js';
+import createLocal from '../web/build/native/rnr.js';
 import {prepare,atCount} from '../web/family/game.js';
-import {gridInput,raceInput} from '../web/family/benchmark.js';
+import {raceInput} from '../web/family/benchmark.js';
+import {original} from '../web/family/rules.js';
+import {familyEngine} from '../web/engine.js';
+import {SERIES,FIRST_TRACK} from '../web/track-data.js';
+import {racePads,raceRoute} from './fixtures/race-pads.mjs';
 import {createEditorModel,toRules} from '../web/family/editor-model.js';
 import {createRaceViews} from '../web/race-views.js';
-import {fleetBytes,validateFleet} from '../web/motorsport.js';
+import {familyVehicles,fleetBytes,validateFleet} from '../web/motorsport.js';
 import {installMotorsport,pose} from '../web/coachwork.js';
 
 const read=file=>readFileSync(new URL('../'+file,import.meta.url));
@@ -25,7 +29,7 @@ const idle=[0,0,0,0];
 const readRam=m=>m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
 
 function registry(m) {
-  const p=m._malloc(130);
+  const p=m._malloc(189);
   assert.ok(p);
   function set(b) {
     m.HEAPU8.set(b,p);
@@ -56,6 +60,31 @@ function registry(m) {
   assert.equal(m._rnr_state_read(state,n),1);
   installMotorsport(m,{fleet});
   assert.equal(m._rnr_state_hash(),hash,'Appearance changed gameplay state');
+  const models=familyVehicles();
+  const dealer=fleetBytes(null,models);
+  assert.equal(dealer.length,69);
+  assert.equal(set(dealer),1);
+  const edited=m._rnr_state_hash();
+  assert.notEqual(edited,stock);
+  assert.notEqual(edited,hash);
+  assert.equal(m._rnr_state_read(state,n),0);
+  // Reject bad seat IDs, sockets, mixed armor inheritance, caps and colors
+  // even in the last model. Failed registrations leave every row intact.
+  for(const [i,value] of [[5,1],[9,2],[10,3],[11,4],[14,2],[15,13],[16,0],[17,8],[19,255],[20,4],[66,8],[67,0]]){
+    const bad=dealer.slice();
+    bad[i]=value;
+    assert.equal(set(bad),0,'Invalid RNF2 field '+i);
+    assert.equal(m._rnr_state_hash(),edited);
+  }
+  const full=fleetBytes({...fleet,cars:[...fleet.cars,...fleet.cars.map(c=>({...c,name:c.name+' II'}))]},models);
+  assert.equal(full.length,189);
+  assert.equal(set(full.slice(0,-1)),0);
+  assert.equal(set(full),1);
+  assert.notEqual(m._rnr_state_hash(),edited);
+  assert.equal(m._rnr_fleet(0,0),1);
+  assert.equal(m._rnr_state_hash(),stock);
+  installMotorsport(m,{fleet});
+  assert.equal(m._rnr_state_hash(),hash);
   m._free(p);
   m._free(state);
 }
@@ -103,51 +132,27 @@ function inspect(m,seats,upgraded=false) {
   assert.deepEqual(players(0xdf2),[3,2,2,3].slice(0,seats));
 }
 
+const series={v:1,name:'Fleet test',rounds:[{track:FIRST_TRACK,laps:3,world:1}],
+  tracks:[{name:'Pit lane',route:[1,2,3,4,5,6,7,15,23,31,39,47,55,63,62,61,60,59,58,57,56,48,40,32,24,16,8,0],
+    hills:[],hazards:[],pickups:[{cell:23,kind:'damage'},{cell:31,kind:'repair'}]}]};
+
 function repair(m,step) {
-  const ram=readRam(m),word=at=>ram[at]+(ram[at+1]<<8);
-  const x=((word(0xdd)*2+480)&0xffff)>>3;
-  const y=((word(0xef)+word(0xad9)-ram[0xa4b]+(word(0x32e)?0:56)+256)&0xffff)>>3;
-  const block=word(0x10000+192*y+2*(x>>2));
-  const tile=0x189c0+word(0x15dc0+block)+2*(x%4);
-  assert.ok(tile>=0x189c0 && tile+1<ram.length);
-  ram.set([0xfe,0x23],tile);
-  ram[0xedf]=2;
-  for(let i=0;i<90 && ram[0xedf]===2;i++)step(idle);
-  assert.equal(ram[0xedf],5,'Fleet repair capacity');
+  const view=()=>m.HEAPU8.subarray(m._rnr_race_ram(),m._rnr_race_ram()+0x20000);
+  const route=raceRoute(view()),history=[view()[0xedf]];
+  for(let t=0;t<900 && history.length<3;t++){
+    step([racePads(view(),route)[0],0,0,0]);
+    const hp=view()[0xedf];
+    if(hp!==history.at(-1))history.push(hp);
+  }
+  assert.deepEqual(history,[5,3,5],'Damaged car did not repair to Fleet armor');
 }
 
-async function local(seats) {
-  const m=await createLocal({wasmBinary:read('.local/build/rnr.wasm')});
-  assert.ok(m._rnr_boot());
-  registry(m);
-  function step([a,b]){
-    assert.ok(m._rnr_step(a,b));
-    m._rnr_read_audio();
-  }
-  for(let f=1;f<=(seats===1?3650:5190);f++) {
-    const t=f&~1;
-    step(seats===2?gridInput(f):[t===1200?0x1000:[1350,1500,1650,2040,2310,3090].includes(t)?gas:0,0]);
-  }
-  inspect(m,seats);
-  if(seats===2){
-    const n=m._rnr_state_size(),p=m._malloc(n);
-    assert.ok(p && m._rnr_state_write(p,n));
-    repair(m,step);
-    assert.ok(m._rnr_play_resume(p,n,2));
-    inspect(m,seats);
-    m._free(p);
-  }
-  console.log('PASS local fleet, stock drivers,',seats,'seat(s)');
-}
-
-async function family(seats) {
-  const m=await createFamily({wasmBinary:read('.local/family/rnr.wasm')});
-  const model=createEditorModel(library);
-  const rules=toRules(model,{...model.original,startingCash:220000});
-  const game=prepare(m,library,{...rules,fleet:validateFleet(fleet)});
-  atCount(game,seats);
+function grid(game,seats,step) {
+  if(seats===1){
+    step([0x1000,0,0,0]);
+    step(idle);
+  }else atCount(game,seats);
   let previous,started,shop=false;
-  const step=pads=>game.advance(pads,pads,true,-1,true);
   for(let tick=0;tick<8000 && !game.racing();tick++){
     const {mode,turn,phase,choice}=game.status;
     const key=[mode,turn,phase,choice].join('/');
@@ -165,7 +170,44 @@ async function family(seats) {
     if([6,10,24].includes(mode) && age===140)pad[turn]=gas;
     step(pad);
   }
-  assert.ok(shop && game.racing());
+  assert.equal(shop,seats>2);
+  assert.ok(game.racing() && game.module._rnr_race_active(),'Missing native grid');
+}
+
+async function local(seats) {
+  const m=await createLocal({wasmBinary:read('.local/build/native/rnr.wasm')});
+  const base=m._rnr_boot();
+  assert.ok(base);
+  registry(m);
+  const game=familyEngine(m,base,{...original(),fleet,...(seats===2?{circuit:SERIES,series}:{})});
+  game.bootTitle();
+  function step(pads){
+    m._rnr_play_input(...pads);
+    const flags=m._rnr_play_local();
+    assert.ok(flags>0 && flags&1);
+    assert.ok(m._rnr_read_audio());
+  }
+  grid(game,seats,step);
+  inspect(m,seats);
+  if(seats===2){
+    const n=m._rnr_state_size(),p=m._malloc(n);
+    assert.ok(p && m._rnr_state_write(p,n));
+    repair(m,step);
+    assert.ok(m._rnr_play_resume(p,n,2));
+    inspect(m,seats);
+    m._free(p);
+  }
+  game.dispose();
+  console.log('PASS local fleet, stock drivers,',seats,'seat(s)');
+}
+
+async function family(seats) {
+  const m=await createFamily({wasmBinary:read('.local/family/rnr.wasm')});
+  const model=createEditorModel(library);
+  const rules=toRules(model,{...model.original,startingCash:220000});
+  const game=prepare(m,library,{...rules,fleet:validateFleet(fleet)});
+  const step=pads=>game.advance(pads,pads,true,-1,true);
+  grid(game,seats,step);
   for(let i=0;i<25;i++)step(idle);
   assert.deepEqual(game.career.drivers[0].levels,Array(7).fill(1));
   assert.equal(game.career.drivers[0].cash,220000-18000-40000-30000-24000-20000-20000-20000-24000);

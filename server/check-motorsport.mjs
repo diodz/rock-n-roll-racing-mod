@@ -154,6 +154,30 @@ async function run(mobile){
     assert.equal(await field('P3 vehicle').inputValue(),'2');
     await click('Presets');
     await click('Original');
+    // A dealer-only edit has no custom drivers, Fleet, tour or asset
+    // pack. It still needs a separate slot, pinned to the model setup.
+    await click('Vehicles');
+    await click('Dirt Devil');
+    await field('Front weapon').selectOption('3');
+    await click('Orange');
+    await click('Silver');
+    await apply();
+    assert.ok(await p.locator('#restore').isDisabled());
+    await save();
+    await p.reload();
+    await p.click('#garage');
+    await restore();
+    await p.click('#editRules');
+    await click('Vehicles');
+    await click('Dirt Devil');
+    assert.equal(await field('Front weapon').inputValue(),'3');
+    assert.equal(await editor.locator('.ed-paint[aria-pressed=true]').count(),7);
+    await field('Front weapon').selectOption('4');
+    await apply();
+    assert.ok(await p.locator('#restore').isDisabled());
+    await p.click('#editRules');
+    await click('Presets');
+    await click('Original');
     if(!mobile){
       await click('Race');
       await field('Circuit').selectOption('37');

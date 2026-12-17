@@ -13,32 +13,88 @@ _Static_assert(sizeof(Design) == RNR_FLEET_ROW, "RNF1 row");
 static Design assigned[4];
 static int enabled;
 
+/* RNF2 appends five dealer rows to the existing seat designs. An absent
+   row inherits the engine defaults. Zero armor inherits the global curve.
+   The unmodified RNF1 representation remains valid for older saves. */
+typedef struct {
+    uint8_t gear[3], armor[4], capacity[3], paints[2];
+} Dealer;
+_Static_assert(sizeof(Dealer) == RNR_MODEL_ROW, "RNF2 row");
+static Dealer dealer[RNR_MODEL_COUNT];
+
+static int valid_gear(const uint8_t *gear) {
+    return (gear[0] == 1 || gear[0] == 3 || gear[0] == 4) &&
+           (gear[1] == 0 || gear[1] == 2 || gear[1] == 5) &&
+           (gear[2] == 6 || gear[2] == 7);
+}
+
+static unsigned paint_mask(const Dealer *d) {
+    return d->paints[0] | (unsigned)d->paints[1] << 8;
+}
+
+static int valid_model(const Dealer *d) {
+    if (!valid_gear(d->gear)) return 0;
+    for (unsigned i = 0; i < 3; ++i)
+        if (!d->capacity[i] || d->capacity[i] > 7) return 0;
+    for (unsigned i = 0; i < 4; ++i)
+        if (d->armor[i] > 12 || (!d->armor[0] && d->armor[i]) ||
+            (i && d->armor[i] < d->armor[i-1])) return 0;
+    unsigned mask = paint_mask(d), choices = 0;
+    if (mask & ~0x3fdu) return 0;
+    for (; mask; mask &= mask-1) ++choices;
+    return choices >= 5;
+}
+
+unsigned rnr_model_gear(unsigned model, unsigned slot, unsigned fallback) {
+    return model < RNR_MODEL_COUNT && slot < 3 && dealer[model].capacity[0] ?
+           dealer[model].gear[slot] : fallback;
+}
+unsigned rnr_model_hp(unsigned model, unsigned level) {
+    return model < RNR_MODEL_COUNT && level < 4 ? dealer[model].armor[level] : 0;
+}
+unsigned rnr_model_capacity(unsigned model, unsigned slot) {
+    return model < RNR_MODEL_COUNT && slot < 3 && dealer[model].capacity[0] ?
+           dealer[model].capacity[slot] : 7;
+}
+unsigned rnr_model_paints(unsigned model) {
+    return model < RNR_MODEL_COUNT && dealer[model].capacity[0] ? paint_mask(&dealer[model]) : 0x3du;
+}
+
 static int valid(const Design *v) {
     static const uint8_t lo[] = {28,96,128,2,16};
     static const uint8_t hi[] = {48,208,232,8,64};
     static const uint8_t max_gain[] = {6,20,14,3,12};
     for (unsigned i = 0; i < 5; ++i)
         if (v->base[i] < lo[i] || v->base[i] > hi[i] || v->gain[i] > max_gain[i]) return 0;
-    return (v->gear[0] == 1 || v->gear[0] == 3 || v->gear[0] == 4) &&
-           (v->gear[1] == 0 || v->gear[1] == 2 || v->gear[1] == 5) &&
-           (v->gear[2] == 6 || v->gear[2] == 7) &&
+    return valid_gear(v->gear) &&
            v->armor && v->armor + v->armor_gain <= 12;
 }
 
 int rnr_fleet_set(const uint8_t *data, size_t size) {
     if (!data && !size) {
         memset(assigned, 0, sizeof assigned);
+        memset(dealer, 0, sizeof dealer);
         enabled = 0;
         return 1;
     }
-    if (!data || size < 9 || memcmp(data, "RNF1", 4) || !data[4] || data[4] > RNR_FLEET_MAX ||
-        size != 9 + data[4] * sizeof(Design)) return 0;
+    if (!data || size < 9 || data[4] > RNR_FLEET_MAX) return 0;
+    const int models = !memcmp(data, "RNF2", 4);
+    const size_t end = 9 + data[4] * sizeof(Design);
+    if ((!models && (!data[4] || memcmp(data, "RNF1", 4))) ||
+        size != end + (models ? sizeof dealer : 0)) return 0;
+    Dealer rows[RNR_MODEL_COUNT] = {0};
+    if (models) {
+        memcpy(rows, data + end, sizeof rows);
+        for (unsigned i = 0; i < RNR_MODEL_COUNT; ++i)
+            if (!valid_model(&rows[i])) return 0;
+    }
     Design designs[1 + RNR_FLEET_MAX] = {0};
-    memcpy(designs + 1, data + 9, size - 9);
+    memcpy(designs + 1, data + 9, end - 9);
     for (unsigned i = 1; i <= data[4]; ++i)
         if (!valid(&designs[i])) return 0;
     for (unsigned i = 0; i < 4; ++i)
         if (data[5+i] > data[4]) return 0;
+    memcpy(dealer, rows, sizeof dealer);
     enabled = 0;
     for (unsigned i = 0; i < 4; ++i) {
         assigned[i] = designs[data[5+i]];
@@ -47,8 +103,20 @@ int rnr_fleet_set(const uint8_t *data, size_t size) {
     return 1;
 }
 
-unsigned rnr_fleet_gear(unsigned car, unsigned slot, unsigned fallback) {
-    return car < 4 && assigned[car].armor && slot < 3 ? assigned[car].gear[slot] : fallback;
+unsigned rnr_dealer_gear(unsigned car, unsigned model, unsigned slot, unsigned fallback) {
+    return car < 4 && assigned[car].armor && slot < 3 ? assigned[car].gear[slot] :
+           rnr_model_gear(model,slot,fallback);
+}
+
+unsigned rnr_dealer_capacity(unsigned car, unsigned model, unsigned slot) {
+    return car < 4 && assigned[car].armor ? 7 : rnr_model_capacity(model,slot);
+}
+
+unsigned rnr_fleet_seat(const uint8_t *r, unsigned car) {
+    /* A solo promotion moves P2's inventory to grid car 0 while P2
+       retains the controller and design. Only RNF2 has dealer rows.
+       RNF1 journals must replay their original grid-index assignments. */
+    return !car && dealer[0].capacity[0] && r[0xbff] == 1 && r[0x33b] ? 1 : car;
 }
 
 static unsigned bonus(unsigned level, unsigned gain) {
@@ -71,24 +139,25 @@ static int human(const RnrMods *mods, const uint8_t *r, unsigned car) {
    occupy a configured seat without owning the player's design. */
 unsigned rnr_fleet_human_hp(const RnrMods *mods, const uint8_t *r, unsigned car) {
     if (!enabled || car >= 4 || !rnr_roster_career(r) || !human(mods,r,car)) return 0;
-    return rnr_fleet_hp(car,r[0xdfe + car]);
+    return rnr_fleet_hp(rnr_fleet_seat(r,car),r[0xdfe + car]);
 }
 
-static void dealer(const RnrMods *mods, uint8_t *r) {
+static void fleet_dealer(const RnrMods *mods, uint8_t *r) {
     /* The native garage borrows the second wallet during extra turns.
        Supply its three equipment labels before it stores the IDs. Thus
        shop names, prices, icons and installed tiers use the selected kit. */
     static const uint8_t label[] = {5,3,4,2,1,0,1,0};
     unsigned car = r[0x33c];
     if (car == 1 && mods->menus.turn) car = mods->menus.turn;
+    car = rnr_fleet_seat(r,car);
     if (car >= 4 || !assigned[car].armor) return;
     for (unsigned i = 0; i < 3; ++i) r[0x2bd+i] = label[assigned[car].gear[i]];
 }
 
-static void grid(const RnrMods *mods, uint8_t *r, unsigned car) {
+static void grid(const RnrMods *mods, uint8_t *r, unsigned car, unsigned seat) {
     static const unsigned stat[] = {0xee5,0xee9,0xed7,0xedb,0xeed};
     static const unsigned level[] = {0xdf6,0xdf6,0xdfa,0xdfa,0xe02};
-    const Design *v = &assigned[car];
+    const Design *v = &assigned[seat];
     /* Before planet modifiers and hero bonuses. Even maximum acceleration
        + engine + hero fits in one byte (208 + 20 + 24). */
     for (unsigned i = 0; i < 5; ++i)
@@ -113,8 +182,9 @@ static void grid(const RnrMods *mods, uint8_t *r, unsigned car) {
 void rnr_fleet_grid(const RnrMods *mods, uint8_t *r, unsigned car) {
     /* Native grids call this only from the human setup path, including
        local Versus. Keep timed career replay in rnr_fleet_step below. */
-    if (enabled && car < 4 && assigned[car].armor && human(mods,r,car))
-        grid(mods,r,car);
+    unsigned seat = rnr_fleet_seat(r,car);
+    if (enabled && car < 4 && assigned[seat].armor && human(mods,r,car))
+        grid(mods,r,car,seat);
 }
 
 void rnr_fleet_step(const RnrMods *mods, JSV10_2Machine *m) {
@@ -123,16 +193,17 @@ void rnr_fleet_step(const RnrMods *mods, JSV10_2Machine *m) {
     uint8_t *r = m->wram;
     if ((cpu->p & (JS_P_M | JS_P_X)) != (JS_P_M | JS_P_X) || !rnr_roster_career(r)) return;
     if (cpu->pbr == 0x81 && cpu->pc == 0x8e32) {
-        dealer(mods, r);
+        fleet_dealer(mods, r);
         return;
     }
     unsigned car = cpu->x;
-    if (car >= 4 || !assigned[car].armor || !human(mods, r, car)) return;
+    unsigned seat = rnr_fleet_seat(r,car);
+    if (car >= 4 || !assigned[seat].armor || !human(mods, r, car)) return;
     if (cpu->pbr == 0x92 && cpu->pc == 0xe5f2) {
-        grid(mods, r, car);
+        grid(mods, r, car, seat);
     } else if (cpu->pbr == 0x80 && (cpu->pc == 0x8ad4 || cpu->pc == 0xe086)) {
         /* Shared by grid health, respawn, and the separate repair path. */
-        unsigned hp = rnr_fleet_hp(car, r[0xdfe + car]);
+        unsigned hp = rnr_fleet_hp(seat, r[0xdfe + car]);
         if (hp) cpu->a = (uint16_t)((cpu->a & 0xff00u) | hp);
     } else if (cpu->pbr == 0x81 && cpu->pc == 0xabeb && r[0xee5 + car] > 48) {
         r[0xee5 + car] = 48;

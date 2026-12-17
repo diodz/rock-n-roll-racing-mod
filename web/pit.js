@@ -85,7 +85,7 @@ export function drawPit(ctx,art,c,index,local,hd=false) {
       art.hero(ctx,menu.page==='hero'?menu.choice:p.hero,14,y+4,48,48);
       text('P'+(i+3)+'  '+(menu.page==='hero'?'Choosing driver':heroes[p.hero]),70,y+16,14,accents[i]);
       text(names[menu.page],70,y+38,13,menu.page==='ready'?green:muted);
-      if(p.model>=0) art.car(ctx,p.model,166,y+23,74,31,8-i);
+      if(p.model>=0) art.car(ctx,p.model,166,y+23,74,31,p.paint??(8-i));
     });
     text('Race starts when everyone is ready',128,207,13,yellow,'center');
     return;
@@ -116,7 +116,7 @@ export function drawPit(ctx,art,c,index,local,hd=false) {
     const cars=inventory(r,d), car=cars[choice];
     text('◀',13,92,19,yellow);
     text('▶',243,92,19,yellow,'right');
-    art.car(ctx,car,34,35,188,109,8-index);
+    art.car(ctx,car,34,35,188,109,d.paint??(8-index));
     text(models[car].toUpperCase(),128,149,21,badge,'center',224,true);
     const price=(c.gameplay?.prices??prices)[car];
     text(money(price),128,171,16,d.cash>=price?green:'#ff9782','center');
@@ -135,7 +135,7 @@ export function drawPit(ctx,art,c,index,local,hd=false) {
     art.hero(ctx,d.hero,10,37,45,45);
     text(heroes[d.hero],62,47,14,badge,'left',106);
     text(models[d.model],62,66,13,white,'left',100);
-    art.car(ctx,d.model,162,36,85,47,8-index);
+    art.car(ctx,d.model,162,36,85,47,d.paint??(8-index));
     text('DIV '+r.division+'   '+d.points*100+' / '+r.target*100,12,95,12,yellow);
     text('CAREER   '+d.total*100,244,95,12,white,'right');
     if(page==='ready') {

@@ -362,9 +362,13 @@ The worker downloads a recovery engine only on demand and tests its speed once p
 
 The regular launcher uses port 8096. The migration preview on 8098 has a separate origin and approval registry. The single-engine previews on 8097 and 8099 are for isolated tests. The [embedded laptop launcher](DEVELOPMENT.md#browser-startup) has a separate local recovery path for older quicksaves.
 
+## Phase 20 dealer configurations
+
+The Phase 20 Family engine `b612974e` is 393,971 bytes before compression and includes the private soundtrack. The optional [dealer configuration](MOTORSPORT.md#phase-20--dealer-cars) belongs to the rules fingerprint and the native state. The editor, invitation, career and shared settings all use the same five validated rows. Without those rows, earlier journals keep the original loadouts, dealer controls and state format. Phase 18, 19 and soundtrack journals replay on the primary engine. Use `node server/check-family.mjs --worker --race --backup --edited --auto-game --migration=soundtrack` to check an edited invitation and a recovery from the soundtrack release on loopback. Use `--migration=network` for Phase 19.
+
 ## Phase 18 and 19 verification
 
-The primary Family build `b524be0b` is 380,774 bytes before compression. The [adaptive input queue](ROLLBACK18.md) runs in WebAssembly. Recorded inputs keep their existing meaning. A Phase 17 journal can move forward to this release after replay verification. Keep a separate export for moving back. The browser handles [transport recovery](HANDOFF18.md), [network reports and endurance checks](NETWORK18.md), [phone controls](CONTROLS19.md) and [mobile performance checks](MOBILE19.md).
+The Phase 18–19 Family build `b524be0b` was 380,774 bytes before compression. The [adaptive input queue](ROLLBACK18.md) runs in WebAssembly. Recorded inputs keep their existing meaning. A Phase 17 journal can move forward to this release after replay verification. Keep a separate export for moving back. The browser handles [transport recovery](HANDOFF18.md), [network reports and endurance checks](NETWORK18.md), [phone controls](CONTROLS19.md) and [mobile performance checks](MOBILE19.md).
 
 ## Phase 17 performance and verification
 

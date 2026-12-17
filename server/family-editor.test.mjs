@@ -4,10 +4,11 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {createEditorModel, exportPreset, familyRules, familySettings, presetName, presetRules, toRules, valuesFor} from '../web/family/editor-model.js';
 import {readApplied, setApplied, listPresets, savePreset, deletePreset, savedLabel, readChoice, refreshChoice,
-  parseTeam, parsePreset, serializePreset} from '../web/family/editor-presets.js';
-import {fromPreset, original, rulePack} from '../web/family/rules.js';
+  familySnapshot,parseTeam, parsePreset, serializePreset} from '../web/family/editor-presets.js';
+import {fromPreset, original, rulePack,validateRules,describe,fingerprint} from '../web/family/rules.js';
 import {exampleSeries,SERIES} from '../web/track-data.js';
-import {designs} from '../web/motorsport.js';
+import {designs,familyVehicles,stockVehicles,validateVehicles,fleetBytes,dealerPaints} from '../web/motorsport.js';
+import {partList} from '../web/career.js';
 
 // Compare against the independent desktop reader. By default no private game
 // file is read. The synthetic fixture is sparse, so transmit only nonzero rows.
@@ -45,6 +46,54 @@ print(json.dumps(dict(
 
 const fixture = desktop();
 const synthetic = {skip:fixture ? false : 'The desktop fixture requires Python.'};
+test('dealer vehicles travel with rules, not seat designs or the legacy pack',synthetic,async()=>{
+  const model=createEditorModel(fixture.bytes);
+  const old=toRules(model,{...model.presets.Family,startingCash:91000});
+  const revision='F'.repeat(43);
+  const snapshot=familySnapshot(model,{revision,rules:old});
+  const v=snapshot.rules.vehicles;
+  assert.deepEqual(v.map(c=>c.equipment),[[3,5,6],[4,5,6],[3,2,7],[1,2,7],[3,0,6]]);
+  assert.deepEqual(stockVehicles()[2].equipment,[1,2,7]);
+  assert.equal(dealerPaints.length,9);
+  for(const c of v)assert.equal(c.paints,0x3fd);
+  const choice={rules:{...old,opponents:[4,1,0,3],speed:75},revision};
+  const read=async()=>({revision,rules:old});
+  const next=await refreshChoice(fixture.bytes,choice,read);
+  assert.deepEqual(next.rules,{...choice.rules,vehicles:v});
+  assert.equal(await refreshChoice(fixture.bytes,next,read),next);
+  assert.equal(choice.rules.vehicles,undefined);
+  assert.equal(validateRules(old).vehicles,undefined);
+  assert.deepEqual(rulePack(old),rulePack(snapshot.rules));
+  assert.notEqual(await fingerprint(old),await fingerprint(snapshot.rules));
+  assert.ok(describe(snapshot.rules).includes('Dirt Devil · Rogue Missile'));
+  const reset=familySettings(model,original());
+  assert.deepEqual(familySnapshot(model,{revision,rules:reset}).rules.vehicles,stockVehicles());
+  const preset={...next.rules,fleet:{seats:[1,0,0,0],cars:[designs[0]]}};
+  preset.vehicles[2].capacity=[3,4,5];
+  preset.vehicles[2].armor=[1,2,5,8];
+  const parsed=parsePreset(serializePreset(model,preset));
+  assert.deepEqual(parsed,preset);
+  assert.deepEqual(Array.from(fleetBytes(parsed.fleet,parsed.vehicles).slice(48,60)),
+    [3,2,7,1,2,5,8,3,4,5,253,3]);
+  const parts=partList({model:2,levels:[0,0,0,0,2,1,0],...parsed.vehicles[2]});
+  assert.deepEqual(parts[4],{i:4,name:'Rogue Missile',level:2,max:2,price:null});
+  assert.equal(parts[5].price,20000);
+  assert.equal(parts[6].max,4);
+});
+
+test('invalid model edits cannot enter a preset or room',()=>{
+  for(const change of [{equipment:[2,0,6]},{equipment:[1,3,6]},{equipment:[1,0,4]},
+    {armor:[0,1,2,3]},{armor:[3,5,4,6]},{armor:[1,3,5,13]},{armor:[]},
+    {capacity:[1,0,3]},{capacity:[1,2,8]},{capacity:[3,4]},{paints:0x3ff},
+    {paints:0x10000003d},{paints:0x1d},{paints:0x3d,extra:1}]){
+    const vehicles=familyVehicles();
+    Object.assign(vehicles[2],change);
+    assert.throws(()=>validateRules({...original(),vehicles}));
+    assert.throws(()=>fleetBytes(undefined,vehicles));
+  }
+  assert.throws(()=>validateVehicles(new Array(5)));
+  assert.throws(()=>validateVehicles(stockVehicles().slice(1)));
+});
 function compare({bytes,model,encoded}) {
   const editor = createEditorModel(bytes);
   assert.deepEqual(editor,model);
@@ -181,7 +230,7 @@ test('computer seats belong to the host and survive presets, files and shared re
   const current=readChoice(fixture.bytes);
   assert.deepEqual(current,{revision,rules:edited});
   const fresh=await refreshChoice(fixture.bytes,current,async()=>({revision:'b'.repeat(43),rules:shared}));
-  assert.deepEqual(fresh.rules,{...next,speed:75});
+  assert.deepEqual(fresh.rules,{...next,speed:75,vehicles:stockVehicles()});
   assert.deepEqual(readChoice(fixture.bytes),current);
 });
 
@@ -215,7 +264,7 @@ test('shared drivers require an explicit choice and Original restores a stock ga
   assert.deepEqual(read().laps,[[4,2]]);
   const cup={...personal,circuit:SERIES,laps:[],series:exampleSeries(),
     fleet:{cars:[designs[0]],seats:[1,0,0,0]},tour:{mode:1,target:3}};
-  const expected={...cup,settings:read().settings};
+  const expected={...cup,settings:read().settings,vehicles:familyVehicles()};
   assert.deepEqual(familyRules(model,cup,3,null),expected);
   assert.deepEqual(familyRules(model,cup,3,team),{...expected,drivers});
   assert.equal(cup.drivers.length,3);

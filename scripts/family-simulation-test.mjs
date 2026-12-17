@@ -13,7 +13,7 @@ import {InputLog} from '../web/family/storage.js';
 import {boot,prepare,atCount,catchUp} from '../web/family/game.js';
 import {packLibrary} from '../web/library.js';
 import {SERIES,exampleSeries} from '../web/track-data.js';
-import {designs} from '../web/motorsport.js';
+import {designs,familyVehicles} from '../web/motorsport.js';
 import {original,rulePack} from '../web/family/rules.js';
 import {raceInput} from '../web/family/benchmark.js';
 import {loadFamilyModule} from './fixtures/family-module.mjs';
@@ -257,6 +257,12 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
         assert.deepEqual([...ram.slice(0x29c,0x29c+seats)],[0,1,3,2].slice(0,seats));
         assert.deepEqual([...ram.slice(0xdf2,0xdf2+seats)],[3,2,2,3].slice(0,seats));
         assert.deepEqual([...ram.slice(0x2a2,0x2a2+seats)],[4,0,5,3].slice(0,seats));
+        if(rules.vehicles)for(let car=0;car<seats;car++){
+          const model=ram[0xdf2+car];
+          const design=rules.fleet?.cars[rules.fleet.seats[car]-1];
+          const actual=[ram[0xe33+car],ram[0xe37+car],6+ram[0xe3b+car]];
+          assert.deepEqual(actual,(design??rules.vehicles[model]).equipment,'Equipment on P'+(car+1));
+        }
       }
       if(!fullRace)return raceInput(tl.tick-raceTick);
       const live=m._rnr_race_active?.() ? m.HEAPU8.subarray(m._rnr_race_ram(),m._rnr_race_ram()+0x20000) : ram;
@@ -492,6 +498,7 @@ async function main() {
     process.argv.includes('--switchback') ?
     {...original(),circuit:37,laps:[[37,2]]} : {...original(),laps:[[1,2]]};
   if(useOpponents)rules.opponents=[1,2,9,5]; // Include human seats to test ownership.
+  if(process.argv.includes('--vehicles'))rules.vehicles=familyVehicles();
   if(process.argv.includes('--tour')){
     rules.tour={mode:2,target:3};
     rules.fleet={seats:[1,2,3,1],cars:designs};

@@ -338,14 +338,21 @@ int rnr_mods_grid_profile(const RnrMods *mods, JSV10_2Machine *m, unsigned car) 
     for (i = 0; i < 4; ++i)
         r[0x0df6u + 4u * i + car] = (uint8_t)((p->upgrades >> (2u * i)) & 3u);
 
-    /* The game's model table chooses the three equipped types. $81:8054
-       doubles type 2 charges for P1/P2 only, so account for it here. */
+    /* P3/P4 buy by button but the race stores charges by equipment ID.
+       Apply the model before doubling oil. Fleet seats get their final
+       design in rnr_fleet_grid, as they do on older career replays. */
     for (i = 0; i < 3; ++i) {
         unsigned id = RNR_BYTE(m->rom, 0x21b1u + 5u * i + p->model, RNR_DIRECT);
-        unsigned type = id + (i == 2 ? 6u : 0u);
+        unsigned offset = i == 2 ? 6u : 0u;
+        unsigned type = id + offset;
         unsigned count = 1u + ((p->upgrades >> (8u + 3u * i)) & 7u);
+#ifdef RNR_LIBRARY
+        type = rnr_model_gear(p->model,i,type);
+        unsigned limit = rnr_dealer_capacity(car,p->model,i);
+        if (count > limit) count = limit;
+#endif
         if (type >= 8u) continue;
-        r[0x0e33u + 4u * i + car] = (uint8_t)id;
+        r[0x0e33u + 4u * i + car] = (uint8_t)(type-offset);
         r[0x0e6fu + 4u * type + car] = (uint8_t)(type == 2u ? 2u * count : count);
     }
 

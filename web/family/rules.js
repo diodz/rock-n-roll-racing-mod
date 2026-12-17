@@ -1,6 +1,6 @@
 // Scalar fields keep their original layout. Custom drivers are a separate,
 // bounded extension with their own validation and native pack entry.
-import {validateFleet,validateTour,meetSummary,stats as carStats} from '../motorsport.js';
+import {validateFleet,validateTour,meetSummary,stats as carStats,validateVehicles,stockGear,modelNames,gearNames,dealerPaints} from '../motorsport.js';
 import {validateDrivers,driverBytes,talentNames} from '../characters.js';
 import {extraCourses} from '../course-catalog.js';
 import {SERIES,validateSeries,trackName,worlds} from '../track-data.js';
@@ -48,7 +48,7 @@ export function validateRules(r) {
   if(!r || r.v!==1 || (!circuits.has(r.circuit) && r.circuit!==SERIES) ||
     Object.hasOwn(r,'series')!==(r.circuit===SERIES) || ![75,100,110].includes(r.speed) ||
     (jets && !integer(r.jetSkips,2,6)) ||
-    !Array.isArray(r.laps) || r.laps.length>36+extraTracks.size || Object.keys(r).length!==5+Number(jets)+Number(ai)+Number(Object.hasOwn(r,'drivers'))+Number(r.circuit===SERIES)+Number(Object.hasOwn(r,'fleet'))+Number(Object.hasOwn(r,'tour')))
+     !Array.isArray(r.laps) || r.laps.length>36+extraTracks.size || Object.keys(r).length!==5+Number(jets)+Number(ai)+Number(Object.hasOwn(r,'drivers'))+Number(r.circuit===SERIES)+Number(Object.hasOwn(r,'fleet'))+Number(Object.hasOwn(r,'tour'))+Number(Object.hasOwn(r,'vehicles')))
     throw Error('Unsupported race settings.');
   if(ai && !validOpponents(r.opponents))
     throw Error('Check the four computer driver profiles.');
@@ -70,13 +70,14 @@ export function validateRules(r) {
   const drivers=Object.hasOwn(r,'drivers')?validateDrivers(r.drivers):[];
   const series=r.circuit===SERIES?validateSeries(r.series):null;
   const fleet=Object.hasOwn(r,'fleet')?validateFleet(r.fleet):null;
+  const vehicles=Object.hasOwn(r,'vehicles')?validateVehicles(r.vehicles):null;
   const tour=Object.hasOwn(r,'tour')?validateTour(r.tour):null;
   const result={v:1,speed:r.speed,circuit:r.circuit,settings:s?.slice()??null,laps,
     ...(jets?{jetSkips:r.jetSkips}:{}),...(drivers.length?{drivers}:{}),...(series?{series}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{}),
-    ...(ai && r.opponents.some(Boolean)?{opponents:r.opponents.slice()}:{})};
+    ...(ai && r.opponents.some(Boolean)?{opponents:r.opponents.slice()}:{}),...(vehicles?{vehicles}:{})};
   // Preview excludes driver media. It must validate under the smaller
   // rules-only limit before a guest can claim the invitation.
-  if((series||fleet) && JSON.stringify({...result,drivers:undefined}).length>19800 ||
+  if((series||fleet||vehicles) && JSON.stringify({...result,drivers:undefined}).length>19800 ||
      drivers.length && JSON.stringify(result).length>189400)
     throw Error('The invitation is too large. Remove unused tracks or shorten driver audio.');
   return result;
@@ -91,13 +92,23 @@ export function fromPreset(preset){
   })});
 }
 export function describe(rules,previewNames,previewAbilities){
-  const {settings:s,circuit,speed,laps,jetSkips,drivers,series,fleet,tour,opponents}=validateRules(rules);
+  const {settings:s,circuit,speed,laps,jetSkips,drivers,series,fleet,tour,opponents,vehicles}=validateRules(rules);
   const names=drivers?.map(d=>d.name)??previewNames;
-  const edited=s || opponents || fleet || tour || jetSkips || speed!==100 || circuit || laps.length || names?.length;
+  const edited=s || opponents || fleet || vehicles || tour || jetSkips || speed!==100 || circuit || laps.length || names?.length;
   const lines=[edited?'Edited rules':'Original rules',speed+'% speed',series?.name??circuits.get(circuit)];
   if(jetSkips)lines.push('Jet-assisted shortcuts · skip up to '+jetSkips+' checkpoints');
   if(opponents)lines.push('Computer-controlled seats only',...opponentSummary(opponents));
   lines.push(...meetSummary({tour,fleet}));
+  if(vehicles){
+    if(vehicles.every(v=>v.paints===0x3fd))lines.push('All nine dealer colors');
+    else if(vehicles.some(v=>v.paints!==0x3d))lines.push('Custom dealer colors');
+    vehicles.forEach((v,i)=>{
+      const changes=v.equipment.flatMap((id,j)=>id===stockGear[i][j]?[]:[gearNames[id]]);
+      if(v.armor)changes.push('custom armor');
+      if(v.capacity.some(n=>n!==7))changes.push('charge limits');
+      if(changes.length)lines.push(modelNames[i]+' · '+changes.join(', '));
+    });
+  }
   series?.rounds.forEach(({track,laps,world},i)=>lines.push(
     (i+1)+'. '+trackName(series,track)+' · '+worlds[world]+' · '+laps+(laps===1?' lap':' laps')));
   if(s) lines.push('$'+(s[0]*1000).toLocaleString('en-US')+' starting cash',
@@ -113,6 +124,10 @@ export function describe(rules,previewNames,previewAbilities){
 }
 export function details(rules) {
   const lines=rules.settings?fields.map(([key,,,unit],i)=>key+'  '+(rules.settings[i]*unit)):[];
+  rules.vehicles?.forEach((v,i)=>lines.push(modelNames[i],
+    ...v.equipment.map((n,j)=>gearNames[n]+' · max '+v.capacity[j]),
+    'Armor · '+(v.armor?.join(' / ')??'Global'),
+    'Paint · '+dealerPaints.filter(([n])=>v.paints&(1<<n)).map(([,name])=>name).join(', ')));
   for(const c of rules.fleet?.cars??[])lines.push(c.name+' · base / max gain',
     ...carStats.map((s,i)=>s+'  '+c.stats[i]+' / +'+c.gains[i]));
   return lines.join('\n');

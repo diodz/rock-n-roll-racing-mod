@@ -10,7 +10,8 @@ const paintRamps=[
   ['#123333','#045438','#0c973e','#47d25d','#aff788'],
   ['#612123','#ba420a','#f47509','#ffad21','#fff18a'],
   ['#384059','#6b768c','#acb7c1','#d7e2eb','#fffcf0'],
-  ['#371341','#681968','#a42b96','#df57bf','#ffa7dc']
+  ['#371341','#681968','#a42b96','#df57bf','#ffa7dc'],
+  ['#5a6373','#949cad','#ced6e7','#eff7ff','#ffffff']
 ];
 const ink='#090d19',black='#101624',rubber='#1d2433',tread='#344053';
 const iron='#475671',alloy='#7388a0',silver='#b0c4cb',white='#fffbe4';

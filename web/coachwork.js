@@ -92,15 +92,16 @@ export function pose({body,color},angle,scale=1){
   return image;
 }
 
-export function installMotorsport(m,{fleet,tour}){
+export function installMotorsport(m,{fleet,tour,vehicles}){
   if(tour && !m._rnr_tour?.(tour.mode,tour.target))throw Error('Rebuild the game to use this race format.');
-  if(!fleet){m._rnr_fleet?.(0,0);return;}
-  const bytes=fleetBytes(fleet),sheet=new Uint32Array(32*48*48);
-  const p=m._malloc(sheet.byteLength);
+  if(!fleet&&!vehicles){m._rnr_fleet?.(0,0);return;}
+  const bytes=fleetBytes(fleet,vehicles),sheet=fleet?new Uint32Array(32*48*48):null;
+  const p=m._malloc(sheet?.byteLength??bytes.length);
   if(!p)throw Error('Insufficient memory for vehicle designs.');
   try{
     m.HEAPU8.set(bytes,p);
     if(!m._rnr_fleet?.(p,bytes.length))throw Error('The game could not install these vehicles.');
+    if(!fleet)return;
     for(let i=0;i<4;i++){
       const car=assigned(fleet,i);
       if(!car)continue;

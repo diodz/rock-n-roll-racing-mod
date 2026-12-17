@@ -28,10 +28,10 @@ export function editorArt(gameBytes) {
     return word(0x9667 + groups.indexOf(group) * 2) + level;
   }
   return {
-    car(index) {
+    car(index, paint=paints[index]) {
       const {models, paints:colors} = garage();
       const {tiles, map} = models[index];
-      return preview(decodePicture(tiles, map, colors[paints[index]]));
+      return preview(decodePicture(tiles, map, colors[paint]));
     },
     driver(index) {
       const {tiles, colors} = garage().drivers[index];

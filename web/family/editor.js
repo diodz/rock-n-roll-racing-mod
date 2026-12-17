@@ -14,7 +14,7 @@ import {listPresets,savePreset,deletePreset,savedLabel,parsePreset,familySnapsho
 import {editorArt} from './editor-art.js';
 
 import {fleetEditor} from './fleet-editor.js';
-import {tourNames} from '../motorsport.js';
+import {tourNames,stockVehicles,dealerPaints,slots,gearNames} from '../motorsport.js';
 
 const heroes=roster.slice(0,15);
 const pages={Race:'frames',Economy:'economy',Vehicles:'vehicles',Fleet:'fleet',Upgrades:'upgrades',
@@ -88,6 +88,10 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   const profiles=rules=>rules.opponents?.slice()??[0,0,0,0];
   let opponents=profiles(applied);
   let series=applied.series, fleet=structuredClone(applied.fleet),tour=applied.tour;
+  // Keep the old rule fingerprint when no dealer overrides were supplied.
+  // An explicit stock setup in a saved Family preset is meaningful too.
+  const stock=stockVehicles();
+  let vehicles=structuredClone(applied.vehicles??stock),explicitVehicles=!!applied.vehicles;
   let custom=structuredClone(applied.drivers??[]);
   let family,reading,navigation=0,selectedPreset=revision?'Family':undefined;
   let saving=false,stale=false,published=false;
@@ -110,6 +114,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   }
   function draftRace(){
     return {...original(),speed,circuit,laps:circuit===SERIES?[]:readLaps(lapText),...(jetSkips?{jetSkips}:{}),
+      ...(explicitVehicles || !same(vehicles,stock)?{vehicles}:{}),
       ...(opponents.some(Boolean)?{opponents}:{}),
       ...(circuit===SERIES?{series}:{}),...(custom.length?{drivers:custom}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{})};
   }
@@ -121,12 +126,15 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     if(!family && !revision)return false;
     const balance=family?.values??initial;
     return keys.every(k=>k==='difficulty'||values[k]===balance[k]) &&
+      same(next.vehicles??stock,(family?.rules??applied).vehicles??stock) &&
       (family?.keepDrivers || same(next.drivers,(family?.rules??applied).drivers));
   }
   function changes(){
     let total=keys.filter(k=>initial[k]!==values[k]).length+Number(speed!==applied.speed)+Number(circuit!==applied.circuit);
     total+=Number(jetSkips!==(applied.jetSkips??0));
     total+=opponents.filter((code,i)=>code!==(applied.opponents?.[i]??0)).length;
+    total+=vehicles.filter((v,i)=>!same(v,(applied.vehicles??stock)[i])).length ||
+      Number(explicitVehicles!==!!applied.vehicles);
     try{total+=Number(!same(circuit===SERIES?[]:readLaps(lapText),applied.laps));}catch{total++;}
     return total+Number(!same(fleet,applied.fleet))+Number(!same(tour,applied.tour))+Number(circuit===SERIES && !same(series,applied.series))+Number(!same(custom,applied.drivers??[]));
   }
@@ -135,6 +143,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     published=false;
     values=valuesFor(model,next);
     opponents=profiles(next);
+    vehicles=structuredClone(next.vehicles??stock);explicitVehicles=!!next.vehicles;
     custom=structuredClone(next.drivers??[]);
     series=next.series;fleet=structuredClone(next.fleet);tour=next.tour;
     speed=next.speed;jetSkips=next.jetSkips??0;circuit=next.circuit;lapText=formatLaps(next.laps);render();
@@ -255,7 +264,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const options=block('ed-stack',block('ed-row',title('Race options'),reset),
       labeled('Speed',choices('Speed',[75,100,110].map(n=>[n,n+'%']),speed,n=>{speed=n;refresh();})),
       labeled('Shortcuts',choices('Shortcuts',shortcutOptions,jetSkips,n=>{jetSkips=n;refresh();})),
-      hint('Spend a Jump Jets charge on the Marauder or Dirt Devil to take a longer shortcut. Ordinary jumps keep the original limit of one checkpoint.'),
+      hint('Spend a Jump Jets charge to take a longer shortcut. Ordinary jumps keep the original limit of one checkpoint.'),
       labeled('Circuit',choices('Circuit',choicesList,circuit,n=>{circuit=n;render();})),
       block('te-launch',tracks,hint(circuit===SERIES?cupLabel(series):'Draw tracks and schedule a championship.')),
       route.element);
@@ -324,21 +333,90 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const item=strip.children[selected];
     strip.scrollLeft=item.offsetLeft-(strip.clientWidth-item.offsetWidth)/2;
   }
-  function vehicles(){
+  function dealer(){
     picker(models,car,art.car,i=>car=i,'ed-cars');
     const key='car.'+car+'.';
-    const left=block('ed-stack',block('ed-art',art.car(car)),title(models[car]),
-      hint('Available on '+new Intl.ListFormat('en').format(availability[car])),
+    const setup=vehicles[car],base=stock[car];
+    const section=(text,reset,...actions)=>{
+      const b=button('Reset',()=>{reset();render();},'ed-reset');
+      b.setAttribute('aria-label','Reset '+text);
+      return block('ed-row',title(text),block('ed-actions',...actions,b));
+    };
+    const paintChoices=block('ed-paints');
+    const all=button('All 9',()=>{
+      for(const [id] of dealerPaints)setup.paints|=1<<id;
+      refresh();
+    },'ed-reset');
+    all.setAttribute('aria-label','Enable all paint colors');
+    const preview=block('ed-art',art.car(car));
+    for(const [id,name] of dealerPaints){
+      const swatch=button('',()=>{setup.paints^=1<<id;refresh();},'ed-paint');
+      swatch.append(art.car(car,id),el('span','',name));
+      swatch.onpointerenter=swatch.onfocus=()=>preview.replaceChildren(art.car(car,id));
+      paintChoices.append(swatch);
+      updates.push(()=>swatch.setAttribute('aria-pressed',String(!!(setup.paints&(1<<id)))));
+    }
+    const overview=block('ed-stack ed-car-info',preview,
+      block('ed-stack',title(models[car]),hint('Available on '+new Intl.ListFormat('en').format(availability[car]))),
       field(key+'price','Dealer price'));
+    const paint=block('ed-stack',section('Dealer paint',()=>setup.paints=base.paints,all),paintChoices,
+      hint('Choose at least five colors. Players pick one at the dealership.'));
+
+    const kit=block('ed-car-kit');
+    slots.forEach((options,i)=>{
+      const slot=['Front','Rear','Boost'][i],name=i===2?slot:slot+' weapon';
+      const part=choices(name,options.map(id=>[id,gearNames[id]]),setup.equipment[i],n=>{
+        setup.equipment[i]=n;
+        image.replaceChildren(art.part('Equipment',n));
+        refresh();
+      });
+      const image=block('ed-gear-icon',art.part('Equipment',setup.equipment[i]));
+      const limit=choices(slot+' charge limit',Array.from({length:7},(_,j)=>[j+1,j+1]),
+        setup.capacity[i],n=>{setup.capacity[i]=n;refresh();});
+      kit.append(image,labeled(name,part),labeled('Max',limit));
+      updates.push(()=>{
+        part.classList.toggle('ed-altered',setup.equipment[i]!==base.equipment[i]);
+        limit.classList.toggle('ed-altered',setup.capacity[i]!==base.capacity[i]);
+      });
+    });
+    const armor=block('ed-car-armor');
+    const inherited=[0,1,2,3].map(i=>values['upgrade.health.'+i]);
+    const help=hint('');
+    inherited.forEach((_,i)=>{
+      const hp=el('input');
+      hp.type='number';hp.inputMode='numeric';hp.min=1;hp.max=12;
+      hp.value=(setup.armor??inherited)[i]??'';
+      hp.setAttribute('aria-label','Armor level '+i+' health');
+      hp.oninput=()=>{
+        notice.textContent='';
+        setup.armor??=[...inherited];
+        setup.armor[i]=hp.value===''?null:hp.valueAsNumber;
+        refresh();
+      };
+      armor.append(labeled(i?'Level '+i:'Base',hp));
+      updates.push(()=>{
+        hp.classList.toggle('ed-altered',!!setup.armor);
+        hp.setAttribute('aria-invalid',String(!hp.value||!hp.validity.valid||
+          !!(setup.armor && i && setup.armor[i]<setup.armor[i-1])));
+      });
+    });
+    updates.push(()=>help.textContent=setup.armor?
+      'Custom health for '+models[car]+'. Reset to follow Upgrades → Armor again.':
+      'Follows Upgrades → Armor. Set 1–12 HP per level here to customize this car.');
     const tip=hint('');
     updates.push(()=>{
       const best=Math.max(...heroes.map((_,i)=>values['driver.'+i+'.topSpeed']),...custom.map(d=>d.bonus[0]));
       tip.textContent=values[key+'topSpeed']+values['upgrade.topSpeed.3']+best>48?
         'Top speed caps at 48, including engine and driver bonuses.':'Base values apply before upgrades and driver bonuses.';
     });
-    const right=block('ed-stack',heading('Base performance',k=>k.startsWith(key)),
+    const weapons=block('ed-stack',section('Equipment',()=>{
+      setup.equipment=base.equipment.slice();setup.capacity=base.capacity.slice();
+    }),kit,hint('Max sets the charge limit at the parts shop. Each slot starts with one charge.'));
+    const performance=block('ed-stack',section('Armor HP',()=>setup.armor=null),armor,help,
+      heading('Base performance',k=>k.startsWith(key)),
       ...['topSpeed','acceleration','tireGrip','cornering','jump'].map(s=>field(key+s,labels[s],{slider:true})),tip);
-    content.append(block('ed-split',left,right));
+    content.append(block('ed-split',overview,weapons),block('ed-split',paint,performance));
+    if(fleet?.seats.some(Boolean))content.append(hint('Seats with a Fleet design use that design’s equipment and performance. Select Dealer car in Fleet to race this setup.'));
   }
   function drivers(){
     content.append(createCreator({drivers:custom,planets,changed:refresh}));
@@ -383,7 +461,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       }
       levels.append(row);
     }
-    content.append(levels,hint(group==='Armor'?'Health is the total at each armor level. Higher levels must keep or increase health.':
+    content.append(levels,hint(group==='Armor'?'Health is the total at each armor level. Higher levels must keep or increase health. Custom armor in Vehicles overrides these totals.':
       'Bonuses are totals above base performance. They must stay the same or increase at each level.'));
   }
   function difficulty(){
@@ -451,13 +529,13 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const replacement=family.rules.drivers && !shared.drivers ?
       'This removes all custom drivers from Family.\n\n':'';
     if(!confirm('Save Family settings for '+audience+'?\n\n'+replacement+
-      names+'\n'+cash(values.startingCash)+' per driver\n\nThis shares the driver roster, portraits, voices and gameplay tuning. Race setup and computer driver settings stay local. Existing careers keep their rules.'))return;
+      names+'\n'+cash(values.startingCash)+' per driver\n\nThis shares the driver roster, portraits, voices, dealer vehicles and gameplay tuning. Race setup and computer driver settings stay local. Existing careers keep their rules.'))return;
     saving=true;published=false;refresh();nav.inert=content.inert=true;
     status.textContent='Saving Family settings…';
     try{
       const saved=receiveFamily(await saveFamily({revision:family.revision,rules:shared}));
       if(!live)return;
-      family=saved;selectedPreset='Family';published=true;
+      family=saved;explicitVehicles=!!saved.rules.vehicles;selectedPreset='Family';published=true;
     }catch(e){
       if(e.status===409 || /Family settings changed/.test(e.message))stale=true;
       throw e;
@@ -551,7 +629,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     content.append(fleetEditor({fleet,setFleet:next=>fleet=next,button,block,hint,title,choices,labeled,
       refresh,rerender:render,state}));
   }
-  const sections={Race:race,Fleet:garage,Economy:economy,Vehicles:vehicles,Drivers:drivers,Upgrades:upgrades,Difficulty:difficulty,Presets:presets};
+  const sections={Race:race,Fleet:garage,Economy:economy,Vehicles:dealer,Drivers:drivers,Upgrades:upgrades,Difficulty:difficulty,Presets:presets};
   function render(scroll=false){
     if(!live)return;
     const top=scroll?0:content.scrollTop;

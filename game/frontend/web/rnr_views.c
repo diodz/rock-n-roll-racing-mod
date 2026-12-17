@@ -1,4 +1,7 @@
 #include "rnr_views.h"
+#ifdef RNR_LIBRARY
+#include "rnr_fleet.h"
+#endif
 #include <stddef.h>
 #include <string.h>
 
@@ -82,8 +85,8 @@ int rnr_view_sheet(unsigned car, const uint32_t *pixels) {
 
 /* Use the same draw order and depth as a priority-3 OBJ. Clear the HD
    replacement identity so a stock chassis cannot cover a new body. */
-static void body(int id, int x, int y, int heading) {
-    const uint32_t *p = sheets[id] + heading * 48 * 48;
+static void body(int id, unsigned seat, int x, int y, int heading) {
+    const uint32_t *p = sheets[seat] + heading * 48 * 48;
     int end = x + 48 <= view.width ? 48 : view.width - x;
     for (int j = y < 0 ? -y : 0; j < 48 && j + y < HEIGHT; ++j) {
         int start = (y + j) * view.width + x;
@@ -113,9 +116,13 @@ static void vehicle(int id, int x, int y) {
     };
     int32_t *shown = view.cars + RNR_CAR_WORDS * view.car_count++;
     memcpy(shown, car, sizeof car);
-    if (id < seats && custom[id] && car[8] && r[0xb37+id] < 45 && poses[id] < 225) {
+    unsigned seat = id;
+#ifdef RNR_LIBRARY
+    seat = rnr_fleet_seat(r,id);
+#endif
+    if (id < seats && custom[seat] && car[8] && r[0xb37+id] < 45 && poses[id] < 225) {
         shown[6] = -1;
-        body(id, x, y, car[4]);
+        body(id, seat, x, y, car[4]);
         return;
     }
     rnr_sprite(&raster, x+(flip ? 16 : 0), y, 32, tile, attr, id+1, 0);

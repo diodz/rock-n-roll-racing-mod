@@ -102,8 +102,28 @@ body:has(#panel.editing[open]){overflow:hidden}
 .ed-pick{flex:1 0 96px;display:grid;grid-template-rows:1fr auto;gap:6px;color:var(--muted);padding:0;background:none!important;border:none;white-space:nowrap;font-size:15px}
 .ed-thumb{width:100%;height:clamp(76px,12dvh,110px);border:2px solid transparent;padding:6px}
 .ed-pick:hover .ed-thumb{border-color:#8296b8}
-.ed-pick[aria-pressed=true]{color:var(--mint)}
+#panel button.ed-pick[aria-pressed=true]{color:var(--mint)}
+#panel .ed-cars .ed-pick{padding:0;border:0;font-size:15px}
 .ed-pick[aria-pressed=true] .ed-thumb{border-color:var(--mint)}
+.ed-car-kit,.ed-car-armor,.ed-paints{display:grid;align-items:end;gap:10px}
+.ed-car-kit{grid-template-columns:42px minmax(0,1fr) 63px}
+.ed-car-armor{grid-template-columns:repeat(4,minmax(0,1fr))}
+.ed-gear-icon canvas{display:block;width:42px;height:42px;object-fit:contain;image-rendering:pixelated}
+#panel #body :is(.ed-car-kit,.ed-car-armor) label{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:4px;font-size:15px;color:var(--muted)}
+#panel #body :is(.ed-car-kit,.ed-car-armor) :is(select,input){
+  width:100%;max-width:100%;padding:6px;font-size:16px;color:#fff
+}
+#panel #body .ed-car-armor input{text-align:center;appearance:textfield;-moz-appearance:textfield}
+.ed-car-armor input::-webkit-inner-spin-button{appearance:none;margin:0}
+#panel #body :is(.ed-car-kit,.ed-car-armor) .ed-altered{border-color:#9fc55e;color:var(--mint)}
+.ed-paints{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#panel button.ed-paint{
+  position:relative;display:grid;justify-items:center;justify-content:stretch;gap:2px;
+  background:#181f3b;color:var(--muted);border:1px solid var(--edge);padding:5px;font-size:14px
+}
+.ed-paint canvas{width:100%;height:42px;object-fit:contain;image-rendering:pixelated}
+#panel button.ed-paint[aria-pressed=true]{border-color:#9fc55e;color:var(--mint)}
+.ed-paint[aria-pressed=true]::after{position:absolute;top:4px;right:5px;content:"";height:8px;width:4px;border:solid var(--mint);border-width:0 2px 2px 0;transform:rotate(45deg)}
 .ed-drivers{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:5px}
 .ed-drivers .ed-pick{gap:0;grid-template-rows:auto}
 .ed-drivers .ed-thumb{padding:0;height:auto;aspect-ratio:1}
@@ -164,7 +184,12 @@ body:has(#panel.editing[open]){overflow:hidden}
   .ed-pick{flex-basis:88px;font-size:14px}
   .ed-drivers{grid-template-columns:repeat(5,minmax(0,1fr));width:min(100%,390px);align-self:center}
   .ed-drivers .ed-pick{width:100%}
-  .ed-cars{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .ed-cars{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:start}
+  #panel .ed-cars .ed-pick{font-size:14px;white-space:normal;min-width:0}
+  .ed-car-info{display:grid;grid-template-columns:minmax(0,40%) 1fr;align-items:center}
+  .ed-car-info .ed-art{height:96px;padding:5px}
+  .ed-car-info .ed-stack{gap:4px}
+  .ed-car-info .ed-field{grid-column:1/-1}
   .ed-profile{flex-direction:row;align-items:center}
   .ed-portrait{width:94px;height:94px;padding:6px}
   .ed-slider label{flex-basis:92px}
@@ -184,6 +209,8 @@ body:has(#panel.editing[open]){overflow:hidden}
   .ed-trash{grid-area:1/2}
 }
 @media(max-width:480px){
+  #panel .ed-cars .ed-pick{font-size:13px}
+  .ed-cars .ed-thumb{height:48px;padding:2px}
   .ed-opponent{grid-template-columns:32px minmax(0,1.14fr) minmax(0,1fr);gap:6px}
   #body .ed-opponent select{padding-inline:5px;font-size:16px}
   .ed-feedback{flex-basis:100%}

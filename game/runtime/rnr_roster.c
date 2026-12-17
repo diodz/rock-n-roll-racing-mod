@@ -66,7 +66,8 @@ void rnr_roster_pickup(const RnrMods *mods, JSV10_2Machine *m, unsigned car, uns
         unsigned armor = r[0xdfe + car], health = r[0xedf + car], limit = 0;
         if (!health || armor > 3) return;
 #ifdef RNR_LIBRARY
-        limit = rnr_fleet_hp(car, armor);
+        limit = rnr_fleet_hp(rnr_fleet_seat(r,car), armor);
+        if (!limit) limit = rnr_model_hp(r[0xdf2 + car],armor);
 #endif
         if (!limit) limit = mods->assets->gameplay ?
             mods->assets->gameplay[RNR_GAMEPLAY_HEALTH + armor] : 6u + 2u * armor;

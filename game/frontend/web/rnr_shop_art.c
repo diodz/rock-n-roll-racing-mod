@@ -1,4 +1,5 @@
 #include "rnr_shop_art.h"
+#include "rnr_paint.h"
 #include "rnr_resource.h"
 #include <string.h>
 
@@ -232,27 +233,72 @@ static void details(uint8_t *screen, const uint8_t *store, const RnrShopView *v)
     rnr_shop_label(screen, 152, 56, 0, money);
 }
 
+/* Keep the original EXIT and BUY buttons. The remaining 90 pixels fit
+   up to nine enamel strips, using the 32 free colors after the claw. */
+static void swatches(uint8_t *screen, uint8_t *palette, const uint8_t *store,
+                     const RnrShopView *v, unsigned count) {
+    static const char *const names[] = {
+        "BLUE","","BLACK","YELLOW","RED","GREEN","ORANGE","SILVER","PURPLE","WHITE"
+    };
+    enum { FOCUS=252, TICK=253, BLACK=254 };
+    static const uint8_t ink[][3] = {{31,30,0},{31,31,31},{0,0,0}};
+    for (unsigned i=0; i<3; ++i) rnr_paint_rgb(palette+2*(FOCUS+i),ink[i]);
+    unsigned model = v->models[v->slot], shown = v->paints[v->slot];
+    unsigned label = v->cursor < 2 ? shown : rnr_paint_at(model,v->cursor-2);
+    rnr_shop_label(screen,184,16,0,names[label]);
+    for (unsigned i=0; i<count; ++i) {
+        unsigned id = rnr_paint_at(model,i), bank = 224 + 3*i;
+        unsigned y = 123 + 90*i/count, height = 123 + 90*(i+1)/count - y;
+        int focus = v->text_id != RNR_SHOP_SUCCESS && v->cursor == 2+i;
+        uint8_t ramp[12];
+        rnr_paint_ramp(ramp,store,id,1);
+        for (unsigned k=0; k<3; ++k) memcpy(palette+2*(bank+k),ramp+2+4*k,2);
+        for (unsigned j=0; j<height; ++j) {
+            uint8_t *row = screen + WIDTH*(y+j) + 18;
+            memset(row,focus ? FOCUS : BLACK,36);
+            if (!j || j==height-1) continue;
+            memset(row+1,BLACK,34);
+            if (j==1 || j==height-2) continue;
+            memset(row+2,bank+1,32);
+            memset(row+2,bank,j==2 ? 31 : 1);
+            memset(row+33,bank+2,1);
+            if (j==height-3) memset(row+3,bank+2,31);
+            /* The white pointer marks the paint currently on the cars
+               even while the player browses another color or BUY. */
+            if (id == shown) {
+                unsigned d = j < height/2 ? height/2-j : j-height/2;
+                memset(row+3,BLACK,7);
+                if (d <= 2) memset(row+4,TICK,5-2*d);
+            }
+        }
+    }
+}
+
 int rnr_shop_art(uint32_t *rgba, const uint8_t *store, const RnrShopView *view) {
     if (!rgba || !store || !view || view->player >= 4 || view->slot >= 3 ||
-        view->cursor >= 7 || view->brightness > 15 || view->text_id > RNR_SHOP_SUCCESS ||
+        view->brightness > 15 || view->text_id > RNR_SHOP_SUCCESS ||
         view->animation > 155 || !prepare(store)) return 0;
+    unsigned model = view->models[view->slot], count = rnr_paint_count(model);
+    if (view->cursor >= count+2) return 0;
     uint8_t screen[WIDTH*HEIGHT], palette[512];
     memcpy(screen, shop.scene, sizeof screen);
     memcpy(palette, shop.palette, sizeof palette);
     for (unsigned i = 0; i < 3; ++i) {
         unsigned paint = view->paints[i], model = view->models[i];
-        if (paint >= 9 || model >= 5) return 0;
+        if (paint > 9 || model >= 5) return 0;
         uint8_t *ramp = palette + 256 + i*32;
-        memcpy(ramp, RNR_TABLE(store, 0x590d + 32*paint), 32);
-        if (paint >= 6) memcpy(ramp+12, RNR_TABLE(store, 0x590d+12), 20);
+        rnr_paint_ramp(ramp,store,paint,1);
+        memcpy(ramp+12,RNR_TABLE(store,0x590d+32*(paint>=6 ? 0 : paint)+12),20);
         DisplayCar car = display_car(view, i);
         unsigned offset = 0x50000 + (45*model + car.pose)*0x480;
         rnr_shop_tile(screen, RNR_TABLE(store, offset), 6, 0, car.x+8, car.y+8, 48, 128+16*i, car.flip);
     }
-    if (view->text_id != RNR_SHOP_SUCCESS) {
+    int custom = rnr_model_paints(model) != RNR_STOCK_PAINTS;
+    if (view->text_id != RNR_SHOP_SUCCESS && (!custom || view->cursor < 2)) {
         unsigned y = RNR_BUS_DATA(store, 0x926f + view->cursor);
         rnr_shop_tile(screen, shop.crane, 16, 0xc4, 20, (int)y, 32, 208, 0);
     }
+    if (custom) swatches(screen,palette,store,view,count);
     crane(screen, view);
     details(screen, store, view);
     if (view->banner && view->player < 2 && view->frame < 120 && ((view->frame+16)&32) == 0 &&

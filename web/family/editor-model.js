@@ -1,6 +1,7 @@
 // Mirror scripts/assetlib/gameplay.py using logical game data offsets.
 import {LIBRARY_SIZE,libraryView} from '../library.js';
 import {fields, fromPreset, original, validateRules} from './rules.js';
+import {familyVehicles,stockVehicles} from '../motorsport.js';
 
 const stats = ['topSpeed','acceleration','tireGrip','cornering','jump'];
 const bonuses = ['topSpeed','acceleration','jump','cornering'];
@@ -92,22 +93,22 @@ export function presetRules(model, rules, difficulty, opponents) {
 // Before the first shared save, the private seed supplies only the roster.
 export function familyRules(model, race, difficulty, team) {
   return toRules(model,{...model.presets.Family,difficulty},
-    team ? {...race,drivers:team.drivers} : race);
+    {...race,vehicles:familyVehicles(),...(team?{drivers:team.drivers}:{})});
 }
 
 // A shared preset carries the roster and tuning only. Derive it from a
 // validated draft so local races, custom tracks and AI overrides stay local.
 export function familySettings(model, rules) {
-  const {drivers}=rules;
+  const {drivers,vehicles}=rules;
   return toRules(model,{...valuesFor(model,rules),difficulty:0},
-    {...original(),...(drivers?{drivers}:{})});
+    {...original(),vehicles:vehicles??stockVehicles(),...(drivers?{drivers}:{})});
 }
 
 export function useFamily(model, race, difficulty, snapshot) {
   const {drivers,...options}=race;
   const roster=snapshot.keepDrivers?drivers:snapshot.rules.drivers;
   return toRules(model,{...valuesFor(model,snapshot.rules),difficulty},
-    {...options,...(roster?{drivers:roster}:{})});
+    {...options,vehicles:snapshot.rules.vehicles,...(roster?{drivers:roster}:{})});
 }
 
 // Desktop v1 files only carry tuning values. Keep track-specific overrides,

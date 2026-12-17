@@ -1,4 +1,4 @@
-# Phase 5 · Vehicles, drivers and game modes
+# Vehicles, drivers and game modes
 
 These additions share the [course and planet system from 5A–5C](COURSES.md). Both the local browser and the family site use the same gameplay editor. The Windows launcher and the desktop asset explorer have separate menus.
 
@@ -11,6 +11,25 @@ These additions share the [course and planet system from 5A–5C](COURSES.md). B
 5. Choose the player count and difficulty, select heroes, buy a chassis and start racing. The normal parts shop works between rounds. The final results stay on screen. Use **Garage → Restart** locally or start another career on the family site.
 
 Use **Presets → Original → Use these rules** to return to the unmodified settings. To move a complete preset between browsers, choose **Export** under **Presets**, then **Import** on the other device. A cup export in the track editor carries only its schedule and tracks. Presets can include portraits and name recordings, so share them privately.
+
+## Phase 20 · Dealer cars
+
+Choose **Presets → Family → Use these rules** before starting a career. The Dirt Devil gets the **Rogue Missile** up front and keeps Slipsauce and Jump Jets. The other four cars keep their usual equipment. Each model adds **orange, silver, purple and white** to the five standard paints. At the dealer, move down to the color, confirm it, then return to **Buy**. A color another player owns is reserved.
+
+Use **Vehicles** to change just one model. For example, select **Dirt Devil**, change **Front weapon** and check the preview. Pick **Use these rules** to apply your choices locally or to your next room. To publish them to other hosts use **Presets → Save Family settings**. Everyone joining a room gets the same setup.
+
+| Setting | Effect |
+| --- | --- |
+| Front weapon | Plasma rifle, Rogue Missile or Sundog Beam |
+| Rear weapon | Bear Claw Mine, Slipsauce or Scatterpack |
+| Boost | Nitro or Jump Jets |
+| Max | One to seven units per slot, including the one supplied with a new car. Oil gives two uses per unit. Prices follow the equipped item. |
+| Armor HP | Base health plus three upgrade levels, from 1 to 12 HP. Reset the section to follow the shared **Upgrades → Armor** values. |
+| Dealer paint | Enable at least five colors per model. The editor preview shows how each paint looks on that car. |
+
+Model settings apply to human and computer cars. To use them, keep **Fleet** on **Dealer car** for that seat. Assigned Fleet designs have their own equipment, armor, paint and performance. **Family** preserves the host's race configuration. **Original** resets race options and restores the plasma Dirt Devil and five dealership colors. Both keep your computer difficulty settings.
+
+Older shared Family settings pick up the new dealer defaults once. Existing careers and named presets keep their original setups. Normal saves remember the selected paint. The short legacy password format can only encode the five standard colors, so extra paints use a standard color when restored from a password.
 
 ## 5D · Fleet
 
@@ -53,7 +72,7 @@ Tours keep the whole group together through automatic division reviews. A late s
 
 ## Runtime and save compatibility
 
-* [Fleet](../game/runtime/rnr_fleet.c) checks the compact RNF1 assignments and tuning records before installing them. The browser generates [vehicle art](../web/coachwork.js) once at load. [The native renderer](../game/frontend/web/rnr_views.c) composites these frames with scenery, other drivers and effects. No body images need to cross the network.
+* [Fleet](../game/runtime/rnr_fleet.c) checks the compact RNF1 assignments and tuning records before installing them. RNF2 appends five 12-byte dealer records for equipment, armor, capacities and paint masks, even if there are no Fleet designs. The engine validates the whole configuration before applying it and binds it to the saved state. The browser generates [vehicle art](../web/coachwork.js) once at load. [The native renderer](../game/frontend/web/rnr_views.c) composites these frames with scenery, other drivers and effects. No body images need to cross the network.
 * [Driver abilities](../game/runtime/rnr_roster.c) run at pickup removal in the simulation. The existing driver payload stores an optional ability beside the role and HD flag. Drivers without an ability retain their prior bytes.
 * [Tour scoring](../game/runtime/rnr_tour.c), [session state](../game/frontend/web/rnr_session.c), settlement and promotion run in WebAssembly. The browser draws standings from a read-only view. Stock sessions keep the version 2 slot. Tours add a 112-byte version 3 record for race count, phase, participants, points, wins, streaks, bonuses and winner. Rules and active fleet data are checked on restore.
 * The local game stores one quicksave per tuning, lap, driver, fleet and mode combination. Speed, circuit and championship selection restore from the save itself. A named preset lets you return to the matching rules later. The family site has a separate library and stores the original rules with each career. A replacement player takes over the same seat. [Earlier verified engines](FAMILY-RUNTIME.md#resuming-a-career) use replay and hash checks. A checkpoint from a different build is never substituted.
@@ -66,6 +85,10 @@ Build both browser targets first. Use the [family testing setup](FAMILY-RUNTIME.
 ```powershell
 node --test server/*.test.mjs scripts/*.test.mjs
 node scripts/fleet-check.mjs
+node scripts/vehicle-kit-check.mjs
+node scripts/dealer-paints.mjs --screenshots
+node server/check-vehicle-editor.mjs
+node scripts/family-simulation-test.mjs --vehicles --mesh --full-race --verify-audio --objects
 node scripts/custom-voices-test.mjs
 node scripts/roster-test.mjs --creator
 node scripts/tour-check.mjs

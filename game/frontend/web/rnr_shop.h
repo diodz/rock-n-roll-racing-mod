@@ -21,8 +21,9 @@ void rnr_shop_inventory(JSV10_2Machine *m);
 void rnr_shop_restore(const RnrShop *saved);
 int rnr_shop_valid(const RnrShop *saved, const uint8_t *ram, const RnrMenus *u, unsigned count);
 int rnr_shop_entering(const uint8_t *ram);
-void rnr_shop_transition(const JSV10_2Machine *m, const RnrMods *mods,
+void rnr_shop_transition(JSV10_2Machine *m, const RnrMods *mods,
                          int entering, uint16_t a, uint16_t b);
+void rnr_shop_preview(uint8_t *ram, const RnrMenus *menus);
 void rnr_shop_latch(const uint16_t held[4]);
 int rnr_shop_input(JSV10_2Machine *m, const RnrMods *mods, uint16_t *a, uint16_t *b);
 int rnr_shop_advance(JSV10_2Machine *m, int action);
@@ -32,6 +33,7 @@ unsigned rnr_part_index(const uint8_t *store, unsigned model, unsigned cursor);
 unsigned rnr_part_kind(const uint8_t *store, unsigned index);
 unsigned rnr_gear_label(const uint8_t *r, unsigned kind);
 unsigned rnr_part_level(const uint8_t *r, unsigned kind);
+unsigned rnr_part_limit(const uint8_t *r, unsigned player, unsigned kind);
 unsigned rnr_part_price(const uint8_t *r, unsigned kind);
 int rnr_parts_art(uint32_t *rgba, const uint8_t *store, const uint8_t *r);
 int rnr_parts_view(uint32_t *rgba, const uint8_t *store, const uint8_t *r, const RnrShop *shop);

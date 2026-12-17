@@ -22,7 +22,7 @@ function label(code,value,d,gameplay) {
   if(code===6) return 'Installed '+partList(d,gameplay).find(item=>item.i===value)?.name;
   return messages[code] || '';
 }
-export function sessionView(m,gameplay,fleet) {
+export function sessionView(m,gameplay,fleet,vehicles) {
   const w=new Uint32Array(m.HEAPU8.buffer,m._rnr_play_view(),86);
   const events=w.subarray(69,75);
   function driver(i) {
@@ -32,6 +32,10 @@ export function sessionView(m,gameplay,fleet) {
       last:w[p+16]?{rank:w[p+17],prize:w[p+18],points:w[p+19],bonus:w[p+20]}:null};
     const car=fleet?.cars[fleet.seats[i+2]-1];
     if(car){d.equipment=car.equipment;d.design=car.name;}
+    else if(vehicles?.[d.model]){
+      d.equipment=vehicles[d.model].equipment;
+      d.capacity=vehicles[d.model].capacity;
+    }
     if((w[p+2]|0)>=0) d.paint=w[p+2];
     return d;
   }

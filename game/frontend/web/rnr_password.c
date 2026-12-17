@@ -1,5 +1,6 @@
 #include "rnr_password.h"
 #include "rnr_fleet.h"
+#include "rnr_paint.h"
 #include "rnr_resource.h"
 #include "rnr_roster.h"
 #include "rnr_shop_art.h"
@@ -23,8 +24,12 @@ static unsigned check_word(uint64_t data) {
 
 static int encode(uint8_t *out, const uint8_t *r, unsigned slot) {
     const uint8_t *p = r + slot;
-    unsigned paint = 0;
-    while (paint < sizeof paints && paints[paint] != p[0x2a2]) ++paint;
+    /* Legacy passwords accept only the original five indices. Browser
+       saves retain the exact paint, including all four new shades. */
+    static const uint8_t legacy[] = {3,2,0,2}; /* orange, silver, purple, white */
+    unsigned paint = 0, id = p[0x2a2];
+    if (id >= 6 && id <= 9) id = legacy[id-6];
+    while (paint < sizeof paints && paints[paint] != id) ++paint;
     if (paint == sizeof paints || p[0x2a0] >= 5 || r[0x299] >= RNR_PLANETS ||
         r[0x29a] > 1 || r[0x336] > 2) return 0;
     /* A password can represent only the seven original abilities.
@@ -109,6 +114,13 @@ static void install(JSV10_2Machine *m, const Profile *v, unsigned slot) {
     p[0x212] = rnr_voice(m,v->hero);
     p[0x2a0] = v->model;
     p[0x2a2] = paints[v->paint];
+    if (!rnr_paint_available(v->model,p[0x2a2]) ||
+        (slot && p[0x2a2] == r[0x2a2] &&
+        (rnr_model_paints(v->model) != RNR_STOCK_PAINTS ||
+         rnr_model_paints(r[0x2a0]) != RNR_STOCK_PAINTS))) {
+        p[0x2a2] = rnr_paint_at(v->model,0);
+        if (slot && p[0x2a2] == r[0x2a2]) p[0x2a2] = rnr_paint_at(v->model,1);
+    }
     uint8_t *cash = r + 0xe06 + 4*slot;
     cash[0] = cash[3] = 0;
     cash[1] = (uint8_t)(v->cash<<4);
@@ -120,9 +132,10 @@ static void install(JSV10_2Machine *m, const Profile *v, unsigned slot) {
     for (unsigned i=0; i<3; ++i) {
         unsigned offset = i == 2 ? 6 : 0;
         unsigned type = RNR_BUS_DATA(m->rom,0x21b1+5*i+v->model) + offset;
-        unsigned id = rnr_fleet_gear(slot,i,type);
+        unsigned id = rnr_dealer_gear(slot,v->model,i,type);
+        unsigned max = rnr_dealer_capacity(slot,v->model,i);
         p[0xe33+4*i] = id-offset;
-        p[0xe6f+4*id] = v->gear[i];
+        p[0xe6f+4*id] = v->gear[i] > max ? max : v->gear[i];
     }
 }
 

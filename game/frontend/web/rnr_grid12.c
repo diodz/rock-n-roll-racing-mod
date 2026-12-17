@@ -83,10 +83,22 @@ static int opponent(JSV10_2Machine *m, const RnrMods *mods, unsigned i,
     /* A solo continuation can leave a custom driver in the vacated
        second slot. Only the human setup branch installs abilities. */
     if (r[0x29c+i] >= RNR_ROSTER) r[0x29c+i] = 0;
+    /* Some player paints overlap the opponent pool. Only change a
+       conflicting rival, keeping all other stock assignments intact. */
+    unsigned paint = RNR_BUS_DATA(store,0x2168+r[0xe31]++);
+    if (!demo && memchr(r+0xe2d,paint,i)) {
+        static const uint8_t alternatives[] = {6,5,3,2,4,0};
+        for (unsigned j=0; j<sizeof alternatives; ++j)
+            if (!memchr(r+0xe2d,alternatives[j],i)) { paint = alternatives[j]; break; }
+    }
     /* The indexed sprites and HD masks read separate paint fields. */
-    r[0x2a2+i] = r[0xe2d+i] = RNR_BUS_DATA(store,0x2168+r[0xe31]++);
+    r[0x2a2+i] = r[0xe2d+i] = paint;
     ++r[0xe32];
-    for (unsigned j=0; j<3; ++j) r[0xe33+4*j+i] = RNR_BUS_DATA(store,0x21b1+5*j+model);
+    for (unsigned j=0; j<3; ++j) {
+        unsigned offset = j == 2 ? 6 : 0;
+        unsigned id = RNR_BUS_DATA(store,0x21b1+5*j+model);
+        r[0xe33+4*j+i] = demo ? id : rnr_model_gear(model,j,id+offset)-offset;
+    }
     if (demo) {
         static const uint8_t preset[] = {44,240,208,8,48};
         unsigned id = i < 2 ? (i ? RNR_HEROES+planet : 0) : RNR_RIP+i-2;
@@ -116,7 +128,8 @@ static int drivers(JSV10_2Machine *m, const RnrMods *mods, unsigned planet, unsi
         } else if (!opponent(m,mods,i,rank++,demo)) return 0;
         unsigned armor = r[0xdfe + i];
         if (armor > 3) return 0;
-        unsigned hp = player ? rnr_fleet_hp(i,armor) : 0;
+        unsigned hp = player ? rnr_fleet_hp(rnr_fleet_seat(r,i),armor) : 0;
+        if (!hp && !demo) hp = rnr_model_hp(r[0xdf2+i],armor);
         r[0xedf+i] = hp ? hp : RNR_BUS_DATA(m->rom,0x213a+armor);
         r[0xef9+i] = 5;
         r[0xef1+i] = r[0x1f40];
@@ -127,6 +140,12 @@ static int drivers(JSV10_2Machine *m, const RnrMods *mods, unsigned planet, unsi
             if (id >= (j == 2 ? 2u : 6u)) return 0;
             unsigned type = id+(j == 2 ? 6 : 0);
             unsigned slot = 4*type+i;
+            /* A computer keeps its difficulty allowance up to the same
+               model limit. Never inherit a Fleet from an empty seat. */
+            if (!player && !demo) {
+                unsigned limit = rnr_model_capacity(r[0xdf2+i],j);
+                if (r[0xe6f+slot] > limit) r[0xe6f+slot] = limit;
+            }
             /* Extra seats already applied double capacity when unpacking
                the profile. The first two cars still use the shop units. */
             r[0xe91+slot] = r[0xe6f+slot]*(type == 2 && i < 2 ? 2 : 1);
@@ -187,5 +206,5 @@ int rnr_grid12(JSV10_2Machine *m, RnrMods *mods, const uint8_t profiles[4],
     memset(mods->pickup,0,sizeof mods->pickup);
     if (!rnr_map12(m,mods,planet,track,laps) || !drivers(m,mods,planet,demo)) return 0;
     if (!demo) rnr_map12_start(r,seats);
-    return rnr_sprite12(m) && rnr_race_open(m,mods,profiles,seats);
+    return rnr_sprite12(m,demo ? 0 : seats) && rnr_race_open(m,mods,profiles,seats);
 }

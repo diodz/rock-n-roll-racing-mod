@@ -1,9 +1,10 @@
 #include "rnr_sprite12.h"
+#include "rnr_paint.h"
 #include "rnr_resource.h"
 #include "rnr_roster.h"
 #include <string.h>
 
-int rnr_sprite12(JSV10_2Machine *m) {
+int rnr_sprite12(JSV10_2Machine *m, unsigned seats) {
     if (!m || !m->rom) return 0;
     const uint8_t *store = m->rom, *r = m->wram;
     uint8_t *tiles = m->ppu.vram;
@@ -20,10 +21,10 @@ int rnr_sprite12(JSV10_2Machine *m) {
     memset(tiles+0x4000,0,0x1800);
     for (unsigned i=0; i<4; ++i) {
         unsigned model = r[0xdf2+i], paint = r[0xe2d+i];
-        if (model >= 5 || paint >= 9) return 0;
+        if (model >= 5 || paint > 9) return 0;
         memcpy(tiles+0x4980+512*i,shadow+128*i,128);
         /* The little map dots use the same paint ramp as the cars. */
-        memcpy(colors+32*i,RNR_TABLE(store,0x590d+32*paint),12);
+        rnr_paint_ramp(colors+32*i,store,paint,i < seats && rnr_paint_available(model,paint));
         memcpy(colors+32*i+12,RNR_TABLE(store,0x590d+32*model+12),20);
     }
     memset(colors+224,0,32);

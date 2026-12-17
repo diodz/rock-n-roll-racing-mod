@@ -494,7 +494,8 @@ EMSCRIPTEN_KEEPALIVE const RnrView *rnr_camera_draw(unsigned car) {
     int max_hp = level < 4 ? armor[level] : -1;
 #ifdef RNR_LIBRARY
     if (level < 4 && car < rnr_render_count()) {
-        unsigned custom = rnr_fleet_hp(car, level);
+        unsigned custom = rnr_fleet_hp(rnr_fleet_seat(m->wram,car), level);
+        if (!custom) custom = rnr_model_hp(m->wram[0xdf2 + car], level);
         if (custom) max_hp = (int)custom;
     }
 #endif

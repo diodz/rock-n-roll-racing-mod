@@ -67,7 +67,7 @@ function select(name,values,value,change){
 }
 function summary(target,r,names,abilities){
   target.replaceChildren(...describe(r,names,abilities).map(line=>make('div',line)));
-  if(r.settings || r.fleet){
+  if(r.settings || r.fleet || r.vehicles){
     const more=make('details');
     more.append(make('summary','All gameplay values'),make('pre',details(r)));target.append(more);
   }
@@ -373,7 +373,9 @@ function controls(){
   show('rules',canEdit());
   show('music',net.device?.admin && !net.room && !net.preview);
   if(editor && !canEdit() && panel.open)panel.close();
-  show('careers',owner && !net.room && !net.preview);
+  // Ending a career with different rules can restart the host worker.
+  // Keep Continue unavailable until it can actually accept a save.
+  show('careers',owner && !net.room && !net.preview && !loading);
   show('devices',net.device?.admin);
   $('network').textContent=net.room?'Network':'Performance';
   show('network',!!net.room||local);
@@ -484,6 +486,7 @@ function launch(){
     return {hd:driverMedia(d.hd,8192),face,colors:palette(face.subarray(2048))};
   }));
   venueEffects(null);session.loaded=null;loading=true;local=loaded=false;
+  for(const key of ['mode','turn','hero','racing','agreed'])delete stage.dataset[key];
   welcome('Preparing the game','Checking this browser and game version…','progress');
   $('progress').value=0;
   const w=worker=new Worker('/family/worker.js',{type:'module'});

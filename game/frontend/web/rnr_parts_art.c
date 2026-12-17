@@ -1,4 +1,5 @@
 #include "rnr_shop.h"
+#include "rnr_paint.h"
 #include "rnr_resource.h"
 #include <string.h>
 
@@ -84,7 +85,7 @@ static void description(uint8_t *screen, const uint8_t *store, const uint8_t *r,
     } else {
         unsigned kind = rnr_part_kind(store,index), level = rnr_part_level(r,kind);
         unsigned item = kind < 4 ? 0x23+4*kind+level : 0x34+rnr_gear_label(r,kind);
-        int full = level >= (kind < 4 ? 3 : 7);
+        int full = level >= rnr_part_limit(r,shop->player,kind);
         unsigned next = full ? 0x5f : kind < 4 ? item+1 : 0x61+rnr_gear_label(r,kind);
         rnr_shop_label(screen,104,32,0,rnr_shop_text(store,item));
         rnr_shop_label(screen,104,48,0,rnr_shop_text(store,kind<4 ? 0x5d : kind==6 ? 0x60 : 0x5e));
@@ -108,6 +109,17 @@ int rnr_parts_view(uint32_t *rgba, const uint8_t *store, const uint8_t *r, const
     unsigned paint = r[0xe30];
     unsigned ramp = paint < 6 ? RNR_BUS_DATA(store,0x9570+paint) : 255;
     if (ramp <= sizeof art.paint-32) memcpy(palette+32,art.paint+ramp,32);
+    else if (paint >= 6 && paint <= 9) {
+        /* Interpolate toward black, keeping the two metal highlights. */
+        const uint8_t (*shades)[3] = rnr_paint_shades[paint-6];
+        for (unsigned i=0; i<14; ++i) {
+            unsigned k = i*5/14, s = i*5%14;
+            uint8_t rgb[3];
+            for (unsigned j=0; j<3; ++j)
+                rgb[j] = (shades[k][j]*(14-s)+shades[k+1][j]*s+7)/14;
+            rnr_paint_rgb(palette+32+2*i,rgb);
+        }
+    }
     /* The parts sheet has four 32px merchant quadrants and an EXIT
        sign. They sit behind the cursor, outside the HD equipment masks. */
     for (unsigned i=0; i<4; ++i)

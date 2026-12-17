@@ -4,6 +4,22 @@ export const tourNames=['Career','Points Cup','Win Chase'];
 export const stats=['Top speed','Acceleration','Tire grip','Cornering','Jump','Armor'];
 export const limits=[[28,48,6],[96,208,20],[128,232,14],[2,8,3],[16,64,12],[1,12,11]];
 export const slots=[[1,3,4],[0,2,5],[6,7]];
+export const modelNames=['Battle Trak','Havac','Dirt Devil','Marauder','Air Blade'];
+export const gearNames=['Bear Claw Mine','VK Plasma Rifle',"BF’s Slipsauce",'Rogue Missile','Sundog Beam',
+  'K.OS Scatterpack','Lightning Nitro','Locust Jump Jets'];
+export const stockGear=[[3,5,6],[4,5,6],[1,2,7],[1,2,7],[3,0,6]];
+// IDs follow the original indexed palettes. 1 belongs to the computer racers.
+export const dealerPaints=[[2,'Black'],[0,'Blue'],[4,'Red'],[5,'Green'],[3,'Yellow'],
+  [6,'Orange'],[7,'Silver'],[8,'Purple'],[9,'White']];
+export function stockVehicles(){
+  return stockGear.map(equipment=>({equipment:[...equipment],armor:null,capacity:[7,7,7],paints:0x3d}));
+}
+export function familyVehicles(){
+  const cars=stockVehicles();
+  for(const car of cars)car.paints=0x3fd;
+  cars[2].equipment[0]=3;
+  return cars;
+}
 export const kits=['Bear Claw','VK Plasma','Slipsauce','Rogue','Sundog','Scatterpack','Nitro','Jump Jets'];
 export const bodies=['Interceptor','Truck','Buggy'];
 export const paints=['Glacier','Solar','Cherry','Jade','Violet','Pearl'];
@@ -15,6 +31,21 @@ export const designs=[
 const shape=(o,keys)=>o && typeof o==='object' && Object.keys(o).length===keys.length && keys.every(k=>Object.hasOwn(o,k));
 const valid=(v,lo,hi)=>Number.isInteger(v) && lo<=v && v<=hi;
 const row=(a,defs,check)=>Array.isArray(a)&&a.length===defs.length&&defs.every((def,i)=>check(a[i],def,i));
+
+export function validateVehicles(input){
+  if(!Array.isArray(input)||input.length!==modelNames.length)throw Error('Check the five dealer vehicles.');
+  return Array.from(input,(car,i)=>{
+    if(!shape(car,['equipment','armor','capacity','paints'])||
+       !row(car.equipment,slots,(n,options)=>options.includes(n))||
+       !row(car.capacity,slots,n=>valid(n,1,7)))
+      throw Error('Check the equipment and charge limits for '+modelNames[i]+'.');
+    if(car.armor!==null && !row(car.armor,[0,1,2,3],(n,_,j)=>valid(n,j?car.armor[j-1]:1,12)))
+      throw Error('Use 1–12 HP and keep armor levels in ascending order for '+modelNames[i]+'.');
+    if(!valid(car.paints,0,0x3fd)||(car.paints&2)||dealerPaints.filter(([id])=>car.paints&(1<<id)).length<5)
+      throw Error('Choose at least five paint colors for '+modelNames[i]+'.');
+    return {equipment:[...car.equipment],armor:car.armor?.slice()??null,capacity:[...car.capacity],paints:car.paints};
+  });
+}
 
 export function validateFleet(fleet){
   if(!shape(fleet,['cars','seats'])||!Array.isArray(fleet.cars)||!valid(fleet.cars.length,1,8)||
@@ -34,10 +65,12 @@ export function validateFleet(fleet){
   });
   return {seats:[...fleet.seats],cars};
 }
-export function fleetBytes(input){
-  const {cars,seats}=validateFleet(input);
-  const bytes=[82,78,70,49,cars.length,...seats];
+export function fleetBytes(input,vehicles){
+  const {cars,seats}=!input&&vehicles?{cars:[],seats:[0,0,0,0]}:validateFleet(input);
+  const bytes=[82,78,70,vehicles?50:49,cars.length,...seats];
   for(const c of cars)bytes.push(...c.stats.slice(0,5),...c.gains.slice(0,5),...c.equipment,c.stats[5],c.gains[5]);
+  if(vehicles)for(const c of validateVehicles(vehicles))
+    bytes.push(...c.equipment,...(c.armor??[0,0,0,0]),...c.capacity,c.paints&255,c.paints>>8);
   return Uint8Array.from(bytes);
 }
 export function validateTour(t){

@@ -1,4 +1,5 @@
 #include "rnr_garage_art.h"
+#include "rnr_paint.h"
 #include "rnr_resource.h"
 #include "rnr_roster.h"
 #include "rnr_shop_art.h"
@@ -57,12 +58,12 @@ void rnr_garage_sprites(uint8_t *sprites, const uint8_t *r, unsigned frame) {
 }
 
 static int vehicle(uint8_t *screen, uint8_t *palette, const uint8_t *store,
-                   const uint8_t *obj, unsigned model, unsigned paint, unsigned frame) {
-    if (model >= 5 || paint >= 9) return 0;
+                   const uint8_t *obj, unsigned model, unsigned paint, unsigned frame, int player) {
+    if (model >= 5 || paint > 9) return 0;
     unsigned bank = 128 + (obj[3]&14)*8, pose = frame/4%24;
     if (pose > 12) pose = 24-pose;
     uint8_t *ramp = palette + bank*2;
-    memcpy(ramp,RNR_TABLE(store,0x590d+32*paint),12);
+    rnr_paint_ramp(ramp,store,paint,player);
     memcpy(ramp+12,RNR_TABLE(store,0x590d+32*model+12),20);
     unsigned offset = 0x50000 + (45*model + pose)*0x480;
     rnr_shop_tile(screen,RNR_TABLE(store,offset),6,0,obj[0]+8,obj[1]+8,48,bank,obj[3]&64);
@@ -125,8 +126,8 @@ int rnr_garage_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets
     rnr_shop_tile(screen,hub.globe,8,0,sprites[0],sprites[1],64,128,0);
     if (!rnr_garage_portrait(screen,palette,store,assets,r[0x29c+slot],sprites+8) ||
         !rnr_garage_portrait(screen,palette,store,assets,rival,sprites+4) ||
-        !vehicle(screen,palette,store,sprites+12,r[0x2a0+slot],r[0x2a2+slot],frame) ||
-        !vehicle(screen,palette,store,sprites+28,r[0xdf4],r[0xe2f],frame)) return 0;
+        !vehicle(screen,palette,store,sprites+12,r[0x2a0+slot],r[0x2a2+slot],frame,1) ||
+        !vehicle(screen,palette,store,sprites+28,r[0xdf4],r[0xe2f],frame,r[0x31c] && r[0xbff]==2)) return 0;
 
     /* Each gauge slides two adjacent sprites beneath the raised metal
        frame. Only the rightmost 4 pixels per installed charge are exposed. */

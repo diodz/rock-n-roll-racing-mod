@@ -5,6 +5,7 @@
 #include "rnr_flow.h"
 #include "rnr_library.h"
 #include "rnr_options.h"
+#include "rnr_paint.h"
 #include "rnr_race_host.h"
 #include "rnr_podium.h"
 #include "rnr_roster.h"
@@ -92,6 +93,11 @@ unsigned rnr_part_level(const uint8_t *r, unsigned kind) {
     return kind < 4 ? r[0x2e1+kind] : r[0x2b5+rnr_gear_label(r,kind)];
 }
 
+unsigned rnr_part_limit(const uint8_t *r, unsigned player, unsigned kind) {
+    /* Equipment tiers include the charge supplied with a new chassis. */
+    return kind < 4 ? 3 : rnr_dealer_capacity(player,r[0xdf5],kind-4);
+}
+
 unsigned rnr_part_price(const uint8_t *r, unsigned kind) {
     const RnrCareerRules *rules = rnr_session_rules();
     if (kind >= 4) return rules->charges[gear_id[rnr_gear_label(r,kind)]];
@@ -105,7 +111,7 @@ int rnr_shop_valid(const RnrShop *v, const uint8_t *r, const RnrMenus *u, unsign
         v->player > 3 || v->player != player(r,u) || v->rival >= count ||
         v->cash > 99999999 || v->cash != dollars(r+0x13bb) ||
         (v->state < LEAVING && (r[0x35f] != 15 || v->cursor != r[0x13b8])) ||
-        v->slot > 2 || v->paint > 8 || v->animation > 140 || v->timer > 90 ||
+        v->slot > 2 || v->paint > 9 || v->animation > 140 || v->timer > 90 ||
         v->message > RNR_SHOP_SUCCESS || (v->state == SOLD && v->message != RNR_SHOP_SUCCESS) ||
         (v->message == RNR_SHOP_SUCCESS && (v->mode != SHOP_DEALER || v->state == OPEN))) return 0;
     if (v->state >= TO_OPTIONS) {
@@ -121,16 +127,18 @@ int rnr_shop_valid(const RnrShop *v, const uint8_t *r, const RnrMenus *u, unsign
                 r[0xdf2+v->slot] != r[0x2a0+r[0x33c]] ||
                 (v->state == SOLD ? v->animation >= 140 : v->animation != 140)) return 0;
         } else if (v->animation) return 0;
-        return v->cursor <= 6 && v->slot == r[0x2c8] && v->paint == r[0xe2d] &&
-               r[0xdf2]<5 && r[0xdf3]<5 && r[0xdf4]<5;
+        unsigned model = r[0xdf2+v->slot];
+        return v->slot == r[0x2c8] && v->paint == r[0xe2d] &&
+               r[0xdf2]<5 && r[0xdf3]<5 && r[0xdf4]<5 &&
+               v->cursor < 2+rnr_paint_count(model) && rnr_paint_available(model,v->paint);
     }
     if (v->state == SOLD || v->animation || r[0x2bd]>=6 || r[0x2be]>=6 || r[0x2bf]>=2) return 0;
     if (v->mode == SHOP_GARAGE)
         return v->cursor < 5 && r[0x29c+r[0x33c]] < count && r[0x2a0+r[0x33c]] < 5 &&
-               r[0x2a2+r[0x33c]] < 9 && r[0xdf4] < 5 && r[0xe2f] < 9;
-    if (r[0xdf5] >= 5 || r[0xe30] > 8 || v->cursor >= choices[r[0xdf5]]) return 0;
+               r[0x2a2+r[0x33c]] <= 9 && r[0xdf4] < 5 && r[0xe2f] <= 9;
+    if (r[0xdf5] >= 5 || r[0xe30] > 9 || v->cursor >= choices[r[0xdf5]]) return 0;
     for (unsigned i=0; i<7; ++i) {
-        if (rnr_part_level(r,i) > (i < 4 ? 3 : 7)) return 0;
+        if (rnr_part_level(r,i) > rnr_part_limit(r,v->player,i)) return 0;
     }
     return 1;
 }
@@ -142,7 +150,7 @@ int rnr_shop_entering(const uint8_t *r) {
            (r[0x356] == 4 || rnr_results_enabled());
 }
 
-void rnr_shop_transition(const JSV10_2Machine *m, const RnrMods *mods,
+void rnr_shop_transition(JSV10_2Machine *m, const RnrMods *mods,
                          int entering, uint16_t a, uint16_t b) {
     const uint8_t *r = m->wram;
     if (menu.state == LEAVING && (!shopping(r) || r[0x355] != menu.mode)) rnr_shop_reset();
@@ -152,6 +160,8 @@ void rnr_shop_transition(const JSV10_2Machine *m, const RnrMods *mods,
                     .cash=dollars(r+0x13bb),.cursor=r[0x13b8]};
     if (mode == SHOP_DEALER) {
         next.slot = r[0x2c8];
+        if (next.slot > 2) return;
+        rnr_shop_preview(m->wram,&mods->menus);
         next.paint = r[0xe2d];
     } else if (mode == SHOP_GARAGE) {
         next.rival = rnr_roster_rival(mods,r,RNR_HEROES+r[0x299]);
@@ -180,25 +190,42 @@ static int reject(unsigned message) {
 static int reserved(const uint8_t *r, const RnrMenus *u, unsigned paint) {
     if (r[0xbff] == 1) return 0;
     if (paint == r[0x2a2+(r[0x33c]^1)]) return 1;
+    if (!u) return 0;
     for (unsigned i=1; i<u->count && i<4; ++i)
-        if (i != menu.player && u->bank[i-1][2] < 5 && u->bank[i-1][3] == paint) return 1;
+        if (i != player(r,u) && u->bank[i-1][2] < 5 && u->bank[i-1][3] == paint) return 1;
     return 0;
+}
+
+/* A different chassis can have a different set of paints. There are
+   always at least five offers, so the other three seats cannot block all. */
+void rnr_shop_preview(uint8_t *r, const RnrMenus *u) {
+    unsigned model = r[0xdf2+r[0x2c8]];
+    if (rnr_paint_available(model,r[0xe2d]) &&
+        (rnr_model_paints(model) == RNR_STOCK_PAINTS || !reserved(r,u,r[0xe2d]))) return;
+    for (unsigned i=0; i<rnr_paint_count(model); ++i) {
+        unsigned paint = rnr_paint_at(model,i);
+        if (!reserved(r,u,paint)) {
+            memset(r+0xe2d,paint,3);
+            return;
+        }
+    }
 }
 
 static int dealer(JSV10_2Machine *m, const RnrMods *mods, unsigned edge) {
     uint8_t *r = m->wram;
     unsigned slot = r[0x33c];
+    unsigned model = r[0xdf2+menu.slot];
     if (edge & CONFIRM) {
         if (!menu.cursor) return r[0x298] ? reject(RNR_SHOP_NO_WHEELS) : 0;
         if (menu.cursor > 1) {
-            static const uint8_t colors[] = {2,0,4,5,3};
-            unsigned paint = colors[menu.cursor-2];
+            unsigned paint = rnr_paint_at(model,menu.cursor-2);
             if (reserved(r,&mods->menus,paint)) return reject(RNR_SHOP_PAINT_TAKEN);
             memset(r+0xe2d,paint,3);
             menu.paint = paint;
             return PAINT;
         }
-        unsigned model = r[0xdf2+menu.slot];
+        if (rnr_model_paints(model) != RNR_STOCK_PAINTS && reserved(r,&mods->menus,menu.paint))
+            return reject(RNR_SHOP_PAINT_TAKEN);
         if (model == r[0x2a0+slot] && menu.paint == r[0x2a2+slot])
             return reject(RNR_SHOP_OWNED);
         unsigned price = rnr_session_rules()->prices[model];
@@ -213,7 +240,7 @@ static int dealer(JSV10_2Machine *m, const RnrMods *mods, unsigned edge) {
         for (unsigned i=0; i<3; ++i) {
             unsigned offset = i == 2 ? 6 : 0;
             unsigned stock = RNR_BUS_DATA(m->rom,0x21b1+5*i+model) + offset;
-            unsigned type = rnr_fleet_gear(menu.player,i,stock);
+            unsigned type = rnr_dealer_gear(menu.player,model,i,stock);
             r[0xe33+4*i+slot] = type-offset;
             r[0x2bd+i] = RNR_BUS_DATA(m->rom,0xaf18+type);
         }
@@ -222,12 +249,16 @@ static int dealer(JSV10_2Machine *m, const RnrMods *mods, unsigned edge) {
         return LOWER;
     }
     if (edge & (UP|DOWN)) {
-        menu.cursor = (menu.cursor + (edge & UP ? 6 : 1)) % 7;
+        unsigned count = 2 + rnr_paint_count(model);
+        menu.cursor = (menu.cursor + (edge & UP ? count-1 : 1)) % count;
         return MOVE;
     }
     if ((edge & LEFT && menu.slot) || (edge & RIGHT && menu.slot < 2)) {
         menu.slot += edge & LEFT ? -1 : 1;
         r[0x2c8] = menu.slot;
+        rnr_shop_preview(r,&mods->menus);
+        menu.paint = r[0xe2d];
+        if (menu.cursor >= 2 + rnr_paint_count(r[0xdf2+menu.slot])) menu.cursor = 1;
         return SLIDE;
     }
     return QUIET;
@@ -249,7 +280,7 @@ static int parts(JSV10_2Machine *m, unsigned edge) {
     unsigned kind = rnr_part_kind(m->rom,index);
     if (kind > 6) return QUIET;
     unsigned level = rnr_part_level(r,kind), slot = r[0x33c];
-    if (level >= (kind < 4 ? 3 : 7)) return reject(RNR_SHOP_OWNED);
+    if (level >= rnr_part_limit(r,menu.player,kind)) return reject(RNR_SHOP_OWNED);
     unsigned price = rnr_part_price(r,kind);
     if (price > menu.cash) return reject(RNR_SHOP_NO_MONEY);
     pay(r,price);

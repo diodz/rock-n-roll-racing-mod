@@ -278,7 +278,11 @@ int rnr_career_navigate(RnrCareer *c, const RnrCareerRules *rules, unsigned inde
                 return 1;
             }
             part = parts[choice];
-            if (d->levels[part] >= (part < 4 ? 3u : 6u)) {
+            unsigned limit = part < 4 ? 3u : 6u;
+#ifdef RNR_LIBRARY
+            if (part >= 4) limit = rnr_dealer_capacity(index+2,d->model,part-4)-1;
+#endif
+            if (d->levels[part] >= limit) {
                 m->message = RNR_MSG_FULL;
                 return 1;
             }
@@ -286,7 +290,7 @@ int rnr_career_navigate(RnrCareer *c, const RnrCareerRules *rules, unsigned inde
             else {
                 unsigned type = equipment[d->model][part-4];
 #ifdef RNR_LIBRARY
-                type = rnr_fleet_gear(index + 2, part - 4, type);
+                type = rnr_dealer_gear(index+2,d->model,part-4,type);
 #endif
                 price = rules->charges[type];
             }

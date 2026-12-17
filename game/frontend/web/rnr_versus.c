@@ -5,6 +5,7 @@
 #include "rnr_fleet.h"
 #include "rnr_sprite12.h"
 #include "rnr_options.h"
+#include "rnr_paint.h"
 #include "rnr_podium.h"
 #include "rnr_resource.h"
 #include "rnr_results_art.h"
@@ -43,7 +44,8 @@ int rnr_versus_valid(const uint8_t *r, unsigned count) {
         unsigned model = r[0x2a0+i];
         int waiting = v.page == HERO || (v.mandatory &&
             (i > v.player || (i == v.player && v.message != RNR_SHOP_SUCCESS)));
-        if (r[0x29c+i] >= count || r[0x2a2+i] > 5 || (waiting ? model != 8 : model >= 5) ||
+        if (r[0x29c+i] >= count || (waiting ? model != 8 || r[0x2a2+i] > 5 :
+            model >= 5 || !rnr_paint_available(model,r[0x2a2+i])) ||
             (!waiting && (r[0xe33+i] >= 6 || r[0xe37+i] >= 6 || r[0xe3b+i] >= 2))) return 0;
         for (unsigned j=0; j<2; ++j) {
             unsigned pair = r[0x2ac+2*i+j];
@@ -58,8 +60,10 @@ int rnr_versus_valid(const uint8_t *r, unsigned count) {
                r[CURSOR] < count && (!v.player || r[CURSOR] != r[0x29c]);
     case PLANET: return (!v.next || v.next == HUB) && r[CURSOR] < RNR_PLANETS;
     case DEALER:
-        if (r[CURSOR] > 6 || r[0x2c8] >= 3 || r[0xe2d] > 5 ||
+        if (r[0x2c8] >= 3 ||
             r[0xdf2] >= 5 || r[0xdf3] >= 5 || r[0xdf4] >= 5 ||
+            r[CURSOR] >= 2+rnr_paint_count(r[0xdf2+r[0x2c8]]) ||
+            !rnr_paint_available(r[0xdf2+r[0x2c8]],r[0xe2d]) ||
             r[0xe2e] != r[0xe2d] || r[0xe2f] != r[0xe2d]) return 0;
         if (v.message == RNR_SHOP_SUCCESS)
             return r[CURSOR] == 1 && !v.timer && r[0xe2d] == r[0x2a2+v.player] &&
@@ -70,15 +74,15 @@ int rnr_versus_valid(const uint8_t *r, unsigned count) {
     case HUB:
         if (v.next && v.next != PARTS && v.next != PLANET && v.next != DEALER &&
             v.next != OPTIONS && v.next != GRID && v.next != TITLE) return 0;
-        return !r[PORT] && v.opponent < count && r[0xdf4] < 5 && r[0xe2f] < 9 &&
+        return !r[PORT] && v.opponent < count && r[0xdf4] < 5 && r[0xe2f] <= 9 &&
                r[CURSOR] < 5 && r[CURSOR+1] < 5 && r[CURSOR+2] < 5;
     case PARTS: {
         static const uint8_t choices[] = {7,6,8,8,8};
         if (v.next && v.next != HUB) return 0;
-        if (r[0xdf5] >= 5 || r[0xe30] > 5 || r[CURSOR] >= choices[r[0xdf5]] ||
+        if (r[0xdf5] >= 5 || r[0xe30] > 9 || r[CURSOR] >= choices[r[0xdf5]] ||
             r[0x2bd] >= 6 || r[0x2be] >= 6 || r[0x2bf] >= 2) return 0;
         for (unsigned i=0; i<7; ++i)
-            if (rnr_part_level(r,i) != (i < 4 ? 3 : 7)) return 0;
+            if (rnr_part_level(r,i) != rnr_part_limit(r,v.player,i)) return 0;
         return 1;
     }
     case OPTIONS: return !v.next && rnr_options_valid(r,v.player);
@@ -102,6 +106,8 @@ static void parts(uint8_t *r, const uint8_t *store, unsigned player) {
     }
     memset(r+0x2e1,3,4);
     memset(r+0x2b5,7,8);
+    for (unsigned i=0; i<3; ++i)
+        r[0x2b5+rnr_gear_label(r,4+i)] = rnr_dealer_capacity(player,model,i);
 }
 
 static void purchase(uint8_t *r, const uint8_t *store, unsigned player) {
@@ -111,7 +117,9 @@ static void purchase(uint8_t *r, const uint8_t *store, unsigned player) {
     for (unsigned i=0; i<3; ++i) {
         unsigned offset = i == 2 ? 6 : 0;
         unsigned stock = RNR_BUS_DATA(store,0x21b1+5*i+model)+offset;
-        r[0xe33+4*i+player] = rnr_fleet_gear(player,i,stock)-offset;
+        unsigned type = rnr_dealer_gear(player,model,i,stock);
+        r[0xe33+4*i+player] = type-offset;
+        r[0xe6f+4*type+player] = rnr_dealer_capacity(player,model,i);
     }
 }
 
@@ -152,6 +160,7 @@ static void enter(JSV10_2Machine *m, const RnrMods *mods, RnrVersus *v, unsigned
             r[0xdf2+i] = RNR_BUS_DATA(m->rom,0x929c+6*i+r[0x299]);
             r[0xe2d+i] = r[0x2a2+v->player];
         }
+        rnr_shop_preview(r,NULL);
         break;
     case HUB: hub(r,v,m,mods); break;
     case PARTS: parts(r,m->rom,v->player); break;
@@ -261,6 +270,7 @@ static int dealer(JSV10_2Machine *m, RnrVersus *v, unsigned edge) {
     if (!edge) return QUIET;
     v->message = v->timer = 0;
     unsigned cursor = r[CURSOR];
+    unsigned model = r[0xdf2+r[0x2c8]];
     if (edge & CONFIRM) {
         if (!cursor) {
             if (!v->mandatory) return leave(r,v,HUB);
@@ -269,7 +279,7 @@ static int dealer(JSV10_2Machine *m, RnrVersus *v, unsigned edge) {
             return DENY;
         }
         if (cursor > 1) {
-            unsigned paint = RNR_BUS_DATA(m->rom,0x9297+cursor-2);
+            unsigned paint = rnr_paint_at(model,cursor-2);
             if (r[HUMANS] == 2 && r[0x2a2+(v->player^1)] == paint) {
                 v->message = RNR_SHOP_PAINT_TAKEN;
                 v->timer = 90;
@@ -283,11 +293,14 @@ static int dealer(JSV10_2Machine *m, RnrVersus *v, unsigned edge) {
         return LOWER;
     }
     if (edge & (UP|DOWN)) {
-        r[CURSOR] = (cursor + (edge & UP ? 6 : 1)) % 7;
+        unsigned count = 2 + rnr_paint_count(model);
+        r[CURSOR] = (cursor + (edge & UP ? count-1 : 1)) % count;
         return MOVE;
     }
     if (((edge & LEFT) && r[0x2c8]) || ((edge & RIGHT) && r[0x2c8] < 2)) {
         r[0x2c8] += edge & LEFT ? -1 : 1;
+        rnr_shop_preview(r,NULL);
+        if (cursor >= 2+rnr_paint_count(r[0xdf2+r[0x2c8]])) r[CURSOR] = 1;
         return SLIDE;
     }
     return QUIET;
