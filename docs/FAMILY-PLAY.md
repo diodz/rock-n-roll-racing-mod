@@ -20,7 +20,9 @@ On the Family admin device, open **Music → Add MP3s** outside a room. Select o
 
 With at least one enabled upload, the first race and unclaimed picks use a shuffled set of uploads. Each played upload counts toward that set. A manual choice can repeat any track. The host can switch to **Settings → Soundtrack → Original only** for the next race. With no enabled uploads the game plays its usual music.
 
-After awards, the highest-placed human finisher gets a song list in the garage. Other players can keep shopping. Choose an upload or one of the five SNES scores. Use up/down and Xbox A to pick, B to dismiss and LB to reopen. The first keyboard uses arrows, D, F and E. You can also tap a title or the **Change** button. The winner can change the choice until the next grid. With no human finishers, shuffle continues.
+After awards, the highest-placed human finisher gets a song list in the garage. Other players can keep shopping. If the winner leaves the list untouched for five seconds, it closes and shuffle continues. Browsing the list or reopening it cancels the time limit.
+
+Choose an upload or one of the five SNES scores. Use up/down and Xbox A to pick, B to dismiss and LB to reopen. The first keyboard uses arrows, D, F and E. You can also tap a title or the **Change** button. The winner can change the choice until the next grid. With no human finishers, shuffle continues.
 
 Everyone in the room hears the same choice from the grid until awards. The music loops, ducks for commentary and stops during pauses. **Settings → Race music** sets a separate level on each device. If a track fails to load, that device falls back to game audio.
 

@@ -63,6 +63,18 @@ export function createSoundtrack(options){
   let list=[],songs=[],view={},round,room,epoch,active=false,manual=null,next=null,current=null;
   let garage=false;
   let preview,open=false,opened,focus=0,held=0,guard=0,refreshId=0,pending;
+  let dismissTimer;
+  function cancelDismiss(){
+    clearTimeout(dismissTimer);
+    dismissTimer=undefined;
+  }
+  function dismiss(){open=false;draw();}
+  // Only the automatic opening times out. Keep browsing and manual reopens untimed.
+  for(const event of ['pointerdown','wheel','focusin'])
+    box.addEventListener(event,cancelDismiss,{passive:true});
+  box.addEventListener('pointermove',e=>{
+    if(e.movementX || e.movementY)cancelDismiss();
+  });
   const owner=()=>!net.room || session.leader;
   const find=id=>songs.find(s=>s.id===id);
   const mask=()=>1<<(view.winner-1);
@@ -129,6 +141,7 @@ export function createSoundtrack(options){
     rows[focus]?.scrollIntoView({block:'nearest'});
   }
   function draw(){
+    if(!open)cancelDismiss();
     box.hidden=true;
     if(!active || !ready() || !next || !list.length || !find(next))return;
     box.hidden=false;box.replaceChildren();
@@ -136,13 +149,15 @@ export function createSoundtrack(options){
     if(!mine()){box.append(node('span','Next ♫  '+label));return;}
     if(view.scene===3 && opened!==view.grid){
       opened=view.grid;open=true;focus=Math.max(0,songs.indexOf(find(next)));
+      cancelDismiss();
+      dismissTimer=setTimeout(dismiss,5000);
     }
     if(!open){
       box.append(button('♫  '+label+'  ·  Change',()=>{open=true;draw();}));
       return;
     }
     const top=node('div',null,'row');
-    top.append(node('b','P'+view.winner+'  /  Next song'),button('Dismiss',()=>{open=false;draw();}));
+    top.append(node('b','P'+view.winner+'  /  Next song'),button('Dismiss',dismiss));
     const scroll=node('div',null,'song-options');
     for(const s of songs){
       const b=button('',()=>pick(s.id),'song-option');
@@ -161,9 +176,12 @@ export function createSoundtrack(options){
     if(!open && (edge&32)){open=true;draw();}
     if(open){
       guard=bits;
-      if(edge&3072){focus=(focus+(edge&2048?-1:1)+songs.length)%songs.length;highlight();}
+      if(edge&3072){
+        cancelDismiss();
+        focus=(focus+(edge&2048?-1:1)+songs.length)%songs.length;highlight();
+      }
       if(edge&32768)pick(songs[focus].id);
-      else if(edge&128){open=false;draw();}
+      else if(edge&128)dismiss();
       return 0;
     }
     return bits&~guard;

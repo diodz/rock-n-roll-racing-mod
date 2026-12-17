@@ -114,6 +114,7 @@ try{
       const room={id:'test',epoch:1,leader:'host',peers:[{id:'host',mask:1,online:true},{id:'guest',mask:2,online:true}]};
       window.sent=[];window.levels=[];window.failures=[];
       const net={device:room.peers[i],room,send:bytes=>sent.push(JSON.parse(new TextDecoder().decode(bytes)))};
+      window.goLocal=()=>{net.room=null;};
       const session=new Session(net,{});session.id='epoch';session.phase='playing';
       window.receive=d=>session.receive(room.peers[1-i].id,new TextEncoder().encode(JSON.stringify(d)),true);
       const stage=document.querySelector('#stage');document.querySelector('#welcome').hidden=true;
@@ -143,6 +144,11 @@ try{
     assert.equal(await p.evaluate(()=>levels.at(-1)),0);
     await p.evaluate(()=>frame(1,111,0,10,1));
     assert.equal(await p.evaluate(()=>media.every(a=>a.paused)),true);
+    if(p===guest){
+      const now=Date.now();
+      await guest.clock.install({time:now});
+      await guest.clock.pauseAt(now+1000);
+    }
     await p.evaluate(()=>{frame(1,111,0,11);frame(2,111,2);frame(3,111,2);});
     assert.equal(await p.evaluate(()=>levels.at(-1)),100);
   }
@@ -151,6 +157,20 @@ try{
   assert.equal(await guest.locator('.song-option').count(),7);
   await shot(guest,'music-picker');
   assert.equal(await guest.evaluate(()=>soundtrack.input(0,32768)),32768);
+  // Another seat and a catalog refresh should neither cancel nor restart the timer.
+  await guest.clock.fastForward(3000);
+  await guest.evaluate(()=>soundtrack.refresh());
+  await guest.clock.fastForward(1999);
+  assert.equal(await guest.locator('.song-option').count(),7);
+  await guest.clock.fastForward(1);
+  assert.equal(await guest.locator('.song-option').count(),0);
+  assert.equal(await guest.locator('.jukebox').getByText(/Shuffle.*Change/).isVisible(),true);
+  assert.equal(await guest.evaluate(()=>soundtrack.input(1,1024)),1024);
+  await shot(guest,'music-dismissed');
+  await guest.evaluate(()=>{soundtrack.input(1,0);soundtrack.input(1,32);soundtrack.input(1,0);});
+  await guest.clock.fastForward(6000);
+  assert.equal(await guest.locator('.song-option').count(),7);
+  await guest.clock.resume();
   assert.equal(await guest.evaluate(()=>soundtrack.input(1,128)),0);
   assert.equal(await guest.locator('.song-option').count(),0);
   await guest.evaluate(()=>{soundtrack.input(1,0);soundtrack.input(1,32);soundtrack.input(1,0);});
@@ -168,6 +188,37 @@ try{
     assert.equal(await p.evaluate(()=>levels.at(-1)),0);
     await p.evaluate(()=>frame(2,222,1));
   }
+  // The next winner can take their time once they start navigating.
+  await host.clock.install();
+  await host.evaluate(()=>frame(3,222,1));
+  const cursor=host.locator('.song-option.cursor');
+  const before=await cursor.textContent();
+  assert.equal(await host.evaluate(()=>soundtrack.input(0,1024)),0);
+  assert.notEqual(await cursor.textContent(),before);
+  await host.evaluate(()=>soundtrack.refresh());
+  await host.clock.fastForward(5500);
+  assert.equal(await cursor.isVisible(),true);
+  await host.evaluate(()=>soundtrack.input(0,128));
+
+  // Local split-screen uses the same timeout and accepts pointer and touch input.
+  await guest.setViewportSize({width:390,height:844});
+  await guest.evaluate(()=>goLocal());
+  const options=guest.locator('.song-options');
+  for(const [i,event] of ['pointermove','wheel','pointerdown',null].entries()){
+    await guest.evaluate(async grid=>{
+      frame(1,grid);frame(2,grid,2);frame(3,grid,2);await soundtrack.refresh();
+    },333+i);
+    assert.equal(await options.isVisible(),true);
+    if(event==='pointermove'){
+      await options.hover();
+      await shot(guest,'music-picker-mobile');
+    }
+    if(event==='wheel')await options.dispatchEvent('wheel',{deltaY:80});
+    if(event==='pointerdown')await options.dispatchEvent('pointerdown',{pointerType:'touch'});
+    await guest.clock.fastForward(5500);
+    assert.equal(await options.isVisible(),!!event,event||'idle local winner');
+  }
+  console.log('PASS five-second idle dismissal, garage input, manual reopen and winner navigation');
   await host.locator('#music').click();
   host.once('dialog',d=>d.accept());
   await songs.first().getByText('Delete').click();
