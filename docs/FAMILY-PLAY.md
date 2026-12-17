@@ -49,7 +49,7 @@ On a phone, keep one local driver and assign the other seats online. Rotate to l
 
 Choose **Rules → Race → Game mode** to play **Career**, **Points Cup** or **Win Chase**. Under **Vehicles** you can [assign equipment to any button](MOTORSPORT.md#phase-21--flexible-equipment), change armor, set upgrade limits and choose paint colors. Leave a seat on **Dealer car** in **Fleet** to follow the model rules. Family adds orange, silver, purple and white for every model.
 
-The Family Dirt Devil fires Rogue Missiles on **X**, boosts with Lightning Nitro on **B** and launches Jump Jets on **Y**. Use **A**, **F** and **S** on the P1 keyboard. For a boosted jump, press **Y** during Nitro or press **B + Y** together (**F + S** on the keyboard).
+The Family Dirt Devil fires Rogue Missiles on **X**, boosts with Lightning Nitro on **B** and launches Jump Jets on **Y**. Use **A**, **F** and **S** on the P1 keyboard. For a boosted jump, tap **Y** then **B** in the air, boost before jumping, or press **B + Y** together. You can also tap **B** after driving off a ramp.
 
 For [Jet-assisted shortcuts](GAMEPLAY.md#jet-assisted-shortcuts), choose **Rules → Race → Shortcuts → Jet-assisted · 6 checkpoints → Use these rules**. The host can also choose 2–5 or Original. Every player sees the same limit in the invitation. The setting stays with that career and personal presets. Each host chooses it independently of the shared Family tuning.
 

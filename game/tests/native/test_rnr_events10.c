@@ -270,8 +270,24 @@ static void flexible_equipment(void) {
         CHECK(e.jump && !e.boost && c->jet && c->air && c->boost == 20-delay);
         CHECK(c->charges[1] == 2 && c->charges[2] == 2);
     }
-    step(RACE_A);
-    CHECK(!e.boost && c->charges[1] == 2);
+    /* After the first burst expires, a new press in flight can start
+       another. Even a simultaneous Jets tap cannot launch twice. */
+    uint16_t height = c->height;
+    step(RACE_A | RACE_X);
+    CHECK(e.boost && !e.jump && c->boost == 20 && c->height == height);
+    CHECK(c->charges[1] == 1 && c->charges[2] == 2);
+
+    /* A ramp has no jet credit. The car can still boost while falling
+       toward the road without gaining height or a checkpoint skip. */
+    c = setup(1);
+    c->air = 1;
+    c->vz = (uint8_t)-8;
+    c->height = 10*256;
+    step(RACE_X);
+    CHECK(e.boost == 1 && c->boost == 20 && c->charges[2] == 2);
+    CHECK(c->air && !c->jet && c->height == 10*256 && c->vz == (uint8_t)-8);
+    for (unsigned t = 0; t < 21; ++t) step(RACE_X);
+    CHECK(!c->boost && c->charges[2] == 2);
 
     /* A ground weapon on X must still deploy before a jump on Y. */
     c = setup(1);
@@ -318,7 +334,8 @@ static void recovery(void) {
     c->vehicle.y -= 80*256;
     c->vehicle.vx = -9;
     int32_t landing_x = c->vehicle.x;
-    step(0);
+    step(RACE_X);
+    CHECK(!e.boost && !c->boost && c->charges[2] == 3);
     CHECK(c->fall == RNR_FALL_TICKS && c->vehicle.x == landing_x);
     wait_ticks(RNR_FALL_TICKS-1);
     CHECK(c->hp && c->fall == 1 && !c->returning && !e.wreck);

@@ -63,7 +63,7 @@ The host laptop manages setup, invitations, browser pause and saves, even when a
 
 Auto gas starts on. Hold the bottom face button (Xbox **A**) or your throttle key to coast. Release to accelerate. Click the left stick (**L3**) or use **Controls** to switch to manual gas. Windows keeps any custom L3 binding, so use **F5** if you assigned L3 to another action. Press the shoulder button and steer in the same direction for a sharper turn. Online guests use their own P1 controls for their assigned seat.
 
-The [Family Dirt Devil](MOTORSPORT.md#phase-21--flexible-equipment) uses Xbox **X** for Rogue Missiles, **B** for Lightning Nitro and **Y** for Locust Jump Jets. Tap **Y** during Nitro or press **B + Y** together for a boosted jump. Each item has its own upgrade level. Choose **Vehicles** to change the button assignments.
+The [Family Dirt Devil](MOTORSPORT.md#phase-21--flexible-equipment) uses Xbox **X** for Rogue Missiles, **B** for Lightning Nitro and **Y** for Locust Jump Jets. Tap **Y** then **B** to boost in midair. You can also jump during Nitro or press both buttons together. Each item has its own upgrade level. Choose **Vehicles** to change the button assignments.
 
 In Original, the Marauder and Dirt Devil use Xbox **B** (SNES **A**) for oil. Tap the assigned oil button to drop one slick or hold it to lay a trail. Each oil unit on the dashboard gives you two drops. If the road is blocked or already covered in oil, the game waits for space without spending a drop.
 
@@ -87,13 +87,15 @@ Choose **Garage → Shortcuts → Jet-assisted · 6 checkpoints** for the curren
 
 Press the Jump Jets button (normally Xbox **Y**, SNES **X**). On Chem VI's third track, jumping from checkpoint 3 to 10 skips checkpoints 4 through 9. At the six-checkpoint setting you get credit for all seven steps, including checkpoint 10. At five, the game keeps waiting for an earlier checkpoint. Checkpoints are invisible track cells, so crossing one in flight counts too.
 
-Enter the destination checkpoint by touchdown. Landing, a wreck, recovery or crossing into a new lap ends any unused allowance. Ramps, bounces, Nitro and computer drivers follow the original rules. You still need to cross the finish line after completing the checkpoint sequence.
+Enter the destination checkpoint by touchdown. Landing, a wreck, recovery or crossing into a new lap ends any unused allowance. Ramps, bounces and Nitro alone grant no shortcut credit. Computer drivers follow the original checkpoint rules. You still need to cross the finish line after completing the checkpoint sequence.
 
 With either shortcut setting, crossing the stripe in midair counts immediately, even if you leave the side of the track on that same update. If you leave the track before reaching the stripe, the jump misses the line. A missed landing ends in an explosion. You keep the lap or finishing place you earned, and the tow only comes if you have laps left.
 
 These options use existing circuits and vehicles. They leave the ROM and generated instructions unchanged. They skip recorded demos and VS mode. The C API `rnr_recomp_set_mods(game, circuit, speed_percent)` accepts circuit values 0–4 and speed values 75, 100 or 110. The default is `(0, 100)`. Invalid choices return zero and leave both settings unchanged. The settings belong to the session, survive a core reset, and are separate from native machine snapshots. Use the same settings when replaying a snapshot.
 
-`rnr_recomp_set_race(game, circuit, speed_percent, jet_skips)` sets all three options together. Use 0 for Original or 2–6 for Jet-assisted. The runtime tracks the charge at `$80:9917`, credits skipped checkpoints before `$80:B767` and clears unused jumps after the landing check at `$80:92BD`. Browser rollback uses two previously unused bytes. Only native snapshots taken during an active assisted jump use the extended version 3 header. Run `node scripts/jet-shortcuts.mjs` after building the Family engine to replay the Chem VI jump with both cars. Run `node scripts/race-edge.mjs` to check held oil, airborne finishes and missed landings.
+`rnr_recomp_set_race(game, circuit, speed_percent, jet_skips)` sets all three options together. Use 0 for Original or 2–6 for Jet-assisted. The runtime tracks the charge at `$80:9917`, credits skipped checkpoints before `$80:B767` and clears unused jumps after the landing check at `$80:92BD`. Browser rollback uses two previously unused bytes. Only native snapshots taken during an active assisted jump use the extended version 3 header.
+
+Run `node scripts/vehicle-kit-check.mjs --family` to test Nitro in flight and `node scripts/race-edge.mjs` to check airborne finishes and missed landings. The Chem VI shortcut replay requires the diagnostic build. Run `python -B scripts/web.py physics-native` followed by `node scripts/jet-shortcuts.mjs --physics-native`.
 
 ## How the changes work
 

@@ -230,7 +230,9 @@ static void move(RnrRaceCar *c, const RnrGrid *g, unsigned i, RnrDriveInput inpu
                                 input.automatic ? 0 : g->speed_percent);
     h.boost = c->boost;
     h.airborne = c->air;
-    h.jet = c->jet;
+    /* Jet shortcut credit can expire in flight. Player thrust is
+       independent of that credit. Bots keep their planned arcs. */
+    h.air_thrust = !input.automatic;
     h.incline = c->road.slope;
     int powered = input.throttle && !input.brake;
     int jumping = powered && !v->slip && ramp(g,c->road.cell);

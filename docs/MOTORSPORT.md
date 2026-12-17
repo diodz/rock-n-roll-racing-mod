@@ -22,7 +22,9 @@ Choose **Presets → Family → Use these rules** before starting a career. Buy 
 | B | F | A | Lightning Nitro | BF’s Slipsauce |
 | Y | S | X | Locust Jump Jets | Locust Jump Jets |
 
-On the ground, tap **B** for Nitro and then **Y** at any point during the boost. You can also press **B + Y** together. The car keeps accelerating in the air for the rest of the boost, up to its Nitro speed limit. Jumping costs one Jet charge and keeps the original Nitro timer. Holding either button or pressing it again in midair spends no extra charges. You can still fire missiles during Nitro.
+Tap **Y** to launch, then **B** in midair for Nitro. You can also boost first and jump during the burst, or press **B + Y** together. A ramp jump works too. Once airborne, Nitro adds forward speed along the car’s heading and keeps running after touchdown if time remains. Line up before takeoff because steering stays locked in the air.
+
+Each activation costs one charge of that item. Holding a button spends no extra charges. Wait for the boost to end before tapping Nitro again. Jump Jets require ground contact. You can still fire missiles during Nitro.
 
 Under **Vehicles**, pick any three different items for a model. Choose an item already on another button to swap the two. The same controls work for a design under **Fleet**. Guns always fire forward and traps always go behind the car. Weapons facing the same direction share a cooldown. Nitro and Jump Jets each have a separate supply, shop price and upgrade level. **Upgrades → Equipment** sets the price per extra charge for each item across all cars.
 

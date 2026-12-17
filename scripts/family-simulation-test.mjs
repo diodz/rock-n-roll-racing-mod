@@ -125,7 +125,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
   const turns=[], history=new InputLog(), packets=[], confirmedHashes=new Map();
   let previous,started,raceTick,resumed=false,finish;
   const testBoostJump=useObjects && rules.vehicles && !rules.fleet;
-  let boostedJump=false;
+  let jetsOnly=false,midairNitro=false,boostedJump=false;
   const normal=[], corrected=[];
   let images=0, replacements=0, batches=0, replayed=0, audioChecks=0;
   const actual=[], expected=[], prior=new Map();
@@ -275,11 +275,22 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
         // steering. Vary by seat to exercise other players' corrections.
         for(let i=0;i<seats;i++){
           const phase=(tl.tick-raceTick+19*i)%180;
-          // A Family Dirt Devil taps Jets four frames after Nitro, while
-          // remote peers can still be predicting the first press.
           if(testBoostJump && live[0xdf2+i]===2){
+            const jumping=live[0xc7e+i] && !live[0xe91+4*7+i];
+            const boosting=live[0xe5b+i] && !live[0xe91+4*6+i];
+            if(i===1){
+              // P2 launches before the first pause. Separate taps by more
+              // than the prediction window so each peer sees Jets alone.
+              if(phase===0)pads[i]|=0x4000;
+              if(phase===12)pads[i]|=0x40;
+              if(phase===26)pads[i]|=0x80;
+              if(jetsOnly && jumping && boosting)midairNitro=true;
+              jetsOnly=jumping && !live[0xe5b+i] && live[0xe91+4*6+i]>0;
+              continue;
+            }
+            // P3 keeps the reverse order, with both taps inside the window.
             if(phase===64)pads[i]|=0x40;
-            if(live[0xe5b+i] && live[0xc7e+i] && !live[0xe91+4*7+i])boostedJump=true;
+            if(jumping && boosting)boostedJump=true;
           }
           if(phase%60===0)pads[i]|=[0x4000,0x80,0x40][phase/60];
         }
@@ -327,7 +338,10 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
       tl.rewindToConfirmed();
       assert.equal(tl.tick,history.ticks);
       if(fullRace)assert.ok(finish && finish.tick<=msg.agreed,'Unconfirmed podium');
-      if(testBoostJump)assert.ok(boostedJump,'No Dirt Devil spent Jump Jets under Nitro');
+      if(testBoostJump){
+        assert.ok(midairNitro,'P2 did not spend Nitro after taking off with Jump Jets');
+        if(seats>=3)assert.ok(boostedJump,'P3 did not spend Jump Jets under Nitro');
+      }
       let physics;
       if(compareBytes){
         assert.equal(reference.rewindToConfirmed(),tl.tick);

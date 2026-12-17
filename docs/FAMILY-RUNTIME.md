@@ -364,7 +364,7 @@ The regular launcher uses port 8096. The migration preview on 8098 has a separat
 
 ## Phase 21 flexible equipment
 
-Family build `92297d2d` is 392,235 bytes before compression. A grounded driver can start Nitro and Jump Jets on the same physics update or jump while Nitro is active. The remaining boost supplies forward thrust during a jet launch. Ordinary ramps still coast. The previous Phase 21 build `d6e9ff2c` could ignore the second press, so its input journals are incompatible with this build. Run `node scripts/family-simulation-test.mjs --vehicles --mesh --full-race --objects --verify-audio` to check the combination under rollback.
+Family build `7b03525c` is 392,227 bytes before compression. Players can activate Nitro after takeoff, before using Jump Jets or on the same physics update. Airborne thrust depends on the boost timer and player control, independent of Jet shortcut credit. Computer drivers keep their previous behavior. Phase 21 builds `d6e9ff2c` and `92297d2d` ignored some of these presses, so their input journals are incompatible with this build. Run `node scripts/family-simulation-test.mjs --vehicles --mesh --full-race --objects --verify-audio` to check both orders under rollback.
 
 Dealer and Fleet rows use three distinct equipment IDs in the existing SNES Y, A, X order. The [browser controls](MOTORSPORT.md#phase-21--flexible-equipment) label them X, B, Y. The [equipment adapter](../game/runtime/rnr_equipment.h) keeps third-slot Nitro and Jump Jets codes at 0 and 1 for historical replay. Charge counters, prices, effects, AI and dashboard icons follow the item. The password still carries three tiers by button.
 

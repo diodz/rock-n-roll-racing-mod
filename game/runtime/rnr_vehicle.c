@@ -116,10 +116,9 @@ void rnr_vehicle_drive(RnrVehicle *car, RnrDriveInput input, RnrHandling road) {
     unsigned limit = road.limit;
     if (road.airborne) {
         limit = 48;
-        /* Nitro and Jets can start together before the wheels get a
-           drive tick. Thrust adds forward speed only, keeping the launch
-           momentum as Nitro tapers. Ordinary ramp jumps still coast. */
-        if (road.jet && road.boost) {
+        /* Add forward thrust without changing lateral drift or
+           braking away existing momentum as Nitro tapers. */
+        if (road.air_thrust && road.boost) {
             int target = (int)boost_limit(road);
             if (forward < target) forward = forward + 12 < target ? forward + 12 : target;
         }

@@ -700,17 +700,17 @@ static void action(RnrRace *r, const RnrGrid *g, unsigned i, uint16_t pad, RnrRa
         --c->charges[s];
         e->fire |= 1u << i;
     }
-    if (!c->air) {
-        if (nitro < 3 && !c->boost) {
-            --c->charges[nitro];
-            c->boost = BOOST_TIME;
-            e->boost |= 1u << i;
-        }
-        if (jets < 3) {
-            --c->charges[jets];
-            rnr_motion_jet(c);
-            e->jump |= 1u << i;
-        }
+    /* Only Jets need ground contact. A fresh Nitro press can start
+       thrust anywhere in the jump, without relaunching the car. */
+    if (nitro < 3 && !c->boost) {
+        --c->charges[nitro];
+        c->boost = BOOST_TIME;
+        e->boost |= 1u << i;
+    }
+    if (jets < 3 && !c->air) {
+        --c->charges[jets];
+        rnr_motion_jet(c);
+        e->jump |= 1u << i;
     }
     if (c->boost && !(c->boost & 1)) exhaust(r,c);
     if (c->hp <= 3 && (r->tick & 1)) {

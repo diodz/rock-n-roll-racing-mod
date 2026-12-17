@@ -217,8 +217,32 @@ async function test(target,rules,seats,id){
     const button=type=>[fire,0x80,0x40][rules.vehicles[2].equipment.indexOf(type)];
     const ammo=()=>[3,6,7].map(type=>view()[0xe91+4*type+shooter]);
     const stock=ammo();
+    const timer=()=>view()[0xe5b+shooter];
+    const airborne=()=>view()[0xc7e+shooter];
+    const speed=()=>view()[0x48+shooter];
+    const route=raceRoute(view());
+    function drive(mask=0){
+      const next=racePads(view(),route);
+      next[shooter]|=mask;
+      step(next);
+    }
+    function press(mask){
+      drive(mask);
+      for(let i=0;i<3;i++)drive();
+    }
     game.save(18);
-    function fireAndDrive(simultaneous){
+    if(rules===family){
+      // Drive off the first crest without spending Jets, then boost.
+      for(let i=0;i<900 && !airborne();i++)drive();
+      assert.ok(airborne(),'No natural takeoff on the opening course');
+      const takeoffSpeed=speed();
+      press(button(6));
+      assert.ok(timer() && airborne(),'Nitro did not engage after a ramp');
+      assert.deepEqual(ammo(),[stock[0],stock[1]-1,stock[2]]);
+      for(let i=0;i<3;i++)drive();
+      assert.ok(airborne() && speed()>takeoffSpeed,'No airborne thrust after a ramp');
+    }
+    function fireAndDrive(order){
       const pads=idle.slice();
       pads[shooter]=dual?button(id):fire;
       step(pads);
@@ -228,20 +252,19 @@ async function test(target,rules,seats,id){
       const tiles=Array.from({length:24},(_,i)=>r[0xf11+2*i] && r[0x11b1+2*i]);
       const frames=id===3?[64,66,68,70,72]:id===4?[108]:[74,76,78,96,98];
       assert.ok(tiles.some(t=>frames.includes(t)),'Missing projectile for equipment '+id);
-      const route=raceRoute(r),laps=r[0xef1+shooter];
+      const laps=r[0xef1+shooter];
       if(dual){
         const [missiles,nitro,jets]=stock;
         const boost=button(6),jump=button(7);
-        function press(mask){
-          const next=racePads(view(),route);
-          next[shooter]|=mask;
-          step(next);
-          for(let i=0;i<3;i++)step(racePads(view(),route));
-        }
         assert.deepEqual(ammo(),[missiles-1,nitro,jets]);
-        const timer=()=>view()[0xe5b+shooter];
-        const airborne=()=>view()[0xc7e+shooter];
-        if(simultaneous){
+        if(order==='jets-first'){
+          press(jump);
+          assert.ok(airborne(),'Jump Jets must lift the car before pressing Nitro');
+          assert.equal(timer(),0);
+          assert.deepEqual(ammo(),[missiles-1,nitro,jets-1]);
+          press(boost);
+          assert.ok(timer(),'Nitro did not engage in midair');
+        }else if(order==='together'){
           press(boost|jump);
         }else{
           press(boost);
@@ -252,16 +275,26 @@ async function test(target,rules,seats,id){
           press(jump);
           assert.ok(timer()<remaining,'Jump restarted Nitro');
         }
-        assert.ok(timer(),'Nitro did not stay active at takeoff');
-        assert.ok(airborne(),'Jump Jets did not lift the boosted car');
+        assert.ok(timer() && airborne(),'Nitro and Jump Jets did not overlap');
         assert.equal(view()[0xe91+4*2+shooter],0,'Oil still equipped');
         assert.deepEqual(ammo(),stock.map(n=>n-1));
         // Replay the same stretch of flight with and without a fresh press.
         // Both movement slots have spare charges on the upgraded P3 kit.
-        const speed=()=>view()[0x48+shooter];
         const flight=()=>[airborne(),view()[0xa45+shooter],speed(),timer(),...ammo()];
         const launchSpeed=speed();
         game.save(19);
+        if(rules===spares && order==='jets-first'){
+          // Keep both buttons down through touchdown and Nitro expiry.
+          let landed=false;
+          for(let i=0;i<72;i++){
+            drive(boost|jump);
+            if(!airborne())landed=true;
+          }
+          assert.ok(landed,'No touchdown while holding both buttons');
+          assert.equal(timer(),0,'Holding Nitro restarted it');
+          assert.deepEqual(ammo(),stock.map(n=>n-1),'Held movement consumed a spare charge');
+          game.restore(19);
+        }
         press(0);
         assert.ok(airborne() && speed()>launchSpeed && speed()<=48,'No forward Nitro thrust in flight');
         const uninterrupted=flight();
@@ -271,22 +304,22 @@ async function test(target,rules,seats,id){
         const {hud}=createRaceViews(m).render(15,{wide:true,hd:false},[]).views.find(v=>v.car===shooter);
         assert.deepEqual(hud.charges,hud.equipment.map(type=>view()[0xe91+4*type+shooter]));
       }
-      for(let t=0;t<3000 && view()[0xef1+shooter]===laps;t++)step(racePads(view(),route));
+      for(let t=0;t<3000 && view()[0xef1+shooter]===laps;t++)drive();
       assert.equal(view()[0xef1+shooter],laps-1,'First lap timeout');
       assert.equal(view()[charge],before,'Lap refill lost the purchased tier');
       if(dual)assert.deepEqual(ammo(),stock,'Missile, Nitro and Jets must all refill');
       return game.hash();
     }
-    for(const simultaneous of dual?[false,true]:[false]){
-      if(simultaneous)game.restore(18);
-      const hash=fireAndDrive(simultaneous);
+    for(const order of dual?['jets-first','nitro-first','together']:['weapon']){
+      game.restore(18);
+      const hash=fireAndDrive(order);
       game.restore(18);
       assert.equal(view()[charge],before);
       if(dual)assert.deepEqual(ammo(),stock,'Rollback lost equipment charges');
-      assert.equal(fireAndDrive(simultaneous),hash,'Dealer rollback diverged');
+      assert.equal(fireAndDrive(order),hash,'Dealer rollback diverged for '+order);
     }
     assert.equal(m._rnr_instructions(),0);
-    const label=dual?'Nitro + Jets, staggered and simultaneous ('+rules.vehicles[2].equipment+')':
+    const label=dual?'Nitro + Jets, both orders and simultaneous ('+rules.vehicles[2].equipment+')':
       rules===edited?'edited':'Original';
     console.log('PASS',target,label,seats+'P grid, HUD, firing, lap refill and rollback');
   }finally{game.dispose();}

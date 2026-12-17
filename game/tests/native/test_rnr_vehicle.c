@@ -107,14 +107,18 @@ static void longitudinal(void) {
     rnr_vehicle_drive(&car, coast, road);
     CHECK(car.vx == 48);
 
-    /* A ramp still coasts. A paid jet launch under Nitro gains the
-       normal thrust with no new grip or lateral steering in the air. */
+    /* Bots coast. Human drivers get forward thrust on either type of
+       jump, without tire grip or lateral steering in the air. */
     road.airborne = 1;
     car = rolling(30);
     car.vy = 7;
     rnr_vehicle_drive(&car, gas, road);
     CHECK(car.vx == 30 && car.vy == 7);
-    road.jet = 1;
+    road.air_thrust = 1;
+    road.boost = 0;
+    rnr_vehicle_drive(&car, gas, road);
+    CHECK(car.vx == 30 && car.vy == 7);
+    road.boost = 20;
     rnr_vehicle_drive(&car, coast, road);
     CHECK(car.vx == 42 && car.vy == 7);
     rnr_vehicle_drive(&car, coast, road);

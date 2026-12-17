@@ -89,7 +89,7 @@ static RnrRaceCar *approach(int vertical, unsigned laps) {
 
 /* Display frames are shorter than the physics update. A one-frame tap
    of each button must work on both sides of the update boundary. */
-static void boosted_jump(void) {
+static void boosted_jump(int jump_first) {
     for (unsigned offset = 0; offset < 3; ++offset) {
         prepare();
         memcpy(g.cars[0].equipment,(uint8_t[]){3,6,7},3);
@@ -97,12 +97,16 @@ static void boosted_jump(void) {
         CHECK(rnr_race_begin(&r,&g,4));
         r.phase = RACE_GREEN;
         wait_frames(offset);
-        frame(0,RACE_A);
+        frame(0,jump_first ? RACE_X : RACE_A);
+        if (jump_first) {
+            wait_frames(5);
+            CHECK(r.cars[0].air && r.cars[0].jet && !r.cars[0].boost);
+        }
         RnrRace checkpoint = r, expected;
         for (int replay = 0; replay < 2; ++replay) {
             r = checkpoint;
-            frame(0,RACE_X);
-            wait_frames(7-offset);
+            frame(0,jump_first ? RACE_A : RACE_X);
+            wait_frames((jump_first ? 8 : 7)-offset);
             const RnrRaceCar *c = &r.cars[0];
             CHECK(c->air && c->jet && c->boost == 18);
             CHECK(c->vehicle.speed > 0 && c->charges[1] == 1 && c->charges[2] == 1);
@@ -245,7 +249,8 @@ int main(void) {
     wait_frames(45);
     CHECK(r.phase == RACE_PODIUM && !r.retired && r.cars[0].place == 0);
     CHECK(r.cars[2].place == 1 && r.cars[3].place == 2 && r.cars[1].place == 3);
-    boosted_jump();
+    boosted_jump(0);
+    boosted_jump(1);
     airborne_finish();
     printf("PASS clock, pause, lap, jet credit, airborne finish, podium and rewind (%zu bytes)\n",sizeof r);
     return 0;
