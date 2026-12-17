@@ -10,7 +10,9 @@ Each screen runs its own copy of the game. Steering takes effect locally after a
 4. Choose **Local** for each driver on this screen. For a remote player choose **Online** and send the single-use link privately. For two or more drivers sharing a remote screen, open those seats and use **Share one screen**. This replaces the individual links for those seats. Invitations expire after 15 minutes.
 5. Guests check their seats and rules, then press **Join race**. When every browser is ready, the creator chooses **Continue**. Take turns choosing drivers and cars. Each browser's first local controller operates its first assigned seat, even if it is P3 or P4.
 
-To allow a sibling to start future careers, the administrator opens **Devices → Create approval link**. Send it privately and have the sibling open it once in the browser they intend to use. They can then start their own game and invite others without the administrator present. The creator of an active room must stay connected. An invitation for one race grants no ongoing hosting privileges.
+To allow a sibling to start future careers, an administrator opens **Devices → Create approval link**. Send it privately and have the sibling open it once in the browser they intend to use. They can then start their own game and invite others without the administrator present. The creator of an active room must stay connected. An invitation for one race grants no ongoing hosting privileges.
+
+Open **Settings** to see your browser’s device code and role. Administrators can match that code in **Devices**, which also shows each connected browser’s platform when available. The code identifies the browser and cannot be used to sign in.
 
 **Settings → Remove local game copy** clears this browser’s game data and keeps careers. Automatic loading stays off on that browser until you choose **Load game** or select a file. A stored copy alone cannot open the private site.
 

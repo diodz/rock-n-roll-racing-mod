@@ -70,6 +70,8 @@ dialog::backdrop{background:#030513bd}
 #body input[type=checkbox]{min-height:20px;width:20px;accent-color:var(--mint)}
 #body details,#body section,#stats{background:#1b203b;border-radius:9px;padding:14px;overflow:auto;overflow-wrap:anywhere}
 #body p{color:#ced3e8}
+.device-list .row{padding:10px 0;border-top:1px solid var(--edge);overflow-wrap:anywhere}
+.device-list small{display:block;color:var(--muted);margin-top:4px}
 #body pre,#preview pre{font:14px/1.5 monospace;white-space:pre-wrap;max-height:190px;overflow:auto}
 #note{color:#ffd37a;margin-top:12px}
 summary{cursor:pointer}

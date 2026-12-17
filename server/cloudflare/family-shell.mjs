@@ -10,8 +10,8 @@ let browser;
 try {
   browser = await chromium.launch(process.env.CHROME_CHANNEL ? {channel:process.env.CHROME_CHANNEL} : {});
   const errors = [];
-  async function tab(path) {
-    const page = await browser.newPage();
+  async function tab(path,options) {
+    const page = await browser.newPage(options);
     page.setDefaultTimeout(7000);
     page.on('pageerror', e=>errors.push(e.message));
     page.on('response', response=>{
@@ -29,9 +29,19 @@ try {
   await host.getByRole('button',{name:'Create approval link'}).click();
   const link = await host.getByLabel('Private invitation').inputValue();
   assert.ok(link.startsWith(site + '/#device='));
-  const sibling = await tab(link.slice(site.length));
+  await host.locator('#close').click();
+  await host.locator('#devices').click();
+  await host.locator('.device-list').getByText(/This browser/).waitFor();
+  const sibling = await tab(link.slice(site.length),{userAgent:'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile',
+    viewport:{width:390,height:844},hasTouch:true});
   assert.equal(await sibling.locator('#devices').isVisible(),false);
   assert.equal(await sibling.locator('#select').isVisible(),true);
+  await sibling.locator('#options').click();
+  const code=(await sibling.getByText(/^Device code/).innerText()).split(' · ')[1];
+  assert.match(code,/^[\w-]{6}$/);
+  await sibling.locator('#close').click();
+  const row=host.locator('.device-list .row').filter({hasText:code});
+  await row.getByText('Android · Online').waitFor();
   const result = await sibling.evaluate(async () => {
     const wasmBinary = await (await fetch('/family/build/rnr.wasm')).arrayBuffer();
     const {default:load} = await import('/family/build/rnr.js');
@@ -58,6 +68,8 @@ try {
   const disabled=await sibling.evaluate(async()=> (await fetch('/family/game')).status);
   assert.equal(disabled,404);
   assert.deepEqual(errors.splice(0),['404 /family/game']);
+  await sibling.close();
+  await row.getByText('Offline',{exact:true}).waitFor();
 
   // Even a full-sized corrupt file must not enter IndexedDB. Retry in the
   // same live session, without having to re-use a one-time invitation.

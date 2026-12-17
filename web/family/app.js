@@ -660,6 +660,7 @@ async function onEvent(e){
   }
   if(e.type==='identity'){
     controls();
+    if(panel.open && $('heading').textContent==='Host devices' && e.device.admin)drawDevices();
     if(!net.room && !loaded && !loading && e.device.approved)await enter();
     return;
   }
@@ -906,25 +907,36 @@ $('network').onclick=()=>{
 };
 $('devices').onclick=()=>{
   dialog('Host devices');
-  body.append(make('p','A host can create careers and invite drivers. Only this administrator can approve more hosts.'),
-    button('Create approval link',async()=>share(await net.approvalLink(),'Approve a device'),'primary'));
+  body.append(make('p','Admins can approve hosts and manage music. Match the code shown in Settings on the other device before changing access.'),
+    button('Create approval link',async()=>share(await net.approvalLink(),'Approve a device'),'primary'),make('div',null,'device-list'));
+  drawDevices();
+};
+function drawDevices(){
+  const list=body.querySelector('.device-list');
+  if(!list)return;
+  list.replaceChildren();
   for(const d of net.devices){
     const row=make('div',null,'row');
-    row.append(make('span',d.name+(d.admin?' · Administrator':'')+' · '+d.id.slice(0,6)));
+    const status=d.id===net.device.id?'This browser':d.online?'Online':'Offline';
+    const label=make('span',[d.name,d.admin?'Administrator':d.approved?'Host':'Guest',d.id.slice(0,6)].join(' · '));
+    label.append(make('small',[d.platform,status].filter(Boolean).join(' · ')));
+    row.append(label);
     if(!d.admin)row.append(button(d.approved?'Revoke':'Approve',async()=>{
       if(d.approved){if(!confirm('Revoke hosting for this device?'))return;await net.revoke(d.id);}
       else await net.approve(d.id);
       $('devices').click();
     }));
-    body.append(row);
+    list.append(row);
   }
-};
+}
 $('music').onclick=safe(async()=>{
   dialog('Soundtrack');
   await music.editor(body);
 });
 $('options').onclick=()=>{
   dialog('Settings');
+  if(net.device?.id)body.append(make('p','Device code · '+net.device.id.slice(0,6)+' · '+
+    (net.device.admin?'Administrator':net.device.approved?'Host':'Guest')));
   music.settings(body);
   const mine=net.room?seats(session.me?.mask||0):matchMedia('(pointer: coarse)').matches?[0]:[0,1,2,3];
   if(mine.length){

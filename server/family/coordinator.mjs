@@ -7,6 +7,17 @@ const linkTTL = 15 * 60_000, grace = 90_000, sessionTTL = 8 * 3600_000;
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data),
   {status, headers: {...headers, 'Content-Type':'application/json', ...extra}});
 const deny = () => json({message:'This link or session is unavailable.'}, 403);
+// A hint for distinguishing connected browsers in Devices. Keep it out of
+// the saved registry and never use a browser's self-description for access.
+function platform(request) {
+  const agent = request.headers.get('User-Agent') || '';
+  if (/Android/i.test(agent)) return 'Android';
+  if (/iPhone|iPod/i.test(agent)) return 'iPhone';
+  if (/iPad/i.test(agent)) return 'iPad';
+  if (/Windows/i.test(agent)) return 'Windows';
+  if (/Macintosh/i.test(agent)) return 'Mac';
+  return '';
+}
 const send = (socket, data) => {
   if (socket?.readyState === 1) socket.send(JSON.stringify(data));
 };
@@ -226,7 +237,7 @@ export class FamilyCoordinator {
       // Route selection belongs to this browser connection, never to the
       // permanent device record. Older tabs still use single-link signaling.
       const routes = ['auto','forced','direct'].includes(body.routes) ? body.routes : undefined;
-      this.sessions.set(key, {key, device, preview, routes, expires:now + 60_000});
+      this.sessions.set(key, {key, device, preview, routes, platform:platform(request), expires:now + 60_000});
       const cookie = 'rnrFamily=' + key + '; HttpOnly; Path=/family; SameSite=Strict; Max-Age=' +
         sessionTTL / 1000 + (protocol === 'https:' ? '; Secure' : '');
       return json({device, preview:publicPreview(preview), autoGame:autoGame(this.env)}, 200, {'Set-Cookie':cookie});
@@ -247,7 +258,10 @@ export class FamilyCoordinator {
   identity(session) {
     const {device, preview} = session;
     const devices = device.admin ? [...this.registry.values(),
-      ...[...this.live.values()].filter(s => !s.device.approved).map(s => s.device)] : [];
+      ...[...this.live.values()].filter(s => !s.device.approved).map(s => s.device)].map(d => {
+        const active = this.live.get(d.id);
+        return {...d, online:!!active, platform:active?.platform || ''};
+      }) : [];
     send(session.socket, {type:'identity', device, devices, preview:publicPreview(preview)});
   }
 
@@ -272,8 +286,8 @@ export class FamilyCoordinator {
     session.rate = {n:0, actions:0, expires:this.now() + 10_000};
     this.live.set(id, session);
     const room = this.roomFor(id);
-    this.identity(session);
-    if (!session.device.admin) this.refreshAdmin();
+    if (!session.device.admin) this.identity(session);
+    this.refreshAdmin();
     if (room) {
       // A new signaling socket owns fresh ICE transports. Keep the seats and
       // room epoch intact but reject delayed offers from the old interface.
