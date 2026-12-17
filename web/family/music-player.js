@@ -1,6 +1,8 @@
 // Audio belongs to the listener. Never put media or playback state in an
 // input packet, game save or hash. An unavailable song leaves stock audio on.
 export const endpoint='/family/music';
+// The grid, race and awards share one playback clock and mixer setting.
+export const raceMusic=scene=>scene===1 || scene===2;
 export const originals=['Highway Star','Peter Gunn','Born to Be Wild','Bad to the Bone','Paranoid']
   .map((title,i)=>({id:'snes'+(i+3),bank:i+3,title}));
 
@@ -8,10 +10,10 @@ export function musicPlayer({audio,library,post,error}){
   let track,media,worker,bus,source,playing=false,requested=0,volume=1,muted=false;
   let lastGain;
   function nativeLevel(){
-    const gain=racing && !muted ? playing?0:Math.round(volume*100) : 100;
+    const gain=live && !muted ? playing?0:Math.round(volume*100) : 100;
     if(lastGain!==gain){lastGain=gain;post('musicVolume',{gain});}
   }
-  let position=0,next=0,duck=0,racing=false,active=false,tick=0,paused=false;
+  let position=0,next=0,duck=0,live=false,active=false,tick=0,paused=false;
   let lastTick=0,pauseTicks=0;
   const chunks=new Map(), scheduled=new Set();
   function mix(){
@@ -55,7 +57,7 @@ export function musicPlayer({audio,library,post,error}){
   }
   function sync(){
     const {ctx,gain}=audio();
-    if(!racing || !track || paused || muted || !active || ctx?.state!=='running' || !gain){
+    if(!live || !track || paused || muted || !active || ctx?.state!=='running' || !gain){
       if(playing)stop();
       return;
     }
@@ -118,16 +120,16 @@ export function musicPlayer({audio,library,post,error}){
     volume(value){volume=value;mix();nativeLevel();},
     route(on){active=on;sync();},
     frame(view){
-      const was=racing;
-      racing=view.scene===1;
-      if(was && !racing)dispose();
-      if(!was || !racing || view.tick<lastTick-60)pauseTicks=0;
+      const was=live;
+      live=raceMusic(view.scene);
+      if(was && !live)dispose();
+      if(!was || !live || view.tick<lastTick-60)pauseTicks=0;
       else if(paused)pauseTicks+=Math.max(0,view.tick-lastTick);
       lastTick=view.tick;
       tick=Math.max(0,view.tick-pauseTicks)*655171/39375000;
       paused=!!view.paused;duck=view.duck;muted=!!view.off;
       nativeLevel();
-      if(racing && playing && media && media.readyState>=2 && media.duration){
+      if(live && playing && media && media.readyState>=2 && media.duration){
         const target=tick%media.duration;
         if(Math.abs(target-media.currentTime)>0.75)media.currentTime=target;
       }

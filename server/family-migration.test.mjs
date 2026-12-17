@@ -4,10 +4,16 @@ import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBu
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {network19Build,soundtrackBuild,dealer20Build} from '../web/family/engine-pins.js';
+import {network19Build,soundtrackBuild,dealer20Build,airborne21Build} from '../web/family/engine-pins.js';
 import {familyVehicles,designs} from '../web/motorsport.js';
 
 const rules=original();
+test('Awards music preserves Phase 21 careers with flexible equipment',()=>{
+  const edited={...rules,vehicles:familyVehicles()};
+  assert.ok(canResume({build:airborne21Build,rules:edited},nativeBuild));
+  assert.deepEqual(replayEngine(nativeBuild,airborne21Build,false),{role:'primary',careerBuild:nativeBuild});
+  assert.equal(canResume({build:nativeBuild,rules:edited},airborne21Build),false);
+});
 test('Phase 20 replays saved oil but cannot have recorded flexible dealer or Fleet buttons',()=>{
   const vehicles=familyVehicles();
   const saved={build:dealer20Build,rules:{...rules,vehicles}};

@@ -118,8 +118,14 @@ try{
       const session=new Session(net,{});session.id='epoch';session.phase='playing';
       window.receive=d=>session.receive(room.peers[1-i].id,new TextEncoder().encode(JSON.stringify(d)),true);
       const stage=document.querySelector('#stage');document.querySelector('#welcome').hidden=true;
-      const ctx=new AudioContext(),gain=ctx.createGain();
-      gain.gain.value=0;gain.connect(ctx.destination);await ctx.resume();
+      const ctx=new AudioContext(),gain=ctx.createAnalyser(),mute=ctx.createGain();
+      gain.connect(mute);mute.gain.value=0;mute.connect(ctx.destination);await ctx.resume();
+      const samples=new Float32Array(gain.fftSize);
+      window.hasSignal=()=>{
+        gain.getFloatTimeDomainData(samples);
+        return samples.some(x=>Math.abs(x)>0.00001);
+      };
+      window.audioTime=()=>ctx.currentTime;
       const media=window.media=[];
       const AudioClass=window.Audio;
       window.Audio=class extends AudioClass{constructor(){super();media.push(this);}};
@@ -127,7 +133,7 @@ try{
       const music=window.soundtrack=createSoundtrack({net,session,stage,
         library:()=>data,audio:()=>({ctx,gain}),post:(_,d)=>levels.push(d.gain),error:e=>failures.push(e)});
       music.route(true,true);
-      window.frame=(scene,grid,winner=0,tick=0,paused=0)=>music.frame({scene,grid,winner,tick,paused,duck:0,off:0});
+      window.frame=(scene,grid,winner=0,tick=0,paused=0,duck=0)=>music.frame({scene,grid,winner,tick,paused,duck,off:0});
       frame(4,0);await music.refresh();
     },{i,library:library.toString('base64')});
   }
@@ -138,7 +144,8 @@ try{
   };
   await flush(guest,host);await flush(host,guest);
   for(const p of peers)await p.evaluate(()=>frame(1,111));
-  await flush(host,guest);
+  const race=(await flush(host,guest)).find(d=>d.action==='state' && d.live);
+  assert.ok(race?.id);
   for(const p of peers){
     await p.waitForFunction(()=>media.some(a=>!a.paused && a.loop && a.currentTime>0));
     assert.equal(await p.evaluate(()=>levels.at(-1)),0);
@@ -149,8 +156,28 @@ try{
       await guest.clock.install({time:now});
       await guest.clock.pauseAt(now+1000);
     }
-    await p.evaluate(()=>{frame(1,111,0,11);frame(2,111,2);frame(3,111,2);});
+    assert.ok(await p.evaluate(async()=>{
+      frame(1,111,0,11);
+      const song=window.raceSong=media.find(a=>!a.paused);
+      const tick=Math.min(90,Math.floor(song.duration*30));
+      frame(1,111,0,tick);
+      const before=song.currentTime;
+      frame(2,111,2,tick+1,0,1024);
+      await soundtrack.refresh();
+      return !song.paused && song.currentTime>=before-0.1 && levels.at(-1)===0;
+    }),'Keep the same MP3 playing through awards and library refresh');
+    assert.equal(await p.locator('.jukebox:visible').count(),0);
+  }
+  await flush(guest,host);
+  const awards=(await flush(host,guest)).filter(d=>d.action==='state');
+  assert.ok(awards.length && awards.every(d=>d.grid===111 && d.live && d.id===race.id));
+  for(const p of peers){
+    // A leader already in the garage must not interrupt a guest still on the podium.
+    assert.equal(await p.evaluate(()=>raceSong.paused),false);
+    await p.evaluate(()=>frame(3,111,2));
+    assert.equal(await p.evaluate(()=>raceSong.paused),true);
     assert.equal(await p.evaluate(()=>levels.at(-1)),100);
+    if(p===host)await flush(host,guest);
   }
   await flush(guest,host);await flush(host,guest);
   assert.equal(await host.locator('.song-option').count(),0);
@@ -186,11 +213,19 @@ try{
     await p.waitForFunction(()=>levels.at(-1)===0 || failures.length);
     assert.deepEqual(await p.evaluate(()=>failures),[]);
     assert.equal(await p.evaluate(()=>levels.at(-1)),0);
-    await p.evaluate(()=>frame(2,222,1));
+    await p.evaluate(()=>{window.started=audioTime();frame(2,222,1,1);});
   }
+  // Listen past the initial three seconds buffered by the SNES music worker.
+  await Promise.all(peers.map(p=>p.waitForFunction(()=>{
+    const elapsed=audioTime()-started;
+    frame(2,222,1,1+Math.floor(elapsed*60));
+    return elapsed>3.5 && levels.at(-1)===0 && hasSignal();
+  },null,{polling:100})));
+  console.log('PASS shared MP3 and SNES playback through awards on host and guest');
   // The next winner can take their time once they start navigating.
   await host.clock.install();
   await host.evaluate(()=>frame(3,222,1));
+  assert.equal(await host.evaluate(()=>levels.at(-1)),100);
   const cursor=host.locator('.song-option.cursor');
   const before=await cursor.textContent();
   assert.equal(await host.evaluate(()=>soundtrack.input(0,1024)),0);

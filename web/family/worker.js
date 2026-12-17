@@ -6,6 +6,7 @@ import {InputLog,validateRows,canResume,usesLegacyHash,replayPrefixes,replayEngi
   flowBuild,nativeBuild,firstNativeBuild,previousBuild} from './storage.js';
 import {digest,fingerprint,validateRules} from './rules.js';
 import {cacheTitle,readTitle,cacheCheckpoint,restoreCheckpoint} from './checkpoint.js';
+import {raceMusic} from './music-player.js';
 
 const send=(type,fields={})=>postMessage({type,...fields});
 const period=1000*655171/39375000;
@@ -86,8 +87,8 @@ function reportMusic(){
     v[4]===musicState.paused && v[6]===musicState.off && Math.abs(v[5]-musicState.duck)<256 &&
     Math.abs(v[3]-musicState.tick)<12)return;
   const [scene,grid,winner,tick,paused,duck,off]=v;
-  // Always restore normal menu / awards sound, even on a slow UI thread.
-  if(scene!==1 || off)m._rnr_music_volume(100);
+  // Restore the menu score after awards, even on a slow UI thread.
+  if(!raceMusic(scene) || off)m._rnr_music_volume(100);
   musicState={scene,grid,winner,tick,paused,duck,off};
   send('music',musicState);
 }
@@ -316,7 +317,7 @@ self.onmessage=({data:d})=>{
   try {
     switch(d.type){
       case 'musicVolume':
-        game?.module._rnr_music_volume?.(musicState?.scene===1 && !musicState.off ? d.gain : 100);
+        game?.module._rnr_music_volume?.(raceMusic(musicState?.scene) && !musicState.off ? d.gain : 100);
         break;
       case 'audio':
         sink?.close();sink=d.source;soundEpoch=d.epoch;

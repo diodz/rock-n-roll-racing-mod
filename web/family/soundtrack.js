@@ -1,4 +1,4 @@
-import {musicPlayer,originals,endpoint} from './music-player.js';
+import {musicPlayer,originals,endpoint,raceMusic} from './music-player.js';
 
 const duration=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const node=(tag,text,cls)=>{
@@ -61,7 +61,7 @@ export function createSoundtrack(options){
   player.volume(volume/100);
   let original=localStorage.getItem('family-original')==='1';
   let list=[],songs=[],view={},round,room,epoch,active=false,manual=null,next=null,current=null;
-  let garage=false;
+  let garage=false,live=false;
   let preview,open=false,opened,focus=0,held=0,guard=0,refreshId=0,pending;
   let dismissTimer;
   function cancelDismiss(){
@@ -83,10 +83,10 @@ export function createSoundtrack(options){
   const send=(data,to)=>session.send({type:'song',epoch:session.id,grid:view.grid,...data},to);
   function announce(){
     if(session.leader && session.phase==='playing')
-      send({action:'state',live:view.scene===1,id:view.scene===1?current:next,manual:!!manual});
+      send({action:'state',live,id:live?current:next,manual:!!manual});
   }
   function setNext(){
-    if(!owner() || view.scene===1)return;
+    if(!owner() || live)return;
     if(!find(manual))manual=null;
     next=original || !list.length?null:manual || (list.some(s=>s.id===next)?next:bag.draw(list));
     player.prepare(find(next));
@@ -96,7 +96,7 @@ export function createSoundtrack(options){
     list=items.filter(s=>s.enabled);songs=[...list,...originals];
     if(owner())setNext();
     else{
-      player.prepare(find(view.scene===1?current:next));
+      player.prepare(find(live?current:next));
       draw();
     }
   }
@@ -106,11 +106,11 @@ export function createSoundtrack(options){
       const items=await request();
       if(id===refreshId)update(items);
     }catch{
-      if(id===refreshId && view.scene!==1)update([]);
+      if(id===refreshId && !live)update([]);
     }
   }
   function apply(d){
-    if(d.live!==(view.scene===1) || d.grid!==view.grid)return;
+    if(d.live!==live || d.grid!==view.grid)return;
     if(d.live)current=d.id;
     else{next=d.id;manual=d.manual?d.id:null;}
     if(d.id && !find(d.id))void refresh();
@@ -125,7 +125,7 @@ export function createSoundtrack(options){
       manual=d.id;setNext();
     }else if(peer.id===net.room.leader && d.action==='state' && typeof d.live==='boolean' &&
       Number.isInteger(d.grid) && (d.id===null || typeof d.id==='string' && d.id.length<=40)){
-      if(d.grid===view.grid && d.live===(view.scene===1))apply(d);
+      if(d.grid===view.grid && d.live===live)apply(d);
       else pending=d; // leader can be a few frames ahead
     }
   };
@@ -195,7 +195,8 @@ export function createSoundtrack(options){
     }
     epoch=session.id;
     const changed=fresh || view.scene!==d.scene || view.grid!==d.grid || view.winner!==d.winner;
-    const previous=view;view=d;
+    const previous=view,wasLive=live;
+    view=d;live=raceMusic(d.scene);
     if(d.scene===3)garage=true;
     if(d.scene<=2)garage=false;
     if(d.scene===1 && round!==d.grid){
@@ -208,12 +209,11 @@ export function createSoundtrack(options){
     player.frame(d);
     if(!changed)return;
     if(!d.scene){open=false;opened=null;manual=null;round=undefined;}
-    if(d.scene===3 && previous.scene!==3 && !fresh)void refresh();
-    if(d.scene!==1 && (previous.scene===1 || fresh)){
+    if(!live && (wasLive || fresh)){
       current=null;setNext();
       void refresh();
-    }
-    if(fresh && d.scene===1){
+    }else if(d.scene===3 && previous.scene!==3)void refresh();
+    if(fresh && live){
       void refresh().then(()=>{
         if(!owner() || view.scene!==1 || current || original || !list.length)return;
         current=bag.draw(list);bag.played(current);player.prepare(find(current));announce();
@@ -221,7 +221,7 @@ export function createSoundtrack(options){
     }
     if(owner())announce();
     else{
-      if(pending?.grid===d.grid && pending.live===(d.scene===1)){apply(pending);pending=null;}
+      if(pending?.grid===d.grid && pending.live===live){apply(pending);pending=null;}
       send({action:'sync'},net.room.leader);
     }
     draw();

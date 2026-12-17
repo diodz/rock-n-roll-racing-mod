@@ -54,7 +54,7 @@ function snapshotReader(game){
 // The first two wallets settle when the podium closes. The extra drivers
 // receive their prizes as soon as their places are known. Reconstruct the
 // agreed podium from the portable input history before checking both paths.
-async function verifySettlement(game,ram,history,agreed,expectedHash,finish,seats,tour){
+async function verifySettlement(game,ram,history,agreed,expectedHash,finish,seats,tour,checkMusic){
   game.restore(17);
   assert.equal(await catchUp(game,history.slice(0,agreed),0),agreed);
   assert.equal(game.hash(),expectedHash,'Cold replay of agreed podium');
@@ -79,10 +79,25 @@ async function verifySettlement(game,ram,history,agreed,expectedHash,finish,seat
     assert.deepEqual([d.races,d.points,d.last.rank,d.last.prize],[1,points[i],ranks[i],prize[i]]);
   }
   const idle=[0,0,0,0],accept=[gas,gas,gas,gas];
+  const engine=game.module;
+  const music=()=>new Uint32Array(engine.HEAPU8.buffer,engine._rnr_music_view(),7);
+  const start=checkMusic && music()[3];
+  let ducked=false,recovered=false;
   for(let t=0;t<900 && ram[0x355]===18;t++){
-    const pads=t%40===35?accept:idle;
+    if(checkMusic){
+      const [scene,grid,,tick,,duck]=music();
+      assert.equal(scene,2);
+      assert.ok(grid>0 && tick>0);
+      assert.equal(tick,engine._rnr_frame()-grid);
+      assert.equal(tick,start+t,'Song clock stalled during awards');
+      if(duck)ducked=true;
+      else if(ducked)recovered=true;
+    }
+    // Stay on the results long enough for the podium animation to stop.
+    const pads=(!checkMusic || t>=400) && t%40===35?accept:idle;
     game.advance(pads,pads,true,0,true);
   }
+  if(checkMusic)assert.ok(ducked && recovered,'Award commentary should lower and restore the music');
   assert.notEqual(ram[0x355],18,'Podium did not close');
   for(let i=0;i<2;i++){
     assert.equal(wallet(i),balances[i]+prize[i],'P'+(i+1)+' prize after replay');
@@ -111,6 +126,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
     return m;
   }
   const m=await load(!measure);
+  const checkMusic=!nativeOnly && !physicsNative && !candidate && (!baseline || measure);
   if(native)assert.equal(m._rnr_physics_native?.(),1,'Build the native physics target');
   const stats=native?new Uint32Array(m.HEAPU8.buffer,m._rnr_physics_stats(),29):null;
   if(id) assert.ok(m._malloc(96*id)); // Require different heap addresses.
@@ -432,7 +448,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
       if(compareBytes)view.restores=restores;
       if(measure && !compareBytes)Object.assign(view,{normal:timing(normal),corrected:timing(corrected)});
       const agreedHash=confirmedHashes.get(msg.agreed), hash=game.hash();
-      if(fullRace)await verifySettlement(game,ram,history,msg.agreed,agreedHash,finish,seats,rules.tour);
+      if(fullRace)await verifySettlement(game,ram,history,msg.agreed,agreedHash,finish,seats,rules.tour,checkMusic);
       parentPort.postMessage({tick:tl.tick,rows,hash,stats:tl.stats,view,physics,agreedHash,finish});
       game.dispose();
       mirror?.dispose();
@@ -500,11 +516,11 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
         }else assert.equal(gates[car],15*laps,'Missing gates');
       }
       if(m._rnr_music_view){
-        const [scene,grid,winner]=new Uint32Array(m.HEAPU8.buffer,m._rnr_music_view(),7);
-        assert.equal(scene,2,'Race music should stop at the podium');
+        const [scene,grid,winner,tick]=new Uint32Array(m.HEAPU8.buffer,m._rnr_music_view(),7);
+        assert.equal(scene,2,'Expected the awards music scene');
         assert.ok(grid>0);
+        if(checkMusic)assert.equal(tick,m._rnr_frame()-grid);
         assert.equal(winner,1+ranks.indexOf(Math.min(...ranks.slice(0,seats))));
-        m._rnr_music_volume(100);
       }
       finish={tick:tl.tick,ranks,laps,remaining,gates};
     }

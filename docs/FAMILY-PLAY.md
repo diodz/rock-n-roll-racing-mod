@@ -24,7 +24,7 @@ After awards, the highest-placed human finisher gets a song list in the garage. 
 
 Choose an upload or one of the five SNES scores. Use up/down and Xbox A to pick, B to dismiss and LB to reopen. The first keyboard uses arrows, D, F and E. You can also tap a title or the **Change** button. The winner can change the choice until the next grid. With no human finishers, shuffle continues.
 
-Everyone in the room hears the same choice from the grid until awards. The music loops, ducks for commentary and stops during pauses. **Settings → Race music** sets a separate level on each device. If a track fails to load, that device falls back to game audio.
+Everyone in the room hears the same song from the starting grid through the awards. It keeps playing without restarting at the finish, loops as needed and quiets down while Larry speaks. Pausing the race also pauses the music. The usual garage music returns when you leave the results. **Settings → Race music** sets a separate level on each device. If a track fails to load, that device falls back to game audio.
 
 ## Controls and display
 
