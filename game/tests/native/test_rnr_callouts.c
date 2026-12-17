@@ -14,6 +14,7 @@ static uint8_t image[JSV10_2_ROM_SIZE], driver[RNR_CUSTOM_HEADER+9];
 static RnrAssets assets;
 static RnrMods mods;
 static RnrRace race;
+static RnrGrid grid;
 static RnrCallouts voice;
 
 static void fixture(void) {
@@ -67,13 +68,14 @@ static void reset(unsigned humans) {
     for (unsigned i = 0; i < 4; ++i) {
         race.cars[i].laps = 2;
         race.cars[i].hp = 5;
+        grid.cars[i].hp = 6;
     }
     rnr_callouts_init(&voice,&m,&mods);
 }
 
 static void tick(RnrRaceEvents ev) {
     race.tick += 3;
-    rnr_callouts_tick(&voice,&race,&ev,m.wram);
+    rnr_callouts_tick(&voice,&race,&grid,&ev,m.wram);
 }
 
 static void wait_updates(unsigned n) {
@@ -148,10 +150,39 @@ static void attacks(void) {
         tick((RnrRaceEvents){.wreck=2});
         expect(cycle[n],255);
     }
+    race.cars[3].hp = 3;
     tick((RnrRaceEvents){.smoke=8});
     expect(40,37);
+    race.cars[0].hp = 1;
     tick((RnrRaceEvents){.smoke=1});
     expect(255,255);
+}
+
+static void warnings(void) {
+    for (unsigned i = 0; i < 4; ++i) {
+        reset(1);
+        race.cars[i].hp = 3;
+        grid.cars[i].hp = 3;
+        tick((RnrRaceEvents){.smoke=1u<<i});
+        expect(255,255); /* A custom car at full health. */
+        grid.cars[i].hp = 6;
+        tick((RnrRaceEvents){.smoke=1u<<i});
+        CHECK(voice.word == voice.name[i] && voice.follow == 37);
+        render(22,1);
+        RnrCallouts saved = voice;
+        race.cars[i].hp = 6;
+        race.cars[i^1].hp = 1;
+        tick((RnrRaceEvents){.smoke=1u<<(i^1)});
+        expect(voice.name[i],255); /* Finish the name, skip the stale warning. */
+        voice = saved;
+        race.cars[i].hp = 2;
+        tick((RnrRaceEvents){0});
+        expect(voice.name[i],37);
+        voice = saved;
+        race.cars[i].hp = 0;
+        tick((RnrRaceEvents){.wreck=1u<<i});
+        expect(voice.name[i],255);
+    }
 }
 
 static void track(void) {
@@ -268,6 +299,7 @@ int main(void) {
     CHECK(render(250,1) == output && !memcmp(&voice,&end,sizeof end));
     bursts();
     attacks();
+    warnings();
     track();
     ranks();
     awards();

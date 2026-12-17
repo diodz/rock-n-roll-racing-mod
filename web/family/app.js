@@ -6,7 +6,7 @@ import {Session,manifest,verify} from './session.js';
 import {Diagnostics} from './diagnostics.js';
 import {readGame,importGame,downloadGame,removeGame,persistentStorage,careers,saveCareer,readCareer,
         deleteCareer,exportCareer,importCareer,canResume,nativeBuild} from './storage.js';
-import {original,validateRules,describe,details} from './rules.js';
+import {original,validateRules,describe,details,refreshDriverVoices} from './rules.js';
 import {parsePreset,readChoice,refreshChoice,setApplied} from './editor-presets.js';
 import {driverMedia} from '../characters.js';
 import * as input from '../input.js';
@@ -410,6 +410,17 @@ async function prepareHost(){
     }catch{
       if(!canPrepare())return false;
       error('Could not refresh Family settings. Using the last available version.');
+    }
+  }else if(choice.rules.drivers?.length){
+    // Locally applied teams and private launcher links have no shared
+    // revision. Update their stock clips before creating the room manifest.
+    try{
+      const updated=await refreshDriverVoices(choice.rules,()=>net.request('team'));
+      if(!canPrepare() || choice!==hostChoice)return false;
+      if(updated!==choice.rules)hostChoice={rules:updated};
+    }catch{
+      if(!canPrepare() || choice!==hostChoice)return false;
+      error('Could not refresh driver names. Using the current recordings.');
     }
   }
   rules=hostChoice.rules;

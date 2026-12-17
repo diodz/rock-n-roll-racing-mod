@@ -247,7 +247,8 @@ static void move(RnrRaceCar *c, const RnrGrid *g, unsigned i, RnrDriveInput inpu
         h.slope_x = g->slope_x[t][dir];
         h.slope_y = g->slope_y[t][dir];
     }
-    rnr_vehicle_drive(v,input,h);
+    if (rnr_vehicle_drive(v,input,h) && !input.automatic && g->cars[i].model >= 2)
+        events->skid |= 1u << i;
     rnr_vehicle_integrate(v);
     RnrTerrain t = rnr_motion_road(g,v);
     /* A powered launch at two or more pixels of rise per update receives

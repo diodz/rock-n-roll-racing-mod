@@ -11,12 +11,13 @@ import {musicAPI,musicPath} from './music.mjs';
 import {FamilyCoordinator} from './coordinator.mjs';
 import {digest, secret} from './credentials.mjs';
 import {verifiedFile,previewDir,primaryPins,compatDir,pins,firstDir,firstPins,
-  previousDir,previousPins} from './compat.mjs';
+  previousDir,previousPins,awardsDir,awardsPins} from './compat.mjs';
 
 const fromRoot = path => fileURLToPath(new URL('../../' + path, import.meta.url));
 const primary = fileURLToPath(previewDir);
 const recovery = new Map([
-  ['compat',[compatDir,pins]], ['first',[firstDir,firstPins]], ['previous',[previousDir,previousPins]]
+  ['compat',[compatDir,pins]], ['first',[firstDir,firstPins]], ['previous',[previousDir,previousPins]],
+  ['awards',[awardsDir,awardsPins]]
 ]);
 
 // Keep the ordinary browser origin, registry and private files from the first

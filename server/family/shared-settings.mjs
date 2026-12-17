@@ -1,4 +1,4 @@
-import {validateRules,fields} from '../../web/family/rules.js';
+import {validateRules,fields,refreshDriverVoices} from '../../web/family/rules.js';
 import {validTeam} from './assets.mjs';
 import {digest,secret} from './credentials.mjs';
 
@@ -55,8 +55,18 @@ async function decodeDocument(text) {
 export async function readShared({readDocument,readTeam}) {
   try {
     const text=await readDocument();
-    if (text!=null) return decodeDocument(text);
-    // A missing document is the only case where the original roster applies.
+    if (text!=null) {
+      const saved=await decodeDocument(text);
+      const rules=await refreshDriverVoices(saved.rules,async()=>{
+        const bytes=await readTeam();
+        return bytes && new TextDecoder().decode(bytes);
+      });
+      if (rules===saved.rules) return saved;
+      // Refresh followers and reject stale editors without mutating the stored preset on read.
+      const revision=await digest(saved.revision+'\n'+JSON.stringify(rules.drivers));
+      return {rules,revision,team:null};
+    }
+    // Only a missing document adopts the complete seed roster.
     // Its exact content binds the first edit even across server restarts.
     const bytes=await readTeam();
     if (bytes!=null && !validTeam(bytes)) throw invalid();

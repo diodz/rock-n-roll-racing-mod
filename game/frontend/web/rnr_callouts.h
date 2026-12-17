@@ -11,7 +11,9 @@ typedef struct {
     uint16_t sample, phase, duck, cooldown;
     uint8_t enabled, name[4], rank[4], wrong;
     union { uint8_t last_lap, rules; };
-    uint8_t word, follow, pending_name, pending_phrase;
+    uint8_t word, follow;
+    union { uint8_t pending_name, warning_car; }; /* Old queue or live warning owner. */
+    uint8_t pending_phrase;
     union { uint8_t priority, next_award; };
     uint8_t expiry;
 } RnrCallouts;
@@ -30,7 +32,8 @@ void rnr_callouts_bind(const JSV10_2Machine *m, const RnrMods *mods);
 void rnr_callouts_init(RnrCallouts *v, const JSV10_2Machine *m, const RnrMods *mods);
 void rnr_callouts_podium(RnrCallouts *v, unsigned car, unsigned rank);
 void rnr_callouts_awards(RnrCallouts *v, const uint8_t places[4], unsigned frame, int historical);
-void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev, uint8_t *ram);
+void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrGrid *g,
+                       const RnrRaceEvents *ev, uint8_t *ram);
 void rnr_callouts_replay(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev, int refined, int legacy);
 void rnr_callouts_mix(RnrCallouts *v, int16_t *left, int16_t *right);
 

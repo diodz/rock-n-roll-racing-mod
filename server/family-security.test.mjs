@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {WebSocket} from 'ws';
 import {makeFamilyServer} from './family/server.mjs';
-import {compatDir,previewDir,previousDir,firstDir} from './family/compat.mjs';
+import {compatDir,previewDir,previousDir,firstDir,awardsDir} from './family/compat.mjs';
 import {client,generate,portraitFixture,securitySuite,signed} from './family/suite.mjs';
 import {asset,autoGame,libraryKey,portraitKey,validGameSize,teamKey} from './family/assets.mjs';
 import {FamilyCoordinator} from './family/coordinator.mjs';
@@ -128,7 +128,7 @@ test('normal local play requires a live session for every pinned Family engine',
   await mkdir(join(dir,'game'));
   await writeFile(join(dir,portraitKey(id)),portrait);
   await writeFile(join(dir,libraryKey),library);
-  const recoveries=new Map([['compat',compatDir],['first',firstDir],['previous',previousDir]]);
+  const recoveries=new Map([['compat',compatDir],['first',firstDir],['previous',previousDir],['awards',awardsDir]]);
   const files=['rnr.js','rnr.wasm'];
   const routes=new Map([...recoveries].flatMap(([id,dir])=>
     files.map(file=>['/family/build/'+id+'/'+file,new URL(file,dir)])));

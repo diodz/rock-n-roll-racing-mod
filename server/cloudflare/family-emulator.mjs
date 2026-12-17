@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {familyModules} from './family-modules.mjs';
 import assert from 'node:assert/strict';
 import {shell,asset,teamKey,portraitKey} from '../family/assets.mjs';
-import {previewDir,primaryPins,compatDir,pins,firstDir,firstPins,previousDir,previousPins,verifiedFile} from '../family/compat.mjs';
+import {previewDir,primaryPins,compatDir,pins,firstDir,firstPins,previousDir,previousPins,awardsDir,awardsPins,verifiedFile} from '../family/compat.mjs';
 import {nativeBuild} from '../../web/family/engine-pins.js';
 import {digest,secret} from '../family/credentials.mjs';
 const require = createRequire(import.meta.url);
@@ -16,7 +16,7 @@ export async function familyEmulator(token=secret(),bindings={},{game,team,portr
   bindings={FAMILY_ENGINE_SHA256:nativeBuild,...bindings};
   assert.equal(bindings.FAMILY_ENGINE_SHA256,nativeBuild);
   const objects=[];
-  for(const [dir,expected] of [[previewDir,primaryPins],[compatDir,pins],[firstDir,firstPins],[previousDir,previousPins]]){
+  for(const [dir,expected] of [[previewDir,primaryPins],[compatDir,pins],[firstDir,firstPins],[previousDir,previousPins],[awardsDir,awardsPins]]){
     for(const file of expected.keys())objects.push(['engines/'+expected.get('rnr.wasm')+'/'+file,
       await verifiedFile(file,new URL(file,dir),expected)]);
   }

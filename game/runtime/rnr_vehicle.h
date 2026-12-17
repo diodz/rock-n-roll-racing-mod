@@ -28,7 +28,8 @@ typedef struct {
 
 uint8_t rnr_vehicle_limit(unsigned base, int adjustment, unsigned percent);
 void rnr_vehicle_steer(RnrVehicle *car, RnrDriveInput input, int airborne);
-void rnr_vehicle_drive(RnrVehicle *car, RnrDriveInput input, RnrHandling road);
+/* Returns whether this grip update caught a hard sideways slide. */
+int rnr_vehicle_drive(RnrVehicle *car, RnrDriveInput input, RnrHandling road);
 
 /* Integration runs separately. External forces can change velocity
    between the drive update and this step. Recovery targets are in

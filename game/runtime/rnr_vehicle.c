@@ -97,8 +97,8 @@ static unsigned boost_limit(RnrHandling road) {
     return limit > 48 ? 48 : limit;
 }
 
-void rnr_vehicle_drive(RnrVehicle *car, RnrDriveInput input, RnrHandling road) {
-    if (road.disabled) return;
+int rnr_vehicle_drive(RnrVehicle *car, RnrDriveInput input, RnrHandling road) {
+    if (road.disabled) return 0;
     if (car->slip) {
         --car->slip;
         road.grip = 10;
@@ -110,9 +110,11 @@ void rnr_vehicle_drive(RnrVehicle *car, RnrDriveInput input, RnrHandling road) {
     int s = sine(angle), c = sine(angle + 4);
     int forward = project(car->vx * c, -car->vy * s);
     car->speed = (int8_t)forward;
-    if (!road.airborne && (road.inhibit_grip || !carry(&car->grip_phase, road.grip))) return;
+    if (!road.airborne && (road.inhibit_grip || !carry(&car->grip_phase, road.grip))) return 0;
 
     int side = project(car->vx * s, car->vy * c);
+    /* $80:8E17 tests lateral speed before tire damping. */
+    int skid = !road.airborne && (side <= -25 || side >= 25);
     unsigned limit = road.limit;
     if (road.airborne) {
         limit = 48;
@@ -137,7 +139,7 @@ void rnr_vehicle_drive(RnrVehicle *car, RnrDriveInput input, RnrHandling road) {
                 else forward += forward < 0 ? 6 : -6;
             }
         } else {
-            if (road.incline) return;
+            if (road.incline) return skid;
             if (slow) forward = 0;
             else forward += forward < 0 ? -road.drag : road.drag;
         }
@@ -147,6 +149,7 @@ void rnr_vehicle_drive(RnrVehicle *car, RnrDriveInput input, RnrHandling road) {
     car->speed = (int8_t)forward;
     car->vx = project(forward * c, side * s);
     car->vy = project(-forward * s, side * c);
+    return skid;
 }
 
 static int8_t recovery_speed(int delta, int radius) {

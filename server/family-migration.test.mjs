@@ -4,14 +4,16 @@ import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBu
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {network19Build,soundtrackBuild,dealer20Build,airborne21Build} from '../web/family/engine-pins.js';
+import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild} from '../web/family/engine-pins.js';
 import {familyVehicles,designs} from '../web/motorsport.js';
 
 const rules=original();
-test('Awards music preserves Phase 21 careers with flexible equipment',()=>{
+test('The pre-skid mixer resumes awards and Phase 21 careers with flexible equipment',()=>{
   const edited={...rules,vehicles:familyVehicles()};
   assert.ok(canResume({build:airborne21Build,rules:edited},nativeBuild));
-  assert.deepEqual(replayEngine(nativeBuild,airborne21Build,false),{role:'primary',careerBuild:nativeBuild});
+  assert.ok(canResume({build:awardsBuild,rules:edited},nativeBuild));
+  assert.deepEqual(replayEngine(nativeBuild,awardsBuild,false),{role:'awards',careerBuild:awardsBuild});
+  assert.deepEqual(replayEngine(nativeBuild,airborne21Build,false),{role:'awards',careerBuild:awardsBuild});
   assert.equal(canResume({build:nativeBuild,rules:edited},airborne21Build),false);
 });
 test('Phase 20 replays saved oil but cannot have recorded flexible dealer or Fleet buttons',()=>{
@@ -20,7 +22,7 @@ test('Phase 20 replays saved oil but cannot have recorded flexible dealer or Fle
   assert.equal(canResume(saved,nativeBuild),false);
   vehicles[2].equipment=[3,2,7];
   assert.ok(canResume(saved,nativeBuild));
-  assert.deepEqual(replayEngine(nativeBuild,dealer20Build,false),{role:'primary',careerBuild:nativeBuild});
+  assert.deepEqual(replayEngine(nativeBuild,dealer20Build,false),{role:'awards',careerBuild:awardsBuild});
   const fleet={seats:[1,0,0,0],cars:[{...designs[0],equipment:[6,7,3]}]};
   assert.equal(canResume({build:dealer20Build,rules:{...rules,fleet}},nativeBuild),false);
   assert.ok(canResume({build:nativeBuild,rules:{...rules,fleet}},nativeBuild));
@@ -32,7 +34,7 @@ test('Phase 19 and soundtrack journals retain their equipment and Phase 20 rules
     assert.ok(canResume({build,rules},nativeBuild));
     assert.equal(canResume({build,rules:edited},nativeBuild),false);
     assert.equal(canResume({build:nativeBuild,rules:edited},build),false);
-    assert.deepEqual(replayEngine(nativeBuild,build,false),{role:'primary',careerBuild:nativeBuild});
+    assert.deepEqual(replayEngine(nativeBuild,build,false),{role:'awards',careerBuild:awardsBuild});
   }
 });
 const row=n=>[n,32768,0,0,0,0,0,0,0];

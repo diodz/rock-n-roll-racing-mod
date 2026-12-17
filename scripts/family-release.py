@@ -18,6 +18,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 COMPAT = 'fb0c57e52466f5ac5cf644284f36edcabc6b1a7f'
 PREVIOUS = 'fae9b176cad25445e6e980b690c3801f999a1667'
+AWARDS = '70558041fc154f28c25319110aa227f532b99d9a'
 # The first native deployment preceded the gameplay fixes committed with
 # Phase 14. Overlay just its build, startup and library changes on Phase 13.
 FIRST_FILES = (
@@ -33,9 +34,9 @@ def release():
     manifest = """
         import {fileURLToPath} from 'node:url';
         import {compatDir,pins,previewDir,primaryPins,previousDir,previousPins,
-            firstDir,firstPins} from './server/family/compat.mjs';
+            firstDir,firstPins,awardsDir,awardsPins} from './server/family/compat.mjs';
         console.log(JSON.stringify([[compatDir,pins],[previewDir,primaryPins],
-            [previousDir,previousPins],[firstDir,firstPins]]
+            [previousDir,previousPins],[firstDir,firstPins],[awardsDir,awardsPins]]
             .map(([dir,pair])=>[fileURLToPath(dir),Object.fromEntries(pair)])));
     """
     data = subprocess.check_output(['node', '--input-type=module', '-e', manifest], cwd=ROOT)
@@ -61,11 +62,11 @@ def archive(folder, commit, files):
 
 def historical(role, pins):
     source = ROOT / '.cache/family-release' / pins['rnr.wasm'][:16]
-    target = 'family' if role == 'compat' else 'native-only'
+    target = 'family' if role in ('compat', 'awards') else 'native-only'
     output = source / '.local' / target
     if not matches(output, pins):
         print(f'Building the {role} career engine from verified history.', flush=True)
-        archive(source, PREVIOUS if role == 'previous' else COMPAT,
+        archive(source, {'previous': PREVIOUS, 'awards': AWARDS}.get(role, COMPAT),
                 ('game', 'scripts', 'web/course-catalog.js'))
         if role == 'first':
             archive(source, PREVIOUS, FIRST_FILES)
@@ -79,7 +80,7 @@ def main():
         print('Family engines verified.')
         return
     sources = []
-    for (folder, pins), role in zip(engines, ('compat', 'current', 'previous', 'first'), strict=True):
+    for (folder, pins), role in zip(engines, ('compat', 'current', 'previous', 'first', 'awards'), strict=True):
         if matches(folder, pins):
             source = folder
         elif role == 'current':

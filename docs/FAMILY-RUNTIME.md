@@ -364,6 +364,8 @@ The regular launcher uses port 8096. The migration preview on 8098 has a separat
 
 ## Phase 21 flexible equipment
 
+Family build `0fd7b131` is 392,704 bytes before compression. A player-controlled Dirt Devil, Marauder or Air Blade requests tire sound 10 when grounded lateral speed reaches 25 in either direction on a grip update. The sound chip chooses among the three original squeals. Larry checks the named car again during the name and drops a pending damage warning if it recovers, wrecks or finishes. The sound chip and speech cursor affect the replay checksum, so existing native journals from the mobile update through `ae5697dd` use the awards engine. New careers use the new sounds.
+
 Family build `ae5697dd` is 392,295 bytes before compression and can replay careers from `7b03525c`. During career and versus awards, the soundtrack follows elapsed frames since the starting grid and the announcer's volume cue. This keeps the same MP3 or selected SNES track playing even after the podium animation ends.
 
 Family build `7b03525c` is 392,227 bytes before compression. Players can activate Nitro after takeoff, before using Jump Jets or on the same physics update. Airborne thrust depends on the boost timer and player control, independent of Jet shortcut credit. Computer drivers keep their previous behavior. Phase 21 builds `d6e9ff2c` and `92297d2d` ignored some of these presses, so their input journals are incompatible with this build. Run `node scripts/family-simulation-test.mjs --vehicles --mesh --full-race --objects --verify-audio` to check both orders under rollback.

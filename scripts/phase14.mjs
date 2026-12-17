@@ -8,7 +8,7 @@ import {original} from '../web/family/rules.js';
 import {InputLog} from '../web/family/storage.js';
 import {racePads,raceRoute} from './fixtures/race-pads.mjs';
 import {loadFamilyModule} from './fixtures/family-module.mjs';
-import {previewDir,compatDir,firstDir,previousDir,verifiedFile,primaryPins,pins,firstPins,previousPins} from '../server/family/compat.mjs';
+import {previewDir,compatDir,firstDir,previousDir,awardsDir,verifiedFile,primaryPins,pins,firstPins,previousPins,awardsPins} from '../server/family/compat.mjs';
 import {checkLoader,loadFamilyEngine} from '../server/cloudflare/family-preflight.mjs';
 
 const library=readFileSync(new URL('../.local/build/game.rnrlib',import.meta.url));
@@ -18,7 +18,7 @@ const paired=process.argv.includes('--migration');
 async function load(role){
   if(!paired && role==='current')return loadFamilyModule(false);
   const [dir,expected]={current:[previewDir,primaryPins],first:[firstDir,firstPins],
-    previous:[previousDir,previousPins],compat:[compatDir,pins]}[role];
+    previous:[previousDir,previousPins],awards:[awardsDir,awardsPins],compat:[compatDir,pins]}[role];
   const loader=new URL('rnr.js',dir);
   await verifiedFile('rnr.js',loader,expected);
   const wasmBinary=await verifiedFile('rnr.wasm',new URL('rnr.wasm',dir),expected);
@@ -191,7 +191,17 @@ async function run(role,reference,old){
         step(pads);
       }
     }
-    return {cold,title,titleState,mid,pictures,samples,inputs,pcm,bed:Buffer.concat(stream),
+    const bed=Buffer.concat(stream);
+    stream.length=0;
+    if(bed.length && (role==='awards' || role==='current')){
+      game.restore(17);
+      for(const pads of inputs){
+        const r=m._rnr_career_ram();
+        m.HEAPU8[r+0x335]=m.HEAPU8[r+0x333]=1;
+        step(pads);
+      }
+    }
+    return {cold,title,titleState,mid,pictures,samples,inputs,pcm,bed,music:Buffer.concat(stream),
       stride:m._rnr_ring_stride()};
   }finally{delete globalThis.postMessage;game.dispose();}
 }
@@ -211,8 +221,8 @@ console.log('PASS native-only 4P parity,',release.samples.length,'ticks of stere
 // The last Phase 14 build introduced its own race rules. Compare that
 // revision to today's gameplay, independently of the new audio slot ABI.
 const previous=await run('previous');
-const current=await run('current');
-await run('current',current,old);
+const current=await run('awards');
+await run('awards',current,old);
 assert.ok(current.stride<previous.stride/10);
 assert.deepEqual(current.inputs,previous.inputs);
 const pictures=game=>game.pictures.map(([frame,hash,...pixels])=>[frame,...pixels]);
@@ -243,3 +253,15 @@ console.log('PASS music and effects matched across',current.pcm.length/4,
   'stereo pairs, commentary within one sample');
 console.log('PASS full native audio replay, unchanged race and podium, rewind bytes',
   previous.stride,'to',current.stride);
+
+// The drive now triggers tire squeals on this route. Keep the historical
+// effects comparison above, then isolate the score for the new mixer.
+const live=await run('current');
+await run('current',live,old);
+assert.deepEqual(live.inputs,current.inputs);
+assert.deepEqual(pictures(live),pictures(current));
+assert.equal(live.pcm.length,current.pcm.length);
+assert.ok(live.music.length && live.music.equals(current.music),'Race music changed with effects off');
+assert.ok(!live.bed.equals(current.bed),'Missing new skid effects');
+assert.ok(!live.pcm.equals(live.bed),'Missing live commentary');
+console.log('PASS current race, podium, music, new effects, full audio replay and restore');

@@ -164,6 +164,41 @@ assert.equal(names.size,words.length);
 assert.equal(phrases.size,1);
 assert.equal(intros.size,1);
 
+// Exercise the actual sound chip at the original lateral speed boundary.
+// Change only the parked car's pose in a valid compact race checkpoint.
+function slide(model,side,{muted=false}={}){
+  restore(base);
+  const r=bytes(m._rnr_career_ram(),0x20000), idle=[0,0,0,0];
+  r[0x2a0]=model;
+  r[0x333]=Number(muted);
+  r[0x335]=1;
+  for(let i=0;i<=request;i++)frame(idle,true);
+  assert.equal(bytes(m._rnr_race_ram(),0x20000)[0xdf2],model);
+  const state=save();
+  state[offset+8]=0; // vx
+  state[offset+9]=side;
+  state[offset+11]=0; // heading
+  state[offset+14]=255; // grip update due
+  let hash=state.readUInt32LE(0);
+  for(let p=offset-344;p<offset+2048;p+=4)
+    hash=Math.imul(hash^state.readUInt32LE(p),16777619)>>>0;
+  state.writeUInt32LE(hash,offset-352);
+  restore(state);
+  const listen=()=>Buffer.concat(Array.from({length:15},()=>frame(idle,true)));
+  check(m._rnr_ring_save(ring,0));
+  const pcm=listen();
+  check(m._rnr_ring_load(ring,0));
+  assert.ok(listen().equals(pcm),'Skid sound changed after rollback');
+  return pcm;
+}
+for(let model=0;model<5;model++){
+  const quiet=slide(model,0);
+  assert.ok(slide(model,24).equals(quiet));
+  for(const speed of [-25,25])assert.equal(slide(model,speed).equals(quiet),model<2);
+  assert.ok(slide(model,25,{muted:true}).equals(quiet));
+}
+console.log('PASS tire squeal threshold, vehicle selection, effects mute and rollback');
+
 // Leave both human cars parked. Watch real rival controls and standings
 // generate a named lead change without injecting any commentary events.
 restore(base);

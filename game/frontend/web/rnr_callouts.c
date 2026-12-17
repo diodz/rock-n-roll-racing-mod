@@ -229,7 +229,14 @@ static void positions(RnrCallouts *v, RnrRaceSpeech *s, const RnrRace *r) {
     }
 }
 
-static void racing(RnrCallouts *v, RnrRaceSpeech *s, const RnrRace *r,
+static int danger(const RnrRace *r, const RnrGrid *g, unsigned i) {
+    if (i >= 4 || r->phase != RACE_GREEN) return 0;
+    const RnrRaceCar *c = r->cars+i;
+    return c->laps && c->hp && c->hp <= 3 && c->hp < g->cars[i].hp &&
+           !c->wreck && !c->fall && !c->returning;
+}
+
+static void racing(RnrCallouts *v, RnrRaceSpeech *s, const RnrRace *r, const RnrGrid *g,
                    const RnrRaceEvents *ev, unsigned frame) {
     static const uint8_t exclaim[] = {WIPEOUT,OUCH,HOLY_TOLEDO,WHOA};
     /* The bonus owner wins a simultaneous victim reaction. A CPU
@@ -269,7 +276,10 @@ static void racing(RnrCallouts *v, RnrRaceSpeech *s, const RnrRace *r,
         unsigned bit = 1u << i;
         const RnrRaceCar *c = r->cars+i;
         if ((ev->lap & bit) && i < r->humans && c->laps == 1) say(v,NONE,LAST_LAP);
-        if ((ev->smoke & bit) && ready(&s->damage,600)) say(v,v->name[i],ABOUT_TO_BLOW);
+        if ((ev->smoke & bit) && danger(r,g,i) && ready(&s->damage,600) && v->word == NONE) {
+            v->warning_car = (uint8_t)i;
+            say(v,v->name[i],ABOUT_TO_BLOW);
+        }
         if ((ev->spin & bit) && ready(&s->spin,600) && i < r->humans) say(v,NONE,SPINOUT);
         if ((ev->warp & bit) && ready(&s->warp,100) && i < r->humans) say(v,v->name[i],WARP);
     }
@@ -279,7 +289,8 @@ static void racing(RnrCallouts *v, RnrRaceSpeech *s, const RnrRace *r,
     }
 }
 
-void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev, uint8_t *ram) {
+void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrGrid *g,
+                       const RnrRaceEvents *ev, uint8_t *ram) {
     /* An old mid-race snapshot can contain a queued or playing finish
        or single-shot line. Discard that queue on the first live frame. */
     if (v->rules != 2) {
@@ -292,6 +303,9 @@ void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev
         RnrRaceSpeech initial = {.lead=119,.last=119,.intro=ram[0x1aed],.wreck=ram[0x1aee]};
         rnr_speech_write(ram,&initial);
     }
+    /* A repair can land halfway through a name. Check the original seat
+       before mixing this frame, even if another car is now smoking. */
+    if (v->follow == ABOUT_TO_BLOW && !danger(r,g,v->warning_car)) v->follow = NONE;
     if (r->paused || r->tick % 3 || r->phase >= RACE_FINISH) return;
     RnrRaceSpeech s;
     rnr_speech_read(&s,ram);
@@ -306,7 +320,7 @@ void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrRaceEvents *ev
         }
         positions(v,&s,r);
     } else {
-        racing(v,&s,r,ev,ram[0xf0e] ? 1 : ram[0x127e]+r->tick);
+        racing(v,&s,r,g,ev,ram[0xf0e] ? 1 : ram[0x127e]+r->tick);
     }
     rnr_speech_write(ram,&s);
 }

@@ -43,6 +43,28 @@ static RnrRaceEvents step(uint16_t pad) {
     return events;
 }
 
+static unsigned skid(unsigned model, int side, unsigned air, unsigned grip, unsigned human) {
+    RnrRaceCar *c = setup();
+    grid.cars[0].model = (uint8_t)model;
+    race.humans = (uint8_t)human;
+    c->vehicle.heading = 0;
+    c->vehicle.vy = (int8_t)side;
+    c->vehicle.grip_phase = (uint8_t)grip;
+    c->air = (uint8_t)air;
+    return step(0).skid;
+}
+
+static void tires(void) {
+    for (unsigned model = 0; model < 5; ++model) {
+        CHECK(!skid(model,24,0,255,1));
+        CHECK(skid(model,25,0,255,1) == (model >= 2));
+        CHECK(skid(model,-25,0,255,1) == (model >= 2));
+        CHECK(!skid(model,30,1,255,1));
+        CHECK(!skid(model,30,0,0,1));
+        CHECK(!skid(model,30,0,255,0));
+    }
+}
+
 static void controls(void) {
     RnrRaceCar *c = setup();
     RnrVehicle *v = &c->vehicle;
@@ -127,6 +149,7 @@ static void jumps(void) {
 }
 
 int main(void) {
+    tires();
     controls();
     contact();
     jumps();

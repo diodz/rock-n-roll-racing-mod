@@ -152,3 +152,29 @@ export async function digest(data){
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),n=>n.toString(16).padStart(2,'0')).join('');
 }
 export const fingerprint=rules=>digest(new TextEncoder().encode(JSON.stringify(validateRules(rules))));
+
+// Fingerprint the original name + clip together. The actual recordings
+// stay in the private team. A user's own recording always takes priority.
+const oldNameClips=new Set([
+  '4fc29de43ba43b3cab8f8e73685d74f9a350846e707929ce780d15fe91697ddb',
+  '8e80ee110e79f0a5e248e7958a0d07f89580c23b1f7bbddbef607000b24c4074',
+  '7271b68bda71d7fb33b08535c0d02312b65e95fe5e0e07718040f5ca6bc650e1',
+  'fad267602f63d527e6243377c09f9c42e9b3b4e388ab5f196e378f375a76a0a6',
+  'dbe159116ecd26f1cef496091894bc6be75a9800214a872621658a5b1b366008',
+  '701eb021ef02b7b99f931ce9c72ca9b3c35a073bb848fb0c3c9a7e85ca2689cb'
+]);
+
+export async function refreshDriverVoices(rules,readTeam) {
+  if(!rules.drivers?.length)return rules;
+  const keys=await Promise.all(rules.drivers.map(d=>digest(new TextEncoder().encode(d.name+'\n'+d.voice))));
+  if(!keys.some(key=>oldNameClips.has(key)))return rules;
+  const text=await readTeam();
+  if(!text)return rules;
+  const team=validateDrivers(JSON.parse(text).drivers);
+  const drivers=rules.drivers.map((driver,i)=>{
+    if(!oldNameClips.has(keys[i]))return driver;
+    const voice=team.find(d=>d.name===driver.name)?.voice;
+    return voice && voice!==driver.voice ? {...driver,voice} : driver;
+  });
+  return drivers.some((d,i)=>d!==rules.drivers[i]) ? validateRules({...rules,drivers}) : rules;
+}

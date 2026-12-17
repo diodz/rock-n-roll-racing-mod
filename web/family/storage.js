@@ -3,8 +3,8 @@
 // may have a separate encrypted local checkpoint cache for faster resuming.
 import {digest,validateRules} from './rules.js';
 import {flexibleKit} from '../motorsport.js';
-import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build} from './engine-pins.js';
-export {flowBuild,nativeBuild,firstNativeBuild,previousBuild};
+import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild} from './engine-pins.js';
+export {flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild};
 import {clearCheckpoints} from './checkpoint.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256,SOURCE_SHA256,packLibrary} from '../library.js';
 
@@ -299,13 +299,17 @@ export const openingBuild='5daaca1553d6e160b0dd478afcbfe6e144c9ed30c2cbf0ae541f7
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,nativeBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,nativeBuild];
 
 // A room negotiates the current website build. Each validated journal then
 // chooses its own engine locally. Re-exported pre-12B saves keep their loader
 // flag, even when an earlier release already upgraded their build ID.
 export function replayEngine(build,source,legacyFlow){
   if(build!==nativeBuild)return {role:'primary',careerBuild:build};
+  // The audio chip and the announcer cursor participate in race checksums.
+  // Replay the preceding native journals on the last engine with those sounds.
+  if(!legacyFlow && [mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild].includes(source))
+    return {role:'awards',careerBuild:awardsBuild};
   const careerBuild=[flowBuild,firstNativeBuild,previousBuild].includes(source)?source:build;
   const role=legacyFlow || source===flowBuild ? 'compat' : source===build ? 'primary'
     : source===firstNativeBuild ? 'first' : source===previousBuild ? 'previous' : 'primary';

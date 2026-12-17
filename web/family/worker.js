@@ -3,7 +3,7 @@ import {boot,captureTitle,createTitle,prepare,atCount,catchUp} from './game.js';
 import {qualify} from './benchmark.js';
 import {RollbackTimeline} from './timeline.js';
 import {InputLog,validateRows,canResume,usesLegacyHash,replayPrefixes,replayEngine,
-  flowBuild,nativeBuild,firstNativeBuild,previousBuild} from './storage.js';
+  flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild} from './storage.js';
 import {digest,fingerprint,validateRules} from './rules.js';
 import {cacheTitle,readTitle,cacheCheckpoint,restoreCheckpoint} from './checkpoint.js';
 import {raceMusic} from './music-player.js';
@@ -171,7 +171,7 @@ async function load({library,rules,qualified,hd,light,powerSaver}){
   game.show();send('loaded',{build,rulesId});
 }
 async function compatibility(role,current){
-  const expected={compat:flowBuild,first:firstNativeBuild,previous:previousBuild}[role];
+  const expected={compat:flowBuild,first:firstNativeBuild,previous:previousBuild,awards:awardsBuild}[role];
   if(!expected)throw Error('Unknown compatibility engine.');
   const response=await fetch('./build/'+role+'/rnr.wasm',{cache:'no-store'});
   if(!current())return;
