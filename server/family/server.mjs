@@ -7,6 +7,7 @@ import {WebSocketServer} from 'ws';
 import {asset, headers, fileHeaders, downloadError, validGameSize, sourceFile, recoveryRoute} from './assets.mjs';
 import {readPortrait} from './portrait-file.mjs';
 import {settingsFile} from './settings-file.mjs';
+import {musicAPI,musicPath} from './music.mjs';
 import {FamilyCoordinator} from './coordinator.mjs';
 import {digest, secret} from './credentials.mjs';
 import {verifiedFile,previewDir,primaryPins,compatDir,pins,firstDir,firstPins,
@@ -48,11 +49,31 @@ export async function makeFamilyServer({
   const origin = () => 'http://127.0.0.1:' + server.address().port;
   const allowed = req => 'http://' + req.headers.host === origin() && /^\/(?!\/)/.test(req.url) &&
     !req.url.includes('\\') && req.headers['sec-fetch-site'] !== 'cross-site';
+  const songs=resolve(stateDir,'music'), index=resolve(songs,'index.json');
+  await mkdir(songs,{recursive:true,mode:0o700});
+  const key=id=>resolve(songs,id+'.mp3');
+  const music=musicAPI(lobby,{
+    list:async()=>{ try { return JSON.parse(await readFile(index,'utf8')); }
+      catch(e) { if(e.code==='ENOENT') return []; throw e; } },
+    save:async list=>{
+      await writeFile(index+'.tmp',JSON.stringify(list));
+      await rename(index+'.tmp',index);
+    },
+    put:(id,bytes)=>writeFile(key(id),bytes),
+    remove:id=>rm(key(id),{force:true}),
+    audio:async(id,{offset,length})=>(await readFile(key(id))).subarray(offset,offset+length)
+  });
   const server = createServer(async (req, res) => {
     const refuse = status => res.writeHead(status, headers).end();
     try {
       if (!allowed(req)) return refuse(403);
       const url = new URL(req.url, origin());
+      if (musicPath(url.pathname)) {
+        const body=['POST','PATCH'].includes(req.method)?req:undefined;
+        const response=await music(new Request(url,{method:req.method,headers:req.headers,body,duplex:'half'}));
+        res.writeHead(response.status,Object.fromEntries(response.headers));
+        return res.end(Buffer.from(await response.arrayBuffer()));
+      }
       const route = paired && recoveryRoute(url.pathname);
       const entry = asset(route ? '/family/build/'+route[2] : url.pathname,env);
       if (entry?.game || entry?.portrait) {

@@ -144,3 +144,18 @@ summary{cursor:pointer}
 @container (height < 180px) and (orientation:landscape){
   #touch{--s:30px;--edge-height:30px;--gap:1cqh}
 }
+
+/* Music stays above the garage canvas and leaves other seats' pads live. */
+.library-songs{display:grid;gap:10px;min-width:0}
+.library-songs input[type=text],.library-songs input:not([type]){flex:1}
+.library-songs .bar{justify-content:space-between}
+.library-songs small{font-variant-numeric:tabular-nums;color:#ced3e8}
+.jukebox{position:absolute;z-index:6;right:max(10px,var(--safe-right));top:max(10px,var(--safe-top));max-width:min(318px,92cqw);padding:6px;background:#10162af5;border:1px solid #4b597a;border-radius:12px;box-shadow:0 6px 24px #0008;overflow-wrap:anywhere}
+.jukebox .row{justify-content:space-between;color:var(--mint);padding-left:8px}
+.jukebox small{font-size:12px;display:block;padding:4px;color:#ced3e8}
+.jukebox button{min-height:34px;font-size:14px;padding:6px 10px}
+.song-options{margin:6px 0;overflow:auto;max-height:min(225px,42cqh);overscroll-behavior:contain;display:grid;gap:4px}
+.song-option{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left}
+.song-option small{color:inherit;white-space:nowrap}
+.song-option.cursor{border-color:#ffd56e;box-shadow:inset 3px 0 #ffd56e}
+@container (max-height:400px){.song-options{max-height:34cqh}.jukebox{right:50%;transform:translateX(50%)}}

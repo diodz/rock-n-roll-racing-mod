@@ -109,7 +109,14 @@ export async function cacheCheckpoint(game,slot,meta) {
     if (state.version !== 2 || !(core instanceof Uint8Array) || core.length !== game.localSize ||
         !core.length || core.length > maxBytes) return false;
     const id = await identity(meta);
-    return await storeEncrypted(id,core,(db,done,saved) => {
+    // Only the encrypted local cache carries the grid number and winner.
+    // The game snapshot and portable controller history are unchanged.
+    let payload=core;
+    if(meta.music instanceof Uint32Array && meta.music.length===2){
+      payload=new Uint8Array(core.length+8);
+      payload.set(core);payload.set(new Uint8Array(meta.music.buffer,meta.music.byteOffset,8),core.length);
+    }
+    return await storeEncrypted(id,payload,(db,done,saved) => {
       const list = db.get(entries);
       list.onsuccess = () => {
         const recent = Array.isArray(list.result) ? list.result : [];
@@ -133,13 +140,14 @@ export async function restoreCheckpoint(game,meta,current) {
     const size = game.localSize;
     if (!(saved?.data instanceof ArrayBuffer) || !(saved.iv instanceof Uint8Array) ||
         saved.iv.length !== 12 || size < 1 || size > maxBytes ||
-        saved.data.byteLength !== size + 16)
+        ![size+16,size+24].includes(saved.data.byteLength))
       return false;
     const local = await get(keyName);
     if (!local?.key || local.key.extractable) return false;
     const plain = await crypto.subtle.decrypt(params(id,saved.iv),local.key,saved.data);
     if (!current()) return false;
-    game.localRestore(new Uint8Array(plain),{version:2});
+    game.localRestore(new Uint8Array(plain,0,size),{version:2});
+    if(plain.byteLength===size+8)game.module?._rnr_music_restore?.(...new Uint32Array(plain.slice(size)));
     return game.status.seats === meta.seats && game.hash() === meta.hash;
   } catch { return false; }
 }

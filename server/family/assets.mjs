@@ -5,7 +5,7 @@ export const shell = [
   'world-fx.js', 'world-fx.css', 'motorsport.js', 'coachwork.js', 'standings.js', 'family/fleet-editor.js',
   'family/index.html', 'family/style.css', 'family/app.js', 'family/storage.js', 'family/engine-pins.js',
   'family/editor.js', 'family/editor.css', 'family/editor-model.js', 'family/editor-art.js', 'family/editor-presets.js',
-  'family/rules.js', 'family/worker.js', 'family/session.js', 'family/timeline.js',
+  'family/soundtrack.js', 'family/music-player.js', 'family/song-worker.js', 'family/rules.js', 'family/worker.js', 'family/session.js', 'family/timeline.js',
   'family/benchmark.js', 'family/game.js', 'family/net.js', 'family/routes.js', 'family/diagnostics.js',
   'family/race-report.js', 'family/compare-network.js', 'family/checkpoint.js',
   'audio.js', 'engine.js', 'library.js', 'input.js', 'lifecycle.js', 'display.js', 'career.js',

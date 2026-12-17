@@ -114,7 +114,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
   if(native)assert.equal(m._rnr_physics_native?.(),1,'Build the native physics target');
   const stats=native?new Uint32Array(m.HEAPU8.buffer,m._rnr_physics_stats(),29):null;
   if(id) assert.ok(m._malloc(96*id)); // Require different heap addresses.
-  const library=physicsNative ? readFileSync(path('build/game.rnrlib')) :
+  const library=physicsNative || m._rnr_native_only?.() ? readFileSync(path('build/game.rnrlib')) :
     packLibrary(readFileSync(path("rom/Rock n' Roll Racing (USA).sfc")));
   // Native-only release comparisons need the native opening on both sides.
   // The older Phase 8 diagnostic builds still use classic ticks and slots.
@@ -413,6 +413,12 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
       const accepted=tl.receive(packet,from);
       if(reference)assert.equal(reference.receive(packet,from),accepted);
     }
+    if(fullRace && m._rnr_music_view && game.racing()){
+      const [scene]=new Uint32Array(m.HEAPU8.buffer,m._rnr_music_view(),7);
+      assert.equal(scene,1,'Race music should start on the grid');
+      // A remote listener can mute the score without changing any hashes.
+      if(id)m._rnr_music_volume(0);
+    }
     const input=drive();
     if(autoGas)for(let i=0;i<seats;i++){
       // Mix manual and assisted drivers, including changes during prediction.
@@ -462,6 +468,13 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
             'Invalid partial lap '+JSON.stringify({remaining,gates,ranks,car,laps}));
           assert.ok(remaining.every((n,i)=>n || ranks[i]<ranks[car]),'Trailing car ahead of finisher');
         }else assert.equal(gates[car],15*laps,'Missing gates');
+      }
+      if(m._rnr_music_view){
+        const [scene,grid,winner]=new Uint32Array(m.HEAPU8.buffer,m._rnr_music_view(),7);
+        assert.equal(scene,2,'Race music should stop at the podium');
+        assert.ok(grid>0);
+        assert.equal(winner,1+ranks.indexOf(Math.min(...ranks.slice(0,seats))));
+        m._rnr_music_volume(100);
       }
       finish={tick:tl.tick,ranks,laps,remaining,gates};
     }

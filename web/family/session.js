@@ -225,6 +225,10 @@ export class Session {
     if(!d || d.room!==r.id || d.version!==r.epoch || typeof d.type!=='string')return;
     // Use the same decoded datagram for metrics and gameplay. Authenticated
     // membership and the current room epoch apply to both.
+    if(d.type==='song'){
+      if(reliable && this.phase==='playing' && d.epoch===this.id)this.music?.(p,d);
+      return;
+    }
     if(d.type==='diagnostics'){
       if(reliable && this.phase==='playing' && d.epoch===this.id)this.diagnostics?.network(d.body,id);
       return;

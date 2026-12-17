@@ -1,6 +1,7 @@
 import {DurableObject} from 'cloudflare:workers';
 import {asset, builds, fileHeaders, headers, downloadError, validGameSize, teamKey, maxTeamBytes, recoveryRoute,
   maxPortraitBytes, validPortrait} from '../family/assets.mjs';
+import {musicAPI,musicPath} from '../family/music.mjs';
 import {FamilyCoordinator} from '../family/coordinator.mjs';
 import {readShared, saveShared, sharedKey, SharedError} from '../family/shared-settings.mjs';
 import {flowBuild,flowLoader,nativeBuild,nativeLoader,firstBuild,firstLoader,
@@ -31,6 +32,7 @@ export default {
   async fetch(request, env) {
     const {pathname, origin, protocol, hostname} = new URL(request.url);
     if (protocol !== 'https:' && hostname !== '127.0.0.1') return refuse(403);
+    if (musicPath(pathname)) return env.FAMILY.get(env.FAMILY.idFromName('family-v1')).fetch(request);
     const api = ['/family/challenge', '/family/login', '/family/rooms', '/family/ice'].includes(pathname);
     const entry = resolveAsset(pathname,env);
     if (entry?.game || entry?.portrait) {
@@ -109,6 +111,14 @@ export class Family extends DurableObject {
       this.lobby = new FamilyCoordinator({env, registry, inviteOnly:true, readTeam,
         sharedSettings:{read:() => readShared(store), save:(request,check) => saveShared(store,request,check)},
         save:records => ctx.storage.put('devices', records)});
+      const key=id=>'music/'+id+'.mp3';
+      this.music=musicAPI(this.lobby,{
+        list:async()=>await ctx.storage.get('music')||[],
+        save:list=>ctx.storage.put('music',list),
+        put:(id,bytes)=>env.FAMILY_BUILD.put(key(id),bytes),
+        remove:id=>env.FAMILY_BUILD.delete(key(id)),
+        audio:async(id,range)=>(await env.FAMILY_BUILD.get(key(id),{range}))?.body
+      });
     });
   }
 
@@ -116,6 +126,7 @@ export class Family extends DurableObject {
     const path = new URL(request.url).pathname;
     const lobby = this.lobby;
     lobby.tick();
+    if (musicPath(path)) return this.music(request);
     const session = lobby.session(request);
     if (resolveAsset(path,this.env)?.private) return refuse(lobby.authorized(session) ? 204 : 403);
     if (path !== '/family/rooms') {

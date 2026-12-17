@@ -10,6 +10,7 @@
 *.rnrpack
 *.rnrlib
 *.rnrcareer
+*.mp3
 node_modules/
 *.scsnap
 /build/

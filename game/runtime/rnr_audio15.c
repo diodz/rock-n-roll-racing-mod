@@ -22,6 +22,12 @@ typedef struct {
 
 _Static_assert(sizeof(Audio15) <= 4096, "Keep native audio checkpoints small");
 static Audio15 player;
+#ifdef RNR_NATIVE_ONLY
+extern int rnr_score_gain;
+int rnr_effect_channel(unsigned i) { return player.score.voice[i].slot != 255; }
+#else
+enum { rnr_score_gain = 100 };
+#endif
 static Bank banks[BANKS];
 static uint8_t ram[65536];
 static JSV10_2Apu *owner;
@@ -36,6 +42,7 @@ enum { FRAME_CLOCKS = 357366, HISTORY = 16, PAIRS = 534 };
 typedef struct {
     Audio15 before, after;
     unsigned count;
+    int gain;
     int16_t pcm[PAIRS][2];
 } MixFrame;
 static MixFrame history[HISTORY];
@@ -52,7 +59,7 @@ static void record_pair(void *context, int16_t left, int16_t right) {
 
 static int render_frame(uint64_t clock, uint64_t ticks) {
     MixFrame *entry = history + (clock / FRAME_CLOCKS) % HISTORY;
-    if (entry->after.master == clock && entry->count && entry->count <= PAIRS &&
+    if (entry->gain == rnr_score_gain && entry->after.master == clock && entry->count && entry->count <= PAIRS &&
         !memcmp(&entry->before, &player, sizeof player)) {
         memcpy(&player, &entry->after, sizeof player);
         if (sink) for (unsigned i = 0; i < entry->count; ++i)
@@ -61,6 +68,7 @@ static int render_frame(uint64_t clock, uint64_t ticks) {
     }
     entry->after.master = 0;
     entry->count = 0;
+    entry->gain = rnr_score_gain;
     memcpy(&entry->before, &player, sizeof player);
     if (!rnr_score15_until(&player.score, ram, ticks, record_pair, entry)) return 0;
     player.master = clock;
@@ -111,6 +119,40 @@ static void select_song(unsigned id) {
     if (id) memcpy(ram + SONG, banks[id].data, banks[id].length);
     player.song = id;
 }
+
+#if defined(__EMSCRIPTEN__) && defined(RNR_NATIVE_ONLY)
+#include <emscripten/emscripten.h>
+EMSCRIPTEN_KEEPALIVE void rnr_music_volume(unsigned gain) {
+    rnr_score_gain = gain > 100 ? 100 : (int)gain;
+}
+
+/* Called only inside a dedicated music worker with its own verified
+   banks. A zero bank continues the score, including its native loops. */
+enum { CHUNK = 32040 };
+static int16_t track[CHUNK * 2];
+static void pair(void *context, int16_t l, int16_t r) {
+    unsigned *n = context;
+    if (*n < CHUNK * 2) {
+        track[(*n)++] = l;
+        track[(*n)++] = r;
+    }
+}
+EMSCRIPTEN_KEEPALIVE const int16_t *rnr_song_chunk(unsigned id) {
+    RnrScore15 *s = &player.score;
+    if (id) {
+        if (id < FIRST_SONG || id >= BANKS || !banks[id].data) return NULL;
+        select_song(id);
+        rnr_score15_reset(s, 0);
+        if (!rnr_score15_until(s,ram,32000,NULL,NULL)) return NULL;
+        rnr_score15_write(s,2,0x80);
+        if (!rnr_score15_until(s,ram,65000,NULL,NULL)) return NULL;
+        rnr_score15_write(s,3,2);
+        rnr_score15_write(s,2,0x41);
+    }
+    unsigned n = 0;
+    return rnr_score15_until(s,ram,s->mixer.ticks + 32*CHUNK,pair,&n) && n == 2*CHUNK ? track : NULL;
+}
+#endif
 
 int rnr_audio_install(const uint8_t *data, unsigned address, unsigned length, int start) {
     if (!owner || !data) return 0;

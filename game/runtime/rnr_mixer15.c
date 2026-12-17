@@ -205,9 +205,28 @@ static void synthesize(RnrMixer15 *m, unsigned i) {
     if (!v->delay) envelope(m, v, 16 * i);
 }
 
+#ifdef RNR_NATIVE_ONLY
+/* The score keeps advancing at full level. Only the final output changes,
+   so snapshots, effect allocation and rollback hashes stay identical. */
+int rnr_score_gain = 100;
+static int effects[2];
+extern int rnr_effect_channel(unsigned i);
+static int16_t output(const RnrMixer15 *m, unsigned c, int mixed) {
+    if (rnr_score_gain == 100) return mixed;
+    int fx = (effects[c] * (int8_t)m->regs[MAIN_L + 16*c]) >> 7;
+    return clip(fx + (mixed - fx) * rnr_score_gain / 100);
+}
+#endif
+
 static inline void pan(RnrMixer15 *m, unsigned i, unsigned c) {
     int x = (m->sample * (int8_t)m->regs[16 * i + c]) >> 7;
     m->dry[c] = clip(m->dry[c] + x);
+#ifdef RNR_NATIVE_ONLY
+    if (rnr_score_gain != 100) {
+        if (i == 0) effects[c] = 0;
+        if (rnr_effect_channel(i)) effects[c] = clip(effects[c] + x);
+    }
+#endif
     if (m->echo & (1u << i)) m->send[c] = clip(m->send[c] + x);
 }
 
@@ -327,7 +346,11 @@ static inline void render(RnrMixer15 *m, uint8_t *ram, unsigned first, unsigned 
         if (sink) {
             m->ticks = (m->ticks & ~UINT64_C(31)) + 28;
             if (m->regs[FLAGS] & 64) sink(context, 0, 0);
+#ifdef RNR_NATIVE_ONLY
+            else sink(context, output(m, 0, m->dry[0]), output(m, 1, stereo(m, 1)));
+#else
             else sink(context, m->dry[0], stereo(m, 1));
+#endif
         }
         m->dry[0] = m->dry[1] = 0;
     }

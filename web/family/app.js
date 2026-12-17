@@ -1,3 +1,4 @@
+import {createSoundtrack} from './soundtrack.js';
 import {drawStandings} from '../standings.js';
 import {worldEffects} from '../world-fx.js';
 import {FamilyNet} from './net.js';
@@ -50,6 +51,7 @@ function dialog(name){
 $('close').onclick=()=>{if(!editor || editor.canClose())panel.close();};
 panel.oncancel=e=>{if(editor && !editor.canClose())e.preventDefault();};
 panel.onclose=()=>{
+  music.stopPreview();
   if(editor){editor.dispose();editor=null;}
   clearInput();$('close').hidden=false;
   localVisibility();
@@ -105,10 +107,12 @@ const plugin=remaster({get:()=>null,entry:()=>null,count:0},{load:familyPortrait
 const filters=screens.map(s=>presenter(s,{plugin,onFailure:()=>status('Original picture · GPU unavailable')}));
 let audio,ctx,gain,muted=false,autoTouch=null,controller=false;
 let soundWanted=false,soundEpoch=0,soundClock;
+const music=createSoundtrack({stage,session,net,post,error,audio:()=>({ctx,gain}),library:()=>gameBytes});
 // The audio and video queues must be independent. Rotate both ends on
 // pause, room changes and worker replacement so stale ticks cannot play.
 function routeSound(active){
   soundWanted=active;
+  music.route(active,!muted && ctx?.state==='running');
   soundClock?.update();
   const epoch=++soundEpoch;
   if(!audio)return;
@@ -246,7 +250,7 @@ function sample(){
   }else connected=!!input.poll(toggle);
   if(controller!==connected){controller=connected;autoTouch=null;setTouch();}
   const masks=[0,0,0,0];
-  indexes.forEach((seat,i)=>masks[seat]=input.driver(i,input.player(i)|(i===0?touch.bits:0)));
+  indexes.forEach((seat,i)=>masks[seat]=input.driver(i,music.input(seat,input.player(i)|(i===0?touch.bits:0))));
   if(masks.some((v,i)=>v!==previous[i])){
     diagnostics.input(masks.map(m=>m&~input.AUTO_GAS));previous=masks;
     post('input',{masks,time:performance.now()});
@@ -367,6 +371,7 @@ function controls(){
   refreshLobbyPad();
   const active=local||session.phase==='playing',owner=net.device?.approved;
   show('rules',canEdit());
+  show('music',net.device?.admin && !net.room && !net.preview);
   if(editor && !canEdit() && panel.open)panel.close();
   show('careers',owner && !net.room && !net.preview);
   show('devices',net.device?.admin);
@@ -521,6 +526,7 @@ async function onWorker(d){
         queueDraw();
       }
       return;
+    case 'music':music.frame(d);return;
     case 'sound':forwardSound(d);return;
     case 'rewind':
       if(pending && pending.tick>=d.tick){acknowledge(pending);pending=null;}return;
@@ -910,8 +916,13 @@ $('devices').onclick=()=>{
     body.append(row);
   }
 };
+$('music').onclick=safe(async()=>{
+  dialog('Soundtrack');
+  await music.editor(body);
+});
 $('options').onclick=()=>{
   dialog('Settings');
+  music.settings(body);
   const mine=net.room?seats(session.me?.mask||0):matchMedia('(pointer: coarse)').matches?[0]:[0,1,2,3];
   if(mine.length){
     const row=make('div',null,'gas-controls');

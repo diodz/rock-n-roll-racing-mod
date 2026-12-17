@@ -210,3 +210,11 @@ npx wrangler@4 rollback PREVIOUS_VERSION_ID --config server/cloudflare/family-si
 ```
 
 To shut down public access, remove the dedicated Worker domain and confirm no route, workers.dev endpoint, preview or public R2 URL remains. Revoke the TURN key if it is no longer needed. Removing the site changes access to local browser data, so export career backups first. For an urgent credential incident, isolate the route immediately and review device approvals before reopening it.
+
+## Private soundtrack storage
+
+The Family coordinator keeps the song catalog under the Durable Object storage key `music`. Audio lives in the existing private FAMILY_BUILD bucket under `music/<uuid>.mp3`, separate from versioned engines. Keep public bucket access disabled. Deployments leave both the catalog and uploads in place. The laptop server uses its private state directory under `music/`.
+
+Only the admin can edit. Approved devices and guests who have joined a room can read enabled songs through `/family/music`. A preview link alone grants no access. A room transmits the selected ID over its reliable channel. Clients stream uploads from the authenticated service and render SNES tracks locally from the verified library. No song bytes enter the public shell, room messages or portable careers.
+
+After staging, run `node server/cloudflare/family-music-check.mjs <disposable.mp3> --grid` with the same Playwright and Miniflare dependencies used by the shell check. It uses disposable local storage and a local game library. Keep test audio out of the repository.

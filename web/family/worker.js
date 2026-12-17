@@ -49,11 +49,14 @@ channel.port1.onmessage=({data})=>{
   try { step(); }catch(e){fail(e);}
 };
 function start(next){
+  musicState=null;
   generation++;mode=next;lastReport=target=performance.now();frames=peakDepth=0;
   schedule();
 }
 function remember(tick,slot,hash){
-  anchors[slot-18]={tick,slot,hash};
+  const m=game.module;
+  const music=m._rnr_music_restore ? new Uint32Array(m.HEAPU8.buffer,m._rnr_music_view()+4,2).slice() : null;
+  anchors[slot-18]={tick,slot,hash,music};
 }
 function publish(type='checkpoint'){
   if(!owner || !journal || boundary>journal.ticks){
@@ -63,7 +66,7 @@ function publish(type='checkpoint'){
   const data={session,log:journal.slice(0,boundary),ticks:boundary,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow,hash:agreedHash,build:careerBuild};
   send(type,data);
   const anchor=anchors.find(a=>a?.tick===boundary && a.hash===agreedHash);
-  if(anchor)void cacheCheckpoint(game,anchor.slot,{...data,owner,seats,rulesId});
+  if(anchor)void cacheCheckpoint(game,anchor.slot,{...data,owner,seats,rulesId,music:anchor.music});
   lastSave=boundary;
 }
 function committed(){
@@ -73,6 +76,20 @@ function committed(){
       publish();dirty=0;
     }
   }
+}
+let musicState;
+function reportMusic(){
+  const m=game.module;
+  if(!m._rnr_music_view)return;
+  const v=new Uint32Array(m.HEAPU8.buffer,m._rnr_music_view(),7);
+  if(musicState && v[0]===musicState.scene && v[1]===musicState.grid && v[2]===musicState.winner &&
+    v[4]===musicState.paused && v[6]===musicState.off && Math.abs(v[5]-musicState.duck)<256 &&
+    Math.abs(v[3]-musicState.tick)<12)return;
+  const [scene,grid,winner,tick,paused,duck,off]=v;
+  // Always restore normal menu / awards sound, even on a slow UI thread.
+  if(scene!==1 || off)m._rnr_music_volume(100);
+  musicState={scene,grid,winner,tick,paused,duck,off};
+  send('music',musicState);
 }
 function step(){
   if(mode==='local'){
@@ -95,6 +112,7 @@ function step(){
     }
     committed();
   }
+  reportMusic();
   edges.fill(0);
   const now=performance.now();
   if(now-lastReport>=1000){
@@ -238,8 +256,12 @@ async function align(d){
   ({legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow}=prefixes);
   anchors=anchor?[anchor]:[];
   game.display(mask,hd);
-  if(anchor)game.restore(anchor.slot);
+  if(anchor){
+    game.restore(anchor.slot);
+    if(anchor.music)game.module._rnr_music_restore(...anchor.music);
+  }
   else if(!cached) {
+    game.module._rnr_music_restore?.(0,0);
     if(seats===loadedSeats && legacyOpening===loadedLegacyOpening && legacyFlow===loadedLegacyFlow)game.restore(17);
     else {
       loadedSeats=0;
@@ -293,6 +315,9 @@ let loadedSeats=0, loadedLegacyOpening=false, loadedLegacyFlow=false;
 self.onmessage=({data:d})=>{
   try {
     switch(d.type){
+      case 'musicVolume':
+        game?.module._rnr_music_volume?.(musicState?.scene===1 && !musicState.off ? d.gain : 100);
+        break;
       case 'audio':
         sink?.close();sink=d.source;soundEpoch=d.epoch;
         break;

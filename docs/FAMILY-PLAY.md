@@ -14,6 +14,16 @@ To allow a sibling to start future careers, the administrator opens **Devices �
 
 **Settings → Remove local game copy** clears this browser’s game data and keeps careers. Automatic loading stays off on that browser until you choose **Load game** or select a file. A stored copy alone cannot open the private site.
 
+## Race music
+
+On the Family admin device, open **Music → Add MP3s** outside a room. Select one or more files up to 25 MB each. You can preview, rename, disable or delete songs. Disabling keeps the upload for later. Deleting removes it for everyone. The library holds up to 160 tracks.
+
+With at least one enabled upload, the first race and unclaimed picks use a shuffled set of uploads. Each played upload counts toward that set. A manual choice can repeat any track. The host can switch to **Settings → Soundtrack → Original only** for the next race. With no enabled uploads the game plays its usual music.
+
+After awards, the highest-placed human finisher gets a song list in the garage. Other players can keep shopping. Choose an upload or one of the five SNES scores. Use up/down and Xbox A to pick, B to dismiss and LB to reopen. The first keyboard uses arrows, D, F and E. You can also tap a title or the **Change** button. The winner can change the choice until the next grid. With no human finishers, shuffle continues.
+
+Everyone in the room hears the same choice from the grid until awards. The music loops, ducks for commentary and stops during pauses. **Settings → Race music** sets a separate level on each device. If a track fails to load, that device falls back to game audio.
+
 ## Controls and display
 
 **Auto gas** starts on. Hold Xbox **A**, the touch **A**, or your throttle key to coast. Release to accelerate. Click the left stick (**L3**), tap **Auto gas** on the touch overlay, or open **Settings** to turn it off. With manual gas, hold the same button to accelerate. Both modes use the same button to confirm menu choices.

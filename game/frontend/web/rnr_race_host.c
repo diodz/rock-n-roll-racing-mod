@@ -14,6 +14,9 @@ static RnrGrid course;
 static RnrRunning run;
 static JSV10_2Machine view;
 static int exhibition;
+#ifdef RNR_NATIVE_ONLY
+unsigned rnr_music_winner, rnr_music_grid;
+#endif
 static int legacy_calls;
 
 #ifdef RNR_FAMILY
@@ -65,6 +68,10 @@ int rnr_race_open(const JSV10_2Machine *m, const RnrMods *mods, const uint8_t pr
     exhibition = m->wram[0x31c] || rnr_flow_demo(m->wram);
     rnr_callouts_init(&run.voice,m,mods);
     course.refined = rnr_results_enabled();
+#ifdef RNR_NATIVE_ONLY
+    rnr_music_winner = 0;
+    rnr_music_grid = m->frame_sequence;
+#endif
     run.routing = (seats == 1 && m->wram[0x33b]) | (course.refined << 1);
     run.sound_phase = m->wram[0x1a60];
     return rnr_race_begin(&run.race,&course,seats);
@@ -89,6 +96,10 @@ int rnr_race_reload(const JSV10_2Machine *m, const RnrMods *mods, const uint8_t 
             c->road.tile > 23 || c->safe_heading >= 32) return 0;
     }
     exhibition = m->wram[0x31c] || rnr_flow_demo(m->wram);
+#ifdef RNR_NATIVE_ONLY
+    rnr_music_grid = m->frame_sequence - r->tick;
+    rnr_music_winner = 0;
+#endif
     rnr_callouts_bind(m,mods);
     rnr_race_rewind(saved);
     return 1;
@@ -138,6 +149,16 @@ int rnr_race_close(JSV10_2Machine *m, RnrMods *mods) {
     uint8_t places[4], order[4], *ram = m->wram;
     for (unsigned i = 0; i < 4; ++i) places[i] = r->cars[i].place;
     if (r->phase != RACE_PODIUM || !rnr_invert_standings(places,order)) return 0;
+#ifdef RNR_NATIVE_ONLY
+    rnr_music_winner = 0;
+    for (unsigned rank = 0; rank < 4; ++rank) {
+        unsigned car = order[rank];
+        if (car < r->humans && !(r->retired & (1u << car))) {
+            rnr_music_winner = 1 + car + (run.routing & 1);
+            break;
+        }
+    }
+#endif
     ram[0x1a60] = run.sound_phase;
     ram[0xbfe] = ram[0xbee] = ram[0xbeb] = 1;
     ram[0xbef] = 0;

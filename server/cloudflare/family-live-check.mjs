@@ -32,7 +32,7 @@ await Promise.all(Array.from({length:5},async()=>{
   }
 }));
 console.log('Verified root and',release.files,'public files',release.shell);
-const restricted=['family/ice','family/rooms',...builds.flatMap(file=>[
+const restricted=['family/music','family/music/unknown','family/ice','family/rooms',...builds.flatMap(file=>[
   'family/build/'+file,'family/build/compat/'+file,'family/build/first/'+file,'family/build/previous/'+file
 ])];
 if(process.argv.includes('--auto-game'))restricted.push('family/game');
