@@ -111,7 +111,7 @@ const drivers=Array.from({length:8},(_,i)=>({
 }));
 const rules={...original(),settings:fields.map(([,lo,hi])=>hi),speed:110,
   circuit:SERIES,series:exampleSeries(),drivers,tour:{mode:1,target:4},
-  fleet:{cars:designs,seats:[1,2,3,1]}};
+  fleet:{cars:designs.slice(0,3),seats:[1,2,3,1]}};
 boot(rules);
 reject(title,m._rnr_restore);
 shared();

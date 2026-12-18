@@ -23,6 +23,7 @@ int rnr_shop_valid(const RnrShop *saved, const uint8_t *ram, const RnrMenus *u, 
 int rnr_shop_entering(const uint8_t *ram);
 void rnr_shop_transition(JSV10_2Machine *m, const RnrMods *mods,
                          int entering, uint16_t a, uint16_t b);
+int rnr_dealer_move(uint8_t *ram, const uint8_t *store, int left);
 void rnr_shop_preview(uint8_t *ram, const RnrMenus *menus);
 void rnr_shop_latch(const uint16_t held[4]);
 int rnr_shop_input(JSV10_2Machine *m, const RnrMods *mods, uint16_t *a, uint16_t *b);

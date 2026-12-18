@@ -1,7 +1,7 @@
 /* Native grid construction. Career progress and the editor's chosen
    terrain are independent. Only the latter changes the grip modifiers. */
 #include "rnr_grid12.h"
-#include "rnr_equipment.h"
+#include "rnr_inventory.h"
 #include "rnr_fleet.h"
 #include "rnr_gameplay.h"
 #include "rnr_map12.h"
@@ -19,14 +19,21 @@ static int human(JSV10_2Machine *m, const RnrMods *mods, unsigned i, unsigned pl
     const uint8_t *store = m->rom;
     uint8_t *r = m->wram;
     unsigned model = r[0xdf2+i], hero = r[0x29c+i];
-    if (model >= 5 || hero >= rnr_roster_size(mods)) return 0;
+    if (!rnr_model_valid(model) || hero >= rnr_roster_size(mods)) return 0;
     r[0xe2d+i] = r[0x2a2+i];
     r[0x20c+i] = rnr_voice(m,hero);
     for (unsigned j=0; j<5; ++j) {
         unsigned n = r[level[j]+i];
         if (n > 3) return 0;
-        r[stat[j]+i] = RNR_BUS_DATA(store,0x966f8+5*j+model) +
+        r[stat[j]+i] = RNR_BUS_DATA(store,0x966f8+5*j+rnr_chassis(model)) +
                        RNR_BUS_DATA(store,0x96711+4*j+n);
+    }
+    if (model == RNR_HATCH) {
+        /* Short wheelbase. Trade two speed points for pickup and turn-in.
+           Leave headroom for the largest driver acceleration bonus. */
+        r[0xee5+i] -= 2;
+        r[0xee9+i] = r[0xee9+i] > 223 ? 231 : r[0xee9+i]+8;
+        ++r[0xedb+i];
     }
     rnr_fleet_grid(mods,r,i);
     r[0xed7+i] += RNR_BUS_DATA(store,0x96725+planet);
@@ -138,8 +145,8 @@ static int drivers(JSV10_2Machine *m, const RnrMods *mods, unsigned planet, unsi
         r[0xc39+i] = r[0xc41+i] = 0;
         for (unsigned j=0; j<3; ++j) {
             unsigned type = rnr_equip_decode(j,r[0xe33+4*j+i]);
-            if (type >= 8) return 0;
-            unsigned slot = 4*type+i;
+            if (type >= RNR_EQUIPMENT_COUNT) return 0;
+            unsigned slot = 4*rnr_stock_index(r,i,type)+i;
             /* A computer keeps its difficulty allowance up to the same
                model limit. Never inherit a Fleet from an empty seat. */
             if (!player && !demo) {

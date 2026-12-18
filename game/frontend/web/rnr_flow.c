@@ -1,4 +1,5 @@
 #include "rnr_flow.h"
+#include "rnr_fleet.h"
 #include "rnr_grid12.h"
 #include "rnr_driver_menu.h"
 #include "rnr_opening.h"
@@ -137,6 +138,10 @@ static void dealer(JSV10_2Machine *m, RnrMods *mods, unsigned mandatory, const u
         r[0xdf2+i] = model;
         r[0xe2d+i] = r[0x2a2+slot];
         if (!mandatory && model == r[0x2a0+slot]) r[0x2c8] = i;
+    }
+    if (!mandatory && r[0x2a0+slot] == RNR_HATCH) {
+        r[0x2c8] = 2;
+        rnr_dealer_move(r,m->rom,0);
     }
     rnr_shop_transition(m,mods,1,pads[0],pads[1]);
 }

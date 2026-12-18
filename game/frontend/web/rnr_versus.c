@@ -1,7 +1,7 @@
 #include "rnr_versus.h"
 #include "rnr_career.h"
 #include "rnr_driver_menu.h"
-#include "rnr_equipment.h"
+#include "rnr_inventory.h"
 #include "rnr_flow.h"
 #include "rnr_fleet.h"
 #include "rnr_sprite12.h"
@@ -46,7 +46,7 @@ int rnr_versus_valid(const uint8_t *r, unsigned count) {
         int waiting = v.page == HERO || (v.mandatory &&
             (i > v.player || (i == v.player && v.message != RNR_SHOP_SUCCESS)));
         if (r[0x29c+i] >= count || (waiting ? model != 8 || r[0x2a2+i] > 5 :
-            model >= 5 || !rnr_paint_available(model,r[0x2a2+i])) ||
+            !rnr_model_valid(model) || !rnr_paint_available(model,r[0x2a2+i])) ||
             (!waiting && !rnr_shop_kit_valid(r+0xe33+i,4))) return 0;
         for (unsigned j=0; j<2; ++j) {
             unsigned pair = r[0x2ac+2*i+j];
@@ -62,7 +62,7 @@ int rnr_versus_valid(const uint8_t *r, unsigned count) {
     case PLANET: return (!v.next || v.next == HUB) && r[CURSOR] < RNR_PLANETS;
     case DEALER:
         if (!rnr_claw_valid(r,v.animation,v.next && v.message == RNR_SHOP_SUCCESS) ||
-            r[0xdf2] >= 5 || r[0xdf3] >= 5 || r[0xdf4] >= 5 ||
+            !rnr_model_valid(r[0xdf2]) || !rnr_model_valid(r[0xdf3]) || !rnr_model_valid(r[0xdf4]) ||
             r[CURSOR] >= 2+rnr_paint_count(r[0xdf2+r[0x2c8]]) ||
             !rnr_paint_available(r[0xdf2+r[0x2c8]],r[0xe2d]) ||
             r[0xe2e] != r[0xe2d] || r[0xe2f] != r[0xe2d]) return 0;
@@ -74,12 +74,12 @@ int rnr_versus_valid(const uint8_t *r, unsigned count) {
     case HUB:
         if (v.next && v.next != PARTS && v.next != PLANET && v.next != DEALER &&
             v.next != OPTIONS && v.next != GRID && v.next != TITLE) return 0;
-        return !r[PORT] && v.opponent < count && r[0xdf4] < 5 && r[0xe2f] <= 9 &&
+        return !r[PORT] && v.opponent < count && rnr_model_valid(r[0xdf4]) && r[0xe2f] <= 9 &&
                r[CURSOR] < 5 && r[CURSOR+1] < 5 && r[CURSOR+2] < 5;
     case PARTS: {
-        static const uint8_t choices[] = {7,6,8,8,8};
+        static const uint8_t choices[] = {7,6,8,8,8,8};
         if (v.next && v.next != HUB) return 0;
-        if (r[0xdf5] >= 5 || r[0xe30] > 9 || r[CURSOR] >= choices[r[0xdf5]] ||
+        if (!rnr_model_valid(r[0xdf5]) || r[0xe30] > 9 || r[CURSOR] >= choices[r[0xdf5]] ||
             !rnr_shop_kit_valid(r+0x2bd,1)) return 0;
         for (unsigned i=0; i<7; ++i)
             if (rnr_part_level(r,i) != rnr_part_limit(r,v.player,i)) return 0;
@@ -104,7 +104,7 @@ static void parts(uint8_t *r, unsigned player) {
     memset(r+0x2e1,3,4);
     memset(r+0x2b5,7,8);
     for (unsigned i=0; i<3; ++i)
-        r[0x2b5+rnr_gear_label(r,4+i)] = rnr_dealer_capacity(player,model,i);
+        r[0x2b5+rnr_shop_index(r,rnr_gear_label(r,4+i))] = rnr_dealer_capacity(player,model,i);
 }
 
 static void purchase(uint8_t *r, const uint8_t *store, unsigned player) {
@@ -114,7 +114,10 @@ static void purchase(uint8_t *r, const uint8_t *store, unsigned player) {
     for (unsigned i=0; i<3; ++i) {
         unsigned type = rnr_shop_item(store,player,model,i);
         r[0xe33+4*i+player] = rnr_equip_encode(i,type);
-        r[0xe6f+4*type+player] = rnr_dealer_capacity(player,model,i);
+    }
+    for (unsigned i=0; i<3; ++i) {
+        unsigned type = rnr_equip_decode(i,r[0xe33+4*i+player]);
+        r[0xe6f+4*rnr_stock_index(r,player,type)+player] = rnr_dealer_capacity(player,model,i);
     }
 }
 
@@ -289,8 +292,7 @@ static int dealer(JSV10_2Machine *m, RnrVersus *v, unsigned edge) {
         r[CURSOR] = (cursor + (edge & UP ? count-1 : 1)) % count;
         return MOVE;
     }
-    if (edge & LEFT ? r[0x2c8] > 0 : (edge & RIGHT) && r[0x2c8] < 2) {
-        r[0x2c8] += edge & LEFT ? -1 : 1;
+    if ((edge & (LEFT|RIGHT)) && rnr_dealer_move(r,m->rom,edge & LEFT)) {
         rnr_shop_preview(r,NULL);
         if (cursor >= 2+rnr_paint_count(r[0xdf2+r[0x2c8]])) r[CURSOR] = 1;
     }
@@ -302,7 +304,7 @@ static int equipment(JSV10_2Machine *m, RnrVersus *v, unsigned edge) {
     if (edge & CONFIRM) return r[CURSOR] ? DENY : leave(r,v,HUB);
     if (!(edge & (UP|DOWN|LEFT|RIGHT))) return QUIET;
     unsigned base = edge & UP ? 0x9ac8 : edge & DOWN ? 0x9aed : edge & LEFT ? 0x9b12 : 0x9b37;
-    unsigned index = rnr_part_index(m->rom,r[0xdf5],r[CURSOR]);
+    unsigned index = rnr_part_index(m->rom,rnr_chassis(r[0xdf5]),r[CURSOR]);
     unsigned next = RNR_BUS_DATA(m->rom,base+index);
     if (next == 255) return QUIET;
     r[CURSOR] = next;

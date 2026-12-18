@@ -86,7 +86,7 @@ test('pre-expansion stock and custom driver fingerprints are unchanged without n
   assert.equal(rulePack(rules)[24+25],1);
 });
 
-const fleetFixture=()=>({seats:[1,0,3,2],cars:structuredClone(designs)});
+const fleetFixture=()=>({seats:[1,0,3,2],cars:structuredClone(designs.slice(0,3))});
 
 test('computer profiles validate four seats, authenticate invitations and omit the unedited default',async()=>{
   const base=original(),none={...base,opponents:[0,0,0,0]};
@@ -126,8 +126,8 @@ test('fleet seat references, names, body, paint, tuning, armor and equipment are
     invalid(fleet);
   };
   for(const patch of [{name:'atlas'},{name:'Kestrel '},{name:''},{name:'A'.repeat(21)},{name:'<i>'},
-    {url:'unexpected'},{body:-1},{body:3},{color:6},{color:1.2},{stats:null},{stats:new Array(6)},
-    {gains:[1,2,3]},{equipment:[1,0,7,7]},{equipment:[2,0,2]},{equipment:[1,7,7]},{equipment:[1,0,8]},
+    {url:'unexpected'},{body:-1},{body:4},{color:6},{color:1.2},{stats:null},{stats:new Array(6)},
+    {gains:[1,2,3]},{equipment:[1,0,7,7]},{equipment:[2,0,2]},{equipment:[1,7,7]},{equipment:[1,0,10]},
     {gains:[0,0,0,0,0,9]}])invalidCar(patch);
   limits.forEach(([lo,hi,gain],i)=>{
     for(const [field,values] of [['stats',[lo-1,hi+1,lo+.5,String(lo)]],['gains',[-1,gain+1,true]]])
@@ -174,6 +174,7 @@ test('full championship, fleet, tour and eight voiced HD drivers share one authe
   const drivers=fullRoster().drivers.map((d,i)=>({...d,ability:i%2+1}));
   const fleet={cars:Array.from({length:8},(_,i)=>({...structuredClone(designs[i%3]),name:'Car '+(i+1)})),
     seats:[1,2,3,8]};
+  fleet.cars[7].equipment=[8,9,7];
   const series=exampleSeries();
   series.tracks=Array.from({length:8},(_,i)=>({...structuredClone(series.tracks[i%2]),name:'Race '+(i+1)}));
   series.rounds=Array.from({length:12},(_,i)=>({track:240+i%8,world:7+i%3,laps:i%9+1}));
@@ -187,7 +188,7 @@ test('full championship, fleet, tour and eight voiced HD drivers share one authe
   assert.deepEqual(describe(preview,media.map(d=>d.name),media.map(d=>d.ability)),describe(rules));
   assert.ok(describe(rules).includes('RIVER 0 · Pit Crew'));
   assert.ok(describe(rules).includes('RIVER 7 · Reserve'));
-  assert.ok(describe(rules).some(line=>line.startsWith('P4 · Car 8 · ')));
+  assert.ok(describe(rules).includes('P4 · Car 8 · Vulcan / Dynamite / Jump Jets'));
   assert.match(details(rules),/Car 8 · base \/ max gain/);
   const text=serializePreset(model,rules);
   assert.ok(Buffer.byteLength(text)>128*1024 && Buffer.byteLength(text)<maxPresetBytes);

@@ -1,6 +1,7 @@
 /* One deterministic gameplay pass per car update. All persistent state is
    part of the race. The immutable course supplies geometry and equipment. */
 #include "rnr_events10.h"
+#include "rnr_equipment.h"
 #include "rnr_motion10.h"
 #include "rnr_damage.h"
 #include "rnr_object_hit.h"
@@ -16,11 +17,13 @@ enum { CLAW, PLASMA, OIL, ROGUE, SUNDOG, SCATTER, NITRO, JETS };
 /* Slots own buttons and stock. Equipment determines aim and cooldown. */
 static const uint16_t buttons[3] = {RACE_Y,RACE_A,RACE_X};
 enum { FORWARD_SHOT, REAR_SHOT, SPEED_BOOST, JET_JUMP, ACTION_COUNT };
-static const uint8_t actions[] = {
+static const uint8_t actions[RNR_EQUIPMENT_COUNT] = {
     [CLAW]=REAR_SHOT, [PLASMA]=FORWARD_SHOT, [OIL]=REAR_SHOT, [ROGUE]=FORWARD_SHOT,
-    [SUNDOG]=FORWARD_SHOT, [SCATTER]=REAR_SHOT, [NITRO]=SPEED_BOOST, [JETS]=JET_JUMP
+    [SUNDOG]=FORWARD_SHOT, [SCATTER]=REAR_SHOT, [NITRO]=SPEED_BOOST, [JETS]=JET_JUMP,
+    [RNR_MINIGUN]=FORWARD_SHOT, [RNR_DYNAMITE]=REAR_SHOT
 };
 enum { FLASH = 8, SMOKE, DEBRIS, TRAIL };
+enum { HAZARD_HIT, PROJECTILE, BULLET, BLAST };
 enum { NOTICE_TIME = 20, DROP_GRACE = 20, OIL_DELAY = 2, BOOST_TIME = 20, NO_OWNER = 255 };
 #define DROP_COUNT (sizeof(((RnrRace *)0)->drops) / sizeof(RnrRaceDrop))
 
@@ -92,6 +95,7 @@ static void wreck(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
     RnrRaceCar *c = &r->cars[i];
     c->hp = 0;
     c->wreck = RNR_WRECK_TICKS;
+    c->half_hit = c->gun_burst = c->gun_phase = 0;
     c->boost = c->jet = 0;
     c->vehicle.speed = c->vehicle.vx = c->vehicle.vy = 0;
     e->wreck |= 1u << i;
@@ -99,22 +103,28 @@ static void wreck(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
 }
 
 static void strike(RnrRace *r, const RnrGrid *g, RnrRaceEvents *e,
-                   unsigned i, uint8_t amount, unsigned owner, int projectile) {
+                   unsigned i, uint8_t amount, unsigned owner, int impact) {
     RnrRaceCar *c = &r->cars[i];
     if (!active(c) || c->invincible) return;
     e->hit |= 1u << i;
+    /* HP is rounded up for the classic gauge. Half damage belongs to the
+       target, so changing shooters or mixing weapons never discards it. */
+    if (impact == BULLET) {
+        c->half_hit ^= 1;
+        if (c->half_hit) return;
+    }
     c->hp = rnr_damage_hit(c->hp,amount).hp;
     if (!c->hp) {
         if (owner != i && owner < r->humans) {
             r->cars[owner].bonus += 1000;
             e->knockout |= 1u << owner;
-        } else if (projectile && owner == 1 && r->humans == 1 && i == 0) {
+        } else if (impact != HAZARD_HIT && owner == 1 && r->humans == 1 && i == 0) {
             /* $81:80CC skips the entire call for owners 2 and 3.
                Only the second slot can be a CPU at $92:FB9F. */
             e->hammered |= 1u << i;
         }
         wreck(r,g,i,e);
-    } else if (projectile) {
+    } else if (impact == PROJECTILE) {
         c->air = 1;
         c->vz = rnr_damage_lift(c->vz);
         c->vehicle.heading = rnr_damage_heading(c->vehicle.heading,2);
@@ -245,20 +255,37 @@ static void pickup(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
         }
         c->vz = rnr_damage_lift(c->vz);
         c->air = 1;
-        strike(r,g,e,i,RNR_HAZARD_DAMAGE,NO_OWNER,0);
+        strike(r,g,e,i,RNR_HAZARD_DAMAGE,NO_OWNER,HAZARD_HIT);
         if (!c->hp) e->mine |= 1u << i;
     } else {
-        if (tile == RNR_TILE_REPAIR) c->hp = rnr_pickup_repair(base->armor,base->hp,NULL);
-        else if (tile == RNR_TILE_CHARGE) {
-            for (unsigned j = 0; j < 3; ++j) c->charges[j] = rnr_pickup_charge(c->charges[j]);
+        if (tile == RNR_TILE_REPAIR) {
+            c->hp = rnr_pickup_repair(base->armor,base->hp,NULL);
+            c->half_hit = 0;
+        } else if (tile == RNR_TILE_CHARGE) {
+            for (unsigned j = 0; j < 3; ++j) {
+                if (base->equipment[j] == RNR_MINIGUN) {
+                    unsigned n = c->charges[j] + RNR_MINIGUN_ROUNDS;
+                    c->charges[j] = (uint8_t)(n > RNR_MINIGUN_MAX ? RNR_MINIGUN_MAX : n);
+                } else c->charges[j] = rnr_pickup_charge(c->charges[j]);
+            }
         } else if (tile != RNR_TILE_MONEY) return;
         if (i < r->humans) {
             if (tile == RNR_TILE_MONEY) c->bonus += 1000;
-            if (base->ability == PIT_CREW && tile != RNR_TILE_REPAIR && c->hp < base->hp)
-                c->hp = c->hp+2 > base->hp ? base->hp : (uint8_t)(c->hp+2);
+            if (base->ability == PIT_CREW && tile != RNR_TILE_REPAIR &&
+                (c->hp < base->hp || (c->half_hit && c->hp == base->hp))) {
+                if (c->hp+2 > base->hp) {
+                    c->hp = base->hp;
+                    c->half_hit = 0;
+                } else c->hp += 2;
+            }
             /* Reserve restores the X slot, whatever is installed there. */
-            if (base->ability == RESERVE && tile != RNR_TILE_CHARGE && c->charges[2] < base->charges[2])
-                ++c->charges[2];
+            if (base->ability == RESERVE && tile != RNR_TILE_CHARGE) {
+                unsigned limit = rnr_equip_ammo(base->equipment[2],base->charges[2]);
+                if (c->charges[2] < limit) {
+                    unsigned n = c->charges[2] + rnr_equip_ammo(base->equipment[2],1);
+                    c->charges[2] = (uint8_t)(n > limit ? limit : n);
+                }
+            }
             c->pickup = tile;
             c->pickup_time = NOTICE_TIME;
             e->pickup |= 1u << i;
@@ -297,9 +324,32 @@ static int try_drop(RnrRace *r, const RnrGrid *g, RnrRaceCar *c, unsigned gear,
     return 1;
 }
 
+/* Project a point behind the rear bumper in the vehicle's 16 directions.
+   World Y advances half as far as X. Sample the road there before spending
+   a charge so a stick cannot hang in midair over the edge of a ramp. */
+static int plant(RnrRace *r, const RnrGrid *g, unsigned seat) {
+    static const int8_t cosine[16] = {16,15,11,6,0,-6,-11,-15,-16,-15,-11,-6,0,6,11,15};
+    const RnrVehicle *v = &r->cars[seat].vehicle;
+    unsigned h = (v->heading & 31) >> 1;
+    RnrVehicle pos = {.x=v->x-cosine[h]*256,.y=v->y-cosine[(h+4)&15]*128};
+    RnrTerrain road = rnr_motion_road(g,&pos);
+    if (road.tile == RNR_FALL_TILE) return 0;
+    RnrRaceObject *o = allocate(r,0);
+    if (!o) return 0;
+    o->kind = RNR_DYNAMITE_STICK;
+    o->owner = (uint8_t)seat;
+    o->life = RNR_FUSE_TICKS;
+    o->tile = RNR_DYNAMITE_TILE;
+    o->x = pos.x + 8*256;
+    o->y = pos.y + 12*256;
+    o->z = road.height;
+    return 1;
+}
+
 static int place_drop(RnrRace *r, const RnrGrid *g, unsigned seat, unsigned gear) {
     RnrRaceCar *c = &r->cars[seat];
     if (c->air || c->road.tile == RNR_FALL_TILE) return 0;
+    if (gear == RNR_DYNAMITE) return plant(r,g,seat);
     if (gear == OIL && seat >= r->humans && c->road.cell < 64) {
         /* An automated driver should not make its own jump run-up
            impassable on later laps. Human drivers can still choose to. */
@@ -359,7 +409,7 @@ static void surface(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) 
     case 7:
         if (!c->damage_delay && !c->invincible) {
             c->damage_delay = RNR_TERRAIN_DELAY;
-            strike(r,g,e,i,RNR_TERRAIN_DAMAGE,NO_OWNER,0);
+            strike(r,g,e,i,RNR_TERRAIN_DAMAGE,NO_OWNER,HAZARD_HIT);
         }
         break;
     }
@@ -392,17 +442,21 @@ static int launch(RnrRace *r, unsigned i, unsigned gear) {
     unsigned h = v->heading & 31;
     int sign = h < 16 ? 1 : -1;
     unsigned j = h & 15;
-    o->kind = (uint8_t)gear;
+    o->kind = gear == RNR_MINIGUN ? RNR_TRACER : (uint8_t)gear;
     o->owner = (uint8_t)i;
-    o->life = gear == ROGUE ? 50 : gear == SUNDOG ? 5 : 40;
+    o->life = gear == RNR_MINIGUN ? RNR_TRACER_LIFE : gear == ROGUE ? 50 : gear == SUNDOG ? 5 : 40;
     o->x = v->x + x[gear == SCATTER][h]*256;
     o->y = v->y + y[gear == SCATTER][h]*256;
     o->z = (int16_t)((c->height >> 8)+1);
     if (gear != SCATTER) {
-        o->vx = (int16_t)(sign * vx[gear == PLASMA][j]);
-        o->vy = (int16_t)(sign * vy[gear == PLASMA][j]);
+        unsigned fast = gear == PLASMA || gear == RNR_MINIGUN;
+        o->vx = (int16_t)(sign * vx[fast][j]);
+        o->vy = (int16_t)(sign * vy[fast][j]);
     }
-    if (gear == SUNDOG || gear == SCATTER) {
+    if (gear == RNR_MINIGUN) {
+        o->tile = RNR_TRACER_TILE;
+        o->attr = 0x3a;
+    } else if (gear == SUNDOG || gear == SCATTER) {
         o->tile = gear == SUNDOG ? 108 : 110;
         o->attr = 0x3d;
     } else {
@@ -459,6 +513,10 @@ static void split(RnrRace *r, const RnrRaceObject *o) {
 }
 
 static void effects(RnrRace *r, RnrRaceObject *o, const RnrGrid *g) {
+    if (o->kind == RNR_SPARK || o->kind == RNR_DYNAMITE_BLAST) {
+        ++o->phase;
+        return;
+    }
     if (o->kind == FLASH) {
         unsigned stage = ++o->phase;
         o->tile = (uint8_t)rnr_object_flash(stage,stage+o->life == 3);
@@ -499,11 +557,74 @@ static void effects(RnrRace *r, RnrRaceObject *o, const RnrGrid *g) {
     }
 }
 
+static int projectile(unsigned kind) {
+    return (kind && kind < FLASH) || kind == RNR_TRACER;
+}
+
+static int near_stick(const RnrVehicle *v, const RnrRaceObject *o, int radius) {
+    int dx = v->x + 8*256 - o->x, dy = v->y + 12*256 - o->y;
+    /* Reject distant coordinates before squaring the 16.8 deltas. */
+    radius *= 256;
+    return dx >= -radius && dx <= radius && dy >= -radius && dy <= radius &&
+           dx*dx + dy*dy <= radius*radius;
+}
+
+/* Convert the same slot to a harmless animation, even in a full pool.
+   Sample all four cars once, including the driver who planted the stick. */
+static void detonate(RnrRace *r, const RnrGrid *g, RnrRaceObject *o, RnrRaceEvents *e) {
+    o->kind = RNR_DYNAMITE_BLAST;
+    o->tile = RNR_BLAST_TILE;
+    o->life = RNR_BLAST_TICKS;
+    o->phase = 0;
+    if (o->owner < 4) e->detonate |= 1u << o->owner;
+    for (unsigned i = 0; i < 4; ++i) {
+        RnrRaceCar *c = &r->cars[i];
+        if (!active(c) || c->invincible || c->air ||
+            rnr_object_gap(c->height >> 8,(uint16_t)o->z) >= RNR_HIT_NORMAL.z) continue;
+        RnrVehicle *v = &c->vehicle;
+        if (!near_stick(v,o,RNR_BLAST_RADIUS)) continue;
+        strike(r,g,e,i,3,o->owner,BLAST);
+        if (!c->hp) continue;
+        /* Shove survivors outward, keeping a quarter of their momentum.
+           Split cars exactly on the stick by seat without drawing RNG. */
+        int dx = v->x + 8*256 - o->x, dy = v->y + 12*256 - o->y;
+        int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+        if (!ax && !ay) { dx = (i & 1) ? 1 : -1; ax = 1; }
+        int scale = ax > 2*ay ? ax : 2*ay;
+        v->vx = (int8_t)(v->vx/4 + 32*dx/scale);
+        v->vy = (int8_t)(v->vy/4 + 64*dy/scale);
+        v->heading = rnr_damage_heading(v->heading,dx < 0 ? 28 : 4);
+        if (v->slip < 10) v->slip = 10;
+        c->air = 1;
+        c->vz = 14;
+        e->spin |= 1u << i;
+    }
+}
+
 static void update(RnrRace *r, const RnrGrid *g, RnrRaceObject *o, RnrRaceEvents *e) {
     if (!o->kind) return;
     if (o->life) --o->life;
+    if (o->kind == RNR_DYNAMITE_STICK) {
+        if (!o->life) {
+            detonate(r,g,o,e);
+            return;
+        }
+        ++o->phase;
+        /* All peers hear the same warning, independent of which camera
+           is local. Check range again on each tick of the fuse. */
+        if (o->owner < 4 && (o->life == 20 || o->life == 10 || o->life == 5 || o->life == 2)) {
+            for (unsigned i = 0; i < r->humans; ++i) {
+                const RnrRaceCar *c = &r->cars[i];
+                if (active(c) && near_stick(&c->vehicle,o,2*RNR_BLAST_RADIUS)) {
+                    e->fuse |= 1u << o->owner;
+                    break;
+                }
+            }
+        }
+        return;
+    }
     RnrObjectClock clock = rnr_object_clock(o->life);
-    if (o->kind >= FLASH) {
+    if (!projectile(o->kind)) {
         if (clock.expired) memset(o,0,sizeof(*o));
         else effects(r,o,g);
         return;
@@ -524,7 +645,8 @@ static void update(RnrRace *r, const RnrGrid *g, RnrRaceObject *o, RnrRaceEvents
         o->vy = (int16_t)rnr_object_track(p.y,c.y,(uint16_t)o->vy,1);
     }
     if (!o->life) {
-        flash(o,1);
+        if (o->kind == RNR_TRACER) memset(o,0,sizeof *o);
+        else flash(o,1);
         return;
     }
     if (o->kind == ROGUE) smoke(r,o->x,o->y,o->z,NULL);
@@ -536,15 +658,23 @@ static void update(RnrRace *r, const RnrGrid *g, RnrRaceObject *o, RnrRaceEvents
     o->y = coordinate(o->y,o->vy);
     RnrVehicle pos = {.x=o->x,.y=o->y};
     uint8_t floor = rnr_motion_road(g,&pos).height;
-    uint16_t margin = o->kind == SCATTER ? 6 : 11;
+    /* Tracers fired during a jump stay near the firing height. */
+    uint16_t margin = o->kind == RNR_TRACER ? 2 : o->kind == SCATTER ? 6 : 11;
     o->z = (int16_t)rnr_object_clearance((uint16_t)o->z,floor,margin).height;
     for (unsigned i = 0; i < 4; ++i) {
         RnrObjectCar c = body(&r->cars[i]);
         if (rnr_object_eligible(i,o->owner,c.hp,c.laps) != RNR_HIT_OVERLAP) continue;
         if (rnr_object_overlap(c,point(o),RNR_HIT_NORMAL) != RNR_HIT_OVERLAP) continue;
-        uint8_t damage = o->kind == PLASMA ? 2 : o->kind == ROGUE ? 3 : 1;
-        strike(r,g,e,i,damage,o->owner,1);
-        flash(o,0);
+        if (o->kind == RNR_TRACER) {
+            strike(r,g,e,i,1,o->owner,BULLET);
+            o->kind = RNR_SPARK;
+            o->tile = RNR_SPARK_TILE;
+            o->life = 2;
+        } else {
+            uint8_t damage = o->kind == PLASMA ? 2 : o->kind == ROGUE ? 3 : 1;
+            strike(r,g,e,i,damage,o->owner,PROJECTILE);
+            flash(o,0);
+        }
         break;
     }
 }
@@ -575,7 +705,7 @@ static int imminent(const RnrRace *r, unsigned i) {
     if (c->invincible) return 0;
     for (unsigned k = 0; k < RNR_OBJECT_SLOTS; ++k) {
         const RnrRaceObject *candidate = &r->objects[k];
-        if (!candidate->kind || candidate->kind >= FLASH || candidate->owner == i) continue;
+        if (!projectile(candidate->kind) || candidate->owner == i) continue;
         RnrRaceObject o = *candidate;
         RnrVehicle v = c->vehicle;
         RnrObjectCar projected = body(c);
@@ -626,7 +756,7 @@ static uint16_t automatic(RnrRace *r, const RnrGrid *g, unsigned i) {
     uint16_t use[ACTION_COUNT] = {0};
     for (unsigned s = 0; s < 3; ++s) {
         unsigned gear = g->cars[i].equipment[s];
-        if (gear > JETS || !c->charges[s]) continue;
+        if (gear >= RNR_EQUIPMENT_COUNT || !c->charges[s]) continue;
         if (!use[actions[gear]]) use[actions[gear]] = buttons[s];
     }
     RnrRivalCar a = rival(c);
@@ -639,7 +769,7 @@ static uint16_t automatic(RnrRace *r, const RnrGrid *g, unsigned i) {
             RnrRivalPlan p = rnr_rival_plan(a,rival(&r->cars[j]));
             if (p.gate == RNR_RIVAL_FORWARD && use[FORWARD_SHOT] && !c->item_delay &&
                 (!g->refined || clear_lane(c,&r->cars[j])) &&
-                rnr_rival_roll(p.gate,(uint8_t)rnr_race_random(r))) return use[FORWARD_SHOT];
+                (c->gun_burst || rnr_rival_roll(p.gate,(uint8_t)rnr_race_random(r)))) return use[FORWARD_SHOT];
             if (p.gate == RNR_RIVAL_NEAR && use[REAR_SHOT] && !c->rear_delay &&
                 (!g->refined || (!c->air && !c->shield && c->vehicle.speed >= 16 &&
                                  following(c,&r->cars[j]))) &&
@@ -679,16 +809,31 @@ static void action(RnrRace *r, const RnrGrid *g, unsigned i, uint16_t pad, RnrRa
     unsigned nitro = 3, jets = 3;
     for (unsigned s = 0; s < 3; ++s) {
         unsigned id = gear[s];
-        /* Oil alone repeats while held ($80:AFF6 and $80:B042). */
-        uint16_t trigger = id == OIL && i < r->humans ? pad : edge;
-        if (!(trigger & buttons[s]) || !c->charges[s] || id > JETS) continue;
+        /* A tap shorter than the world step is latched in edge. Only
+           sustained human inputs repeat. Bots recheck aim on each shot. */
+        uint16_t trigger = edge;
+        if (i < r->humans) {
+            if (id == OIL) trigger = pad;
+            if (id == RNR_MINIGUN) trigger |= pad;
+        }
+        if (!(trigger & buttons[s]) || !c->charges[s] || id >= RNR_EQUIPMENT_COUNT) continue;
         if (actions[id] == FORWARD_SHOT) {
             if (c->item_delay || !launch(r,i,id)) continue;
-            c->item_delay = id == ROGUE ? 5 : 4;
+            if (id == RNR_MINIGUN) {
+                /* 20 physics steps per second. Three rounds every ten
+                   steps, without rounding all six delays the same way. */
+                c->gun_phase = (uint8_t)((c->gun_phase+1)%3);
+                c->item_delay = c->gun_phase ? 3 : 4;
+                if (i >= r->humans && c->charges[s] > 1)
+                    c->gun_burst = c->gun_burst ? (uint8_t)(c->gun_burst-1) : 2;
+                else c->gun_burst = 0;
+                e->minigun |= 1u << i;
+            } else c->item_delay = id == ROGUE ? 5 : 4;
             e->forward |= 1u << i;
         } else if (actions[id] == REAR_SHOT) {
             if (c->rear_delay || !(id == SCATTER ? launch(r,i,id) : place_drop(r,g,i,id))) continue;
             c->rear_delay = id == OIL ? OIL_DELAY : 4;
+            e->rear |= 1u << i;
             if (id == OIL) e->oil |= 1u << i;
         } else {
             /* Taps on adjacent frames can reach the same physics update.
@@ -700,6 +845,8 @@ static void action(RnrRace *r, const RnrGrid *g, unsigned i, uint16_t pad, RnrRa
         --c->charges[s];
         e->fire |= 1u << i;
     }
+    /* Losing the firing lane cancels the remainder of an AI burst. */
+    if (!c->item_delay || i < r->humans) c->gun_burst = 0;
     /* Only Jets need ground contact. A fresh Nitro press can start
        thrust anywhere in the jump, without relaunching the car. */
     if (nitro < 3 && !c->boost) {

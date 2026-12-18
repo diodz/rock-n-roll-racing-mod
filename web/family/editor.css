@@ -26,7 +26,7 @@ body:has(#panel.editing[open]){overflow:hidden}
 .ed-content{display:flex;flex-direction:column;gap:20px;padding:var(--g);min-width:0}
 .ed-content>*{flex:none}
 .fleet-starters,.fleet-kit,.fleet-assign{display:grid;gap:10px;grid-template-columns:repeat(3,minmax(0,1fr))}
-.fleet-assign{grid-template-columns:repeat(4,minmax(0,1fr))}
+.fleet-starters,.fleet-assign{grid-template-columns:repeat(4,minmax(0,1fr))}
 .fleet-add{display:flex;align-items:center;gap:5px;text-align:left;padding:4px 10px;background:linear-gradient(140deg,#283354,#151a31)}
 .fleet-add canvas{width:min(40%,100px);image-rendering:pixelated}
 .fleet-add span{margin-left:auto;color:var(--mint);font-size:24px}
@@ -41,11 +41,11 @@ body:has(#panel.editing[open]){overflow:hidden}
 #body .fleet-assign label select{max-width:100%;width:100%;padding-inline:6px}
 @media(max-width:850px){
   .fleet-starters,.fleet-assign,.fleet-tune{gap:6px}
-  .fleet-assign{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fleet-starters,.fleet-assign{grid-template-columns:repeat(2,minmax(0,1fr))}
   .fleet-kit{grid-template-columns:1fr}
   .fleet-add{flex-direction:column;text-align:center;padding:2px 0 8px}
   .fleet-add span{display:none}
-  .fleet-add canvas{width:min(90%,100px)}
+  .fleet-add canvas{width:min(76%,88px)}
   .fleet-tune{font-size:14px}
 }
 .ed-footer{background:#11162d;border-top:1px solid var(--edge);grid-column:1/-1;display:flex;gap:10px;align-items:center;padding:14px var(--g)}
@@ -97,13 +97,14 @@ body:has(#panel.editing[open]){overflow:hidden}
 .ed-art{height:clamp(142px,23dvh,210px);padding:12px}
 .ed-art canvas,.ed-thumb canvas,.ed-starters canvas{width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
 .ed-starters{padding:14px 9px;min-height:106px;gap:3px}
-.ed-starters canvas{width:32%;height:auto}
+.ed-starters canvas{width:32%;height:auto;min-width:0}
 .ed-picks{display:flex;position:relative;gap:10px;overflow:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;scrollbar-color:#515b88 transparent;padding:4px 3px 12px;margin:-4px -3px 0}
 .ed-pick{flex:1 0 96px;display:grid;grid-template-rows:1fr auto;gap:6px;color:var(--muted);padding:0;background:none!important;border:none;white-space:nowrap;font-size:15px}
 .ed-thumb{width:100%;height:clamp(76px,12dvh,110px);border:2px solid transparent;padding:6px}
 .ed-pick:hover .ed-thumb{border-color:#8296b8}
 #panel button.ed-pick[aria-pressed=true]{color:var(--mint)}
-#panel .ed-cars .ed-pick{padding:0;border:0;font-size:15px}
+#panel .ed-cars .ed-pick{padding:0;border:0;font-size:15px;white-space:normal}
+#panel .ed-cars .ed-pick[aria-label="Add Pocket Rocket"] .ed-thumb{border:2px dashed #8296b8;opacity:.72}
 .ed-pick[aria-pressed=true] .ed-thumb{border-color:var(--mint)}
 .ed-car-kit,.ed-gear-row,.ed-car-armor,.ed-paints{display:grid;align-items:end;gap:10px}
 .ed-gear-row{grid-template-columns:42px minmax(0,1fr)}
@@ -187,12 +188,13 @@ body:has(#panel.editing[open]){overflow:hidden}
   .ed-pick{flex-basis:88px;font-size:14px}
   .ed-drivers{grid-template-columns:repeat(5,minmax(0,1fr));width:min(100%,390px);align-self:center}
   .ed-drivers .ed-pick{width:100%}
-  .ed-cars{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:start}
+  .ed-cars{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:start}
   #panel .ed-cars .ed-pick{font-size:14px;white-space:normal;min-width:0}
   .ed-car-info{display:grid;grid-template-columns:minmax(0,40%) 1fr;align-items:center}
   .ed-car-info .ed-art{height:96px;padding:5px}
   .ed-car-info .ed-stack{gap:4px}
   .ed-car-info .ed-field{grid-column:1/-1}
+  .ed-car-info>.ed-hint,.ed-car-info>.ed-reset{grid-column:1/-1}
   .ed-profile{flex-direction:row;align-items:center}
   .ed-portrait{width:94px;height:94px;padding:6px}
   .ed-slider label{flex-basis:92px}
@@ -212,6 +214,7 @@ body:has(#panel.editing[open]){overflow:hidden}
   .ed-trash{grid-area:1/2}
 }
 @media(max-width:480px){
+  .ed-cars{grid-template-columns:repeat(3,minmax(0,1fr))}
   #panel .ed-cars .ed-pick{font-size:13px}
   .ed-cars .ed-thumb{height:48px;padding:2px}
   .ed-opponent{grid-template-columns:32px minmax(0,1.14fr) minmax(0,1fr);gap:6px}
@@ -241,5 +244,5 @@ body:has(#panel.editing[open]){overflow:hidden}
   .ed-content{padding-block:12px;gap:10px}
   .ed-drivers{grid-template-columns:repeat(15,minmax(0,1fr));width:100%}
   .ed-drivers .ed-pick{min-height:0}
-  .ed-cars{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .ed-cars{grid-template-columns:repeat(6,minmax(0,1fr))}
 }

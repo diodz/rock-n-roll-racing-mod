@@ -1,5 +1,9 @@
 #include "rnr_garage_art.h"
 #include "rnr_paint.h"
+#include "rnr_views.h"
+#include "rnr_vulcan.h"
+#include "rnr_dynamite.h"
+#include "rnr_inventory.h"
 #include "rnr_resource.h"
 #include "rnr_roster.h"
 #include "rnr_shop_art.h"
@@ -59,9 +63,11 @@ void rnr_garage_sprites(uint8_t *sprites, const uint8_t *r, unsigned frame) {
 
 static int vehicle(uint8_t *screen, uint8_t *palette, const uint8_t *store,
                    const uint8_t *obj, unsigned model, unsigned paint, unsigned frame, int player) {
-    if (model >= 5 || paint > 9) return 0;
+    if (!rnr_model_valid(model) || paint > 9) return 0;
     unsigned bank = 128 + (obj[3]&14)*8, pose = frame/4%24;
     if (pose > 12) pose = 24-pose;
+    if (model == RNR_HATCH)
+        return rnr_hatch_sprite(screen,palette,bank,obj[0]+8,obj[1]+8,paint,pose,obj[3]&64);
     uint8_t *ramp = palette + bank*2;
     rnr_paint_ramp(ramp,store,paint,player);
     memcpy(ramp+12,RNR_TABLE(store,0x590d+32*model+12),20);
@@ -164,5 +170,10 @@ int rnr_garage_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets
     }
     labels(screen,store,r,player,slot,cursor);
     rnr_shop_rgba(rgba,screen,palette,r[0x35f]&15);
+    for (unsigned i=4; i<7; ++i) {
+        const uint8_t *obj = sprites+4*i;
+        if (obj[2] == 255) rnr_vulcan_icon(rgba,obj[0],obj[1],r[0x35f]&15);
+        if (obj[2] == RNR_DYNAMITE_SOCKET) rnr_dynamite_draw(rgba,256,obj[0],obj[1],r[0x35f]&15);
+    }
     return 1;
 }

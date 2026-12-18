@@ -33,7 +33,7 @@ export function fleetEditor({fleet,setFleet,button,block,hint,title,choices,labe
   designs.forEach((car,i)=>{
     const b=button('',()=>add(i),'fleet-add');
     b.setAttribute('aria-label','Add '+car.name);
-    b.append(preview(car),block('fleet-label',element('b','',car.name),element('small','',bodies[i])),element('span','','+'));
+    b.append(preview(car),block('fleet-label',element('b','',car.name),element('small','',bodies[car.body])),element('span','','+'));
     b.disabled=cars.length>=8;
     picker.append(b);
   });

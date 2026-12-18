@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import {loadFamilyModule} from './fixtures/family-module.mjs';
 import {prepare} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {fleetBytes,stockVehicles} from '../web/motorsport.js';
+import {installMotorsport} from '../web/coachwork.js';
+import {familyVehicles,fleetBytes,stockVehicles} from '../web/motorsport.js';
 import {menuView} from '../web/new-game.js';
 
 const read=path=>readFileSync(new URL('../.local/'+path,import.meta.url));
@@ -90,8 +91,8 @@ function dealerKits(){
   }
   tap(a);garage();
   const reference=options(),models=stockVehicles();
-  const prices=[20,14,20,20,20,24,24,6],labels=[5,3,4,2,1,0,7,6];
-  const icons=[68,12,64,8,4,0,76,72],capacity=[5,6,4];
+  const prices=[20,14,20,20,20,24,24,6,14,20],labels=[5,3,4,2,1,0,7,6,8,9];
+  const icons=[68,12,64,8,4,0,76,72,255,254],capacity=[5,6,4];
   const cash=()=>Number(Buffer.from(r.subarray(0xe06,0xe0a)).reverse().toString('hex'));
   function tiles(first){
     const {sprites}=menuView(m);
@@ -101,7 +102,7 @@ function dealerKits(){
   assert.ok(p);
   let tested=0;
   try{
-    for(let i=0;i<8;i++)for(let j=0;j<8;j++)for(let k=0;k<8;k++){
+    for(let i=0;i<prices.length;i++)for(let j=0;j<prices.length;j++)for(let k=0;k<prices.length;k++){
       const equipment=[i,j,k];
       if(new Set(equipment).size!==3)continue;
       assert.ok(m._rnr_fleet(0,0));
@@ -111,7 +112,7 @@ function dealerKits(){
       m.HEAPU8.set(bytes,p);
       assert.ok(m._rnr_fleet(p,bytes.length));
       tap(a);garage();
-      assert.deepEqual(tiles(4),equipment.map(id=>32+2*labels[id]));
+      assert.deepEqual(tiles(4),equipment.map(id=>id>=8?icons[id]:32+2*labels[id]));
       game.save(19);
       assert.ok(options().equals(reference),'Password changed for kit '+equipment);
       game.restore(19);
@@ -123,17 +124,18 @@ function dealerKits(){
       // the middle of the Dirt Devil's socket diagram.
       for(const [slot,...keys] of [[0,down,right],[2,right,right],[1,up]]){
         for(const key of keys)tap(key);
-        const id=equipment[slot];
-        assert.equal(r[0xe6f+4*id],capacity[slot]-1);
+        const id=equipment[slot],candidates=id===8?[1,3,4]:id===9?[0,5,6]:null;
+        const counter=candidates?candidates.find(n=>!equipment.includes(n)):id;
+        assert.equal(r[0xe6f+4*counter],capacity[slot]-1);
         tap(a);tap(a);
         wallet-=1000*prices[id];
         assert.equal(cash(),wallet);
-        assert.equal(r[0xe6f+4*id],capacity[slot]);
+        assert.equal(r[0xe6f+4*counter],capacity[slot]);
       }
       tested++;
     }
-    assert.equal(tested,336);
-    console.log('PASS all 336 Dirt Devil kits, password levels, options, garage and parts icons, prices and limits');
+    assert.equal(tested,720);
+    console.log('PASS all 720 Dirt Devil kits, password levels, options, garage and parts icons, prices and limits');
   }finally{
     m._rnr_fleet(0,0);
     m._free(p);
@@ -220,6 +222,28 @@ try{
   assert.ok(picture().some(Boolean));
   console.log('PASS native password 1P/2P, keyboard, invalid, clear, equipment, cash, garage, grid, Hall of Heroes, replay and audio');
   dealerKits();
+
+  // The same 4/5/3 upgrade fixture, with model 5 in the existing three
+  // chassis bits. Original must reject it. A six-row dealer can restore it.
+  enter(1);
+  type(0,'X9C82S8WMC9Q');
+  toEnd(0);
+  tap(a);
+  assert.equal(r[0x2d8],0);
+  enter(1);
+  installMotorsport(m,{vehicles:familyVehicles()});
+  type(0,'X9C82S8WMC9Q');
+  toEnd(0);
+  tap(a);
+  garage();
+  assert.equal(r[0x2a0],5);
+  assert.deepEqual([r[0xe33],r[0xe37],r[0xe3b]],[8,6,1]);
+  assert.deepEqual([r[0xe73],r[0xe87],r[0xe8b]],[4,5,3]);
+  tap(a);
+  wait(()=>m._rnr_race_active(),300);
+  const live=m.HEAPU8.subarray(m._rnr_race_ram());
+  assert.deepEqual([live[0xe95],live[0xea9],live[0xead]],[24,5,3]);
+  console.log('PASS Pocket Rocket password restores four belts in Family and is excluded from Original');
 }finally{
   game.dispose();
 }

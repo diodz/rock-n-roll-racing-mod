@@ -1,5 +1,5 @@
 #include "rnr_password.h"
-#include "rnr_equipment.h"
+#include "rnr_inventory.h"
 #include "rnr_fleet.h"
 #include "rnr_paint.h"
 #include "rnr_resource.h"
@@ -31,7 +31,7 @@ static int encode(uint8_t *out, const uint8_t *r, unsigned slot) {
     unsigned paint = 0, id = p[0x2a2];
     if (id >= 6 && id <= 9) id = legacy[id-6];
     while (paint < sizeof paints && paints[paint] != id) ++paint;
-    if (paint == sizeof paints || p[0x2a0] >= 5 || r[0x299] >= RNR_PLANETS ||
+    if (paint == sizeof paints || !rnr_model_valid(p[0x2a0]) || r[0x299] >= RNR_PLANETS ||
         r[0x29a] > 1 || r[0x336] > 2) return 0;
     /* A password can represent only the seven original abilities.
        Extended drivers retain their full identity in normal saves. */
@@ -47,8 +47,8 @@ static int encode(uint8_t *out, const uint8_t *r, unsigned slot) {
     for (unsigned i=0; i<4; ++i) data = (data<<2) | (p[levels[i]] & 3);
     for (int i=2; i>=0; --i) {
         unsigned id = rnr_equip_decode(i,p[0xe33+4*i]);
-        if (id >= 8) return 0;
-        data = (data<<3) | (p[0xe6f+4*id] & 7);
+        if (id >= RNR_EQUIPMENT_COUNT) return 0;
+        data = (data<<3) | (p[0xe6f+4*rnr_stock_index(p,0,id)] & 7);
     }
     uint64_t bits = (data | (uint64_t)check_word(data)<<44) ^ scramble;
     for (int i=11; i>=0; --i, bits>>=5) out[i] = alphabet[bits & 31];
@@ -100,7 +100,7 @@ static int decode(Profile *v, const uint8_t *code) {
     for (unsigned i=0; i<3; ++i) v->gear[i] = (bits>>(3*i))&7;
     /* A valid check word alone does not make an index safe. */
     return v->difficulty <= 2 && v->hero < RNR_HEROES && v->planet < RNR_PLANETS &&
-           v->paint < sizeof paints && v->model < 5 && v->cash>>8 <= 9 &&
+           v->paint < sizeof paints && rnr_model_valid(v->model) && v->cash>>8 <= 9 &&
            ((v->cash>>4)&15) <= 9 && (v->cash&15) <= 9;
 }
 
@@ -132,8 +132,11 @@ static void install(JSV10_2Machine *m, const Profile *v, unsigned slot) {
     p[0xdfe] = v->level[3];
     for (unsigned i=0; i<3; ++i) {
         unsigned id = rnr_shop_item(m->rom,slot,v->model,i);
-        unsigned max = rnr_dealer_capacity(slot,v->model,i);
         p[0xe33+4*i] = rnr_equip_encode(i,id);
+    }
+    for (unsigned i=0; i<3; ++i) {
+        unsigned id = rnr_stock_index(p,0,rnr_equip_decode(i,p[0xe33+4*i]));
+        unsigned max = rnr_dealer_capacity(slot,v->model,i);
         p[0xe6f+4*id] = v->gear[i] > max ? max : v->gear[i];
     }
 }

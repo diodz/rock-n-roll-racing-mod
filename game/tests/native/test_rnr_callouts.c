@@ -131,6 +131,80 @@ static void bursts(void) {
     expect(255,255); /* Slower five-update interval. */
 }
 
+static void fuse(void) {
+    reset(1);
+    voice.expiry = 120;
+    render(300,0); /* Historical queue state is never a live tick. */
+    m.wram[0x335] = 1;
+    reset(1);
+    tick((RnrRaceEvents){.fuse=1});
+    render(60,1);
+    RnrCallouts saved = voice;
+    uint32_t sound = render(180,1);
+    render(20,0);
+    voice = saved;
+    CHECK(render(180,1) == sound);
+    tick((RnrRaceEvents){.fuse=3,.minigun=1});
+    CHECK(voice.fuse_samples && voice.gun_samples);
+    render(3200,1);
+    m.wram[0x335] = 0;
+    m.wram[0x333] = 1;
+    reset(1);
+    tick((RnrRaceEvents){.fuse=1});
+    render(3200,0);
+    m.wram[0x333] = 0;
+}
+
+static void minigun(void) {
+    const RnrRaceEvents shot = {.fire=1,.forward=1,.minigun=1};
+    reset(1);
+    tick(shot);
+    expect(255,255);
+    render(570,1);
+    RnrCallouts saved = voice;
+    uint32_t tail = render(2800,1);
+    CHECK(!voice.gun_samples);
+    voice = saved;
+    CHECK(render(2800,1) == tail);
+    render(32,0);
+
+    /* A simultaneous volley still makes one sound. SFX remains independent
+       of commentary and must never interpret historical cooldown as PCM. */
+    reset(1);
+    tick((RnrRaceEvents){.fire=15,.forward=15,.minigun=15});
+    uint32_t report = render(3200,1);
+    m.wram[0x335] = 1;
+    reset(1);
+    tick(shot);
+    CHECK(render(3200,1) == report);
+    m.wram[0x335] = 0;
+    m.wram[0x333] = 1;
+    reset(1);
+    tick(shot);
+    render(3200,0);
+    m.wram[0x333] = 0;
+    reset(1);
+    voice.cooldown = 180;
+    render(3200,0);
+    CHECK(voice.cooldown == 180);
+
+    /* A full 42-round belt, followed by silence until the next cooldown,
+       must generate just one named line with no stale triggers. */
+    reset(1);
+    unsigned calls = 0;
+    for (unsigned n = 0; n < 220; ++n) {
+        int fire = n < 140 && (n%10 == 0 || n%10 == 3 || n%10 == 6);
+        tick(fire ? shot : (RnrRaceEvents){0});
+        CHECK(m.wram[0x232] <= 7);
+        if (voice.word != 255) {
+            CHECK(n == 7 && voice.word == 17 && voice.follow == 3);
+            ++calls;
+        }
+        render(1600,voice.word != 255 || voice.gun_samples);
+    }
+    CHECK(calls == 1 && !m.wram[0x232]);
+}
+
 static void attacks(void) {
     reset(1);
     tick((RnrRaceEvents){.hit=1,.wreck=8,.fire=1,.forward=1});
@@ -298,6 +372,8 @@ int main(void) {
     voice = saved;
     CHECK(render(250,1) == output && !memcmp(&voice,&end,sizeof end));
     bursts();
+    fuse();
+    minigun();
     attacks();
     warnings();
     track();
@@ -310,6 +386,6 @@ int main(void) {
     int16_t left = -1234, right = 5678;
     rnr_callouts_mix(&voice,&left,&right);
     CHECK(left == -1234 && right == 5678);
-    puts("callouts: player and rival triggers, bursts, cooldowns, awards, mute and restore passed");
+    puts("callouts: player and rival triggers, bursts, fuse, minigun, cooldowns, awards, mute and restore passed");
     return 0;
 }

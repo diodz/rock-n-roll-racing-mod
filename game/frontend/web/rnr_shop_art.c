@@ -1,5 +1,6 @@
 #include "rnr_shop_art.h"
 #include "rnr_paint.h"
+#include "rnr_views.h"
 #include "rnr_resource.h"
 #include <string.h>
 
@@ -223,8 +224,12 @@ static void details(uint8_t *screen, const uint8_t *store, const RnrShopView *v)
         rnr_shop_label(screen, 104, 32, 0, rnr_shop_text(store, 0x1f));
         rnr_shop_label(screen, 160, 32, 0, money);
     }
-    rnr_shop_label(screen, 104, 48, 0, rnr_shop_text(store, 0x46));
-    rnr_shop_label(screen, 152, 48, 0, rnr_shop_text(store, 0x19 + v->models[v->slot]));
+    if (v->models[v->slot] == RNR_HATCH) {
+        rnr_shop_label(screen, 104, 48, 0, "POCKET ROCKET");
+    } else {
+        rnr_shop_label(screen, 104, 48, 0, rnr_shop_text(store, 0x46));
+        rnr_shop_label(screen, 152, 48, 0, rnr_shop_text(store, 0x19 + v->models[v->slot]));
+    }
     if (v->versus) return;
     rnr_shop_money(money, v->cost);
     rnr_shop_label(screen, 104, 56, 0, rnr_shop_text(store, 0x20));
@@ -283,7 +288,12 @@ int rnr_shop_art(uint32_t *rgba, const uint8_t *store, const RnrShopView *view) 
     memcpy(palette, shop.palette, sizeof palette);
     for (unsigned i = 0; i < 3; ++i) {
         unsigned paint = view->paints[i], model = view->models[i];
-        if (paint > 9 || model >= 5) return 0;
+        if (paint > 9 || !rnr_model_valid(model)) return 0;
+        if (model == RNR_HATCH) {
+            DisplayCar hatch = display_car(view,i);
+            if (!rnr_hatch_sprite(screen,palette,128+16*i,hatch.x+8,hatch.y+8,paint,hatch.pose,hatch.flip)) return 0;
+            continue;
+        }
         uint8_t *ramp = palette + 256 + i*32;
         rnr_paint_ramp(ramp,store,paint,1);
         memcpy(ramp+12,RNR_TABLE(store,0x590d+32*(paint>=6 ? 0 : paint)+12),20);
@@ -299,6 +309,16 @@ int rnr_shop_art(uint32_t *rgba, const uint8_t *store, const RnrShopView *view) 
     if (custom) swatches(screen,palette,store,view,count);
     crane(screen, view);
     details(screen, store, view);
+    if (rnr_model_valid(RNR_HATCH) && view->text_id == RNR_SHOP_NORMAL) {
+        /* A chevron points at the next offer outside the three claw stops. */
+        int prev = view->models[2] == RNR_HATCH;
+        for (int j=-6; j<=6; ++j) {
+            int dx = j < 0 ? -j : j;
+            int x = prev ? 66+dx : 242-dx;
+            for (int t=0; t<4; ++t)
+                screen[(166+j)*WIDTH+x+t] = t == 3 ? 3 : 1;
+        }
+    }
     if (view->banner && view->player < 2 && view->frame < 120 && ((view->frame+16)&32) == 0 &&
         view->text_id == RNR_SHOP_NORMAL) {
         rnr_shop_label(screen, 96, 104, 0, rnr_shop_text(store, 0x8a));

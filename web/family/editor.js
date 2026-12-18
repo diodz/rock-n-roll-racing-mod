@@ -1,6 +1,6 @@
 // Family hosts edit a private draft. Only validated rules reach the game or
 // invitation. Stock previews come from this browser's own copy.
-import {models,heroes as roster,money} from '../career.js';
+import {heroes as roster,money} from '../career.js';
 import {libraryView} from '../library.js';
 import {createCreator,bonusHint} from '../creator.js';
 import {fieldUnit} from '../characters.js';
@@ -14,7 +14,8 @@ import {listPresets,savePreset,deletePreset,savedLabel,parsePreset,familySnapsho
 import {editorArt} from './editor-art.js';
 
 import {fleetEditor} from './fleet-editor.js';
-import {tourNames,stockVehicles,dealerPaints,slots,gearNames,gearButtons} from '../motorsport.js';
+import {tourNames,stockVehicles,dealerPaints,slots,gearNames,gearButtons,
+  dealerNames as models,rallyModel,pocketRocket,minigun,dynamite,roundsPerCharge,baseModel,baseItem} from '../motorsport.js';
 
 const heroes=roster.slice(0,15);
 const pages={Race:'frames',Economy:'economy',Vehicles:'vehicles',Fleet:'fleet',Upgrades:'upgrades',
@@ -93,6 +94,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   // An explicit stock setup in a saved Family preset is meaningful too.
   const stock=stockVehicles();
   let vehicles=structuredClone(applied.vehicles??stock),explicitVehicles=!!applied.vehicles;
+  let parked;
   let custom=structuredClone(applied.drivers??[]);
   let family,reading,navigation=0,selectedPreset=revision?'Family':undefined;
   let saving=false,stale=false,published=false;
@@ -134,8 +136,9 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     let total=keys.filter(k=>initial[k]!==values[k]).length+Number(speed!==applied.speed)+Number(circuit!==applied.circuit);
     total+=Number(jetSkips!==(applied.jetSkips??0));
     total+=opponents.filter((code,i)=>code!==(applied.opponents?.[i]??0)).length;
-    total+=vehicles.filter((v,i)=>!same(v,(applied.vehicles??stock)[i])).length ||
-      Number(explicitVehicles!==!!applied.vehicles);
+    const originalVehicles=applied.vehicles??stock;
+    const edited=models.filter((_,i)=>!same(vehicles[i],originalVehicles[i])).length;
+    total+=edited||Number(explicitVehicles!==!!applied.vehicles);
     try{total+=Number(!same(circuit===SERIES?[]:readLaps(lapText),applied.laps));}catch{total++;}
     return total+Number(!same(fleet,applied.fleet))+Number(!same(tour,applied.tour))+Number(circuit===SERIES && !same(series,applied.series))+Number(!same(custom,applied.drivers??[]));
   }
@@ -145,6 +148,8 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     values=valuesFor(model,next);
     opponents=profiles(next);
     vehicles=structuredClone(next.vehicles??stock);explicitVehicles=!!next.vehicles;
+    parked=undefined;
+    if(!vehicles[car])car=2;
     custom=structuredClone(next.drivers??[]);
     series=next.series;fleet=structuredClone(next.fleet);tour=next.tour;
     speed=next.speed;jetSkips=next.jetSkips??0;circuit=next.circuit;lapText=formatLaps(next.laps);render();
@@ -284,7 +289,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       laps.setAttribute('aria-invalid',String(!rows));
       route.update(circuit,rows);
     });
-    const starters=block('ed-starters',...[2,3,4].map(i=>art.car(i)));
+    const starters=block('ed-starters',...vehicles.slice(2).map((_,i)=>art.car(i+2)));
     const preview=block('ed-stack',title('New career'),starters,
       block('ed-line',el('span','','Starting cash'),el('strong','',cash(values.startingCash))),
       block('ed-line',el('span','','First prize'),el('strong','',cash(values['prize.1']))),
@@ -310,11 +315,12 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   }
   function economy(){
     const balance=hint('');
-    const compare=choices('Compare a car',models.map((n,i)=>[i,n+' · '+cash(values['car.'+i+'.price'])]),car,n=>{car=n;render();});
+    const priceFor=i=>values['car.'+baseModel(i)+'.price'];
+    const compare=choices('Compare a car',models.slice(0,vehicles.length).map((n,i)=>[i,n+' · '+cash(priceFor(i))]),car,n=>{car=n;render();});
     updates.push(()=>{
-      const price=values['car.'+car+'.price'],left=values.startingCash-price;
+      const price=priceFor(car),left=values.startingCash-price;
       balance.textContent=values.startingCash==null||price==null?'Enter cash and a price to compare.':
-        !availability[car].includes(planets[0])?'Available later in the career.':
+        car!==rallyModel&&!availability[car].includes(planets[0])?'Available later in the career.':
         left>=0?cash(left)+' left after purchase':cash(-left)+' more needed';
     });
     const left=block('ed-stack',heading('New career',k=>k==='startingCash'),field('startingCash','Starting cash'),
@@ -339,6 +345,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const item=strip.children[selected];
     strip.scrollLeft=item.offsetLeft-(strip.clientWidth-item.offsetWidth)/2;
   }
+  const gearPrice=id=>cash(values['price.'+equipment[baseItem(id)]]);
   function loadout(setup,base){
     const kit=block(base?'ed-car-kit':'fleet-kit');
     // Wire order is SNES Y/A/X. The browser and touch pad show Xbox labels.
@@ -361,7 +368,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
         previous=id;
         part.value=id;
         image.replaceChildren(art.part('Equipment',id));
-        price.textContent=cash(values['price.'+equipment[id]]);
+        price.textContent=gearPrice(id);
         if(base)part.classList.toggle('ed-altered',id!==base.equipment[i]);
       });
       if(base){
@@ -372,13 +379,34 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       }
       kit.append(row);
     });
-    return block('ed-stack',kit,hint('Xbox and touch X, B, Y match P1 keys A, F, S. Pick an equipped item to swap buttons.'),
+    const fire=hint('');
+    updates.push(()=>{
+      const slot=setup.equipment.indexOf(minigun);
+      fire.hidden=slot===-1;
+      if(fire.hidden)return;
+      const max=(setup.capacity?.[slot]??7)*roundsPerCharge;
+      fire.textContent='Vulcan Minigun · Tap '+gearButtons[slot]+' for one shot or hold for six rounds per second. '+
+        'Each charge gives six rounds at the VK Plasma Rifle price. Maximum starting ammo is '+max+'.';
+    });
+    const fuse=hint('');
+    updates.push(()=>{
+      const slot=setup.equipment.indexOf(dynamite);
+      fuse.hidden=slot===-1;
+      if(fuse.hidden)return;
+      fuse.textContent='Dynamite · Tap '+gearButtons[slot]+' on the ground to drop a charge. After 2 seconds the blast hits every grounded car in the ring, including yours. Jump or drive clear to avoid 3 HP of damage and a spin.';
+    });
+    return block('ed-stack',kit,fire,fuse,hint('Xbox and touch X, B, Y match P1 keys A, F, S. Pick an equipped item to swap buttons.'),
       hint((base?'Each button starts with one charge. Max sets its limit. ':'')+'Set prices per charge in Upgrades → Equipment.'));
   }
   function dealer(){
-    picker(models,car,art.car,i=>car=i,'ed-cars');
-    const key='car.'+car+'.';
-    const setup=vehicles[car],base=stock[car];
+    const active=!!vehicles[rallyModel],rally=car===rallyModel;
+    const names=active?models:[...models.slice(0,-1),'Add Pocket Rocket'];
+    picker(names,car,art.car,i=>{
+      if(i===rallyModel && !active)vehicles.push(parked??pocketRocket());
+      car=i;
+    },'ed-cars');
+    const key='car.'+baseModel(car)+'.';
+    const setup=vehicles[car],base=rally?pocketRocket():stock[car];
     const section=(text,reset,...actions)=>{
       const b=button('Reset',()=>{reset();render();},'ed-reset');
       b.setAttribute('aria-label','Reset '+text);
@@ -399,8 +427,13 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       updates.push(()=>swatch.setAttribute('aria-pressed',String(!!(setup.paints&(1<<id)))));
     }
     const overview=block('ed-stack ed-car-info',preview,
-      block('ed-stack',title(models[car]),hint('Available on '+new Intl.ListFormat('en').format(availability[car]))),
+      block('ed-stack',title(models[car]),hint(rally?'On every planet, move right past the third car at the dealer.':
+        'Available on '+new Intl.ListFormat('en').format(availability[car]))),
       field(key+'price','Dealer price'));
+    if(rally || (active && car===3))overview.append(hint('Marauder and Pocket Rocket share the dealer price and base tuning. The hatch adds 8 acceleration and 1 cornering, with 2 less top speed.'));
+    if(rally)overview.append(button('Remove Pocket Rocket',()=>{
+      parked=vehicles.pop();car=2;render();
+    },'ed-reset'));
     const paint=block('ed-stack',section('Dealer paint',()=>setup.paints=base.paints,all),paintChoices,
       hint('Choose at least five colors. Players pick one at the dealership.'));
 
@@ -431,14 +464,17 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const tip=hint('');
     updates.push(()=>{
       const best=Math.max(...heroes.map((_,i)=>values['driver.'+i+'.topSpeed']),...custom.map(d=>d.bonus[0]));
-      tip.textContent=values[key+'topSpeed']+values['upgrade.topSpeed.3']+best>48?
-        'Top speed caps at 48, including engine and driver bonuses.':'Base values apply before upgrades and driver bonuses.';
+      const top=values[key+'topSpeed']-(rally?2:0);
+      const capped=top+values['upgrade.topSpeed.3']+best>48;
+      tip.textContent=rally?'Pocket Rocket base · Top speed '+top+' · Acceleration '+(values[key+'acceleration']+8)+
+        ' · Cornering '+(values[key+'cornering']+1)+'. ':'';
+      tip.textContent+=capped?'Top speed caps at 48, including engine and driver bonuses.':'Base values apply before upgrades and driver bonuses.';
     });
     const weapons=block('ed-stack',section('Equipment',()=>{
       setup.equipment=base.equipment.slice();setup.capacity=base.capacity.slice();
     }),loadout(setup,base));
     const performance=block('ed-stack',section('Armor HP',()=>setup.armor=null),armor,help,
-      heading('Base performance',k=>k.startsWith(key)),
+      heading(rally?'Marauder base tuning':'Base performance',k=>k.startsWith(key)),
       ...['topSpeed','acceleration','tireGrip','cornering','jump'].map(s=>field(key+s,labels[s],{slider:true})),tip);
     content.append(block('ed-split',overview,weapons),block('ed-split',paint,performance));
     if(fleet?.seats.some(Boolean))content.append(hint('Seats with a Fleet design use that design’s equipment and performance. Select Dealer car in Fleet to race this setup.'));
@@ -468,7 +504,14 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     if(group==='Equipment'){
       const grid=el('div','ed-equipment');
       equipment.forEach((item,i)=>grid.append(block('ed-piece',art.part(group,i),field('price.'+item,art.partName(group,i)))));
+      for(const id of [minigun,dynamite]){
+        const amount=el('strong');
+        updates.push(()=>amount.textContent=gearPrice(id));
+        grid.append(block('ed-piece',art.part(group,id),block('ed-field',el('span','',gearNames[id]),amount)));
+      }
       content.append(heading('Equipment prices',k=>equipment.some(name=>k==='price.'+name)),grid,
+        hint('Vulcan Minigun uses the VK Plasma Rifle price. Each charge adds six rounds.'),
+        hint('Dynamite uses the Bear Claw Mine price. Each charge gives one drop.'),
         hint('Each price buys one additional charge on any car or button. Prices change in $1,000 steps.'));
       return;
     }

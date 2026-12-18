@@ -2,7 +2,8 @@
    descriptors. Project one race snapshot into that format. There is no
    projected state to carry into a prediction or a corrected frame. */
 #include "rnr_race_view.h"
-#include "rnr_equipment.h"
+#include "rnr_fleet.h"
+#include "rnr_inventory.h"
 #include "rnr_library.h"
 #include "rnr_damage.h"
 #include "rnr_respawn.h"
@@ -78,7 +79,7 @@ static void pose(JSV10_2Machine *m, unsigned i, unsigned model, const RnrRaceCar
     m->wram[0xb3b+i] = index < 45 ? *RNR_TABLE(m->rom,0x5b6c + h) : 0;
     /* Each 48x48 frame is six rows of six 4bpp tiles. The destination
        sheet is sixteen tiles wide. Wreck frames are shared by all cars. */
-    unsigned frame = index + (index < 45 ? 45*model : 180);
+    unsigned frame = index + (index < 45 ? 45*rnr_chassis(model) : 180);
     const uint8_t *src = RNR_TABLE(m->rom,0x50000 + frame*0x480);
     uint8_t *dst = m->ppu.vram + 0x4000 + 32*bases[i];
     for (unsigned y = 0; y < 6; ++y)
@@ -121,6 +122,9 @@ static void driver(JSV10_2Machine *m, const RnrGridCar *base, const RnrRace *rac
     for (unsigned j = 0; j < 3; ++j) {
         unsigned id = base->equipment[j];
         r[0xe33+4*j+i] = (uint8_t)rnr_equip_encode(j,id);
+    }
+    for (unsigned j = 0; j < 3; ++j) {
+        unsigned id = rnr_stock_index(r,i,base->equipment[j]);
         r[0xe91+4*id+i] = c->charges[j];
     }
     pose(m,i,base->model,c);

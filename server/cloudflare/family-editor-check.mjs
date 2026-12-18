@@ -201,7 +201,7 @@ try {
   assert.equal(await field(p,'startingCash').inputValue(),'62000');
   await fill(p,'prize.4',6000);
   await shot(p,'desktop-economy');
-  for(const [section,count] of [['Vehicles',5],['Drivers',15]]) {
+  for(const [section,count] of [['Vehicles',6],['Drivers',15]]) {
     await click(p,section);
     for(let i=0;i<count;i++) {
       const pick=p.locator('#panel button[data-index="'+i+'"]');
@@ -215,6 +215,14 @@ try {
         await fill(p,'car.2.price',25000);
         await fill(p,'car.2.topSpeed',39);
         await shot(p,'desktop-vehicles');
+      }
+      if(section==='Vehicles' && i===5){
+        assert.equal(await pick.getAttribute('aria-label'),'Pocket Rocket');
+        assert.equal(await input(p,'X button').inputValue(),'8');
+        assert.equal(await input(p,'B button').inputValue(),'6');
+        assert.equal(await input(p,'Y button').inputValue(),'7');
+        assert.equal(await field(p,'car.3.price').inputValue(),'18000');
+        assert.equal(await input(p,'Armor level 0 health').inputValue(),'5');
       }
     }
   }
@@ -561,9 +569,10 @@ try {
   await input(p,'X button').selectOption('4');
   await input(p,'B button').selectOption('7');
   assert.equal(await input(p,'Y button').inputValue(),'2');
+  await input(p,'Y button').selectOption({label:'Dynamite'});
   await input(p,'B charge limit').selectOption('4');
   const sharedVehicles=familyVehicles();
-  sharedVehicles[3].equipment=[4,7,2];
+  sharedVehicles[3].equipment=[4,7,9];
   sharedVehicles[3].capacity[1]=4;
   await click(p,'Race');
   await input(p,'Speed').selectOption('110');

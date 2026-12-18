@@ -8,14 +8,16 @@
    from the approved library and driver pack when restoring a full save. */
 typedef struct {
     int16_t history[4];
-    uint16_t sample, phase, duck, cooldown;
+    uint16_t sample, phase, duck;
+    /* The historical queue and the live gun mixer are mutually exclusive. */
+    union { uint16_t cooldown, gun_samples; };
     uint8_t enabled, name[4], rank[4], wrong;
     union { uint8_t last_lap, rules; };
     uint8_t word, follow;
     union { uint8_t pending_name, warning_car; }; /* Old queue or live warning owner. */
     uint8_t pending_phrase;
     union { uint8_t priority, next_award; };
-    uint8_t expiry;
+    union { uint8_t expiry, fuse_samples; }; /* Historical queue or live fuse tick. */
 } RnrCallouts;
 
 /* The original $0216..$0235 race counters and two persistent selectors

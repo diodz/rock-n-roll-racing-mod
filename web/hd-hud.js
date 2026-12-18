@@ -1,5 +1,6 @@
 // Transparent race overlay, in the same logical coordinates as rnr_hud.c.
 // Keep the map, moving markers and grid label in the game layer.
+import {minigun,roundsPerCharge} from './motorsport.js';
 const cached = new WeakMap();
 const colors = ['#60e1ff','#ffcd48','#f09eff','#94ef65'];
 const podium = ['1ST','2ND','3RD','4TH'];
@@ -110,6 +111,7 @@ function equipment(ctx,x,id,art,scale) {
 // A single stream presenter can switch seats. Only upload on a true return.
 export function drawHud(ctx,view,scale,opt,sheet) {
   const hud=view?.hud;
+  const ids=Array.isArray(hud?.equipment) && hud.equipment.length===3 ? hud.equipment : [];
   const valid=hud && (!opt?.mode || opt.mode==='remastered') && view.height===224 &&
     (view.width===256 || view.width===342) &&
     Number.isInteger(view.car) && view.car>=0 && view.car<4 &&
@@ -119,8 +121,7 @@ export function drawHud(ctx,view,scale,opt,sheet) {
     Number.isInteger(hud.hp) && hud.hp>=0 && hud.hp<=12 &&
     Number.isInteger(hud.maxHp) && hud.maxHp>=1 && hud.maxHp<=12 &&
     Array.isArray(hud.charges) && hud.charges.length===3 &&
-    hud.charges.every(n=>Number.isInteger(n) && n>=0 && n<=9);
-  const ids=valid && Array.isArray(hud.equipment) && hud.equipment.length===3 ? hud.equipment : [];
+    hud.charges.every((n,i)=>Number.isInteger(n) && n>=0 && n<=(ids[i]===minigun?7*roundsPerCharge:9));
   const art=ids.length && sheet?.width===256*scale && sheet.height===16*scale ? sheet : null;
   const key=valid ? [view.width,scale,view.car,hud.player,hud.seats,hud.laps,
     hud.place,hud.hp,hud.maxHp,...hud.charges,...ids].join('/') : '';
@@ -141,8 +142,9 @@ export function drawHud(ctx,view,scale,opt,sheet) {
     const x=104+extra/2+i*32;
     const amount=hud.charges[i];
     equipment(ctx,x-16,ids[i],art,scale);
-    panel(ctx,x,13,10,12);
-    text(ctx,String(amount),x+2.5,15.5,amount?ivory:'#a5afbf');
+    const width=ids[i]===minigun?16:10;
+    panel(ctx,x,13,width,12);
+    text(ctx,String(amount),x+(width-(amount>=10?11:5))/2,15.5,amount?ivory:'#a5afbf');
   }
   stats(ctx,192+extra,hud);
   ctx.restore();

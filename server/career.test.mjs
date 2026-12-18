@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {newCareer,beginRound,completeRound,resizeRound,navigate,pack,partList,inventory,
   heroes,abilities,heroOwner,setCharacters,readGameplay} from '../scripts/career-reference.mjs';
 import {drawPit} from '../web/pit.js';
+import {sessionView} from '../web/new-game.js';
+import {familyVehicles,stockVehicles} from '../web/motorsport.js';
 import {original,rulePack} from '../web/family/rules.js';
 
 const gas=0x8000, back=0x80, right=0x100, left=0x200;
@@ -80,6 +82,44 @@ test('replacement cars reset installed parts and respect planet inventory and ca
   assert.deepEqual([d.model,pack(d),d.cash],[4,0,673000]);
   assert.deepEqual(inventory({planet:4},d),[4,0,1]);
   assert.deepEqual(partList({...d,model:1}).map(p=>p.i),[0,2,4,5,6]);
+});
+test('extra seats can browse the Family hatch on later planets and buy six rounds at the plasma price',()=>{
+  const words=new Uint32Array(86);
+  words[0]=2;words[1]=5;words[3]=45000;
+  words[42]=1;words[43]=3;
+  words[54]=words[55]=1;words[56]=5;
+  const m={HEAPU8:new Uint8Array(words.buffer),_rnr_play_view:()=>0};
+  const gameplay={prices:[110000,130000,18000,23000,70000],charges:[20000,19000,20000,20000,20000,24000,24000,6000]};
+  const vehicles=familyVehicles();
+  const c=sessionView(m,gameplay,null,vehicles).career(),d=c.drivers[0];
+  assert.deepEqual(inventory(c.round,d),[4,0,1,5]);
+  assert.deepEqual(inventory(c.round,{model:-1}),[2,3,4,0,1,5]);
+  const original=sessionView(m,gameplay,null,stockVehicles()).career();
+  assert.deepEqual(inventory(original.round,d),[4,0,1]);
+  assert.ok(!Object.hasOwn(original.round,'rally'));
+  const labels=[],models=[];
+  const draw=()=>drawPit({fillRect(){},fillText(text){labels.push(text);}},
+    {car(ctx,id){models.push(id);}},c,0,true);
+  draw();
+  assert.deepEqual(models,[5]);
+  assert.ok(labels.includes('POCKET ROCKET')&&labels.includes('$23,000'));
+  c.menus[0].page='parts';
+  draw();
+  assert.ok(labels.includes('Vulcan Minigun +6')&&labels.includes('$19,000'));
+  const [gun]=partList(d,gameplay).slice(4);
+  assert.deepEqual(gun,{i:4,name:'Vulcan Minigun',level:0,max:6,price:19000,rounds:6});
+  d.levels[4]=6;
+  assert.equal(partList(d,gameplay)[4].price,null);
+});
+test('Dynamite buys one charge at the mine price and has its own upgrade limit',()=>{
+  const d={model:2,equipment:[8,0,9],levels:[0,0,0,0,0,1,0]};
+  assert.deepEqual(partList(d)[6],{i:6,name:'Dynamite',level:0,max:6,price:20000});
+  const gameplay={charges:[17000,19000]};
+  d.capacity=[7,4,3];
+  assert.deepEqual(partList(d,gameplay)[6],{i:6,name:'Dynamite',level:0,max:2,price:17000});
+  d.levels[6]=2;
+  assert.equal(partList(d,gameplay)[6].price,null);
+  assert.equal(partList(d,gameplay)[5].price,17000);
 });
 test('seat changes while shopping do not erase a driver or pay a retired seat',()=>{
   const c=round();

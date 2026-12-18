@@ -14,6 +14,9 @@ import {makeFamilyServer} from './family/server.mjs';
 
 const distant=process.argv.includes('--distant-pair');
 const longHistory=process.argv.includes('--long-history');
+const dynamite=process.argv.includes('--dynamite');
+if(dynamite)assert.ok(process.argv.includes('--race') && !longHistory && !process.argv.includes('--tour'),
+  'Use --dynamite with --race and a fresh career');
 const historyTicks=longHistory?218100:0;
 if(longHistory && process.argv.includes('--tour'))throw Error('The long history uses Original rules.');
 const duration=Number(process.argv.find(a=>a.startsWith('--endurance='))?.slice(12)??(distant?90:0));
@@ -65,6 +68,25 @@ async function player(href,seat) {
   const context=await browser.newContext({viewport:{width:1024,height:760}});
   if(distant)await context.addInitScript(distantPair,seat);
   if(handoff)await context.addInitScript(handoff.instrument,true);
+  if(dynamite)await context.addInitScript(()=>{
+    // Inspect normal camera messages before the screen recycles their buffers.
+    const trap=window.trap={};
+    window.Worker=class extends Worker{
+      constructor(...args){
+        super(...args);
+        this.addEventListener('message',({data})=>{
+          if(data.type!=='frame' || !data.views?.length)return;
+          const {sprites,hud}=data.views[0];
+          if(!hud.grid)trap.ready=true;
+          if(sprites.some(s=>s.tile===250))trap.lit=true;
+          if(sprites.some(s=>s.tile===251)){
+            trap.blast=true;
+            trap.damage=hud.maxHp-hud.hp;
+          }
+        });
+      }
+    };
+  });
   await context.addInitScript(({build,seat,mixed})=>{
     localStorage.setItem('family-tested',build);
     localStorage.setItem('family-name','Driver '+seat);
@@ -266,6 +288,16 @@ try{
     await host.locator('#panel').waitFor({state:'hidden'});
     await host.locator('#sound').waitFor();
   }
+  if(dynamite){
+    await host.locator('#rules').click();
+    const editor=host.locator('#panel');
+    await editor.getByRole('button',{name:'Vehicles',exact:true}).click();
+    await editor.getByRole('button',{name:'Dirt Devil',exact:true}).click();
+    await editor.getByLabel('B button',{exact:true}).selectOption({label:'Dynamite'});
+    await editor.getByRole('button',{name:'Use these rules',exact:true}).click();
+    await editor.waitFor({state:'hidden'});
+    await host.locator('#sound').waitFor();
+  }
   if(longHistory)await prepareHistory(host);
   else {
     await wait(550);await tap(host,'g');await wait(1700);await tap(host,'d');
@@ -288,7 +320,19 @@ try{
     }
     for(const s of await states())assert.equal(s.racing,'true');
     for(const page of pages)assert.equal(await page.locator('#gasTouch').getAttribute('aria-pressed'),'true');
-    await wait(3500);
+    if(dynamite){
+      // Coast together on the grid. Trigger the rear item from a guest.
+      await Promise.all(pages.map(page=>page.keyboard.down('d')));
+      await Promise.all(pages.map(page=>page.waitForFunction(()=>window.trap.ready)));
+      await tap(pages[3],'f');
+      await Promise.all(pages.map(page=>page.waitForFunction(()=>window.trap.blast,null,{timeout:8000})));
+      const traps=await Promise.all(pages.map(page=>page.evaluate(()=>window.trap)));
+      assert.ok(traps.every(t=>t.lit && t.blast));
+      assert.equal(traps[3].damage,3);
+      assert.ok(traps.slice(0,3).some(t=>t.damage===3));
+      console.log('Verified P4 Dynamite on four live cameras, damage',traps.map(t=>t.damage));
+      await Promise.all(pages.map(page=>page.keyboard.up('d')));
+    }else await wait(3500);
     await tap(pages[3],'ArrowRight');
     await tap(pages[2],'ArrowLeft');
     await wait(1900);

@@ -1,5 +1,6 @@
 /* Standalone simulation, no browser, game library, CPU or audio device. */
 #include "rnr_race.h"
+#include "rnr_equipment.h"
 #include "rnr_lap.h"
 #include "rnr_motion10.h"
 #include "rnr_respawn.h"
@@ -114,6 +115,57 @@ static void boosted_jump(int jump_first) {
             else CHECK(!memcmp(&r,&expected,sizeof r));
         }
     }
+}
+
+static void automatic_fire(void) {
+    for (unsigned offset=0; offset<3; ++offset) {
+        prepare();
+        g.cars[0].equipment[0] = RNR_MINIGUN;
+        g.cars[0].model = 5;
+        CHECK(rnr_race_begin(&r,&g,4));
+        r.phase = RACE_GREEN;
+        RnrRaceCar *c = r.cars;
+        CHECK(c->charges[0] == 12);
+        wait_frames(offset);
+        frame(0,RACE_Y);
+        wait_frames(14-offset);
+        CHECK(c->charges[0] == 11);
+        /* A full second of continuous fire across 60 display frames. */
+        unsigned shots = 0;
+        for (unsigned f=0; f<60; ++f) {
+            frame(0,RACE_Y);
+            shots += ev.minigun;
+        }
+        CHECK(shots == 6 && c->charges[0] == 5);
+        wait_frames(9);
+        CHECK(c->charges[0] == 5);
+        c->cursor = RNR_LAP_READY;
+        c->vehicle.x = 541*256;
+        wait_frames(3);
+        CHECK((ev.lap&1) && c->charges[0] == 12 && c->laps == 1);
+    }
+}
+
+static void fuse_clock(void) {
+    prepare();
+    g.cars[0].equipment[0] = RNR_DYNAMITE;
+    CHECK(rnr_race_begin(&r,&g,4));
+    r.phase = RACE_GREEN;
+    frame(0,RACE_Y);
+    wait_frames(2);
+    CHECK(ev.rear == 1 && r.cars[0].charges[0] == 1 && r.objects[0].life == 40);
+    wait_frames(60);
+    frame(0,RACE_START);
+    wait_frames(58);
+    CHECK(r.paused && r.objects[0].life == 20);
+    frame(0,RACE_START);
+    CHECK(!r.paused && r.objects[0].life == 20);
+    wait_frames(59);
+    CHECK(!ev.detonate && r.objects[0].life == 1 && r.cars[0].hp == 8);
+    frame(0,0);
+    CHECK(ev.detonate == 1 && ev.hit == 1 && r.cars[0].hp == 5 && r.cars[0].air);
+    frame(0,0);
+    CHECK(!ev.detonate && !ev.hit);
 }
 
 static void airborne_finish(void) {
@@ -251,6 +303,8 @@ int main(void) {
     CHECK(r.cars[2].place == 1 && r.cars[3].place == 2 && r.cars[1].place == 3);
     boosted_jump(0);
     boosted_jump(1);
+    automatic_fire();
+    fuse_clock();
     airborne_finish();
     printf("PASS clock, pause, lap, jet credit, airborne finish, podium and rewind (%zu bytes)\n",sizeof r);
     return 0;

@@ -26,7 +26,7 @@ async function run(seats,tour,orders,winner,lateStart=false){
   const local=seats===1;
   const m=local?await createLocal({wasmBinary:read('.local/build/rnr.wasm')}):await loadCompatibilityModule();
   const rules={...original(),tour,circuit:SERIES,series:exampleSeries(),
-    fleet:{seats:[1,2,3,1],cars:designs}};
+    fleet:{seats:[1,2,3,1],cars:designs.slice(0,3)}};
   if(seats===3)rules.drivers=Array.from({length:8},(_,i)=>({
     name:'NOVA '+i,planet:'EARTH',role:0,ability:1+i%2,bonus:[1,16,0,0],
     portrait:Buffer.alloc(2080,2).toString('base64'),voice:''

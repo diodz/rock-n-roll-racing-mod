@@ -1,5 +1,6 @@
 #include "rnr_mods.h"
-#include "rnr_equipment.h"
+#include "rnr_inventory.h"
+#include "rnr_models.h"
 #include "rnr_rom_audit.h"
 #include "rnr_gameplay.h"
 #include "rnr_roster.h"
@@ -68,7 +69,7 @@ int rnr_mods_set_profile(RnrMods *mods, int car_index, int hero, int model,
                          unsigned upgrades) {
     RnrDriverProfile *profile;
     unsigned i;
-    if (!mods || car_index < 2 || car_index > 3 || model < -1 || model > 4) return 0;
+    if (!mods || car_index < 2 || car_index > 3 || (model != -1 && !rnr_model_valid(model))) return 0;
     profile = &mods->profile[car_index - 2];
     if (model == -1) {
         profile->enabled = 0;
@@ -159,7 +160,7 @@ static void menu_step(RnrMenus *u, JSV10_2Machine *m) {
     case 0x8eae: /* the dealer already checks the other native driver's paint */
         for (i = 1; i < u->count; ++i) {
             if (i == (u->turn ? u->turn : 1u)) continue;
-            if (u->bank[i-1][2] < 5 && u->bank[i-1][3] == r[0x88]) cpu->p |= JS_P_Z;
+            if (rnr_model_valid(u->bank[i-1][2]) && u->bank[i-1][3] == r[0x88]) cpu->p |= JS_P_Z;
         }
         return;
     }
@@ -325,7 +326,7 @@ int rnr_mods_grid_profile(const RnrMods *mods, JSV10_2Machine *m, unsigned car) 
         r[0x0e31] != car + 2u || r[0x0e32] != car - 2u ||
         !m->rom || m->rom_size != JSV10_2_ROM_SIZE) return 0;
     p = &mods->profile[car - 2];
-    if (!p->enabled || p->model >= 5) return 0;
+    if (!p->enabled || !rnr_model_valid(p->model)) return 0;
 
     /* Use the chosen paint and advance the two opponent counters exactly
        as the ordinary $80:8A68 setup does, even if only P3 is customized. */
@@ -343,17 +344,22 @@ int rnr_mods_grid_profile(const RnrMods *mods, JSV10_2Machine *m, unsigned car) 
        Apply the model before doubling oil. Fleet seats get their final
        design in rnr_fleet_grid, as they do on older career replays. */
     for (i = 0; i < 3; ++i) {
-        unsigned id = RNR_BYTE(m->rom, 0x21b1u + 5u * i + p->model, RNR_DIRECT);
+        unsigned id = RNR_BYTE(m->rom, 0x21b1u + 5u * i + rnr_chassis(p->model), RNR_DIRECT);
         unsigned type = rnr_equip_decode(i,id);
-        unsigned count = 1u + ((p->upgrades >> (8u + 3u * i)) & 7u);
 #ifdef RNR_LIBRARY
         type = rnr_model_gear(p->model,i,type);
+#endif
+        if (type >= RNR_EQUIPMENT_COUNT) return 0;
+        r[0x0e33u + 4u * i + car] = (uint8_t)rnr_equip_encode(i,type);
+    }
+    for (i = 0; i < 3; ++i) {
+        unsigned type = rnr_equip_decode(i,r[0x0e33u + 4u * i + car]);
+        unsigned count = 1u + ((p->upgrades >> (8u + 3u * i)) & 7u);
+#ifdef RNR_LIBRARY
         unsigned limit = rnr_dealer_capacity(car,p->model,i);
         if (count > limit) count = limit;
 #endif
-        if (type >= 8u) continue;
-        r[0x0e33u + 4u * i + car] = (uint8_t)rnr_equip_encode(i,type);
-        r[0x0e6fu + 4u * type + car] = (uint8_t)(type == 2u ? 2u * count : count);
+        r[0x0e6fu + 4u * rnr_stock_index(r,car,type) + car] = (uint8_t)(type == 2u ? 2u * count : count);
     }
 
     return 1;

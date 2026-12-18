@@ -4,7 +4,7 @@ import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBu
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild} from '../web/family/engine-pins.js';
+import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild} from '../web/family/engine-pins.js';
 import {chileSeries,SERIES} from '../web/track-data.js';
 import {familyVehicles,designs} from '../web/motorsport.js';
 
@@ -14,8 +14,39 @@ test('Chile Central preserves existing careers and requires a compatible engine 
   assert.ok(canResume({build:clawBuild,rules},nativeBuild));
   assert.deepEqual(replayEngine(nativeBuild,clawBuild,false),{role:'primary',careerBuild:nativeBuild});
   assert.ok(canResume({build:nativeBuild,rules:cup},nativeBuild));
+  assert.ok(canResume({build:chileBuild,rules:cup},nativeBuild));
+  assert.deepEqual(replayEngine(nativeBuild,chileBuild,false),{role:'primary',careerBuild:nativeBuild});
   assert.equal(canResume({build:clawBuild,rules:cup},nativeBuild),false);
   assert.equal(canResume({build:nativeBuild,rules:cup},clawBuild),false);
+});
+test('Dynamite requires the new engine, while Vulcan careers replay on it unchanged',()=>{
+  const vehicles=familyVehicles();
+  assert.ok(canResume({build:vulcanBuild,rules:{...rules,vehicles}},nativeBuild));
+  assert.deepEqual(replayEngine(nativeBuild,vulcanBuild,false),{role:'primary',careerBuild:nativeBuild});
+  vehicles[5].equipment=[8,9,7];
+  const fleet={seats:[1,0,0,0],cars:[{...designs[0],equipment:[9,0,8]}]};
+  for(const extra of [{vehicles},{fleet}]){
+    const edited={...rules,...extra};
+    assert.ok(canResume({build:nativeBuild,rules:edited},nativeBuild));
+    for(const build of [clawBuild,chileBuild,vulcanBuild]){
+      assert.equal(canResume({build,rules:edited},nativeBuild),false);
+      assert.equal(canResume({build:nativeBuild,rules:edited},build),false);
+    }
+  }
+});
+test('Phase 22 replays the previous lineup and rejects new cars or weapons in older journals',()=>{
+  const vehicles=familyVehicles().slice(0,5);
+  const resume=extra=>canResume({build:clawBuild,rules:{...rules,...extra}},nativeBuild);
+  assert.ok(resume({vehicles}));
+  assert.deepEqual(replayEngine(nativeBuild,clawBuild,false),{role:'primary',careerBuild:nativeBuild});
+  assert.equal(resume({vehicles:familyVehicles()}),false);
+  vehicles[1].equipment=[8,5,6];
+  assert.equal(resume({vehicles}),false);
+  for(const change of [{body:3},{equipment:[8,2,7]}]){
+    const fleet={seats:[1,0,0,0],cars:[{...designs[0],...change}]};
+    assert.equal(resume({fleet}),false);
+    assert.ok(canResume({build:nativeBuild,rules:{...rules,fleet}},nativeBuild));
+  }
 });
 test('careers from before the dealer claw fix retain their shop and audio checksums',()=>{
   assert.ok(canResume({build:skidBuild,rules},nativeBuild));
@@ -24,7 +55,7 @@ test('careers from before the dealer claw fix retain their shop and audio checks
   assert.deepEqual(replayEngine(nativeBuild,skidBuild,true),{role:'compat',careerBuild:nativeBuild});
 });
 test('The pre-skid mixer resumes awards and Phase 21 careers with flexible equipment',()=>{
-  const edited={...rules,vehicles:familyVehicles()};
+  const edited={...rules,vehicles:familyVehicles().slice(0,5)};
   assert.ok(canResume({build:airborne21Build,rules:edited},nativeBuild));
   assert.ok(canResume({build:awardsBuild,rules:edited},nativeBuild));
   assert.deepEqual(replayEngine(nativeBuild,awardsBuild,false),{role:'awards',careerBuild:awardsBuild});
@@ -32,7 +63,7 @@ test('The pre-skid mixer resumes awards and Phase 21 careers with flexible equip
   assert.equal(canResume({build:nativeBuild,rules:edited},airborne21Build),false);
 });
 test('Phase 20 replays saved oil but cannot have recorded flexible dealer or Fleet buttons',()=>{
-  const vehicles=familyVehicles();
+  const vehicles=familyVehicles().slice(0,5);
   const saved={build:dealer20Build,rules:{...rules,vehicles}};
   assert.equal(canResume(saved,nativeBuild),false);
   vehicles[2].equipment=[3,2,7];

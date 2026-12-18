@@ -6,11 +6,33 @@ These additions share the [course and planet system from 5A–5C](COURSES.md). B
 
 1. Save any race you want to keep. On the laptop open [Garage → Gameplay editor](http://127.0.0.1:8080/?editor=rules). On the family site the creator opens **Rules** before making a room.
 2. Choose **Race → Track editor → Load cup → Frontier Cup · example → Use championship**. You can draw your own tracks here too. Select **Game mode → Points Cup** and check **Number of races** is 3. For a one-race test, choose **Switchback 37** from **Circuit**, set **Track laps** to `37=1` and set **Number of races** to 1.
-3. In **Fleet**, add Kestrel, Atlas or Firefly. Assign designs to the seats people will use. Leave a seat on **Dealer car** for the standard experience.
+3. In **Fleet**, add Kestrel, Atlas, Firefly or Pocket Rocket. Assign designs to the seats people will use. Leave a seat on **Dealer car** to race the chassis you buy.
 4. In **Drivers**, choose or add drivers. Save the complete selection with **Presets → New preset**. Choose **Use these rules** to restart. On the family site, create the room and send invitations as usual. Everyone sees the same race format and vehicle assignments.
 5. Choose the player count and difficulty, select heroes, buy a chassis and start racing. The normal parts shop works between rounds. The final results stay on screen. Use **Garage → Restart** locally or start another career on the family site.
 
 Use **Presets → Original → Use these rules** to return to the unmodified settings. To move a complete preset between browsers, choose **Export** under **Presets**, then **Import** on the other device. A cup export in the track editor carries only its schedule and tracks. Presets can include portraits and name recordings, so share them privately.
+
+## Dynamite
+
+Under **Vehicles** or **Fleet**, set any equipment button to **Dynamite**. For example, choose **Presets → Family → Vehicles → Pocket Rocket**, change **B button** to **Dynamite**, then choose **Use these rules**. This keeps the minigun on X and Jump Jets on Y. The default presets keep their existing equipment.
+
+Tap the assigned button on the ground to drop one bundle behind the car. Holding it spends only one charge. You can drive over the bundle while the fuse burns. The ring marks the blast area and turns red as the warning ticks speed up. After **two seconds** the blast hits every vulnerable grounded car inside the ring at the same elevation, including yours. It takes **3 HP** and throws surviving cars into a skid. Drive clear or time a jump to be airborne when the fuse runs out.
+
+Each upgrade adds one bundle to your starting and lap refill supply, up to seven. **Upgrades → Equipment → Bear Claw Mine** sets the price for both traps ($20,000 by default). Each has its own supply even if you equip both.
+
+## Phase 22 · Pocket Rocket and Vulcan Minigun
+
+1. Choose **Presets → Family → Use these rules** before starting a new game. Leave your Fleet seat on **Dealer car**.
+2. At the dealer, move right past the third car. The **Pocket Rocket** is a fourth choice on every planet. It shares the Marauder's price ($18,000 by default). Choose **Red** for the red body and white roof.
+3. Tap **X** on Xbox or touch (**A** on P1's keyboard) for one shot. Hold it for six rounds per second at normal speed. Release to stop firing and save ammunition. **B** activates Nitro and **Y** fires the Jump Jets.
+
+The dashboard shows rounds remaining. A new minigun starts with six rounds. Each upgrade adds six more to your starting supply. A charge pickup adds six rounds during a race, up to 42. **Upgrades → Equipment → VK Plasma Rifle** sets the price per six-round upgrade ($14,000 by default).
+
+**Vehicles → Pocket Rocket** lets you change the equipment, charge limits, armor and available paints. The hatch uses the Marauder's base tuning with 8 more acceleration, 1 more cornering and 2 less top speed. Changing either car's base tuning or price affects both. Dealer armor starts at 5 HP and increases to 6, 8 and 10 HP.
+
+You can put the minigun on another car or button under **Vehicles** or **Fleet**. To tune the hatch independently for a particular seat, use **Fleet → Add Pocket Rocket**. That seat keeps its custom design when it buys a different chassis.
+
+Existing shared Family settings gain the extra choice once. To remove it, choose **Vehicles → Pocket Rocket → Remove Pocket Rocket** and save Family settings. **Original** keeps all five original models and their equipment. A named preset or saved career keeps its own lineup.
 
 ## Phase 21 · Flexible equipment
 
@@ -24,7 +46,7 @@ Choose **Presets → Family → Use these rules** before starting a career. Buy 
 
 Tap **Y** to launch, then **B** in midair for Nitro. You can also boost first and jump during the burst, or press **B + Y** together. A ramp jump works too. Once airborne, Nitro adds forward speed along the car’s heading and keeps running after touchdown if time remains. Line up before takeoff because steering stays locked in the air.
 
-Each activation costs one charge of that item. Holding a button spends no extra charges. Wait for the boost to end before tapping Nitro again. Jump Jets require ground contact. You can still fire missiles during Nitro.
+Each activation of Nitro, Jump Jets or missiles costs one charge. Holding one of those buttons spends no extra charges. Wait for the boost to end before tapping Nitro again. Jump Jets require ground contact. You can still fire missiles during Nitro.
 
 Under **Vehicles**, pick any three different items for a model. Choose an item already on another button to swap the two. The same controls work for a design under **Fleet**. Guns always fire forward and traps always go behind the car. Weapons facing the same direction share a cooldown. Nitro and Jump Jets each have a separate supply, shop price and upgrade level. **Upgrades → Equipment** sets the price per extra charge for each item across all cars.
 
@@ -32,12 +54,12 @@ Pick **Use these rules** to apply your choices locally or to your next room. To 
 
 ## Phase 20 · Dealer cars
 
-The other four Family cars keep their usual equipment. Each model adds **orange, silver, purple and white** to the five standard paints. At the dealer, move down to the color, confirm it, then return to **Buy**. A color another player owns is reserved.
+Battle Trak, Havac, Marauder and Air Blade keep their usual equipment in Family. Each model adds **orange, silver, purple and white** to the five standard paints. At the dealer, move down to the color, confirm it, then return to **Buy**. A color another player owns is reserved.
 
 | Setting | Effect |
 | --- | --- |
-| X, B or Y button | Plasma Rifle, Rogue Missile, Sundog Beam, Bear Claw Mine, Slipsauce, Scatterpack, Nitro or Jump Jets |
-| Max | One to seven units per slot, including the one supplied with a new car. Oil gives two uses per unit. Prices follow the equipped item. |
+| X, B or Y button | Plasma Rifle, Rogue Missile, Sundog Beam, Vulcan Minigun, Bear Claw Mine, Slipsauce, Scatterpack, Dynamite, Nitro or Jump Jets |
+| Max | One to seven units per slot, including the one supplied with a new car. Oil gives two uses per unit and the minigun gives six rounds. Prices follow the equipped item. |
 | Armor HP | Base health plus three upgrade levels, from 1 to 12 HP. Reset the section to follow the shared **Upgrades → Armor** values. |
 | Dealer paint | Enable at least five colors per model. The editor preview shows how each paint looks on that car. |
 
@@ -47,7 +69,7 @@ The previous shared Family combination of missiles, oil and jets picks up Nitro 
 
 ## 5D · Fleet
 
-Keep up to eight designs in a preset. Each has its own name, body, paint, performance, upgrades and equipment. The starters are an interceptor, a truck and a buggy. **Rotate** shows another angle. The first free seat receives each new design automatically. Several players can choose the same design. Removing one returns its drivers to dealer cars. Unoccupied seats keep the usual computer vehicles.
+Keep up to eight designs in a preset. Each has its own name, body, paint, performance, upgrades and equipment. The starters are an interceptor, a truck, a buggy and a rally hatch. **Rotate** shows another angle. The first free seat receives each new design automatically. Several players can choose the same design. Removing one returns its drivers to dealer cars. Unoccupied seats keep the usual computer vehicles.
 
 | Control | What changes |
 | --- | --- |
@@ -66,7 +88,7 @@ The roster has 15 built-in heroes and room for eight custom drivers. Follow [Cre
 | --- | --- |
 | None | Standard pickup behavior |
 | Pit Crew | Cash or a charge also restores up to 2 HP, limited by the installed armor. |
-| Reserve | Cash or repair also restores one use of the Y button item (P1 key S, SNES X), limited by installed capacity. |
+| Reserve | Cash or repair also restores one charge of the Y button item (P1 key S, SNES X), limited by installed capacity. That gives the minigun up to six rounds. |
 
 The original pickup reward still applies. The added ability travels with the driver. Old drivers default to None. The invitation preview includes names and abilities. Only joined participants receive the portrait and voice data needed for the session.
 
@@ -86,7 +108,7 @@ Tours keep the whole group together through automatic division reviews. A late s
 
 ## Runtime and save compatibility
 
-* [Fleet](../game/runtime/rnr_fleet.c) checks the compact RNF1 assignments and tuning records before installing them. RNF2 appends five 12-byte dealer records for equipment, armor, capacities and paint masks, even if there are no Fleet designs. The engine validates the whole configuration before applying it and binds it to the saved state. The browser generates [vehicle art](../web/coachwork.js) once at load. [The native renderer](../game/frontend/web/rnr_views.c) composites these frames with scenery, other drivers and effects. No body images need to cross the network.
+* [Fleet](../game/runtime/rnr_fleet.c) checks the compact RNF1 assignments and tuning records before installing them. RNF2 appends five 12-byte dealer records for equipment, armor, capacities and paint masks, even if there are no Fleet designs. RNF3 includes a sixth record for the Pocket Rocket. The engine validates the whole configuration before applying it and binds it to the saved state. The browser generates [vehicle art](../web/coachwork.js) once at load. [The native renderer](../game/frontend/web/rnr_views.c) composites these frames with scenery, other drivers and effects. No body images need to cross the network.
 * [Driver abilities](../game/runtime/rnr_roster.c) run at pickup removal in the simulation. The existing driver payload stores an optional ability beside the role and HD flag. Drivers without an ability retain their prior bytes.
 * [Tour scoring](../game/runtime/rnr_tour.c), [session state](../game/frontend/web/rnr_session.c), settlement and promotion run in WebAssembly. The browser draws standings from a read-only view. Stock sessions keep the version 2 slot. Tours add a 112-byte version 3 record for race count, phase, participants, points, wins, streaks, bonuses and winner. Rules and active fleet data are checked on restore.
 * The local game stores one quicksave per tuning, lap, driver, fleet and mode combination. Speed, circuit and championship selection restore from the save itself. A named preset lets you return to the matching rules later. The family site has a separate library and stores the original rules with each career. A replacement player takes over the same seat. [Earlier verified engines](FAMILY-RUNTIME.md#resuming-a-career) use replay and hash checks. A checkpoint from a different build is never substituted.
@@ -99,10 +121,12 @@ Build both browser targets first. Use the [family testing setup](FAMILY-RUNTIME.
 ```powershell
 node --test server/*.test.mjs scripts/*.test.mjs
 node scripts/fleet-check.mjs
+node scripts/vulcan-check.mjs
 node scripts/vehicle-kit-check.mjs
 node scripts/password12.mjs
 node scripts/dealer-paints.mjs --screenshots
 node server/check-vehicle-editor.mjs
+node scripts/family-simulation-test.mjs --vulcan --mesh --full-race --verify-audio --objects
 node scripts/family-simulation-test.mjs --vehicles --mesh --full-race --verify-audio --objects
 node scripts/custom-voices-test.mjs
 node scripts/roster-test.mjs --creator

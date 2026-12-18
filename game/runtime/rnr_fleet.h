@@ -2,8 +2,9 @@
 #define RNR_FLEET_H
 
 #include "rnr_mods.h"
+#include "rnr_models.h"
 
-enum { RNR_FLEET_MAX = 8, RNR_FLEET_ROW = 15, RNR_MODEL_COUNT = 5, RNR_MODEL_ROW = 12,
+enum { RNR_FLEET_MAX = 8, RNR_FLEET_ROW = 15, RNR_MODEL_ROW = 12,
        RNR_FLEET_BYTES = 9 + RNR_FLEET_MAX * RNR_FLEET_ROW + RNR_MODEL_COUNT * RNR_MODEL_ROW };
 
 /* One immutable registration per browser ruleset. Zero selects the

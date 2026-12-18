@@ -28,6 +28,9 @@ const {values:{reference:baseline,candidate}}=parseArgs({options:{
   reference:{type:'string'},candidate:{type:'string'}
 },strict:false});
 const mesh=process.argv.includes('--mesh');
+const dynamite=process.argv.includes('--dynamite');
+const vulcan=dynamite || process.argv.includes('--vulcan');
+if(vulcan)assert.ok(process.argv.includes('--objects'),'Use --vulcan or --dynamite with --objects');
 const physicsNative=process.argv.includes('--physics-native');
 const nativeOnly=process.argv.includes('--native-only');
 if(candidate)assert.ok(!nativeOnly && !physicsNative,'--candidate selects a Family release');
@@ -141,7 +144,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
   const turns=[], history=new InputLog(), packets=[], confirmedHashes=new Map();
   let previous,started,raceTick,resumed=false,finish;
   const testBoostJump=useObjects && rules.vehicles && !rules.fleet;
-  let jetsOnly=false,midairNitro=false,boostedJump=false;
+  let jetsOnly=false,midairNitro=false,boostedJump=false,burst=false,lit=false,detonated=false;
   const normal=[], corrected=[];
   let images=0, replacements=0, batches=0, replayed=0, audioChecks=0;
   const actual=[], expected=[], prior=new Map();
@@ -273,13 +276,13 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
         assert.deepEqual(turns,[24,6,10].flatMap(scene=>
           Array.from({length:seats},(_,car)=>[scene,car])));
         assert.deepEqual([...ram.slice(0x29c,0x29c+seats)],[0,1,3,2].slice(0,seats));
-        assert.deepEqual([...ram.slice(0xdf2,0xdf2+seats)],[3,2,2,3].slice(0,seats));
+        assert.deepEqual([...ram.slice(0xdf2,0xdf2+seats)],[vulcan?5:3,2,2,3].slice(0,seats));
         assert.deepEqual([...ram.slice(0x2a2,0x2a2+seats)],[4,0,5,3].slice(0,seats));
         if(rules.vehicles)for(let car=0;car<seats;car++){
           const model=ram[0xdf2+car];
           const design=rules.fleet?.cars[rules.fleet.seats[car]-1];
-          assert.ok(ram[0xe3b+car]<8);
-          const actual=[ram[0xe33+car],ram[0xe37+car],(6+ram[0xe3b+car])&7];
+          const code=ram[0xe3b+car];
+          const actual=[ram[0xe33+car],ram[0xe37+car],code<8?(6+code)&7:code];
           assert.deepEqual(actual,(design??rules.vehicles[model]).equipment,'Equipment on P'+(car+1));
         }
       }
@@ -291,6 +294,23 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
         // steering. Vary by seat to exercise other players' corrections.
         for(let i=0;i<seats;i++){
           const phase=(tl.tick-raceTick+19*i)%180;
+          if(vulcan && !i){
+            // Send a sustained trigger, then let go between bursts.
+            if(phase<42)pads[0]|=0x4000;
+            if(dynamite){
+              // Drop on the first straight and exercise a simultaneous burst.
+              if(phase===4 || phase===60)pads[0]|=0x80;
+              for(let k=0;k<48;k+=2)if(live[0xf11+k]){
+                if(live[0x11b1+k]===250)lit=true;
+                if(lit && live[0x11b1+k]===251)detonated=true;
+              }
+            }else{
+              if(phase===12)pads[0]|=0x40;
+              if(phase===24)pads[0]|=0x80;
+            }
+            if(live[0xe95]>0 && live[0xe95]<5)burst=true;
+            continue;
+          }
           if(testBoostJump && live[0xdf2+i]===2){
             const jumping=live[0xc7e+i] && !live[0xe91+4*7+i];
             const boosting=live[0xe5b+i] && !live[0xe91+4*6+i];
@@ -317,6 +337,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
     if(mode===12 && age%100===70) local[0]=gas;
     if(mode===24 && turn===2 && age===70) local[2]=right;
     if(mode===6 && turn===3 && age===70) local[3]=left;
+    if(vulcan && mode===6 && turn===0 && (age===70 || age===90))local[0]=right;
     if([6,10,24].includes(mode) && age===140) local[turn]=gas;
     return local;
   }
@@ -354,6 +375,8 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
       tl.rewindToConfirmed();
       assert.equal(tl.tick,history.ticks);
       if(fullRace)assert.ok(finish && finish.tick<=msg.agreed,'Unconfirmed podium');
+      if(vulcan)assert.ok(burst,'P1 did not fire a partial Vulcan belt');
+      if(dynamite)assert.ok(lit && detonated,'P1 did not plant and detonate Dynamite');
       if(testBoostJump){
         assert.ok(midairNitro,'P2 did not spend Nitro after taking off with Jump Jets');
         if(seats>=3)assert.ok(boostedJump,'P3 did not spend Jump Jets under Nitro');
@@ -538,10 +561,12 @@ async function main() {
     process.argv.includes('--switchback') ?
     {...original(),circuit:37,laps:[[37,2]]} : {...original(),laps:[[1,2]]};
   if(useOpponents)rules.opponents=[1,2,9,5]; // Include human seats to test ownership.
-  if(process.argv.includes('--vehicles'))rules.vehicles=familyVehicles();
+  // A pre-hatch reference cannot install six-row dealer packs.
+  if(vulcan || process.argv.includes('--vehicles'))rules.vehicles=baseline && !vulcan?familyVehicles().slice(0,5):familyVehicles();
+  if(dynamite)rules.vehicles[5].equipment=[8,9,7];
   if(process.argv.includes('--tour')){
     rules.tour={mode:2,target:3};
-    rules.fleet={seats:[1,2,3,1],cars:designs};
+    rules.fleet={seats:[1,2,3,1],cars:designs.slice(0,3)};
     rules.drivers=Array.from({length:8},(_,i)=>({name:'PILOT '+i,planet:'EARTH',role:i+1,
       bonus:[0,0,0,0],ability:1+i%2,portrait:Buffer.alloc(2080,2).toString('base64'),voice:''}));
   }

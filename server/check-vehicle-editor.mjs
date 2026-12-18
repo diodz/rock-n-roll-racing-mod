@@ -6,7 +6,7 @@ import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {parsePreset} from '../web/family/editor-presets.js';
 import {original} from '../web/family/rules.js';
-import {dealerPaints,familyVehicles,modelNames,slots,stockVehicles} from '../web/motorsport.js';
+import {dealerPaints,familyVehicles,modelNames,slots,stockVehicles,designs} from '../web/motorsport.js';
 
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const library=await readFile(new URL('../.local/build/game.rnrlib',import.meta.url));
@@ -59,7 +59,7 @@ async function run(local){
     icon:row.querySelector('canvas').toDataURL()
   })));
   const check=async label=>{
-    const overflow=await panel.evaluate(el=>[el,...el.querySelectorAll('.ed-content,.ed-car-kit,.ed-gear-row,.ed-gear-label,.ed-paints,.ed-car-armor,.fleet-kit')]
+    const overflow=await panel.evaluate(el=>[el,...el.querySelectorAll('.ed-content,.ed-cars,.ed-pick,.ed-car-kit,.ed-gear-row,.ed-gear-label,.ed-paints,.ed-car-armor,.fleet-starters,.fleet-kit')]
       .filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.className));
     assert.deepEqual(overflow,[],label);
     if(screenshots)await panel.screenshot({path:output+'/'+(safari?'webkit-':'')+(local?'local':'family')+'-'+label+'.png'});
@@ -71,12 +71,28 @@ async function run(local){
     for(const [i,label] of ['X button','B button','Y button'].entries()){
       assert.equal(+await input(label).inputValue(),stock.equipment[i]);
       assert.deepEqual(await input(label).evaluate(s=>Array.from(s.options,o=>+o.value)),slots[i]);
-      assert.equal(new Set(slots[i]).size,8);
+      assert.equal(new Set(slots[i]).size,10);
     }
     const unique=await panel.locator('.ed-paint canvas').evaluateAll(c=>new Set(c.map(a=>a.toDataURL())).size);
     assert.equal(unique,9,model+' paint previews');
     assert.equal(await panel.locator('.ed-paint[aria-pressed=true]').count(),5);
   }
+  await click('Marauder');
+  const marauderPrice=await input('Dealer price').inputValue();
+  const plasma=(await loadout())[0];
+  await click('Add Pocket Rocket');
+  const rally=await loadout();
+  assert.deepEqual(rally.map(x=>x.item),[8,6,7]);
+  assert.equal(rally[0].price,plasma.price);
+  assert.notEqual(rally[0].icon,plasma.icon);
+  assert.equal(await input('Dealer price').inputValue(),marauderPrice);
+  assert.equal(await input('Armor level 0 health').inputValue(),'5');
+  assert.equal(await panel.locator('.ed-paint canvas').evaluateAll(c=>new Set(c.map(a=>a.toDataURL())).size),9);
+  await click('Economy');
+  assert.equal(await input('Compare a car').inputValue(),'5');
+  await click('Vehicles');
+  await click('Remove Pocket Rocket');
+  assert.ok(await btn('Discard').isDisabled());
   await click('Dirt Devil');
   await click('Orange');
   await click('Silver');
@@ -100,6 +116,30 @@ async function run(local){
   await click('Vehicles');
   assert.deepEqual((await loadout()).map(x=>x.item),[3,6,7]);
   assert.equal(await panel.locator('.ed-paint[aria-pressed=true]').count(),9);
+  await click('Pocket Rocket');
+  assert.deepEqual((await loadout()).map(x=>x.item),[8,6,7]);
+  assert.ok(await panel.getByText(/Vulcan Minigun · Tap X.*42\./).isVisible());
+  await input('B button').selectOption('8');
+  assert.deepEqual((await loadout()).map(x=>x.item),[6,8,7]);
+  await input('B charge limit').selectOption('3');
+  assert.ok(await panel.getByText(/Vulcan Minigun · Tap B.*18\./).isVisible());
+  await input('X button').selectOption('0');
+  const mine=(await loadout())[0];
+  await input('X button').selectOption({label:'Dynamite'});
+  const dynamite=(await loadout())[0];
+  assert.equal(dynamite.item,9);
+  assert.equal(dynamite.price,mine.price);
+  assert.notEqual(dynamite.icon,mine.icon);
+  assert.notEqual(dynamite.icon,rally[0].icon);
+  assert.ok(await panel.getByText(/Dynamite · Tap X.*2 seconds.*including yours.*3 HP/).isVisible());
+  await input('Y button').selectOption('9');
+  assert.deepEqual((await loadout())[2],dynamite);
+  assert.ok(await panel.getByText(/Dynamite · Tap Y/).isVisible());
+  await click('Reset Equipment');
+  assert.ok(await panel.getByText(/Dynamite · Tap/).isHidden());
+  assert.deepEqual((await loadout()).map(x=>x.item),[8,6,7]);
+  await check('rally');
+  await click('Dirt Devil');
   for(const [width,height] of [[1280,840],[1024,768],[768,1024],[640,320],[390,844],[320,568]]){
     await p.setViewportSize({width,height});
     await check(width);
@@ -116,7 +156,17 @@ async function run(local){
   await click('Upgrades');
   await click('Equipment');
   await input('Lightning Nitro').fill('17000');
+  await panel.locator('[id="field-price.plasma"]').fill('19000');
+  await panel.locator('[id="field-price.bearClaw"]').fill('23000');
+  assert.deepEqual(await panel.locator('.ed-piece strong').allTextContents(),['$19,000','$23,000']);
   await click('Vehicles');
+  await click('Pocket Rocket');
+  assert.equal((await loadout())[0].price,'$19,000');
+  await input('B button').selectOption('9');
+  assert.deepEqual((await loadout())[1],{...dynamite,price:'$23,000'});
+  assert.ok(await panel.getByText(/Dynamite · Tap B/).isVisible());
+  await check('rally-mobile');
+  await click('Dirt Devil');
   const family=await loadout();
   assert.equal(family[1].price,'$17,000');
   assert.equal(new Set(family.map(x=>x.icon)).size,3);
@@ -137,6 +187,7 @@ async function run(local){
   await click('Reset Armor HP');
   const vehicles=familyVehicles();
   vehicles[2]={equipment:[6,7,3],capacity:[3,6,1],armor:[3,5,7,12],paints:0x3c4};
+  vehicles[5].equipment=[8,9,7];
   for(const [i,hp] of vehicles[2].armor.entries())await input('Armor level '+i+' health').fill(String(hp));
   await click('Marauder');
   assert.equal(await input('X button').inputValue(),'1');
@@ -177,7 +228,9 @@ async function run(local){
   const atlas=await loadout();
   await input('B button').selectOption('6');
   assert.deepEqual(await loadout(),[atlas[0],atlas[2],atlas[1]]);
-  await input('Y button').selectOption('7');
+  await input('Y button').selectOption('9');
+  assert.deepEqual((await loadout())[2],dynamite);
+  assert.ok(await panel.getByText(/Dynamite · Tap Y/).isVisible());
   assert.ok(await btn('Use these rules').isEnabled());
   for(const [width,height] of [[320,568],[900,800],[1280,840]]){
     await p.setViewportSize({width,height});
@@ -185,7 +238,16 @@ async function run(local){
     await check('fleet-'+width);
   }
   await click('Use these rules');
-  assert.deepEqual(await p.evaluate(()=>window.result.rules.fleet.cars[0].equipment),[3,6,7]);
+  assert.deepEqual(await p.evaluate(()=>window.result.rules.fleet.cars[0].equipment),[3,6,9]);
+  await click('Add Pocket Rocket');
+  assert.equal(await input('Body').inputValue(),'3');
+  assert.equal(await input('Paint').inputValue(),'2');
+  assert.equal(await input('Armor base').inputValue(),'5');
+  assert.equal(await input('Armor gain').inputValue(),'5');
+  assert.deepEqual((await loadout()).map(x=>x.item),[8,6,7]);
+  await click('Use these rules');
+  assert.deepEqual(await p.evaluate(()=>window.result.rules.fleet.cars[1]),designs[3]);
+  assert.deepEqual(await p.evaluate(()=>window.result.rules.fleet.seats),[1,2,0,0]);
   assert.deepEqual(errors,[]);
   await p.close();
   console.log('PASS',local?'laptop':'Family','dealer and Fleet gear swaps, prices, caps, paint, armor, presets, narrow and desktop layouts');

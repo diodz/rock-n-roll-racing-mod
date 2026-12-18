@@ -1,6 +1,7 @@
 /* A straight with traffic. All four travel directions use the same
    spacing in road coordinates and the same Warrior driving profile. */
 #include "rnr_events10.h"
+#include "rnr_equipment.h"
 #include "rnr_lap.h"
 #include "rnr_motion10.h"
 #include "rnr_respawn.h"
@@ -173,6 +174,44 @@ static void mixed_loadouts(void) {
     CHECK(e.oil == 2 && !e.forward && !c->charges[0] && c->charges[2] == 7);
 }
 
+static void gun_burst(void) {
+    RnrRaceCar *c = setup(1);
+    memcpy(g.cars[1].equipment,(uint8_t[]){1,4,RNR_MINIGUN},3);
+    r.cars[0].road.u = (uint8_t)(c->road.u + 60);
+    r.random = 17;
+    CHECK(choose().minigun == 2 && c->charges[2] == 6 && c->gun_burst == 2);
+    const uint32_t seed = r.random;
+    for (unsigned t=1;t<=6;++t) {
+        RnrRaceEvents e = choose();
+        CHECK(e.minigun == (t % 3 ? 0 : 2));
+        CHECK(r.random == seed);
+    }
+    CHECK(!c->gun_burst && c->charges[2] == 4);
+    /* Priority and aim gates are reevaluated before each subsequent round. */
+    for (int t=0;t<3;++t) CHECK(!choose().fire);
+    r.random = 17;
+    CHECK(choose().minigun == 2 && c->gun_burst == 2);
+    r.cars[0].invincible = 16;
+    for (int t=0;t<4;++t) CHECK(!choose().fire);
+    CHECK(c->charges[2] == 3 && !c->gun_burst);
+}
+
+static void pursuer(int step) {
+    RnrRaceCar *c = setup(step), *other = r.cars;
+    memcpy(g.cars[1].equipment,(uint8_t[]){3,6,RNR_DYNAMITE},3);
+    r.random = 17;
+    CHECK(!choose().fire && c->charges[2] == 7);
+    c->road.u = other->road.u = 95;
+    c->road.v = other->road.v = 95;
+    if (step == 1 || step == -1) other->road.u -= step*57;
+    else other->road.v -= (step/8)*57;
+    other->invincible = 2;
+    CHECK(!choose().fire && r.random == 17);
+    RnrRaceEvents e = choose();
+    CHECK(e.rear == 2 && !e.forward && !e.detonate && c->charges[2] == 6);
+    CHECK(r.objects[0].kind == RNR_DYNAMITE_STICK && r.objects[0].owner == 1);
+}
+
 static void coast(void) {
     RnrRaceCar *c = setup(1);
     c->laps = 0;
@@ -243,6 +282,8 @@ int main(void) {
     unsafe();
     evade();
     mixed_loadouts();
+    gun_burst();
+    pursuer(1); pursuer(-1); pursuer(8); pursuer(-8);
     coast();
     finish();
     return 0;

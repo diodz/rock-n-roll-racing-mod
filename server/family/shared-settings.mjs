@@ -1,4 +1,5 @@
 import {validateRules,fields,refreshFamilyDrivers} from '../../web/family/rules.js';
+import {pocketRocket,rallyModel} from '../../web/motorsport.js';
 import {validTeam} from './assets.mjs';
 import {digest,secret} from './credentials.mjs';
 
@@ -35,9 +36,11 @@ async function decodeDocument(text) {
     if (!revisionOK(saved?.revision)) throw Error();
     const legacy=!Object.hasOwn(saved,'equipmentVersion');
     const extendRoster=!Object.hasOwn(saved,'rosterVersion');
-    if(!extendRoster && (legacy || saved.rosterVersion!==2))throw Error();
-    if (legacy ? Object.keys(saved).length!==2 :
-        saved.equipmentVersion!==2 || Object.keys(saved).length!==(extendRoster?3:4)) throw Error();
+    // Pre-versioned documents have neither marker. The roster marker
+    // arrived midway through v2, before the sixth dealer slot in v3.
+    if(!legacy && ![2,3].includes(saved.equipmentVersion))throw Error();
+    if(extendRoster ? saved.equipmentVersion===3 : legacy || saved.rosterVersion!==2)throw Error();
+    if(Object.keys(saved).length!==(legacy?2:extendRoster?3:4))throw Error();
     const rules=sharedRules(saved.rules);
     let revision=saved.revision;
     // Only the previous shared Family kit inherits the new default. Give
@@ -47,6 +50,13 @@ async function decodeDocument(text) {
     if (legacy && (!devil || devil.equipment.join(',')==='3,2,7')) {
       if (devil) devil.equipment[1]=6;
       revision=await digest('equipment-v2\n'+revision);
+    }
+    // Add the new dealer slot once, without replacing anyone's tuning.
+    // Documents without vehicles get all six from familySnapshot on the client.
+    // Change their revision too so existing followers refresh the old seed.
+    if(saved.equipmentVersion!==3 && !rules.vehicles?.[rallyModel]){
+      rules.vehicles?.push(pocketRocket());
+      revision=await digest('equipment-v3\n'+revision);
     }
     return {revision,rules,extendRoster};
   } catch {
@@ -73,7 +83,7 @@ export async function readShared({readDocument,readTeam}) {
     const bytes=await readTeam();
     if (bytes!=null && !validTeam(bytes)) throw invalid();
     const team=bytes==null ? null : new TextDecoder('utf-8',{ignoreBOM:true}).decode(bytes);
-    const revision=await digest('equipment-v2\n'+(team===null ? 'empty' : 'team\n'+team));
+    const revision=await digest('equipment-v3\n'+(team===null ? 'empty' : 'team\n'+team));
     return {revision,rules:null,team};
   } catch (e) {
     if (e instanceof SharedError) throw e;
@@ -94,7 +104,7 @@ export async function saveShared(store,request,check=()=>{}) {
     throw new SharedError(409,'Family settings changed. Reload Family before saving again.');
   const revision=secret();
   // A subsequent save explicitly chooses its roster, including removals.
-  const text=JSON.stringify({revision,rules,equipmentVersion:2,rosterVersion:2});
+  const text=JSON.stringify({revision,rules,equipmentVersion:3,rosterVersion:2});
   if (new TextEncoder().encode(text).length>maxSharedBytes)
     throw new SharedError(400,'Invalid Family settings.');
   try {

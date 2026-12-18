@@ -64,6 +64,28 @@ test('only shared Phase 20 Dirt Devil defaults inherit Nitro, and a deliberate o
   await assert.rejects(readShared(store),/Invalid saved/);
 });
 
+test('existing Family dealer setups gain the hatch once and preserve later removals or edits',async()=>{
+  const revision='P'.repeat(43);
+  const rules={...original(),vehicles:familyVehicles().slice(0,5)};
+  rules.vehicles[2].equipment=[3,2,7]; // Explicit Phase 21 edit, not a Phase 20 default
+  rules.vehicles[3].armor=[4,6,7,11];
+  const before=JSON.stringify({revision,rules,equipmentVersion:2,rosterVersion:2});
+  let text=before;
+  const store={readDocument:async()=>text,writeDocument:async value=>{text=value;}};
+  const next=await readShared(store);
+  assert.deepEqual(next.rules.vehicles,[...rules.vehicles,familyVehicles()[5]]);
+  assert.notEqual(next.revision,revision);
+  assert.deepEqual(await readShared(store),next);
+  assert.equal(text,before);
+  await assert.rejects(saveShared(store,{revision,rules}),/settings changed/);
+  next.rules.vehicles[5].equipment=[1,2,7];
+  const edited=await saveShared(store,{revision:next.revision,rules:next.rules});
+  assert.deepEqual(await readShared(store),edited);
+  const removed=await saveShared(store,{revision:edited.revision,rules});
+  assert.deepEqual(await readShared(store),removed);
+  assert.deepEqual(removed.rules,rules);
+});
+
 test('the previous Family lineup gains one driver and respects later removals',async()=>{
   const team=Array.from({length:7},(_,i)=>({
     name:'RACER '+i,planet:'EARTH',role:0,bonus:[0,16,0,1],

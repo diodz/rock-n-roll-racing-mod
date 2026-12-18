@@ -13,13 +13,38 @@ enum {
     SPINOUT=35, LAST_LAP=36, ABOUT_TO_BLOW=37, GREEN_FLAG=38, CARNAGE=39,
     STOCK=40, WORDS=STOCK+RNR_CUSTOM_LIMIT, NONE=255,
     FIRE_PRIORITY=2, WRECK_PRIORITY=4, MINOR_TICKS=24, FIRE_DELAY=9,
-    DIRECTORY=0x20b49, AUDIO_END=0x4eb2a, PITCH=1149, STEP=4096
+    DIRECTORY=0x20b49, AUDIO_END=0x4eb2a, PITCH=1149, STEP=4096,
+    GUN_SAMPLES=3200, FUSE_SAMPLES=240
 };
 
 /* One active library per game worker. There is no mutable audio cursor
    in this table. Each stream includes its final nine-byte BRR block. */
 typedef struct { const uint8_t *data; uint16_t samples; } Clip;
 static Clip bank[WORDS];
+
+/* Synthesize a 100 ms report at 32 kHz. A falling thump under the crack
+   and a second, brighter bolt click distinguish this from the blaster.
+   Only the cursor rolls back. Never advance a gameplay random stream. */
+static int16_t report[GUN_SAMPLES];
+static void build_report(void) {
+    static int ready;
+    if (ready) return;
+    uint32_t noise = 0x5914c6a3u;
+    int phase = 0, low = 0;
+    for (int t = 0; t < GUN_SAMPLES; ++t) {
+        noise = noise*1664525u+1013904223u;
+        int white = (int)(noise >> 16)-32768;
+        low += (white-low)/4;
+        phase = (phase + 188 + (t < 600 ? (600-t)*3/4 : 0)) & 65535;
+        int body = phase < 32768 ? phase-16384 : 49152-phase;
+        int envelope = GUN_SAMPLES-t;
+        int sound = (low+body/2)*envelope/GUN_SAMPLES*envelope/GUN_SAMPLES;
+        if (t < 400) sound += white*(400-t)/1200;
+        if (t >= 1250 && t < 1570) sound += (white-low)*(1570-t)/2200;
+        report[t] = (int16_t)(sound/2);
+    }
+    ready = 1;
+}
 
 static unsigned offset(const uint8_t *p) {
     return DIRECTORY+p[0]+256u*p[1]+65536u*p[2];
@@ -31,6 +56,7 @@ static void bind(unsigned id, const uint8_t *data, unsigned bytes) {
 }
 
 void rnr_callouts_bind(const JSV10_2Machine *m, const RnrMods *mods) {
+    build_report();
     memset(bank,0,sizeof bank);
     const uint8_t *directory = RNR_TABLE(m->rom,DIRECTORY);
     for (unsigned i = 0; i < STOCK; ++i) {
@@ -267,7 +293,13 @@ static void racing(RnrCallouts *v, RnrRaceSpeech *s, const RnrRace *r, const Rnr
         unsigned bit = 1u << i;
         if (s->shots[i]) --s->shots[i];
         if (s->shots[i] >= 6 && ready(&s->fury,200)) say(v,v->name[i],HOT_FURY);
-        if (ev->forward & bit) s->shots[i] += 5;
+        /* Start with the same heat as a stock shot. Repeats arrive a tick
+           faster, so add four and cap at the burst threshold. Two quick
+           taps stay silent and a full belt cannot leave stale heat. */
+        if (ev->minigun & bit) {
+            unsigned heat = s->shots[i] ? s->shots[i]+4 : 5;
+            s->shots[i] = (uint8_t)(heat < 7 ? heat : 7);
+        } else if (ev->forward & bit) s->shots[i] += 5;
     }
     for (unsigned i = 0; i < 4; ++i)
         if ((ev->reverse_gate & (1u << i)) && r->cars[i].hp && ready(&s->wrong,200))
@@ -295,7 +327,8 @@ void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrGrid *g,
        or single-shot line. Discard that queue on the first live frame. */
     if (v->rules != 2) {
         v->rules = 2;
-        v->priority = v->expiry = v->cooldown = 0;
+        v->priority = v->expiry = 0;
+        v->gun_samples = 0;
         if (v->word != NONE) start(v,NONE);
         v->follow = NONE;
         for (unsigned i = 0; i < 4; ++i) v->rank[i] = r->cars[i].rank;
@@ -307,6 +340,11 @@ void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrGrid *g,
        before mixing this frame, even if another car is now smoking. */
     if (v->follow == ABOUT_TO_BLOW && !danger(r,g,v->warning_car)) v->follow = NONE;
     if (r->paused || r->tick % 3 || r->phase >= RACE_FINISH) return;
+    /* One report per simultaneous volley, independently of Larry's mute. */
+    if (!ram[0x333]) {
+        if (ev->minigun) v->gun_samples = GUN_SAMPLES;
+        if (ev->fuse) v->fuse_samples = FUSE_SAMPLES;
+    }
     RnrRaceSpeech s;
     rnr_speech_read(&s,ram);
     uint16_t *timers[] = {&s.damage,&s.spin,&s.launch,&s.warp,&s.fury,
@@ -370,6 +408,20 @@ static int voice(RnrCallouts *v) {
 }
 
 void rnr_callouts_mix(RnrCallouts *v, int16_t *left, int16_t *right) {
+    if (v->rules == 2 && v->gun_samples && v->gun_samples <= GUN_SAMPLES) {
+        int shot = report[GUN_SAMPLES-v->gun_samples--];
+        *left = clamp16(*left+shot);
+        *right = clamp16(*right+shot);
+    }
+    /* Short, bright metallic tick at 32 kHz. Independent of the gun and
+       commentary, with a single byte of playback state in the rewind slot. */
+    if (v->rules == 2 && v->fuse_samples && v->fuse_samples <= FUSE_SAMPLES) {
+        int t = FUSE_SAMPLES - v->fuse_samples--;
+        int wave = (t*16) % 240;
+        int click = (wave < 120 ? wave-60 : 180-wave)*(FUSE_SAMPLES-t)/2;
+        *left = clamp16(*left+click);
+        *right = clamp16(*right+click);
+    }
     if (!v->enabled) return;
     /* Ease music down by up to a quarter under the centered voice and
        let it recover over 32 ms. Preserve both channels between calls. */

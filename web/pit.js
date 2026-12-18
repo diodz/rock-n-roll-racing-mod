@@ -1,4 +1,5 @@
 import {heroes,driverBonuses,heroOwner,models,prices,planets,lengths,inventory,partList,money} from './career.js';
+import {baseModel} from './motorsport.js';
 
 // Render directly to the driver's existing video surface. The guest only
 // receives their finished image and continues using the ordinary race pad.
@@ -118,15 +119,15 @@ export function drawPit(ctx,art,c,index,local,hd=false) {
     text('▶',243,92,19,yellow,'right');
     art.car(ctx,car,34,35,188,109,d.paint??(8-index));
     text(models[car].toUpperCase(),128,149,21,badge,'center',224,true);
-    const price=(c.gameplay?.prices??prices)[car];
+    const price=(c.gameplay?.prices??prices)[baseModel(car)];
     text(money(price),128,171,16,d.cash>=price?green:'#ff9782','center');
     if(!m.message) text((choice+1)+' / '+cars.length,128,189,12,muted,'center');
     prompt(m.confirm?'Confirm':'Buy');
   } else if(page==='parts') {
     const parts=partList(d,c.gameplay);
-    parts.forEach(({name,level,max,price},i)=>{
+    parts.forEach(({name,level,max,price,rounds},i)=>{
       const value=price===null?'MAX':money(price);
-      row(i,34+18*i,name,value,price>d.cash?'#ff9082':green,17);
+      row(i,34+18*i,rounds?name+' +'+rounds:name,value,price>d.cash?'#ff9082':green,17);
       for(let n=0;n<max;n++) rect(152+5*n,41+18*i,3,5,n<level?green:'#65729b');
     });
     row(parts.length,34+18*parts.length,'Back to garage','','',17);

@@ -1,3 +1,5 @@
+import {hatchbackPicture} from './coachwork.js';
+
 // US cartridge resource directory at $93:8000. Each offset in the directory
 // advances to the next LoROM bank after 32 KiB ($80:8320).
 const word = (bytes, p) => bytes[p] | (bytes[p+1] << 8);
@@ -116,7 +118,9 @@ function decodePicture(tiles, map, colors, size=64) {
   return {pixels,left,top,right,bottom,width,height};
 }
 function picture(tiles, map, colors) {
-  const {pixels,left,top,right,bottom,width,height}=decodePicture(tiles,map,colors);
+  return framed(decodePicture(tiles,map,colors));
+}
+function framed({pixels,left,top,right,bottom,width,height}) {
   const canvas = typeof OffscreenCanvas === 'function'
     ? new OffscreenCanvas(width,height) : document.createElement('canvas');
   canvas.width = width;
@@ -161,6 +165,7 @@ export function decodeShowroom(bytes,override,custom=[]) {
 }
 
 export function createShowroom({drivers,models,paints}) {
+  const hatch={images:[]};
   return {
     hero(ctx,index,x,y,w,h) {
       const hero = drivers[index];
@@ -168,9 +173,9 @@ export function createShowroom({drivers,models,paints}) {
       draw(ctx,hero.image,x,y,w,h);
     },
     car(ctx,index,x,y,w,h,paint=4) {
-      const car = models[index];
+      const car = index===5?hatch:models[index];
       if (!Number.isInteger(paint) || !paints[paint]) paint=4;
-      car.images[paint] ??= picture(car.tiles,car.map,paints[paint]);
+      car.images[paint] ??= index===5?framed(hatchbackPicture(paint)):picture(car.tiles,car.map,paints[paint]);
       draw(ctx,car.images[paint],x,y,w,h);
     }
   };
@@ -411,9 +416,12 @@ export function createMenuScenes({drivers,models,paints},rom) {
         if(model<5) {
           background='scene-'+(0x2b+model).toString(16);
           visible(art,rgba,model,paint,16,88);
+        }
+        if(model<=5) {
           sprites??=menuSprites(rom);
           for(let i=14;i<=20;i++) {
             const p=4*i;
+            if(objects[p+2]>=0xfe) continue; // Native Dynamite and Vulcan icons.
             const part=sprites.parts.get((objects[p+3]&15)*256+objects[p+2]);
             if(part) match(art,rgba,part.id,part.ref,objects[p],objects[p+1]);
           }

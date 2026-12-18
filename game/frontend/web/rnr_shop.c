@@ -1,7 +1,7 @@
 #include "rnr_shop.h"
 #include "rnr_career.h"
 #include "rnr_driver_menu.h"
-#include "rnr_equipment.h"
+#include "rnr_inventory.h"
 #include "rnr_fleet.h"
 #include "rnr_flow.h"
 #include "rnr_library.h"
@@ -67,11 +67,11 @@ static void pay(uint8_t *r, unsigned price) {
 
 /* Equipment labels are ordered differently from both the editor's price
    rows and the profile's inventory. Use one mapping for all three views. */
-static const uint8_t gear_id[] = {5,4,3,1,2,0,7,6};
+static const uint8_t gear_id[] = {5,4,3,1,2,0,7,6,RNR_MINIGUN,RNR_DYNAMITE};
 static const uint8_t part_id[] = {0,2,1,3};
 
 unsigned rnr_shop_item(const uint8_t *store, unsigned player, unsigned model, unsigned slot) {
-    unsigned stock = rnr_equip_decode(slot,RNR_BUS_DATA(store,0x21b1+5*slot+model));
+    unsigned stock = rnr_equip_decode(slot,RNR_BUS_DATA(store,0x21b1+5*slot+rnr_chassis(model)));
     return rnr_dealer_gear(player,model,slot,stock);
 }
 
@@ -111,7 +111,7 @@ unsigned rnr_part_kind(const uint8_t *store, unsigned index) {
 }
 
 unsigned rnr_part_level(const uint8_t *r, unsigned kind) {
-    return kind < 4 ? r[0x2e1+kind] : r[0x2b5+rnr_gear_label(r,kind)];
+    return kind < 4 ? r[0x2e1+kind] : r[0x2b5+rnr_shop_index(r,rnr_gear_label(r,kind))];
 }
 
 unsigned rnr_part_limit(const uint8_t *r, unsigned player, unsigned kind) {
@@ -121,7 +121,10 @@ unsigned rnr_part_limit(const uint8_t *r, unsigned player, unsigned kind) {
 
 unsigned rnr_part_price(const uint8_t *r, unsigned kind) {
     const RnrCareerRules *rules = rnr_session_rules();
-    if (kind >= 4) return rules->charges[gear_id[rnr_gear_label(r,kind)]];
+    if (kind >= 4) {
+        unsigned label = rnr_gear_label(r,kind);
+        return rules->charges[rnr_charge_price_id(gear_id[label])];
+    }
     unsigned level = rnr_part_level(r,kind);
     return level < 3 ? rules->costs[part_id[kind]][level] : 0;
 }
@@ -180,7 +183,7 @@ int rnr_dealer_tick(JSV10_2Machine *m, int action) {
 }
 
 int rnr_shop_valid(const RnrShop *v, const uint8_t *r, const RnrMenus *u, unsigned count) {
-    static const uint8_t choices[] = {7,6,8,8,8};
+    static const uint8_t choices[] = {7,6,8,8,8,8};
     if (!v || !career(r) || v->mode != r[0x355] || v->state < OPEN || v->state > FROM_OPTIONS ||
         v->player > 3 || v->player != player(r,u) || v->rival >= count ||
         v->cash > 99999999 || v->cash != dollars(r+0x13bb) ||
@@ -203,14 +206,14 @@ int rnr_shop_valid(const RnrShop *v, const uint8_t *r, const RnrMenus *u, unsign
         } else if (v->animation) return 0;
         unsigned model = r[0xdf2+v->slot];
         return v->slot == r[0x2c8] && v->paint == r[0xe2d] &&
-               r[0xdf2]<5 && r[0xdf3]<5 && r[0xdf4]<5 &&
+               rnr_model_valid(r[0xdf2]) && rnr_model_valid(r[0xdf3]) && rnr_model_valid(r[0xdf4]) &&
                v->cursor < 2+rnr_paint_count(model) && rnr_paint_available(model,v->paint);
     }
     if (v->state == SOLD || v->animation || !rnr_shop_kit_valid(r+0x2bd,1)) return 0;
     if (v->mode == SHOP_GARAGE)
-        return v->cursor < 5 && r[0x29c+r[0x33c]] < count && r[0x2a0+r[0x33c]] < 5 &&
-               r[0x2a2+r[0x33c]] <= 9 && r[0xdf4] < 5 && r[0xe2f] <= 9;
-    if (r[0xdf5] >= 5 || r[0xe30] > 9 || v->cursor >= choices[r[0xdf5]]) return 0;
+        return v->cursor < 5 && r[0x29c+r[0x33c]] < count && rnr_model_valid(r[0x2a0+r[0x33c]]) &&
+               r[0x2a2+r[0x33c]] <= 9 && rnr_model_valid(r[0xdf4]) && r[0xe2f] <= 9;
+    if (!rnr_model_valid(r[0xdf5]) || r[0xe30] > 9 || v->cursor >= choices[r[0xdf5]]) return 0;
     for (unsigned i=0; i<7; ++i) {
         if (rnr_part_level(r,i) > rnr_part_limit(r,v->player,i)) return 0;
     }
@@ -251,7 +254,7 @@ RnrShopView rnr_dealer_view(const uint8_t *r) {
                         .text_id=menu.message,.animation=menu.animation,.banner=r[0x2d0]==2};
     memcpy(view.models,r+0xdf2,3);
     memset(view.paints,menu.paint,3);
-    view.cost = rnr_session_rules()->prices[view.models[view.slot]];
+    view.cost = rnr_session_rules()->prices[rnr_chassis(view.models[view.slot])];
     return view;
 }
 
@@ -266,7 +269,7 @@ static int reserved(const uint8_t *r, const RnrMenus *u, unsigned paint) {
     if (paint == r[0x2a2+(r[0x33c]^1)]) return 1;
     if (!u) return 0;
     for (unsigned i=1; i<u->count && i<4; ++i)
-        if (i != player(r,u) && u->bank[i-1][2] < 5 && u->bank[i-1][3] == paint) return 1;
+        if (i != player(r,u) && rnr_model_valid(u->bank[i-1][2]) && u->bank[i-1][3] == paint) return 1;
     return 0;
 }
 
@@ -283,6 +286,25 @@ void rnr_shop_preview(uint8_t *r, const RnrMenus *u) {
             return;
         }
     }
+}
+
+/* The claw has three stops. Scroll the lineup one car at an outer
+   stop so the extra chassis never displaces a planet's stock offers. */
+int rnr_dealer_move(uint8_t *r, const uint8_t *store, int left) {
+    unsigned slot = r[0x2c8];
+    if (left ? slot > 0 : slot < 2) {
+        r[0x2c8] = left ? slot-1 : slot+1;
+    } else if (!rnr_model_valid(RNR_HATCH)) {
+        return 0;
+    } else if (!left && r[0xdf4] != RNR_HATCH) {
+        r[0xdf2] = r[0xdf3];
+        r[0xdf3] = r[0xdf4];
+        r[0xdf4] = RNR_HATCH;
+    } else if (left && r[0xdf4] == RNR_HATCH) {
+        for (unsigned i=0; i<3; ++i)
+            r[0xdf2+i] = RNR_BUS_DATA(store,0x929c+6*i+r[0x299]);
+    } else return 0;
+    return 1;
 }
 
 static int dealer(JSV10_2Machine *m, const RnrMods *mods, unsigned edge) {
@@ -302,7 +324,7 @@ static int dealer(JSV10_2Machine *m, const RnrMods *mods, unsigned edge) {
             return reject(RNR_SHOP_PAINT_TAKEN);
         if (model == r[0x2a0+slot] && menu.paint == r[0x2a2+slot])
             return reject(RNR_SHOP_OWNED);
-        unsigned price = rnr_session_rules()->prices[model];
+        unsigned price = rnr_session_rules()->prices[rnr_chassis(model)];
         if (price > menu.cash) return reject(RNR_SHOP_NO_MONEY);
         /* Install once, before the first frame of the sale. Only an EXIT
            is sent to the transition code, never another BUY. */
@@ -325,9 +347,8 @@ static int dealer(JSV10_2Machine *m, const RnrMods *mods, unsigned edge) {
         menu.cursor = (menu.cursor + (edge & UP ? count-1 : 1)) % count;
         return MOVE;
     }
-    if (edge & LEFT ? menu.slot > 0 : (edge & RIGHT) && menu.slot < 2) {
-        menu.slot += edge & LEFT ? -1 : 1;
-        r[0x2c8] = menu.slot;
+    if ((edge & (LEFT|RIGHT)) && rnr_dealer_move(r,m->rom,edge & LEFT)) {
+        menu.slot = r[0x2c8];
         rnr_shop_preview(r,&mods->menus);
         menu.paint = r[0xe2d];
         if (menu.cursor >= 2 + rnr_paint_count(r[0xdf2+menu.slot])) menu.cursor = 1;
@@ -337,7 +358,7 @@ static int dealer(JSV10_2Machine *m, const RnrMods *mods, unsigned edge) {
 
 static int parts(JSV10_2Machine *m, unsigned edge) {
     uint8_t *r = m->wram;
-    unsigned index = rnr_part_index(m->rom,r[0xdf5],menu.cursor);
+    unsigned index = rnr_part_index(m->rom,rnr_chassis(r[0xdf5]),menu.cursor);
     if (!(edge & CONFIRM)) {
         /* Some chassis have no tires or shocks. The layout supplies four
            directional neighbours for each visible socket, including EXIT. */
@@ -358,7 +379,7 @@ static int parts(JSV10_2Machine *m, unsigned edge) {
     if (kind < 4) {
         r[0xdf6+4*part_id[kind]+slot] = ++r[0x2e1+kind];
     } else {
-        unsigned t = rnr_gear_label(r,kind);
+        unsigned t = rnr_shop_index(r,rnr_gear_label(r,kind));
         r[0xe6f+4*gear_id[t]+slot] = ++r[0x2b5+t];
     }
     return ACCEPT;

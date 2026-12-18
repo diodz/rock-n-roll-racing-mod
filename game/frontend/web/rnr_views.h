@@ -20,9 +20,13 @@ typedef struct {
     int32_t sprites[24 * RNR_SPRITE_WORDS];
 } RnrView;
 
-/* Four optional, worker-local 32-heading RGBA sheets. */
-enum { RNR_SHEET_WORDS = 32 * 48 * 48 };
+/* Fleet seats 0–3 use RGBA. Slot 4 holds the dealer hatchback's indexed
+   poses, paint ramps and large parts portrait, all presentation-only. */
+enum { RNR_SHEET_WORDS = 32 * 48 * 48, RNR_HATCH_SHEET = 4 };
 int rnr_view_sheet(unsigned car, const uint32_t *pixels);
+int rnr_hatch_sprite(uint8_t *screen, uint8_t *palette, unsigned bank, int x, int y,
+                     unsigned paint, unsigned pose, int flip);
+int rnr_hatch_parts(uint8_t *screen, uint8_t *palette, unsigned paint);
 void rnr_views_reset(void);
 void rnr_views_prepare(const uint8_t *ram, const uint8_t *video, const uint16_t *colors,
                        const int poses[4], int seats, int wide, int hd, int light, int frame,

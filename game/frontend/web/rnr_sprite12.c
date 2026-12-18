@@ -3,6 +3,8 @@
 #include "rnr_resource.h"
 #include "rnr_roster.h"
 #include "rnr_shop.h"
+#include "rnr_inventory.h"
+#include "rnr_dynamite.h"
 #include <string.h>
 
 int rnr_sprite12(JSV10_2Machine *m, unsigned seats) {
@@ -22,11 +24,11 @@ int rnr_sprite12(JSV10_2Machine *m, unsigned seats) {
     memset(tiles+0x4000,0,0x1800);
     for (unsigned i=0; i<4; ++i) {
         unsigned model = r[0xdf2+i], paint = r[0xe2d+i];
-        if (model >= 5 || paint > 9) return 0;
+        if (!rnr_model_valid(model) || paint > 9) return 0;
         memcpy(tiles+0x4980+512*i,shadow+128*i,128);
         /* The little map dots use the same paint ramp as the cars. */
         rnr_paint_ramp(colors+32*i,store,paint,i < seats && rnr_paint_available(model,paint));
-        memcpy(colors+32*i+12,RNR_TABLE(store,0x590d+32*model+12),20);
+        memcpy(colors+32*i+12,RNR_TABLE(store,0x590d+32*rnr_chassis(model)+12),20);
     }
     memset(colors+224,0,32);
     for (unsigned i=0; i<128; ++i)
@@ -67,10 +69,10 @@ void rnr_garage_layout(JSV10_2Machine *m, const RnrMods *mods) {
        active visit's inventory just as the parts screen does. */
     for (unsigned row=0; row<3; ++row) {
         unsigned kind = rnr_gear_label(r,4+row);
-        if (kind >= 8) continue;
-        obj[18+4*row] = 0x20+2*kind;
-        obj[19+4*row] = RNR_BUS_DATA(store,0xb30b+kind);
-        unsigned level = r[0x2b5+kind];
+        if (kind >= RNR_EQUIPMENT_COUNT) continue;
+        obj[18+4*row] = kind == RNR_DYNAMITE ? RNR_DYNAMITE_SOCKET : kind == RNR_MINIGUN ? 255 : 0x20+2*kind;
+        obj[19+4*row] = kind >= 8 ? 0 : RNR_BUS_DATA(store,0xb30b+kind);
+        unsigned level = r[0x2b5+rnr_shop_index(r,kind)];
         obj[32+8*row] = 181+4*(level > 7 ? 7 : level);
         obj[36+8*row] = obj[32+8*row]+16;
     }

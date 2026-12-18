@@ -1,5 +1,5 @@
 #include "rnr_fleet.h"
-#include "rnr_equipment.h"
+#include "rnr_inventory.h"
 #include "rnr_roster.h"
 #include <string.h>
 
@@ -22,6 +22,12 @@ typedef struct {
 } Dealer;
 _Static_assert(sizeof(Dealer) == RNR_MODEL_ROW, "RNF2 row");
 static Dealer dealer[RNR_MODEL_COUNT];
+
+#ifdef RNR_LIBRARY
+int rnr_model_valid(unsigned model) {
+    return model < RNR_HATCH || (model == RNR_HATCH && dealer[RNR_HATCH].capacity[0]);
+}
+#endif
 
 static unsigned paint_mask(const Dealer *d) {
     return d->paints[0] | (unsigned)d->paints[1] << 8;
@@ -73,14 +79,16 @@ int rnr_fleet_set(const uint8_t *data, size_t size) {
         return 1;
     }
     if (!data || size < 9 || data[4] > RNR_FLEET_MAX) return 0;
-    const int models = !memcmp(data, "RNF2", 4);
+    /* RNF3 adds the sixth dealer row. Shorter packets clear that offer. */
+    const unsigned models = !memcmp(data,"RNF3",4) ? RNR_MODEL_COUNT :
+                            !memcmp(data,"RNF2",4) ? RNR_HATCH : 0;
     const size_t end = 9 + data[4] * sizeof(Design);
     if ((!models && (!data[4] || memcmp(data, "RNF1", 4))) ||
-        size != end + (models ? sizeof dealer : 0)) return 0;
+        size != end + models * sizeof(Dealer)) return 0;
     Dealer rows[RNR_MODEL_COUNT] = {0};
     if (models) {
-        memcpy(rows, data + end, sizeof rows);
-        for (unsigned i = 0; i < RNR_MODEL_COUNT; ++i)
+        memcpy(rows, data + end, models * sizeof(Dealer));
+        for (unsigned i = 0; i < models; ++i)
             if (!valid_model(&rows[i])) return 0;
     }
     Design designs[1 + RNR_FLEET_MAX] = {0};
@@ -109,7 +117,7 @@ unsigned rnr_dealer_capacity(unsigned car, unsigned model, unsigned slot) {
 
 unsigned rnr_fleet_seat(const uint8_t *r, unsigned car) {
     /* A solo promotion moves P2's inventory to grid car 0 while P2
-       retains the controller and design. Only RNF2 has dealer rows.
+       retains the controller and design. RNF2 and RNF3 have dealer rows.
        RNF1 journals must replay their original grid-index assignments. */
     return !car && dealer[0].capacity[0] && r[0xbff] == 1 && r[0x33b] ? 1 : car;
 }
@@ -163,10 +171,13 @@ static void grid(const RnrMods *mods, uint8_t *r, unsigned car, unsigned seat) {
     uint8_t levels[3];
     for (unsigned i = 0; i < 3; ++i) {
         unsigned old = rnr_equip_decode(i,r[0xe33 + 4*i + car]);
-        levels[i] = old < 8 ? r[0xe6f + 4*old + car] : 1;
+        levels[i] = old < RNR_EQUIPMENT_COUNT ? r[0xe6f + 4*rnr_stock_index(r,car,old) + car] : 1;
     }
     for (unsigned i = 0; i < 3; ++i) {
-        unsigned id = v->gear[i];
+        r[0xe33 + 4*i + car] = (uint8_t)rnr_equip_encode(i,v->gear[i]);
+    }
+    for (unsigned i = 0; i < 3; ++i) {
+        unsigned id = rnr_stock_index(r,car,v->gear[i]);
         if (car >= 2) {
             /* The extra profiles store levels by button. Only P1/P2 have
                doubled type-2 capacity when the game fills live charges. */
@@ -175,7 +186,6 @@ static void grid(const RnrMods *mods, uint8_t *r, unsigned car, unsigned seat) {
         } else {
             r[0xe6f + 4*id + car] = levels[i];
         }
-        r[0xe33 + 4*i + car] = (uint8_t)rnr_equip_encode(i,id);
     }
 }
 

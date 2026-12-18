@@ -1,5 +1,6 @@
 #include "rnr_career.h"
-#include "rnr_equipment.h"
+#include "rnr_inventory.h"
+#include "rnr_models.h"
 #ifdef RNR_LIBRARY
 #include "rnr_fleet.h"
 #endif
@@ -50,19 +51,20 @@ uint32_t rnr_career_pack(const RnrCareerDriver *d) {
 }
 
 /* A new driver can still buy an entry car on later planets. */
-static unsigned inventory(const RnrCareer *c, const RnrCareerDriver *d, unsigned cars[5]) {
+static unsigned inventory(const RnrCareer *c, const RnrCareerDriver *d, unsigned cars[RNR_MODEL_COUNT]) {
     unsigned start = c->planet < 2 ? 2 : c->planet < 4 ? 3 : 4;
     unsigned n = 0;
     if (d->model < 0) {
         for (unsigned i = 2; i < start; ++i) cars[n++] = i;
     }
     for (unsigned i = 0; i < 3; ++i) cars[n++] = (start + i) % 5;
+    if (rnr_model_valid(RNR_HATCH)) cars[n++] = RNR_HATCH;
     return n;
 }
 
 static unsigned parts_for(const RnrCareerDriver *d, unsigned parts[7]) {
     unsigned n = 0;
-    if (d->model < 0 || d->model > 4) return 0;
+    if (!rnr_model_valid(d->model)) return 0;
     for (unsigned i = 0; i < 7; ++i) {
         if ((i == 1 && d->model < 2) || (i == 3 && d->model == 1)) continue;
         parts[n++] = i;
@@ -101,7 +103,7 @@ int rnr_career_valid(const RnrCareer *c, const RnrCareerRules *rules) {
     for (unsigned i = 0; i < 2; ++i) {
         const RnrCareerDriver *d = &c->drivers[i];
         if (d->hero < -1 || d->hero >= (int32_t)rules->hero_count ||
-            d->model < -1 || d->model > 4 || (d->model >= 0 && d->hero < 0) ||
+            (d->model != -1 && !rnr_model_valid(d->model)) || (d->model >= 0 && d->hero < 0) ||
             d->paint < -1 || d->paint > 255 || d->points > 56 ||
             d->has_last > 1 || d->last_rank > 3 || d->last_points > 4) return 0;
         for (unsigned j = 0; j < 7; ++j)
@@ -245,7 +247,7 @@ int rnr_career_navigate(RnrCareer *c, const RnrCareerRules *rules, unsigned inde
         }
         return 1;
     }
-    unsigned cars[5], parts[7];
+    unsigned cars[RNR_MODEL_COUNT], parts[7];
     unsigned stock = inventory(c,d,cars), count = parts_for(d,parts);
     if (delta) {
         unsigned n = page == RNR_PAGE_CARS ? stock : page == RNR_PAGE_GARAGE ? 3 :
@@ -272,7 +274,7 @@ int rnr_career_navigate(RnrCareer *c, const RnrCareerRules *rules, unsigned inde
                 m->message = RNR_MSG_OWNED;
                 return 1;
             }
-            price = rules->prices[model];
+            price = rules->prices[rnr_chassis(model)];
         } else {
             if (choice == count) {
                 go(m,RNR_PAGE_GARAGE,0);
@@ -289,11 +291,11 @@ int rnr_career_navigate(RnrCareer *c, const RnrCareerRules *rules, unsigned inde
             }
             if (part < 4) price = rules->costs[part][d->levels[part]];
             else {
-                unsigned type = equipment[d->model][part-4];
+                unsigned type = equipment[rnr_chassis(d->model)][part-4];
 #ifdef RNR_LIBRARY
                 type = rnr_dealer_gear(index+2,d->model,part-4,type);
 #endif
-                price = rules->charges[type];
+                price = rules->charges[rnr_charge_price_id(type)];
             }
         }
         if (price > d->cash) {
@@ -357,7 +359,7 @@ void rnr_career_finish_turn(RnrCareer *c, const uint8_t *menus, unsigned car) {
     for (unsigned i = 0; i < 4; ++i) d->levels[i] = bank[4+i];
     for (unsigned i = 0; i < 3; ++i) {
         unsigned type = rnr_equip_decode(i,bank[8+i]);
-        unsigned charges = type < 8 ? bank[11+type] : 0;
+        unsigned charges = type < RNR_EQUIPMENT_COUNT ? bank[11+rnr_kit_index(bank+8,1,type,0)] : 0;
         d->levels[4+i] = charges ? charges-1 : 0;
     }
 }

@@ -1,5 +1,5 @@
 import {bonusUnits,maxDrivers,talentNames} from './characters.js';
-import {modelNames,gearNames,stockGear} from './motorsport.js';
+import {dealerNames,gearNames,stockGear,rallyModel,pocketRocket,minigun,baseItem,roundsPerCharge} from './motorsport.js';
 
 // Names, labels and prices for the current presentation.
 // Preserve the seven original IDs in saves. Rivals follow in podium order.
@@ -59,7 +59,7 @@ export function setCharacters(pack){
   }
   return portraits;
 }
-export const models=modelNames;
+export const models=dealerNames;
 export const prices=[110000,130000,18000,18000,70000];
 export const planets=['Chem VI','Drakonis','Bogmire','New Mojave','NHO','Inferno'];
 export const lengths=[8,10,12,14,14,14];
@@ -93,18 +93,22 @@ export const money=n=>'$'+n.toLocaleString('en-US');
 export function inventory(round,driver) {
   // A new player joining on a later planet must still be able to buy a car.
   const stock=round.planet<2?[2,3,4]:round.planet<4?[3,4,0]:[4,0,1];
+  if(round.rally) stock.push(rallyModel);
   return driver.model<0 ? [...new Set([2,3,...stock])] : stock;
 }
 export function partList(d,gameplay) {
   const items=[];
+  const equipment=d.equipment??(d.model===rallyModel?pocketRocket().equipment:stockGear[d.model]);
   for(let i=0;i<7;i++) {
     if(i===1 && d.model<2 || i===3 && d.model===1) continue;
-    const type=i<4?null:(d.equipment??stockGear[d.model])[i-4];
+    const type=i<4?null:equipment[i-4];
     const level=d.levels[i], max=i<4?3:(d.capacity?.[i-4]??7)-1;
     const price=level>=max ? null : i<4 ? (gameplay?.costs??costs)[i][level]
-      : (gameplay?.charges??charges)[type];
+      : (gameplay?.charges??charges)[baseItem(type)];
     const name=i<4 ? parts[i] : gearNames[type];
-    items.push({i,name,level,max,price});
+    const item={i,name,level,max,price};
+    if(type===minigun)item.rounds=roundsPerCharge;
+    items.push(item);
   }
   return items;
 }

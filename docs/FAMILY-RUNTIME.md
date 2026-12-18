@@ -365,6 +365,28 @@ The worker downloads a recovery engine only on demand and tests its speed once p
 
 The regular launcher uses port 8096. The migration preview on 8098 has a separate origin and approval registry. The single-engine previews on 8097 and 8099 are for isolated tests. The [embedded laptop launcher](DEVELOPMENT.md#browser-startup) has a separate local recovery path for older quicksaves.
 
+## Timed Dynamite
+
+[Equipment type 9](MOTORSPORT.md#dynamite) uses a rear weapon slot in the race object pool. A successful tap spends one charge. Each bundle stays still for 40 physics updates at 20 Hz, then applies damage once within a radius of 40 world units. Its slot remains visible for six more updates. The camera doubles horizontal distances, so the warning ring spans 160 × 80 pixels. A pause stops the fuse. The remaining lifetime, animation, owner and position are part of the existing race snapshot.
+
+Nearby active humans trigger shared warning ticks with 20, 10, 5 and 2 updates remaining. The effects mixer uses the historical queue's expiry byte for the warning cursor during native play. The sound chip receives the explosion cue even if no car is hit. Dynamite and the Vulcan use separate sets of spare inventory counters, so both can be installed alongside a stock weapon. Older journals through `62f3e4c4` cannot declare Dynamite.
+
+Run `node scripts/vulcan-check.mjs --frames` to check the shop, held input, frame 120 blast, mid-fuse rewind and stereo output in both browser engines. Run `node scripts/family-simulation-test.mjs --dynamite --mesh --full-race --objects --verify-audio` to finish a four-player race with the minigun and Dynamite together under delayed input. After staging the local Worker, run `node server/check-family-four.mjs --worker --race --mixed-graphics --dynamite` to verify one guest drop across four browser cameras.
+
+## Phase 22 · Pocket Rocket and Vulcan Minigun
+
+The [Family preset](MOTORSPORT.md#phase-22--pocket-rocket-and-vulcan-minigun) adds model 5 as a fourth dealer choice on each planet. The three visible bays scroll at the outer stops. RNF3 supplies six dealer rows. Five-row RNF2 and Fleet-only RNF1 data still select the original lineup. Shared Family documents acquire the new row on read until the owner saves a version 3 equipment configuration. Named presets and career journals keep their own rules.
+
+Equipment type 8 is the Vulcan. Each purchased tier supplies six rounds, including on lap refill. The live counter stores individual rounds. The two other equipped items determine which unused counter in the original eight-item wallet stores the Vulcan tier. All three equipment codes must be installed before looking up a counter. A hit spends half a health point. The race saves that fraction, the firing cadence, the bot burst counter and the gun sound position along with normal rollback state.
+
+Run these checks after building both browser engines.
+
+| Command | Coverage |
+| --- | --- |
+| `node scripts/vulcan-check.mjs` | Buy and upgrade in Career, fire and refill during a lap, restore mid-burst and verify Versus |
+| `node scripts/password12.mjs` | All 720 item orders, plus an extra car password that Original must reject |
+| `node scripts/family-simulation-test.mjs --vulcan --mesh --full-race --objects --verify-audio` | Four independent players, delayed inputs, seat changes, corrected sound, podium and journal replay |
+
 ## Phase 21 flexible equipment
 
 Family build `0fd7b131` is 392,704 bytes before compression. A player-controlled Dirt Devil, Marauder or Air Blade requests tire sound 10 when grounded lateral speed reaches 25 in either direction on a grip update. The sound chip chooses among the three original squeals. Larry checks the named car again during the name and drops a pending damage warning if it recovers, wrecks or finishes. The sound chip and speech cursor affect the replay checksum, so existing native journals from the mobile update through `ae5697dd` use the awards engine. New careers use the new sounds.
@@ -377,7 +399,7 @@ Dealer and Fleet rows use three distinct equipment IDs in the existing SNES Y, A
 
 Only shared settings inherit the new Family Dirt Devil. The server derives a new revision on read for the previous default and tags subsequent saves so hosts can choose oil again. Phase 20 journals keep their recorded kit. Older builds cannot claim a journal with a combination that was unavailable at the time.
 
-Run `node scripts/vehicle-kit-check.mjs` for both browser engines and `node scripts/password12.mjs` for all 336 ordered kits. Run `node server/check-family.mjs --worker --race --backup --edited --auto-game --migration=dealer` for the new invitation, Phase 20 encrypted backup, third-seat guest and creator reload on loopback.
+Run `node scripts/vehicle-kit-check.mjs` for both browser engines and `node scripts/password12.mjs` for all 720 ordered kits. Run `node server/check-family.mjs --worker --race --backup --edited --auto-game --migration=dealer` for the new invitation, Phase 20 encrypted backup, third-seat guest and creator reload on loopback.
 
 ## Phase 20 dealer configurations
 

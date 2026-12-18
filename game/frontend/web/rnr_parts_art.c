@@ -1,5 +1,8 @@
 #include "rnr_shop.h"
 #include "rnr_paint.h"
+#include "rnr_views.h"
+#include "rnr_inventory.h"
+#include "rnr_dynamite.h"
 #include "rnr_resource.h"
 #include <string.h>
 
@@ -50,7 +53,7 @@ static unsigned row(unsigned kind) {
    first presentation after rewind. Unavailable sockets stay off screen. */
 void rnr_parts_sprites(uint8_t *sprites, const uint8_t *store, const uint8_t *r) {
     for (unsigned i=14; i<21; ++i) sprites[4*i+1] = 224;
-    unsigned model = r[0xdf5], start = rnr_part_index(store,model,0);
+    unsigned model = rnr_chassis(r[0xdf5]), start = rnr_part_index(store,model,0);
     unsigned end = rnr_part_index(store,model+1,0);
     for (unsigned i=start+1; i<end; ++i) {
         unsigned kind = rnr_part_kind(store,i);
@@ -63,8 +66,9 @@ void rnr_parts_sprites(uint8_t *sprites, const uint8_t *store, const uint8_t *r)
             obj[3] = RNR_BUS_DATA(store,0x9b82+level);
         } else {
             unsigned id = rnr_gear_label(r,kind);
-            obj[2] = RNR_BUS_DATA(store,0x9b8e + id);
-            obj[3] = RNR_BUS_DATA(store,0x9b86+id);
+            obj[2] = id == RNR_DYNAMITE ? RNR_DYNAMITE_SOCKET :
+                     id == RNR_MINIGUN ? 255 : RNR_BUS_DATA(store,0x9b8e + id);
+            obj[3] = id >= 8 ? 0 : RNR_BUS_DATA(store,0x9b86+id);
         }
     }
 }
@@ -88,9 +92,19 @@ static void description(uint8_t *screen, const uint8_t *store, const uint8_t *r,
         unsigned item = kind < 4 ? 0x23+4*kind+level : 0x34+label;
         int full = level >= rnr_part_limit(r,shop->player,kind);
         unsigned next = full ? 0x5f : kind < 4 ? item+1 : 0x61+label;
-        rnr_shop_label(screen,104,32,0,rnr_shop_text(store,item));
-        rnr_shop_label(screen,104,48,0,rnr_shop_text(store,kind<4 ? 0x5d : label>=6 ? 0x60 : 0x5e));
-        rnr_shop_label(screen,104,56,0,rnr_shop_text(store,next));
+        if (label == RNR_MINIGUN) {
+            rnr_shop_label(screen,104,32,0,"VULCAN MINIGUN");
+            rnr_shop_label(screen,104,48,0,"HOLD TO FIRE");
+            rnr_shop_label(screen,104,56,0,full ? "MAX CAPACITY" : "6 MORE ROUNDS");
+        } else if (label == RNR_DYNAMITE) {
+            rnr_shop_label(screen,104,32,0,"DYNAMITE");
+            rnr_shop_label(screen,104,48,0,"2 SECOND FUSE");
+            rnr_shop_label(screen,104,56,0,full ? "MAX CAPACITY" : "1 MORE BUNDLE");
+        } else {
+            rnr_shop_label(screen,104,32,0,rnr_shop_text(store,item));
+            rnr_shop_label(screen,104,48,0,rnr_shop_text(store,kind<4 ? 0x5d : label>=6 ? 0x60 : 0x5e));
+            rnr_shop_label(screen,104,56,0,rnr_shop_text(store,next));
+        }
         if (!full) {
             rnr_shop_money(cash,rnr_part_price(r,kind));
             rnr_shop_label(screen,104,64,0,cash);
@@ -102,8 +116,90 @@ int rnr_parts_art(uint32_t *rgba, const uint8_t *store, const uint8_t *r) {
     return rnr_parts_view(rgba,store,r,rnr_shop());
 }
 
+static void socket_frame(uint8_t *screen, unsigned x, unsigned y) {
+    if (x > 224 || y > 192) return;
+    for (unsigned j = 0; j < 32; ++j) {
+        uint8_t *line = screen + (y+j)*256+x;
+        memset(line,144+10,32);
+        if (j==0 || j==31) memset(line,144+11,32);
+        else line[0] = line[31] = 144+11;
+    }
+}
+
+/* The dashboard icon is 16px. Give its larger shop socket a separate
+   three-barrel muzzle, receiver and belt. Use the charge meter palette
+   so the cursor, capacity ticks and fade all work like the other parts. */
+static void vulcan_socket(uint8_t *screen, unsigned x, unsigned y) {
+    static const char art_rows[][29] = {
+        "                  2444432   ",
+        "                 356666653  ",
+        "                 5222222452 ",
+        "    345552       5466665243 ",
+        "   566666645666654577775253 ",
+        "  5542224554555554455554232 ",
+        " 45211111243333333222222223 ",
+        " 53136663125333334288888223 ",
+        " 53130003124666666366666523 ",
+        " 42130003123555555344444322 ",
+        " 42114341122333333211111222 ",
+        " 42111111122555555344444332 ",
+        " 43154154122444444333333221 ",
+        " 3410010012222222221111121  ",
+        "  231111123222222235535531  ",
+        "   2333332111111123A423A32  ",
+        "    12221         3A423A32  ",
+        "                  24312331  ",
+        "                   1   1    "
+    };
+    static const uint8_t colors[] = {10,9,8,7,6,5,4,11,12,13,15};
+    if (x > 224 || y > 192) return;
+    socket_frame(screen,x,y);
+    for (unsigned j = 0; j < sizeof art_rows / sizeof *art_rows; ++j) {
+        for (unsigned i = 0; i < 28; ++i) {
+            char p = art_rows[j][i];
+            if (p >= '0') screen[(y+j+3)*256+x+i+2] = 144+colors[p == 'A' ? 10 : p-'0'];
+        }
+    }
+}
+
+/* Keep the custom red ramp local to the bundle. Only replace the socket
+   background so the selection cursor and charge meter stay in front. */
+static void dynamite_socket(uint32_t *rgba, const uint8_t *screen, unsigned x, unsigned y, unsigned light) {
+    static const char rows[][25] = {
+        "..................8.....",
+        "...............8..8..8..",
+        "...........111..88988...",
+        "..........1677188999988.",
+        ".........171111.88988...",
+        ".........161...8..8..8..",
+        ".........181......8.....",
+        "...111114781111111......",
+        "..144441444443144441....",
+        ".1444414333332144431....",
+        ".1433214433332143321....",
+        ".1433214433332143321....",
+        ".1433214433332143321....",
+        ".1776667777766677661....",
+        ".1665556766665566551....",
+        ".1551115555555155111....",
+        ".1433214433332143321....",
+        ".1433214433332143321....",
+        ".1433214433332143321....",
+        ".1322214333332132221....",
+        "..11111222222211111.....",
+        ".......1111111.........."
+    };
+    if (x > 224 || y > 192) return;
+    for (unsigned j = 0; j < sizeof rows / sizeof *rows; ++j)
+        for (unsigned i = 0; i < 24; ++i) {
+            unsigned k = (y+j+2)*256+x+i+5;
+            if (rows[j][i] != '.' && screen[k] == 144+10)
+                rgba[k] = rnr_dynamite_color(rows[j][i],light);
+        }
+}
+
 int rnr_parts_view(uint32_t *rgba, const uint8_t *store, const uint8_t *r, const RnrShop *shop) {
-    if (!prepare(store,r[0xdf5])) return 0;
+    if (!rnr_model_valid(r[0xdf5]) || !prepare(store,rnr_chassis(r[0xdf5]))) return 0;
     uint8_t screen[256*224], palette[512], sprites[84] = {0};
     memcpy(screen,art.scene,sizeof screen);
     memcpy(palette,art.palette,sizeof palette);
@@ -121,19 +217,22 @@ int rnr_parts_view(uint32_t *rgba, const uint8_t *store, const uint8_t *r, const
             rnr_paint_rgb(palette+32+2*i,rgb);
         }
     }
+    if (r[0xdf5] == RNR_HATCH && !rnr_hatch_parts(screen,palette,paint)) return 0;
     /* The parts sheet has four 32px merchant quadrants and an EXIT
        sign. They sit behind the cursor, outside the HD equipment masks. */
     for (unsigned i=0; i<4; ++i)
         rnr_shop_tile(screen,art.icons[1],16,0x80+4*(i&1)+64*(i>>1),
                       24+32*(i&1),16+32*(i>>1),32,176,0);
-    unsigned exit = rnr_part_index(store,r[0xdf5],0);
+    unsigned exit = rnr_part_index(store,rnr_chassis(r[0xdf5]),0);
     rnr_shop_tile(screen,art.icons[1],16,0x8c,RNR_BUS_DATA(store,0x9a7e + exit),
                   RNR_BUS_DATA(store,0x9aa3+exit),32,144,0);
     rnr_parts_sprites(sprites,store,r);
     for (unsigned i=0; i<7; ++i) {
         const uint8_t *obj = sprites+4*(14+i);
         if (obj[1] >= 224) continue;
-        rnr_shop_tile(screen,art.icons[i>=4],16,obj[2],obj[0],obj[1],32,128+((obj[3]&14)<<3),0);
+        if (obj[2] == 255) vulcan_socket(screen,obj[0],obj[1]);
+        else if (obj[2] == RNR_DYNAMITE_SOCKET) socket_frame(screen,obj[0],obj[1]);
+        else rnr_shop_tile(screen,art.icons[i>=4],16,obj[2],obj[0],obj[1],32,128+((obj[3]&14)<<3),0);
         if (i < 4) continue;
         unsigned remaining = rnr_part_level(r,i);
         for (unsigned j=0; j<4; ++j) {
@@ -143,12 +242,16 @@ int rnr_parts_view(uint32_t *rgba, const uint8_t *store, const uint8_t *r, const
             remaining -= lit;
         }
     }
-    unsigned index = rnr_part_index(store,r[0xdf5],shop->cursor);
+    unsigned index = rnr_part_index(store,rnr_chassis(r[0xdf5]),shop->cursor);
     if (shop->ticks%30 < 20) {
         unsigned x = RNR_BUS_DATA(store,0x9a7e + index), y = RNR_BUS_DATA(store,0x9aa3+index);
         rnr_shop_tile(screen,art.icons[1],16,shop->cursor ? 0x88 : 0xc8,x,y,32,240,0);
     }
     description(screen,store,r,index,shop);
     rnr_shop_rgba(rgba,screen,palette,r[0x35f]&15);
+    for (unsigned i = 18; i < 21; ++i) {
+        const uint8_t *obj = sprites+4*i;
+        if (obj[2] == RNR_DYNAMITE_SOCKET) dynamite_socket(rgba,screen,obj[0],obj[1],r[0x35f]&15);
+    }
     return 1;
 }

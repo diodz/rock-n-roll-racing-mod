@@ -1,5 +1,9 @@
 #include "rnr_views.h"
 #include "rnr_chile.h"
+#ifdef RNR_INDEPENDENT
+#include "rnr_race_host.h"
+#include "rnr_dynamite.h"
+#endif
 #ifdef RNR_LIBRARY
 #include "rnr_fleet.h"
 #include "rnr_series.h"
@@ -84,25 +88,78 @@ static int approach(int current, int target, int step) {
 }
 
 static uint32_t sheets[4][RNR_SHEET_WORDS];
-static uint8_t custom[4];
+static uint8_t custom[5];
+
+/* Same packing as web/coachwork.js. One set of poses serves all drivers,
+   including opponents with a different paint and split-screen cameras. */
+static struct {
+    uint32_t colors[10][16];
+    uint8_t poses[32][48*48], parts[224*120];
+} hatch;
+_Static_assert(sizeof hatch <= RNR_SHEET_WORDS * 4, "Dealer sheet exceeds staging buffer");
 
 int rnr_view_sheet(unsigned car, const uint32_t *pixels) {
-    if (car >= 4) return 0;
+    if (car > RNR_HATCH_SHEET) return 0;
+    if (car == RNR_HATCH_SHEET && pixels) {
+        const uint8_t *p = (const uint8_t *)pixels;
+        for (size_t i = 0; i < sizeof hatch.colors / sizeof *pixels; ++i)
+            if (i%16 ? (pixels[i] >> 24) != 255 : pixels[i] != 0) return 0;
+        for (size_t i = sizeof hatch.colors; i < sizeof hatch; ++i)
+            if (p[i] >= 16) return 0;
+        memcpy(&hatch,pixels,sizeof hatch);
+    } else if (pixels) memcpy(sheets[car], pixels, sizeof sheets[car]);
     custom[car] = pixels != NULL;
-    if (pixels) memcpy(sheets[car], pixels, sizeof sheets[car]);
+    return 1;
+}
+
+/* Convert one ramp to the shop's 15-bit palette. Painting into the indexed
+   layer keeps the claw, cursor, equipment and screen fades in front. */
+static int hatch_palette(uint8_t *palette, unsigned bank, unsigned paint) {
+    if (!custom[RNR_HATCH_SHEET] || paint >= 10 || bank > 240) return 0;
+    for (unsigned i = 0; i < 16; ++i) {
+        uint32_t p = hatch.colors[paint][i];
+        unsigned c = ((p >> 3)&31) | ((p >> 6)&992) | ((p >> 9)&31744);
+        palette[2*(bank+i)] = (uint8_t)c;
+        palette[2*(bank+i)+1] = (uint8_t)(c >> 8);
+    }
+    return 1;
+}
+
+int rnr_hatch_sprite(uint8_t *screen, uint8_t *palette, unsigned bank, int x, int y,
+                     unsigned paint, unsigned pose, int flip) {
+    if (pose > 12 || !hatch_palette(palette,bank,paint)) return 0;
+    /* A shop turntable has 24 frames and uses a mirrored half-turn. */
+    unsigned heading = (24 + (pose*4+1)/3) & 31;
+    for (unsigned j = 0; j < 48; ++j) {
+        if ((unsigned)y+j >= HEIGHT) continue;
+        for (unsigned i = 0; i < 48; ++i) {
+            if ((unsigned)x+i >= WIDTH) continue;
+            unsigned k = hatch.poses[heading][j*48+(flip ? 47-i : i)];
+            if (k) screen[((unsigned)y+j)*WIDTH+(unsigned)x+i] = (uint8_t)(bank+k);
+        }
+    }
+    return 1;
+}
+
+int rnr_hatch_parts(uint8_t *screen, uint8_t *palette, unsigned paint) {
+    if (!hatch_palette(palette,16,paint)) return 0;
+    for (unsigned y = 0; y < 120; ++y)
+        for (unsigned x = 0; x < 224; ++x)
+            screen[(y+88)*WIDTH+16+x] = (uint8_t)(16+hatch.parts[y*224+x]);
     return 1;
 }
 
 /* Use the same draw order and depth as a priority-3 OBJ. Clear the HD
    replacement identity so a stock chassis cannot cover a new body. */
-static void body(int id, unsigned seat, int x, int y, int heading) {
-    const uint32_t *p = sheets[seat] + heading * 48 * 48;
+static void body(int id, unsigned seat, int x, int y, int heading, unsigned paint) {
+    const uint32_t *p = seat == RNR_HATCH_SHEET ? NULL : sheets[seat] + heading * 48 * 48;
     int end = x + 48 <= view.width ? 48 : view.width - x;
     for (int j = y < 0 ? -y : 0; j < 48 && j + y < HEIGHT; ++j) {
         int start = (y + j) * view.width + x;
         for (int i = x < 0 ? -x : 0; i < end; ++i) {
             const int k = start + i;
-            uint32_t color = p[j * 48 + i];
+            unsigned index = j * 48 + i;
+            uint32_t color = p ? p[index] : hatch.colors[paint][hatch.poses[heading][index]];
             if (!color || raster.depth[k] > 10) continue;
             raster.output[k] = color;
             raster.depth[k] = 10;
@@ -127,12 +184,15 @@ static void vehicle(int id, int x, int y) {
     int32_t *shown = view.cars + RNR_CAR_WORDS * view.car_count++;
     memcpy(shown, car, sizeof car);
     unsigned seat = id;
+    int rally = 0;
 #ifdef RNR_LIBRARY
     seat = rnr_fleet_seat(r,id);
+    rally = car[3] == RNR_HATCH && car[7] < 10 && custom[RNR_HATCH_SHEET];
 #endif
-    if (id < seats && custom[seat] && car[8] && r[0xb37+id] < 45 && poses[id] < 225) {
+    int fleet = id < seats && seat < 4 && custom[seat];
+    if ((fleet || rally) && car[8] && r[0xb37+id] < 45 && (poses[id] < 225 || rally)) {
         shown[6] = -1;
-        body(id, seat, x, y, car[4]);
+        body(id, fleet ? seat : RNR_HATCH_SHEET, x, y, car[4], car[7]);
         return;
     }
     rnr_sprite(&raster, x+(flip ? 16 : 0), y, 32, tile, attr, id+1, 0);
@@ -141,6 +201,148 @@ static void vehicle(int id, int x, int y) {
     for (int i = 0; i < 3; ++i)
         rnr_sprite(&raster, x+(flip ? 2-i : i)*16, y+32, 16, tile+64+2*i, attr, id+1, 0);
 }
+
+#ifdef RNR_INDEPENDENT
+static void effect_pixel(int x, int y, uint32_t color, unsigned depth) {
+    if (x < 0 || y < 0 || x >= view.width || y >= HEIGHT) return;
+    unsigned k = y*view.width+x;
+    if (raster.depth[k] > depth) return;
+    raster.output[k] = color;
+    raster.depth[k] = (uint8_t)depth;
+    rnr_overlay_cell(&raster,k,0,UINT16_MAX);
+}
+
+static void hot_pixel(int x, int y, uint32_t color) {
+    effect_pixel(x,y,color,10);
+}
+
+/* The camera doubles world X. Trace the actual damage boundary on the
+   ground, under vehicles. One dash burns red each tick, clockwise from noon. */
+static int ring_sine(int i) {
+    static const int8_t sine[] = {0,16,31,45,59,71,81,89,95,99,100,99,95,89,81,71,59,45,31,16};
+    return i%40 < 20 ? sine[i%20] : -sine[i%20];
+}
+
+static const uint32_t ash = 0xff26152e, red = 0xff2335fa, orange = 0xff126cff,
+                      amber = 0xff27caff, flare = 0xffc1ffff;
+
+static void danger_ring(int x, int y, int age, int blast) {
+    int radius = blast && age < 3 ? RNR_BLAST_RADIUS*(age+1)/4 : RNR_BLAST_RADIUS;
+    int pulse = age % (age < RNR_FUSE_TICKS*3/4 ? 8 : 5) < 3;
+    int head = age*40/RNR_FUSE_TICKS;
+    int line = blast ? age < 4 : pulse;
+    int length = blast ? 16 - (age > 3 ? (age-3)*5 : 0) : 11;
+    for (int i = 0; i < 40; ++i) {
+        int u = ring_sine(i), v = ring_sine(i+30);
+        int du = ring_sine(i+1)-u, dv = ring_sine(i+31)-v;
+        uint32_t color = i == head ? flare : i < head ? (pulse ? orange : red) : (pulse ? amber : orange);
+        if (blast) color = age < 2 ? flare : age < 4 ? amber : red;
+        for (int j = 0; j < length; ++j) {
+            int a = x + 2*radius*(16*u+du*j)/1600;
+            int b = y + radius*(16*v+dv*j)/1600;
+            effect_pixel(a,b+1+line,blast ? red : ash,8);
+            if (line) effect_pixel(a,b+1,blast ? orange : color,9);
+            effect_pixel(a,b,color,9);
+            effect_pixel(a+1,b,color,9);
+        }
+    }
+}
+
+static void burning_fuse(int x, int y, int age) {
+    danger_ring(x,y,age,0);
+    /* A low pool of light, then sparks rising from the tip of the fuse. */
+    for (int i = -11; i <= 11; ++i) {
+        int height = 3-i*i/40;
+        for (int j = -height; j <= height; ++j)
+            effect_pixel(x+i,y+5+j,j == height ? ash : age%6 < 3 ? orange : red,9);
+    }
+    for (int j = 0; j < 16; ++j)
+        for (int i = 0; i < 16; ++i) {
+            uint32_t color = rnr_dynamite_color(rnr_dynamite_rows[j][i],15);
+            if (color) hot_pixel(x+i-8,y+j-9,color);
+        }
+    for (int i = 0; i < 4; ++i) {
+        int t = (age+2*i)%8;
+        int a = x+4+(2*i-3)*(t+2)/3, b = y-8-t;
+        hot_pixel(a,b,t < 3 ? flare : amber);
+        hot_pixel(a,b+1,orange);
+    }
+}
+
+static void explosion(int x, int y, int t) {
+    danger_ring(x,y,t,1);
+    /* Deterministic fragments follow short arcs. No simulation RNG or
+       additional object slots are consumed by the blast. */
+    for (int i = 0; i < 20; ++i) {
+        int angle = 2*i + (i%3 == 0);
+        int distance = 30+(t+1)*(4+i%5);
+        int height = (t+1)*(5-t)*(i%4)/2;
+        for (int j = 0; j <= 13-2*t; ++j) {
+            int u = x + ring_sine(angle)*(distance-j)/100;
+            int v = y + ring_sine(angle+30)*(distance-j)/200 - height;
+            hot_pixel(u,v+1,red);
+            hot_pixel(u,v,j >= 5 ? orange : amber);
+            if (!j) hot_pixel(u+1,v,i%3 ? flare : ash);
+        }
+    }
+    /* Scalloped fire front. The lobes rise, cool and separate, leaving
+       gaps to see the cars through as the shockwave reaches the perimeter. */
+    for (int i = 0; i < 9; ++i) {
+        int side = i < 8, dist = side ? 9+(2+i%2)*t : 0;
+        int angle = i*5 + (i%3 == 1);
+        int u = x + ring_sine(angle)*dist/75, v = y-2*t + ring_sine(angle+30)*dist/110;
+        int radius = (side ? 10+(i*7)%5 : 14) - (t > 1 ? 2*(t-1) : 0);
+        if (side) v -= t*((i+1)%3);
+        int rr = radius*radius;
+        for (int j = -radius; j <= radius; ++j)
+            for (int k = -radius; k <= radius; ++k) {
+                int d = j*j+k*k;
+                if (d > rr) continue;
+                int heat = d*6/rr + t - (side ? 0 : 2);
+                uint32_t c = heat < 2 ? flare : heat < 4 ? amber : heat < 5 ? orange :
+                             heat < 6 ? red : heat < 8 ? 0xff32237e : ash;
+                hot_pixel(u+k,v+j,c);
+            }
+    }
+}
+
+static int dynamite_effect(unsigned id, int x, int y) {
+    const RnrRace *race = rnr_running_race();
+    if (!race || id >= RNR_OBJECT_SLOTS) return 0;
+    const RnrRaceObject *o = &race->objects[id];
+    if (o->kind == RNR_DYNAMITE_STICK && o->phase < RNR_FUSE_TICKS) burning_fuse(x,y,o->phase);
+    else if (o->kind == RNR_DYNAMITE_BLAST && o->phase < RNR_BLAST_TICKS) explosion(x,y,o->phase);
+    else return 0;
+    return 1;
+}
+
+static int vulcan_effect(unsigned id, int x, int y) {
+    const RnrRace *race = rnr_running_race();
+    if (!race || id >= RNR_OBJECT_SLOTS) return 0;
+    const RnrRaceObject *o = &race->objects[id];
+    if (o->kind != RNR_TRACER && o->kind != RNR_SPARK) return 0;
+    const uint32_t white = 0xffe9ffff, gold = 0xff29d5ff, ember = 0xff1956fe;
+    if (o->kind == RNR_TRACER) {
+        int dx = 2*o->vx, dy = o->vy;
+        int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+        int length = ax > ay ? ax : ay;
+        for (int i=7; length && i>=0; --i) {
+            int u = x-i*dx/length, v = y-i*dy/length;
+            hot_pixel(u+(ax<ay),v+(ax>=ay),i<4 ? gold : ember);
+            hot_pixel(u,v,i<3 ? white : i<6 ? gold : ember);
+        }
+        if (o->life != RNR_TRACER_LIFE) return 1;
+    }
+    static const int ray[6][2] = {{2,0},{1,-1},{-1,-2},{-2,0},{-1,1},{1,2}};
+    int radius = o->kind == RNR_SPARK ? 2+o->phase : 1;
+    for (int i=0; i<6; ++i) {
+        hot_pixel(x+radius*ray[i][0],y+radius*ray[i][1],i&1 ? white : ember);
+        hot_pixel(x+(radius-1)*ray[i][0],y+(radius-1)*ray[i][1],gold);
+    }
+    hot_pixel(x,y,white);
+    return 1;
+}
+#endif
 
 const RnrView *rnr_view_draw(int car, int look, int max_hp, int pickup) {
     const uint8_t *r = raster.ram;
@@ -179,10 +381,20 @@ const RnrView *rnr_view_draw(int car, int look, int max_hp, int pickup) {
         int sx = x + 2*floor_px(fixed(r+0xf72+2*k)-cx);
         int sy = y + floor_px(fixed(r+0xfd2+2*k)-cy) - (int16_t)word(r+0x1031+k);
         int size = r[0x1211+k] & 1 ? 32 : 16;
-        if (sx >= view.width || sy >= HEIGHT || sx+size <= 0 || sy+size <= 0) continue;
         int tile = r[0x11b1+k], attr = r[0x11e1+k];
+        int margin = 0;
+#ifdef RNR_INDEPENDENT
+        /* A visible portion of the warning can outlive its 16px sprite. */
+        if (tile == RNR_DYNAMITE_TILE || tile == RNR_BLAST_TILE) margin = RNR_BLAST_RADIUS;
+#endif
+        if (sx >= view.width+2*margin || sy >= HEIGHT+margin ||
+            sx+size <= -2*margin || sy+size <= -margin) continue;
         const int32_t sprite[RNR_SPRITE_WORDS] = {k/2, sx, sy, size, tile, attr};
         memcpy(view.sprites + RNR_SPRITE_WORDS * view.sprite_count++, sprite, sizeof sprite);
+#ifdef RNR_INDEPENDENT
+        if (margin && dynamite_effect(k/2,sx+8,sy+8)) continue;
+        if ((tile == RNR_TRACER_TILE || tile == RNR_SPARK_TILE) && vulcan_effect(k/2,sx+8,sy+8)) continue;
+#endif
         rnr_sprite(&raster, sx, sy, size, tile, attr, 0, 1);
     }
     rnr_hud(&raster, car, seats, x, y, max_hp, pickup, view.hud);

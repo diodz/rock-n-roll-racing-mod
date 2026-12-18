@@ -1,6 +1,7 @@
 #include "rnr_race.h"
 #include "rnr_motion10.h"
 #include "rnr_events10.h"
+#include "rnr_equipment.h"
 #include "rnr_lap.h"
 #include "rnr_standings.h"
 #include "rnr_finish.h"
@@ -12,6 +13,11 @@ uint32_t rnr_race_random(RnrRace *r) {
     x ^= x >> 17;
     x ^= x << 5;
     return r->random = x;
+}
+
+static void refill(RnrRaceCar *c, const RnrGridCar *base) {
+    for (unsigned s = 0; s < 3; ++s)
+        c->charges[s] = rnr_equip_ammo(base->equipment[s],base->charges[s]);
 }
 
 int rnr_race_begin(RnrRace *r, const RnrGrid *g, unsigned humans) {
@@ -31,7 +37,7 @@ int rnr_race_begin(RnrRace *r, const RnrGrid *g, unsigned humans) {
         c->laps = g->laps;
         c->place = 8;
         c->reverse = (uint8_t)(n - 1);
-        memcpy(c->charges,g->cars[i].charges,sizeof c->charges);
+        refill(c,&g->cars[i]);
     }
     rnr_motion_init(r,g);
     return 1;
@@ -88,7 +94,7 @@ static void progress(RnrRace *r, const RnrGrid *g, unsigned i, RnrTerrain from, 
     c->reverse = rnr_lap_wrong_way(0,m,RNR_GRID_MARKERS);
     c->laps = rnr_lap_remaining(c->laps);
     ev->lap |= 1u << i;
-    memcpy(c->charges,g->cars[i].charges,sizeof c->charges);
+    refill(c,&g->cars[i]);
     if (!c->laps) {
         place(r,i,0);
         ev->finish |= 1u << i;

@@ -40,13 +40,20 @@ typedef struct {
 typedef struct {
     RnrVehicle vehicle;
     RnrTerrain road;
+    /* Former alignment gap. Keep all existing rollback offsets intact. */
+    uint8_t half_hit, gun_phase, gun_burst;
     int32_t safe_x,safe_y;
     uint32_t bonus;
     uint16_t height, pickup, last_pad, wrong_way, stalled;
     uint8_t hp, laps, cursor, credit, elapsed, rank, place, previous, next;
-    uint8_t air, vz, cooldown, boost, jet, fall, wreck, returning, charges[3];
+    uint8_t air, vz, cooldown, boost, jet, fall, wreck, returning, charges[3]; /* live uses, including individual rounds */
     uint8_t safe_cell, safe_heading, pickup_time, tow, damage_delay, item_delay, rear_delay, invincible, shield, oil, terrain_time, terrain_direction, lap_bonus, reverse, coast, power;
 } RnrRaceCar;
+enum { RNR_TRACER = 12, RNR_SPARK = 13, RNR_TRACER_LIFE = 12,
+       RNR_TRACER_TILE = 252, RNR_SPARK_TILE = 253 };
+enum { RNR_DYNAMITE_STICK = 14, RNR_DYNAMITE_BLAST = 15,
+       RNR_DYNAMITE_TILE = 250, RNR_BLAST_TILE = 251,
+       RNR_FUSE_TICKS = 40, RNR_BLAST_TICKS = 6, RNR_BLAST_RADIUS = 40 };
 typedef struct {
     int32_t x,y;
     int16_t vx,vy,z,vz;
@@ -69,7 +76,9 @@ typedef struct {
     uint8_t hit, wreck, pickup, fire, boost, jump, lap, finish, return_car, crash;
     uint8_t knockout; /* Human drivers who earned an attack bonus this tick. */
     /* Keep the shared fire sound separate from the announcer's triggers. */
-    uint8_t forward, oil, warp, spin, mine, hammered, reverse_gate, smoke, skid;
+    uint8_t forward, oil, warp, spin, mine, hammered, reverse_gate, smoke, skid, minigun, rear;
+    uint8_t detonate; /* Owners of exploding sticks, even when nobody was hit. */
+    uint8_t fuse; /* Owners of sticks ticking near an active human. */
 } RnrRaceEvents; /* car masks, consumed once at the end of this tick */
 
 uint32_t rnr_race_random(RnrRace *race);

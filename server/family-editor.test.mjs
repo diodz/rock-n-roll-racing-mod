@@ -7,8 +7,9 @@ import {readApplied, setApplied, listPresets, savePreset, deletePreset, savedLab
   familySnapshot,parseTeam, parsePreset, serializePreset} from '../web/family/editor-presets.js';
 import {fromPreset, original, rulePack,validateRules,describe,fingerprint} from '../web/family/rules.js';
 import {exampleSeries,SERIES} from '../web/track-data.js';
-import {designs,familyVehicles,stockVehicles,validateVehicles,fleetBytes,dealerPaints} from '../web/motorsport.js';
+import {designs,familyVehicles,stockVehicles,validateVehicles,fleetBytes,dealerPaints,gearNames} from '../web/motorsport.js';
 import {partList} from '../web/career.js';
+import {manifest,verify} from '../web/family/session.js';
 
 // Compare against the independent desktop reader. By default no private game
 // file is read. The synthetic fixture is sparse, so transmit only nonzero rows.
@@ -52,7 +53,7 @@ test('dealer vehicles travel with rules, not seat designs or the legacy pack',sy
   const revision='F'.repeat(43);
   const snapshot=familySnapshot(model,{revision,rules:old});
   const v=snapshot.rules.vehicles;
-  assert.deepEqual(v.map(c=>c.equipment),[[3,5,6],[4,5,6],[3,6,7],[1,2,7],[3,0,6]]);
+  assert.deepEqual(v.map(c=>c.equipment),[[3,5,6],[4,5,6],[3,6,7],[1,2,7],[3,0,6],[8,6,7]]);
   assert.deepEqual(stockVehicles()[2].equipment,[1,2,7]);
   assert.equal(dealerPaints.length,9);
   for(const c of v)assert.equal(c.paints,0x3fd);
@@ -66,6 +67,7 @@ test('dealer vehicles travel with rules, not seat designs or the legacy pack',sy
   assert.deepEqual(rulePack(old),rulePack(snapshot.rules));
   assert.notEqual(await fingerprint(old),await fingerprint(snapshot.rules));
   assert.ok(describe(snapshot.rules).includes('Dirt Devil · Rogue Missile, Lightning Nitro, Locust Jump Jets'));
+  assert.ok(describe(snapshot.rules).includes('Pocket Rocket · Vulcan Minigun, Lightning Nitro, Locust Jump Jets, custom armor'));
   const reset=familySettings(model,original());
   assert.deepEqual(familySnapshot(model,{revision,rules:reset}).rules.vehicles,stockVehicles());
   const preset={...next.rules,fleet:{seats:[1,0,0,0],cars:[designs[0]]}};
@@ -73,6 +75,10 @@ test('dealer vehicles travel with rules, not seat designs or the legacy pack',sy
   preset.vehicles[2].armor=[1,2,5,8];
   const parsed=parsePreset(serializePreset(model,preset));
   assert.deepEqual(parsed,preset);
+  const dealer=fleetBytes(parsed.fleet,parsed.vehicles);
+  assert.deepEqual([...dealer.slice(0,5)],[82,78,70,51,1]);
+  assert.equal(dealer.length,9+15+6*12);
+  assert.deepEqual([...dealer.slice(-12)],[8,6,7,5,6,8,10,7,7,7,253,3]);
   assert.deepEqual(Array.from(fleetBytes(parsed.fleet,parsed.vehicles).slice(48,60)),
     [3,6,7,1,2,5,8,3,4,5,253,3]);
   const parts=partList({model:2,levels:[0,0,0,0,2,1,0],...parsed.vehicles[2]});
@@ -82,10 +88,37 @@ test('dealer vehicles travel with rules, not seat designs or the legacy pack',sy
   assert.equal(parts[6].max,4);
 });
 
+test('sixth chassis is optional and independent of Fleet seats, Original and earlier dealer rows',async()=>{
+  const vehicles=familyVehicles();
+  const previous={...original(),vehicles:vehicles.slice(0,5)};
+  const current={...original(),vehicles};
+  assert.equal(stockVehicles().length,5);
+  assert.equal(validateRules(original()).vehicles,undefined);
+  assert.equal(validateRules(current).fleet,undefined);
+  assert.deepEqual(validateRules(previous),previous);
+  const v2=fleetBytes(null,previous.vehicles),v3=fleetBytes(null,vehicles);
+  assert.equal(v2[3],50);
+  assert.equal(v3[3],51);
+  assert.equal(v2.length,69);
+  assert.deepEqual(v2.slice(4),v3.slice(4,-12));
+  assert.notEqual(await fingerprint(previous),await fingerprint(current));
+  vehicles[5].capacity[0]=2;
+  assert.equal(familyVehicles()[5].capacity[0],7);
+  const fleet={cars:[designs[3]],seats:[0,1,0,0]};
+  assert.deepEqual(validateRules({...original(),fleet}).fleet,fleet);
+  assert.deepEqual([...fleetBytes(fleet).slice(19,22)],[8,6,7]);
+  assert.throws(()=>validateVehicles([...vehicles,vehicles[5]]));
+  const rules={...current,fleet};
+  const invite=manifest('a'.repeat(64),rules,await fingerprint(rules));
+  assert.deepEqual(await verify(invite),rules);
+  invite.rules.vehicles[5].equipment=[1,6,7];
+  await assert.rejects(verify(invite),/Incompatible game or rules/);
+});
+
 test('dealer and Fleet allow every ordered trio of distinct items and reject duplicates',()=>{
   const vehicles=stockVehicles(),fleet={cars:[{...designs[0]}],seats:[0,1,0,0]};
   let accepted=0;
-  for(let x=0;x<8;x++)for(let b=0;b<8;b++)for(let y=0;y<8;y++){
+  for(const x of gearNames.keys())for(const b of gearNames.keys())for(const y of gearNames.keys()){
     const equipment=[x,b,y];
     vehicles[2].equipment=fleet.cars[0].equipment=equipment;
     if(new Set(equipment).size!==3){
@@ -100,11 +133,11 @@ test('dealer and Fleet allow every ordered trio of distinct items and reject dup
     const classic=[1,3,4].includes(x)&&[0,2,5].includes(b)&&[6,7].includes(y);
     assert.equal(a[3],classic?49:50);
   }
-  assert.equal(accepted,336);
+  assert.equal(accepted,720);
 });
 
 test('invalid model edits cannot enter a preset or room',()=>{
-  for(const change of [{equipment:[2,2,6]},{equipment:[1,3,1]},{equipment:[1,0,8]},
+  for(const change of [{equipment:[2,2,6]},{equipment:[1,3,1]},{equipment:[1,0,10]},
     {armor:[0,1,2,3]},{armor:[3,5,4,6]},{armor:[1,3,5,13]},{armor:[]},
     {capacity:[1,0,3]},{capacity:[1,2,8]},{capacity:[3,4]},{paints:0x3ff},
     {paints:0x10000003d},{paints:0x1d},{paints:0x3d,extra:1}]){

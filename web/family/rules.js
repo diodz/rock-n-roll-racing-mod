@@ -1,6 +1,6 @@
 // Scalar fields keep their original layout. Custom drivers are a separate,
 // bounded extension with their own validation and native pack entry.
-import {validateFleet,validateTour,meetSummary,stats as carStats,validateVehicles,stockGear,modelNames,gearNames,gearButtons,dealerPaints} from '../motorsport.js';
+import {validateFleet,validateTour,meetSummary,stats as carStats,validateVehicles,stockGear,dealerNames,gearNames,gearButtons,dealerPaints} from '../motorsport.js';
 import {validateDrivers,driverBytes,talentNames} from '../characters.js';
 import {extraCourses} from '../course-catalog.js';
 import {SERIES,validateSeries,trackName,venueName,worlds} from '../track-data.js';
@@ -103,10 +103,10 @@ export function describe(rules,previewNames,previewAbilities){
     if(vehicles.every(v=>v.paints===0x3fd))lines.push('All nine dealer colors');
     else if(vehicles.some(v=>v.paints!==0x3d))lines.push('Custom dealer colors');
     vehicles.forEach((v,i)=>{
-      const changes=v.equipment.some((id,j)=>id!==stockGear[i][j])?v.equipment.map(id=>gearNames[id]):[];
+      const changes=v.equipment.some((id,j)=>id!==stockGear[i]?.[j])?v.equipment.map(id=>gearNames[id]):[];
       if(v.armor)changes.push('custom armor');
       if(v.capacity.some(n=>n!==7))changes.push('charge limits');
-      if(changes.length)lines.push(modelNames[i]+' · '+changes.join(', '));
+      if(changes.length)lines.push(dealerNames[i]+' · '+changes.join(', '));
     });
   }
   series?.rounds.forEach(({track,laps,world},i)=>lines.push(
@@ -124,7 +124,7 @@ export function describe(rules,previewNames,previewAbilities){
 }
 export function details(rules) {
   const lines=rules.settings?fields.map(([key,,,unit],i)=>key+'  '+(rules.settings[i]*unit)):[];
-  rules.vehicles?.forEach((v,i)=>lines.push(modelNames[i],
+  rules.vehicles?.forEach((v,i)=>lines.push(dealerNames[i],
     ...v.equipment.map((n,j)=>gearButtons[j]+' · '+gearNames[n]+' · max '+v.capacity[j]),
     'Armor · '+(v.armor?.join(' / ')??'Global'),
     'Paint · '+dealerPaints.filter(([n])=>v.paints&(1<<n)).map(([,name])=>name).join(', ')));

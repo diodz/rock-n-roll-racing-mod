@@ -1,5 +1,7 @@
 #include "rnr_hud.h"
-#include "rnr_equipment.h"
+#include "rnr_inventory.h"
+#include "rnr_vulcan.h"
+#include "rnr_dynamite.h"
 #ifdef RNR_INDEPENDENT
 #include "rnr_race_host.h"
 #include <string.h>
@@ -102,6 +104,16 @@ static void notice(RnrRaster *r, int car, int x, int pickup) {
 }
 
 static void equipment(RnrRaster *r, int x, unsigned id, unsigned count) {
+    if (id == RNR_MINIGUN || id == RNR_DYNAMITE) {
+        if (id == RNR_DYNAMITE) rnr_dynamite_draw(r->output,r->width,x,8,15);
+        else rnr_vulcan_draw(r->output,r->width,x,8,15);
+        for (int j=8; j<24; ++j)
+            for (int i=x; i<x+16; ++i)
+                rnr_overlay_cell(r,j*r->width+i,0,UINT16_MAX);
+        if (count >= 10) rnr_hud_tile(r,x+16,16,0x2010+count/10);
+        rnr_hud_tile(r,x+(count >= 10 ? 24 : 16),16,0x2010+count%10);
+        return;
+    }
     unsigned cell = 0x2040 + 2 * id;
     rnr_hud_tile(r, x, 8, cell);
     rnr_hud_tile(r, x + 8, 8, cell + 1);
@@ -138,10 +150,10 @@ void rnr_hud(RnrRaster *r, int car, int seats, int x, int y, int max_hp,
     for (int i = 0; i < 3; ++i) {
         unsigned slot = order[i];
         unsigned id = rnr_equip_decode(slot,ram[0xe33 + car + 4 * slot]);
-        int amount = id < 8 ? ram[0xe91 + car + 4 * id] : 0;
+        int amount = id < RNR_EQUIPMENT_COUNT ? ram[0xe91 + car + 4 * rnr_stock_index(ram,car,id)] : 0;
         out[4+i] = id == 2 ? (amount + 1) / 2 : amount;
         out[7+i] = id;
-        if (id < 8) equipment(r, center + 32*i, id, out[4+i]);
+        if (id < RNR_EQUIPMENT_COUNT) equipment(r, center + 32*i, id, out[4+i]);
     }
     if (car < seats) notice(r, car, center, pickup);
 

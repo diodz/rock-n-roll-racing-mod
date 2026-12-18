@@ -27,7 +27,8 @@ for(let planet=0;planet<6;planet++){
 assert.equal(all.length,36);
 const cases=all.flatMap(row=>(row.race===0?[0,1,2]:[2]).map(difficulty=>({...row,difficulty})));
 const divisions=all.filter(row=>!row.race).map(row=>({...row,division:0,difficulty:row.planet%3}));
-const fleet=fleetBytes({cars:designs,seats:[1,2,3,1]});
+// The archived comparison engine knows only the three RNF1 designs.
+const fleet=fleetBytes({cars:designs.slice(0,3),seats:[1,2,3,1]});
 
 async function engine(flow,players,family=false,previous=false){
   const m=flow&&!previous?await loadFamilyModule():await loadCompatibilityModule(previous);

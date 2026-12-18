@@ -172,7 +172,7 @@ EMSCRIPTEN_KEEPALIVE int rnr_body(unsigned car, const uint32_t *data, size_t siz
 EMSCRIPTEN_KEEPALIVE int rnr_fleet(const uint8_t *data, size_t size) {
     error[0] = 0;
     if (((!data && !size) || in_memory(data, size)) && rnr_recomp_fleet(game, data, size)) {
-        for (unsigned i = 0; i < 4; ++i) rnr_view_sheet(i, NULL);
+        for (unsigned i = 0; i <= RNR_HATCH_SHEET; ++i) rnr_view_sheet(i, NULL);
         return 1;
     }
     strcpy(error, "Invalid vehicle designs or assignments.");
@@ -244,8 +244,8 @@ static int same_pose(const JSV10_2Machine *m, unsigned car, unsigned frame) {
 EMSCRIPTEN_KEEPALIVE int rnr_render_pose(unsigned car) {
     const JSV10_2Machine *m = rnr_recomp_render_state(game);
     unsigned base, pose, i;
-    if (!m || car>=4 || m->wram[0xdf2u+car]>=5) return -1;
-    base = m->wram[0xdf2u+car]*45u;
+    if (!m || car>=4 || !rnr_model_valid(m->wram[0xdf2u+car])) return -1;
+    base = rnr_chassis(m->wram[0xdf2u+car])*45u;
     pose = m->wram[0xb37u+car];
     pose += pose<45u ? base : 180u;
     if (pose<230u && same_pose(m,car,pose)) return (int)pose;

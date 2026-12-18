@@ -1,4 +1,5 @@
 import {money,partList} from './career.js';
+import {rallyModel} from './motorsport.js';
 
 // Read-only projection of Session in rnr_session.c. The heap has a fixed
 // size. Build JS objects only for rendering, diagnostics and old journals.
@@ -40,8 +41,10 @@ export function sessionView(m,gameplay,fleet,vehicles) {
     return d;
   }
   function round() {
-    return w[55]?{planet:w[56],division:w[57]?'B':'A',race:w[58],target:w[59],
-      originalHeroes:[w[60],w[61]]}:null;
+    if(!w[55])return null;
+    const r={planet:w[56],division:w[57]?'B':'A',race:w[58],target:w[59],originalHeroes:[w[60],w[61]]};
+    if(vehicles?.[rallyModel])r.rally=true;
+    return r;
   }
   function career() {
     // v1 journals hashed JSON in insertion order, including absent fields.

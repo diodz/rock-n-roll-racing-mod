@@ -1,4 +1,10 @@
 import {decodePicture, decodeShowroom, menuSprites} from '../showroom.js';
+import {hatchbackPicture} from '../coachwork.js';
+import {minigunIcon} from '../minigun.js';
+import {dynamiteIcon} from '../dynamite.js';
+import {rallyModel,minigun,dynamite,gearNames} from '../motorsport.js';
+
+const extraGear = {[minigun]:minigunIcon, [dynamite]:dynamiteIcon};
 
 // Match the laptop editor's showroom colors. The second paint is unavailable
 // in the garage, so the paint picker there skips it.
@@ -29,6 +35,7 @@ export function editorArt(gameBytes) {
   }
   return {
     car(index, paint=paints[index]) {
+      if(index===rallyModel)return preview(hatchbackPicture(paint));
       const {models, paints:colors} = garage();
       const {tiles, map} = models[index];
       return preview(decodePicture(tiles, map, colors[paint]));
@@ -38,10 +45,12 @@ export function editorArt(gameBytes) {
       return preview(decodePicture(tiles, null, colors));
     },
     part(group, level) {
+      if(group==='Equipment' && extraGear[level])return preview(extraGear[level]);
       parts ??= new Map(Array.from(menuSprites(gameBytes).parts.values(), ({id, ref}) => [id, ref]));
       return preview(parts.get('part-' + label(group, level).toString(16)));
     },
     partName(group, level) {
+      if(group==='Equipment' && extraGear[level])return gearNames[level];
       const start = word(0xdfb6 + label(group, level) * 2);
       const name = decoder.decode(gameBytes.subarray(start, gameBytes.indexOf(0, start))).trim();
       return name.split(' ').map(word => /^(VII|VK|BF'S|K\.OS)$/.test(word)

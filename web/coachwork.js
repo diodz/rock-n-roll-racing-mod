@@ -10,17 +10,163 @@ const colors=[
 const ink=0x080c1e,tread=0x222539,iron=0x505370,chrome=0xa9bedb,glass=0x152845;
 const rgba=c=>(0xff000000|(c&255)<<16|(c&0xff00)|(c>>16))>>>0;
 
+// Palette index 0 is clear. The other fifteen colors fit one native shop
+// sprite bank. Render the geometry just once for every dealer paint.
+const fleetPaint=[0,3,4,5,8,7];
+const hatchPaint=[
+  colors[0],[0x4e2942,0x914256,0xe55567,0xffc288],
+  [0x090917,0x21253c,0x485272,0x96aecf],colors[1],colors[2],colors[3],
+  [0x942514,0xe64a0b,0xff8820,0xffdb75],colors[5],colors[4],
+  [0x6f7590,0xa9b6cb,0xe7eaff,0xfefefe]
+].map(paint=>Uint32Array.from([0,...[ink,0x191e31,0x40496a,0x768eaa,0xb1cae0,
+  0xe2eff8,0xffffff,0x16385d,0x4393b9,0xffb536,0xff382b,...paint].map(rgba)]));
+
+// Pocket Rocket. X runs from the hatch to the grille, Z from ground to roof.
+// Separate glass, fenders, trim and tires keep the silhouette at every angle.
+function rally(face,box,detail) {
+  const black=1,rubber=2,steel=3,gray=4,alloy=5,white=6,glint=7,sky=8,blue=9,
+    amber=10,red=11,shade=12,paint=13,bright=14,gleam=15;
+  function disc(color,origin,radius,side=false) {
+    const [x,y,z]=origin;
+    const ring=t=>side ? [x+radius*Math.cos(t),y,z+radius*Math.sin(t)] :
+      [x,y+radius*Math.cos(t),z+radius*Math.sin(t)];
+    const n=detail?16:10;
+    const points=Array.from({length:n},(_,i)=>ring(i*2*Math.PI/n));
+    face(color,...points);
+  }
+  // Rounded corners on the lower body, belt and enamel roof.
+  const shape=(back,front,b,z,k=1)=>[[back+k,-b,z],[front-k,-b,z],[front,-b+k,z],
+    [front,b-k,z],[front-k,b,z],[back+k,b,z],[back,b-k,z],[back,-b+k,z]];
+  function band(low,high,side,end,edge=side) {
+    for(let i=0;i<8;i++){
+      const j=(i+1)%8;
+      face(i%2?edge:i%4?end:side,low[i],low[j],high[j],high[i]);
+    }
+  }
+  const skirt=shape(-14.6,14.6,9,3.2,2),belt=shape(-14.6,14.6,9,8.8,2),
+    hood=shape(-14,14.2,8.4,9.6,1.6);
+  box(-13,-8,26,16,1.8,3.3,steel,black);
+  band(skirt,belt,paint,paint,shade);
+  band(belt,hood,bright,bright,gleam);
+  face(bright,...hood);
+
+  const lower=shape(-13.7,6.5,8.5,9.4), upper=shape(-12.4,3.6,7.9,16.1);
+  band(lower,upper,sky,sky,paint);
+  const lip=shape(-13.1,4.4,8.5,16.1);
+  band(shape(-13.1,4.4,8.5,15.6),lip,black,black);
+  const roof=shape(-12.3,3.7,7.8,17.3,1.5);
+  band(lip,roof,alloy,alloy,gray);
+  face(white,...roof);
+  face(glint,...shape(-11.1,3.4,7.5,17.35,1.5));
+  // Swept turquoise reflections and black rubber window surrounds.
+  face(blue,[3.7,-6.8,16],[3.7,6.8,16],[4.6,7,14],[4.6,-7,14]);
+  face(blue,[4.7,-6.6,14],[4.7,-4,14],[6.3,-1,10.4],[6.3,-3.8,10.4]);
+  face(black,[6.2,-7.3,10.3],[6.2,7.3,10.3],[6.7,7.3,9.5],[6.7,-7.3,9.5]);
+  face(blue,[-12.5,6,16],[-12.5,-6,16],[-12.95,-6,14],[-12.95,6,14]);
+  box(-13.7,-7,1,14,9.4,10.5,alloy,paint,shade);
+  for(const side of [-1,1]){
+    const y=side*9, panel=(x,z,w,h,color,d=.15)=>{
+      const b=y+side*d;
+      face(color,[x,b,z],[x+w,b,z],[x+w,b,z+h],[x,b,z+h]);
+    };
+    // Windshield pillars and quarter glass.
+    const glassPane=(x,w,z,h,color)=>{
+      const p=(a,t)=>[a,side*(8.65-(t-9.4)*.09),t];
+      face(color,p(x,z),p(x+w,z),p(x+w-.5,z+h),p(x-.5,z+h));
+    };
+    glassPane(-11.6,12.9,13.7,1.9,blue);
+    glassPane(-6.8,1.3,9.6,6,black);
+    glassPane(-12,1.4,9.6,6,paint);
+    face(paint,[5.1,side*8.62,9.5],[6.4,side*8.62,9.5],[3.4,side*8.1,15.8],[2.3,side*8.1,15.8]);
+    panel(-12.4,8.7,24.8,.6,gleam);
+    panel(-7.2,3.1,14.4,.8,black);
+    panel(-5.4,3.8,.45,5,shade);
+    panel(-4.7,7.7,1.7,.5,alloy);
+    panel(4.9,4.3,1.6,.7,amber);
+    box(4,y-.85,1.6,1.7,9.3,10,steel,black);
+    box(4,10.1*side-1.15,1.6,2.3,9.6,11.2,white,alloy,gray);
+    // Rally roundel and number on each door.
+    disc(shade,[0,y+side*.21,6.3],2.97,true);
+    disc(white,[0,y+side*.27,6.3],2.5,true);
+    if(detail){
+      panel(-1.25,7.3,2.5,.7,black,.33);
+      const b=y+side*.34;
+      face(black,[side*1.2,b,7.3],[side*.3,b,7.3],[-side*1,b,4.6],[-side*.1,b,4.6]);
+    }
+    // White bonnet stripes continue down to the grille.
+    const stripe=side*2.9;
+    box(6.55,stripe-1.13,7,2.26,9.55,9.68,white,alloy);
+    face(white,[13.45,stripe-1.13,9.68],[13.45,stripe+1.13,9.68],
+      [14.67,stripe+1.13,8.7],[14.67,stripe-1.13,8.7]);
+    // Wide arches and deep-dish wheels tucked into the corners.
+    for(const x of [-9.6,9.6]){
+      const hub=(d,r,color)=>disc(color,[x,side*d,4],r,true);
+      const steps=detail?16:10;
+      for(let k=0;k<steps;k++){
+        const a=2*Math.PI*k/steps,b=2*Math.PI*(k+1)/steps;
+        const p=(t,r,d)=>[x+r*Math.cos(t),side*d,4+r*Math.sin(t)];
+        face(k<steps/2?steel:rubber,p(a,4,6),p(a,4,10.25),p(b,4,10.25),p(b,4,6));
+        if(k<steps/2){
+          face(bright,p(a,5,8.6),p(a,4.8,10.6),p(b,4.8,10.6),p(b,5,8.6));
+          face(black,p(a,4.8,10.6),p(a,4,10.6),p(b,4,10.6),p(b,4.8,10.6));
+        }
+      }
+      hub(10.26,4.05,black);hub(10.31,3.3,rubber);
+      hub(10.36,2.45,alloy);hub(10.41,1.82,steel);
+      if(detail)for(let spoke=0;spoke<5;spoke++){
+        const k=spoke*2*Math.PI/5;
+        disc(black,[x+1.25*Math.cos(k),side*10.46,4+1.25*Math.sin(k)],.48,true);
+      }
+      hub(10.52,.7,white);
+    }
+    // Round headlamps, amber turn signals and vertical tail lamps.
+    const lamp=(d,r,color,h=7)=>disc(color,[d,side*6.2,h],r);
+    lamp(14.82,2.62,shade);lamp(14.94,2.24,black);lamp(15,1.9,alloy);
+    lamp(15.08,1.55,white);lamp(15.17,1.1,glint,7.31);
+    lamp(15,.6,amber,4.1);
+    box(-14.95,side*6.3-1.05,.65,2.1,4.2,8.8,white,shade,black);
+    box(-15,side*6.3-.75,.24,1.5,4.5,7,white,red,red);
+    box(-15,side*6.3-.75,.24,1.5,7,8.3,white,amber,amber);
+    box(-15.75,side*5.7-1,2,2,1.4,2.65,alloy,steel,black);
+  }
+  for(const x of [-15.55,14.4]){
+    box(x,-7.85,1.15,15.7,2.7,4,white,gray,alloy);
+    box(x-.1,-7.5,1.35,15,2.65,3.2,steel,black);
+  }
+  box(-14.9,-3.4,.5,6.8,5,7.1,white,steel,black);
+  box(-15,-2.3,.3,4.6,5.6,6.45,amber,amber);
+  box(-15,-1.7,.4,3.4,8,8.6,white,alloy);
+  box(14.4,-4.3,.5,8.6,4,8.3,glint,alloy);
+  box(14.9,-3.8,.28,7.6,4.5,7.8,gray,black);
+  for(const z of [5.1,6.15,7.2])box(15.2,-3.65,.14,7.3,z,z+.36,gray,alloy);
+  // Three barrels protrude from a common armored hood mount.
+  box(8,-1.45,3.3,2.9,9.55,10.6,gray,steel,black);
+  for(const [y,z] of [[-.69,10.3],[.69,10.3],[0,11.3]]){
+    box(9.7,y-.47,6.6,.94,z-.45,z+.45,alloy,steel,black);
+    if(detail) {
+      disc(gray,[16.36,y,z],.54);
+      disc(black,[16.46,y,z],.32);
+    }
+  }
+  box(14.4,-1.36,.8,2.72,9.67,11.95,gray,black);
+}
+
 export function pose({body,color},angle,scale=1){
-  const w=48*scale, a=angle*Math.PI/16, s=Math.sin(a),c=Math.cos(a);
-  const image=new Uint32Array(w*w),z=new Float32Array(w*w).fill(-1000);
-  const point=([x,y,h])=>[(24+x*c+y*s)*scale,(30+(y*c-x*s)*.53-h)*scale,(y*c-x*s)+h*.53];
+  return body===3 ? hatchbackPose(fleetPaint[color],angle,scale) : render(body,color,angle,scale);
+}
+
+function render(body,color,angle,scale,parts=false){
+  const w=parts?224:48*scale,height=parts?120:w,a=angle*Math.PI/16,s=Math.sin(a),c=Math.cos(a);
+  const image=body===3?new Uint8Array(w*height):new Uint32Array(w*height);
+  const z=new Float32Array(w*height).fill(-1000),slope=parts ? .25 : .53;
+  const point=([x,y,h])=>[w/2+(x*c+y*s)*scale,(parts?84:30*scale)+((y*c-x*s)*slope-h)*scale,(y*c-x*s)+h*slope];
   function face(col,...vertices){
-    const pts=vertices.map(point),pixel=rgba(col);
+    const pts=vertices.map(point),pixel=body===3?col:rgba(col);
     for(let k=2;k<pts.length;k++){
       const [[ax,ay,az],[bx,by,bz],[cx,cy,cz]]=[pts[0],pts[k-1],pts[k]];
       const det=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);
       if(Math.abs(det)<.001)continue;
-      const right=Math.min(w,Math.ceil(Math.max(ax,bx,cx))),bottom=Math.min(w,Math.ceil(Math.max(ay,by,cy)));
+      const right=Math.min(w,Math.ceil(Math.max(ax,bx,cx))),bottom=Math.min(height,Math.ceil(Math.max(ay,by,cy)));
       for(let y=Math.max(0,Math.floor(Math.min(ay,by,cy)));y<bottom;y++)
         for(let x=Math.max(0,Math.floor(Math.min(ax,bx,cx)));x<right;x++){
           const u=((by-cy)*(x+.5-cx)+(cx-bx)*(y+.5-cy))/det;
@@ -37,6 +183,12 @@ export function pose({body,color},angle,scale=1){
     const v=c>=0?Y:y, u=s>0?x:X;
     face(side,[x,v,h],[X,v,h],[X,v,t],[x,v,t]);
     face(end,[u,y,h],[u,Y,h],[u,Y,t],[u,y,t]);
+  }
+  if(body===3){
+    rally(face,box,scale>1);
+    for(let i=w;i<image.length-w;i++)
+      if(!image[i]&&(z[i+1]>-999||z[i-1]>-999||z[i+w]>-999||z[i-w]>-999))image[i]=1;
+    return image;
   }
   const [dark,mid,light,shine]=colors[color],truck=body===1,buggy=body===2;
   const width=buggy?6:9,length=truck?17:16,hood=truck?10:buggy?7:6;
@@ -92,15 +244,53 @@ export function pose({body,color},angle,scale=1){
   return image;
 }
 
+export function hatchbackPose(paint,angle,scale=1) {
+  const palette=hatchPaint[paint]??hatchPaint[4];
+  return Uint32Array.from(render(3,0,angle,scale),i=>palette[i]);
+}
+
+let portrait,atlas;
+// Keep both headlamps above the lower row of 32px equipment sockets.
+const partsIndices=()=>portrait??=render(3,0,19.8,3.86,true);
+export function hatchbackPicture(paint=4){
+  const palette=hatchPaint[paint]??hatchPaint[4],indices=partsIndices();
+  let left=224,top=120,right=0,bottom=0;
+  for(let i=0;i<indices.length;i++)if(indices[i]){
+    const x=i%224,y=(i/224)|0;
+    left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);
+  }
+  return {pixels:Uint32Array.from(indices,i=>palette[i]),width:224,height:120,left,top,right,bottom};
+}
+
+// The dealer's fifth sheet slot is indexed. Keep the same upload size as
+// Fleet sheets so the worker can reuse its staging allocation.
+function dealerSheet(){
+  if(atlas)return atlas;
+  const sheet=new Uint8Array(32*48*48*4),words=new Uint32Array(sheet.buffer);
+  hatchPaint.forEach((ramp,id)=>words.set(ramp,id*16));
+  let offset=hatchPaint.length*16*4;
+  for(let h=0;h<32;h++){
+    sheet.set(render(3,0,h,1),offset);
+    offset+=48*48;
+  }
+  sheet.set(partsIndices(),offset);
+  return atlas=sheet;
+}
+
 export function installMotorsport(m,{fleet,tour,vehicles}){
   if(tour && !m._rnr_tour?.(tour.mode,tour.target))throw Error('Rebuild the game to use this race format.');
   if(!fleet&&!vehicles){m._rnr_fleet?.(0,0);return;}
   const bytes=fleetBytes(fleet,vehicles),sheet=fleet?new Uint32Array(32*48*48):null;
-  const p=m._malloc(sheet?.byteLength??bytes.length);
+  const rallyCar=vehicles?.length===6?dealerSheet():null;
+  const p=m._malloc(sheet?.byteLength??rallyCar?.byteLength??bytes.length);
   if(!p)throw Error('Insufficient memory for vehicle designs.');
   try{
     m.HEAPU8.set(bytes,p);
     if(!m._rnr_fleet?.(p,bytes.length))throw Error('The game could not install these vehicles.');
+    if(rallyCar){
+      m.HEAPU8.set(rallyCar,p);
+      if(!m._rnr_body(4,p,rallyCar.byteLength))throw Error('Could not install the Pocket Rocket body.');
+    }
     if(!fleet)return;
     for(let i=0;i<4;i++){
       const car=assigned(fleet,i);

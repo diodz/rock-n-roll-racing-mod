@@ -61,7 +61,7 @@ test('race HUD preserves minimap and unknown icon pixels at both widths and all 
   }
 });
 
-test('all eight native equipment symbols stay visible unless a valid private sheet arrives',()=>{
+test('all eight stock equipment symbols stay visible unless a valid private sheet arrives',()=>{
   for(const width of [256,342]) for(const scale of [2,4,6]) {
     const ctx=surface(width,scale), view=scene(width,1);
     const x=88+(width-256)/2;
@@ -85,6 +85,41 @@ test('all eight native equipment symbols stay visible unless a valid private she
     assert(!drawHud(ctx,view,scale,opt,sheet));
     assert(drawHud(ctx,view,scale,opt));
     assert.deepEqual(ctx.images,[]);
+  }
+});
+
+test('Dynamite keeps its own icon when a replacement sheet covers the two stock items',()=>{
+  for(const width of [256,342]) for(const scale of [2,4,6]) for(let i=0;i<3;i++){
+    const ctx=surface(width,scale),view=scene(width,1);
+    const x=88+(width-256)/2+i*32;
+    view.hud.equipment[i]=9;
+    view.hud.charges[i]=7;
+    assert(drawHud(ctx,view,scale,opt,{width:256*scale,height:16*scale}));
+    assert.equal(ctx.images.length,2);
+    assert(!ctx.rects.some(r=>r.x<x+16 && r.x+r.w>x && r.y<24 && r.y+r.h>8));
+    assert(ctx.rects.some(r=>r.x===x+16 && r.y===14 && r.w===10));
+  }
+});
+
+test('Vulcan uses the native icon and displays 0–42 rounds without covering adjacent slots',()=>{
+  for(const width of [256,342]) for(const scale of [2,4,6]) for(let i=0;i<3;i++){
+    const ctx=surface(width,scale),view=scene(width,1),hud=view.hud;
+    const x=104+(width-256)/2+i*32,sheet={width:256*scale,height:16*scale};
+    hud.equipment[i]=8;
+    for(const n of [42,41,10,9,1,0]){
+      hud.charges[i]=n;
+      assert(drawHud(ctx,view,scale,opt,sheet));
+      assert.equal(ctx.images.length,2);
+      assert.ok(ctx.rects.some(r=>r.x===x&&r.y===14&&r.w===16));
+      const digits=ctx.rects.filter(r=>r.y>=15.5&&r.y<22.5&&r.x>=x&&r.x<x+16);
+      assert.ok(digits.length>0 && digits.every(r=>r.x+r.w<=x+16));
+      assert.equal(digits.some(r=>r.x+r.w>x+11),n>9);
+    }
+    hud.charges[i]=43;
+    assert(drawHud(ctx,view,scale,opt,sheet));
+    assert.deepEqual(ctx.rects,[]);
+    hud.equipment[i]=7;hud.charges[i]=10;
+    assert(!drawHud(ctx,view,scale,opt,sheet));
   }
 });
 

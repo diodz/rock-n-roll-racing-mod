@@ -1,4 +1,5 @@
 #include "rnr_events10.h"
+#include "rnr_equipment.h"
 #include "rnr_motion10.h"
 #include "rnr_damage.h"
 #include "rnr_pickup.h"
@@ -312,6 +313,286 @@ static void flexible_equipment(void) {
     CHECK(e.pickup && c->charges[1] == 2 && c->charges[2] == 3);
 }
 
+static void minigun(void) {
+    const uint16_t button[3] = {RACE_Y,RACE_A,RACE_X};
+    CHECK(rnr_equip_label(RNR_MINIGUN) == 8);
+    CHECK(rnr_equip_label(RNR_DYNAMITE) == 9);
+    CHECK(rnr_equip_label(RNR_EQUIPMENT_COUNT) == 255);
+    for (unsigned s=0; s<3; ++s) {
+        for (unsigned gear=0; gear<RNR_EQUIPMENT_COUNT; ++gear)
+            CHECK(rnr_equip_decode(s,rnr_equip_encode(s,gear)) == gear);
+        CHECK(rnr_equip_encode(s,8) == 8 && rnr_equip_decode(s,RNR_EQUIPMENT_COUNT) == 255);
+        RnrRaceCar *c = setup(1);
+        g.cars[0].equipment[s] = RNR_MINIGUN;
+        CHECK(rnr_equip_valid(g.cars[0].equipment));
+        c->charges[s] = 42;
+        for (unsigned second=0; second<8; ++second) {
+            unsigned count = 0;
+            for (unsigned tick=0; tick<20; ++tick) {
+                step(button[s]);
+                CHECK(e.minigun == e.forward && e.forward == e.fire);
+                count += e.minigun;
+            }
+            CHECK(count == (second < 7 ? 6 : 0));
+            CHECK(c->charges[s] == (second < 7 ? 42-6*(second+1) : 0));
+        }
+    }
+
+    /* A tap, followed by a release, never spends a complete charge. */
+    RnrRaceCar *c = setup(1);
+    memcpy(g.cars[0].equipment,(uint8_t[]){8,6,7},3);
+    c->charges[0] = 6;
+    step(RACE_Y | RACE_A | RACE_X);
+    CHECK(e.minigun == 1 && e.jump && e.boost && c->charges[0] == 5);
+    CHECK(r.objects[0].kind == RNR_TRACER && r.objects[0].tile == RNR_TRACER_TILE);
+    CHECK(r.objects[0].life == RNR_TRACER_LIFE && r.objects[0].owner == 0);
+    wait_ticks(RNR_TRACER_LIFE);
+    for (unsigned k=0; k<RNR_OBJECT_SLOTS; ++k)
+        CHECK(r.objects[k].kind != RNR_TRACER && r.objects[k].kind != RNR_SPARK);
+    CHECK(c->charges[0] == 5 && c->air && c->boost);
+    step(RACE_Y);
+    CHECK(e.minigun && c->charges[0] == 4);
+
+    /* A successful shot needs object space and obeys the shared cooldown. */
+    c = setup(1);
+    g.cars[0].equipment[1] = RNR_MINIGUN;
+    for (unsigned k=0; k<RNR_OBJECT_SLOTS; ++k)
+        r.objects[k] = (RnrRaceObject){.kind=11,.life=2};
+    step(RACE_A);
+    CHECK(!e.fire && c->charges[1] == 3 && !c->item_delay && !c->gun_phase);
+    step(RACE_A);
+    CHECK(e.minigun && c->charges[1] == 2 && c->item_delay == 3);
+    step(RACE_Y);
+    CHECK(!e.fire && c->charges[0] == 3);
+    wait_ticks(1);
+    step(RACE_Y);
+    CHECK(e.fire && !e.minigun && c->charges[0] == 2);
+
+    /* Top up a partial magazine without losing the remaining rounds.
+       Reserve restores the purchased supply, pickups can go to seven. */
+    c = setup(1);
+    g.cars[0].equipment[2] = RNR_MINIGUN;
+    g.cars[0].ability = 2;
+    g.item_count = 1;
+    g.items[0] = (RnrRaceItem){.col=72,.row=66,.tile=RNR_TILE_MONEY};
+    c->charges[2] = 8;
+    step(0);
+    CHECK(e.pickup && c->charges[2] == 14);
+    r.taken[0] = 0;
+    step(0);
+    CHECK(e.pickup && c->charges[2] == 18);
+    g.items[0].tile = RNR_TILE_CHARGE;
+    c->charges[2] = 29;
+    r.taken[0] = 0;
+    step(0);
+    CHECK(e.pickup && c->charges[2] == 35);
+    c->charges[2] = 41;
+    r.taken[0] = 0;
+    step(0);
+    CHECK(e.pickup && c->charges[2] == 42);
+
+    /* The gun report and rear effect can both occur for the same car. */
+    c = setup(1);
+    g.cars[0].equipment[0] = RNR_MINIGUN;
+    step(RACE_Y|RACE_A);
+    CHECK(e.minigun == 1 && e.forward == 1 && e.rear == 1 && !e.oil);
+
+    /* Four held guns can empty their belts without starving a later
+       player of projectile slots or overwriting still-live tracers. */
+    c = setup(4);
+    const uint16_t held[4] = {RACE_Y,RACE_Y,RACE_Y,RACE_Y};
+    for (unsigned i=0; i<4; ++i) {
+        c[i].vehicle.y += i*128*256;
+        c[i].charges[0] = RNR_MINIGUN_MAX;
+        g.cars[i].equipment[0] = RNR_MINIGUN;
+    }
+    for (unsigned t=0; t<140; ++t) {
+        memset(&e,0,sizeof e);
+        rnr_events_tick(&r,&g,held,&e);
+        unsigned shot = t%10 == 0 || t%10 == 3 || t%10 == 6;
+        CHECK(e.minigun == (shot ? 15 : 0) && !e.hit);
+        for (unsigned i=0; i<4; ++i) c[i].last_pad = held[i];
+    }
+    for (unsigned i=0; i<4; ++i) CHECK(!c[i].charges[0]);
+}
+
+static void tracers(void) {
+    RnrRaceCar *c = setup(2);
+    g.cars[0].equipment[0] = RNR_MINIGUN;
+    c->charges[0] = 6;
+    c[1].hp = 3;
+    c[1].vehicle.x = 20*256;
+    c[1].vehicle.y = 164*256;
+    step(RACE_Y);
+    step(RACE_Y);
+    CHECK(e.hit == 2 && c[1].half_hit && c[1].hp == 3);
+    CHECK(r.objects[0].kind == RNR_SPARK && r.objects[0].tile == RNR_SPARK_TILE);
+    CHECK(!c[1].air && !c[1].vz && c[1].vehicle.heading == 12);
+    RnrRace checkpoint = r, expected;
+    for (unsigned pass=0; pass<2; ++pass) {
+        r = checkpoint;
+        unsigned hits = 1;
+        for (unsigned n=0; n<18; ++n) {
+            step(RACE_Y);
+            if (!e.hit) continue;
+            ++hits;
+            CHECK(c[1].hp == 3-hits/2 && c[1].half_hit == (hits & 1));
+            CHECK(!c[1].air && !c[1].vz && c[1].vehicle.heading == 12);
+            CHECK(e.knockout == (hits == 6) && e.wreck == (hits == 6 ? 2 : 0));
+        }
+        CHECK(hits == 6 && !c->charges[0] && c->bonus == 1000);
+        if (pass) CHECK(!memcmp(&expected,&r,sizeof r));
+        else expected = r;
+    }
+
+    /* A shot can cross a ground vehicle and hit a rival at jump height. */
+    c = setup(3);
+    g.cars[0].equipment[0] = RNR_MINIGUN;
+    c->air = c[2].air = 1;
+    c->height = c[2].height = 32*256;
+    c[1].vehicle.x = c[2].vehicle.x = 20*256;
+    c[1].vehicle.y = c[2].vehicle.y = 164*256;
+    step(RACE_Y);
+    step(0);
+    CHECK(e.hit == 4 && !c[1].half_hit && c[2].half_hit);
+    g.item_count = 1;
+    g.items[0] = (RnrRaceItem){.col=65,.row=65,.tile=RNR_TILE_REPAIR};
+    c[1].height = 30*256;
+    c[2].height = 0;
+    step(0);
+    CHECK(e.pickup == 4 && !c[2].half_hit);
+}
+
+static void dynamite(void) {
+    const uint16_t button[3] = {RACE_Y,RACE_A,RACE_X};
+    for (unsigned s=0; s<3; ++s) {
+        RnrRaceCar *c = setup(1);
+        g.cars[0].equipment[s] = RNR_DYNAMITE;
+        c->vehicle.heading = 0;
+        step(button[s]);
+        CHECK(e.fire == 1 && e.rear == 1 && !e.forward && !e.oil && !e.detonate);
+        CHECK(c->charges[s] == 2 && c->rear_delay == 4 && !c->shield);
+        CHECK(!r.drops[0].tile && r.objects[0].kind == RNR_DYNAMITE_STICK);
+        CHECK(r.objects[0].life == 40 && r.objects[0].tile == RNR_DYNAMITE_TILE);
+        CHECK(r.objects[0].x == (48+8-16)*256 && r.objects[0].y == (176+12)*256);
+        for (unsigned t=0; t<5; ++t) step(button[s]);
+        CHECK(!e.fire && c->charges[s] == 2 && !r.objects[1].kind);
+        step(0);
+        c->vehicle.heading = 16;
+        step(button[s]);
+        CHECK(e.rear && c->charges[s] == 1 && r.objects[1].x == (48+8+16)*256);
+    }
+
+    /* No stock or cooldown is lost on an airborne tap, a gap or a full pool. */
+    RnrRaceCar *c = setup(1);
+    g.cars[0].equipment[1] = RNR_DYNAMITE;
+    c->air = 1;
+    step(RACE_A);
+    CHECK(!e.fire && !c->rear_delay && c->charges[1] == 3);
+    c->air = 0;
+    step(0);
+    g.grid[58*16] = RNR_FALL_TILE;
+    step(RACE_A);
+    CHECK(!e.fire && !c->rear_delay && c->charges[1] == 3);
+    g.grid[58*16] = 4;
+    step(0);
+    for (unsigned k=0; k<RNR_OBJECT_SLOTS; ++k)
+        r.objects[k] = (RnrRaceObject){.kind=11,.life=2};
+    step(RACE_A);
+    CHECK(!e.fire && !c->rear_delay && c->charges[1] == 3);
+    step(0);
+    r.pressed[0] = RACE_A;
+    step(0);
+    CHECK(e.rear == 1 && c->charges[1] == 2);
+}
+
+static void blast(void) {
+    RnrRaceCar *c = setup(4);
+    g.cars[0].equipment[1] = RNR_DYNAMITE;
+    step(RACE_A);
+    RnrRaceObject *o = r.objects;
+    int32_t x = o->x, y = o->y;
+    c[1].vehicle.x = x - 8*256;
+    c[1].vehicle.y = y - 12*256;
+    c[3].vehicle.x += 100*256;
+    for (unsigned t=1; t<RNR_FUSE_TICKS; ++t) {
+        step(0);
+        CHECK(!e.hit && !e.detonate && o->phase == t && o->life == RNR_FUSE_TICKS-t);
+        CHECK(o->kind == RNR_DYNAMITE_STICK && o->x == x && o->y == y && !o->z);
+        CHECK(e.fuse == (t == 20 || t == 30 || t == 35 || t == 38));
+    }
+    /* The third car is one subpixel outside the 24-32-40 triangle.
+       The fourth arrives directly on the stick on the final tick. */
+    c[3].vehicle = c[1].vehicle;
+    c[1].vehicle.x += 24*256;
+    c[1].vehicle.y += 32*256;
+    c[2].vehicle = c[1].vehicle;
+    ++c[2].vehicle.x;
+    step(0);
+    CHECK(e.detonate == 1 && !e.fuse && e.hit == 11 && e.spin == 11 && !e.wreck);
+    CHECK(o->kind == RNR_DYNAMITE_BLAST && o->tile == RNR_BLAST_TILE);
+    CHECK(o->life == RNR_BLAST_TICKS && !o->phase && o->x == x && o->y == y);
+    CHECK(c->hp == 3 && c[1].hp == 3 && c[2].hp == 6 && c[3].hp == 3);
+    CHECK(c->air && c->vz && c->vehicle.slip && c->vehicle.heading != 12);
+    CHECK(c->vehicle.vx < 0 && c->vehicle.vy < 0 && c[1].vehicle.vx > 0 && c[1].vehicle.vy > 0);
+    CHECK(!c[2].air && !c[2].vehicle.slip && c[3].vehicle.vx);
+    c[2].vehicle = c[3].vehicle;
+    for (unsigned t=1; t<=RNR_BLAST_TICKS; ++t) {
+        step(0);
+        CHECK(!e.hit && !e.detonate && c[2].hp == 6);
+        CHECK(o->life == RNR_BLAST_TICKS-t && (o->kind != 0) == (o->life != 0));
+    }
+
+    /* A miss still explodes. Respect another road level, flight, respawn
+       protection and a finished car, regardless of who planted the stick. */
+    c = setup(4);
+    g.cars[2].equipment[1] = RNR_DYNAMITE;
+    r.pressed[2] = RACE_A;
+    step(0);
+    wait_ticks(RNR_FUSE_TICKS-1);
+    c->height = 16*256;
+    c[1].air = 1;
+    c[2].invincible = 2;
+    c[3].laps = 0;
+    step(0);
+    CHECK(e.detonate == 4 && !e.hit && !e.wreck && !e.spin);
+
+    /* Only a nearby active human hears the fuse, even with a CPU on top. */
+    c = setup(3);
+    r.humans = 2;
+    memset(c[2].charges,0,sizeof c[2].charges);
+    g.cars[1].equipment[1] = RNR_DYNAMITE;
+    r.pressed[1] = RACE_A;
+    step(0);
+    c[1].vehicle.y += 100*256;
+    c->vehicle.x = o->x + (2*RNR_BLAST_RADIUS-8)*256 + 1;
+    c->vehicle.y = o->y - 12*256;
+    wait_ticks(20);
+    CHECK(!e.fuse);
+    --c->vehicle.x;
+    wait_ticks(10);
+    CHECK(e.fuse == 2);
+    c->laps = 0;
+    wait_ticks(5);
+    CHECK(!e.fuse);
+
+    /* A driver's own wreck earns nothing. Each rival wreck earns credit. */
+    c = setup(3);
+    g.cars[0].equipment[1] = RNR_DYNAMITE;
+    c->hp = c[1].hp = c[2].hp = 3;
+    step(RACE_A);
+    wait_ticks(20);
+    RnrRace saved = r, after;
+    for (unsigned pass=0; pass<2; ++pass) {
+        r = saved;
+        wait_ticks(20);
+        CHECK(e.detonate == 1 && e.wreck == 7 && e.knockout == 1 && !e.spin);
+        CHECK(c->bonus == 2000 && !c[1].bonus && !c[2].bonus);
+        if (!pass) after = r;
+        else CHECK(!memcmp(&after,&r,sizeof r));
+    }
+}
+
 static void recovery(void) {
     RnrRaceCar *c = setup(2);
     c[1].hp = 2;
@@ -407,6 +688,10 @@ int main(void) {
     hazards();
     effects();
     flexible_equipment();
+    minigun();
+    tracers();
+    dynamite();
+    blast();
     recovery();
     credit();
     rollback();

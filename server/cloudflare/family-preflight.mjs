@@ -83,7 +83,7 @@ async function verifyPair(dir,expected,game){
   // either one, since a mismatched loader can hide the native-only flag.
   const js=new URL('rnr.js',dir), wasm=new URL('rnr.wasm',dir);
   const source=await verifiedFile('rnr.js',js,expected), binary=await verifiedFile('rnr.wasm',wasm,expected);
-  const sizeByRole=new Map([[primaryPins,448639],[skidPins,392704],[awardsPins,392295],[previousPins,459976],[firstPins,459091],[pins,2689124]]);
+  const sizeByRole=new Map([[primaryPins,477004],[skidPins,392704],[awardsPins,392295],[previousPins,459976],[firstPins,459091],[pins,2689124]]);
   assert.equal(binary.length,sizeByRole.get(expected),'Unexpected Family engine size.');
   if(expected===primaryPins)for(const name of ['music_view','music_restore','music_volume','song_chunk'])
     assert.ok(source.includes('_rnr_'+name),'Missing Family soundtrack export '+name);
