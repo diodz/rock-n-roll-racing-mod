@@ -995,9 +995,16 @@ $('rules').onclick=safe(async()=>{
   if(!panel.open || !loadingEditor.isConnected || !canEdit())return;
   loadingEditor.remove();
   editor=openEditor({panel,body,gameBytes,rules,revision:hostChoice?.revision,readFamily,
-    saveFamily:change=>net.request('familySave',change),apply(next,revision){
+    saveFamily:change=>net.request('familySave',change),async apply(next,revision){
     if(!canEdit())throw Error('Return to the game menu on an approved device to change rules.');
-    const validated=validateRules(next);
+    let validated=validateRules(next);
+    // Imported and saved local presets can be applied after prepareHost ran.
+    if(!revision && validated.drivers?.length){
+      const currentEditor=editor;
+      try{validated=await refreshDriverVoices(validated,()=>net.request('team'));}
+      catch{error('Could not refresh driver names. Using the current recordings.');}
+      if(!canEdit() || !panel.open || currentEditor!==editor)return;
+    }
     setApplied(validated,revision);
     rules=validated;
     hostChoice={rules,revision};

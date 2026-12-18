@@ -153,15 +153,21 @@ export async function digest(data){
 }
 export const fingerprint=rules=>digest(new TextEncoder().encode(JSON.stringify(validateRules(rules))));
 
-// Fingerprint the original name + clip together. The actual recordings
-// stay in the private team. A user's own recording always takes priority.
+// Match the name and audio from each retired Family set together. Only the
+// private team supplies replacements. Keep renamed or re-recorded drivers.
 const oldNameClips=new Set([
   '4fc29de43ba43b3cab8f8e73685d74f9a350846e707929ce780d15fe91697ddb',
   '8e80ee110e79f0a5e248e7958a0d07f89580c23b1f7bbddbef607000b24c4074',
   '7271b68bda71d7fb33b08535c0d02312b65e95fe5e0e07718040f5ca6bc650e1',
   'fad267602f63d527e6243377c09f9c42e9b3b4e388ab5f196e378f375a76a0a6',
   'dbe159116ecd26f1cef496091894bc6be75a9800214a872621658a5b1b366008',
-  '701eb021ef02b7b99f931ce9c72ca9b3c35a073bb848fb0c3c9a7e85ca2689cb'
+  '701eb021ef02b7b99f931ce9c72ca9b3c35a073bb848fb0c3c9a7e85ca2689cb',
+  '7f3fe7728bc6e3e11a459f75e0943d12af5ba81a89bd8a79f56304566458573d',
+  '98fbf85bd61ddb4e8fceb65310913d1ad0109d4363af0e80b583a493e87cc09a',
+  'c0ae477fff6b403fdad0126b7cd11dbf8e4eec1a64c5ea27ff55a5d44b484154',
+  '03fc8f14a559ff3f574fa694c2f3ef0c3397b7a7c42ece51150271256640d3ef',
+  'ab8f689092690e89a24383127fe1acf953ef0a2210140ef3af55c254ac92840c',
+  'dd2c61abddf840c34218b30fac671c5824007653adbd88f22eb96d85beb59530'
 ]);
 
 export async function refreshDriverVoices(rules,readTeam) {
