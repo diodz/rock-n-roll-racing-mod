@@ -242,6 +242,7 @@ async function run(local){
   await click('Add Pocket Rocket');
   assert.equal(await input('Body').inputValue(),'3');
   assert.equal(await input('Paint').inputValue(),'2');
+  assert.ok(await panel.getByRole('img',{name:'Cherry Rally hatch'}).isVisible());
   assert.equal(await input('Armor base').inputValue(),'5');
   assert.equal(await input('Armor gain').inputValue(),'5');
   assert.deepEqual((await loadout()).map(x=>x.item),[8,6,7]);

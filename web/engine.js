@@ -10,7 +10,7 @@ import {LIBRARY_SIZE,libraryView} from './library.js';
 const rate = 39375000 / 655171;
 const period = 1000 / rate;
 let series=null, tourView, fleet, vehicles;
-function installExtras(rules,independent=true){
+function installExtras(rules,dealer,independent=true){
   if(independent)m._rnr_independent?.(1);
   m._rnr_native_flow?.(+independent);
   m._rnr_native_opening?.(+independent);
@@ -23,7 +23,7 @@ function installExtras(rules,independent=true){
     throw Error('Invalid computer driver choices.');
   if(m._rnr_opponents ? !m._rnr_opponents(...opponents) : opponents.some(Boolean))
     throw Error('Update the game to use custom computer drivers.');
-  installMotorsport(m,rules);
+  installMotorsport(m,rules,dealer);
   fleet=rules.fleet;
   vehicles=rules.vehicles;
   tourView=rules.tour?new Uint32Array(m.HEAPU8.buffer,m._rnr_tour_view(),28):null;
@@ -242,15 +242,15 @@ async function offlineMessage({data}) {
           if(id) packId=m.UTF8ToString(id);
         }
         const rules=data.rules??{};
-        installExtras(rules);
-        series=installSeries(m,rules.series);
-        if(data.rules)check(setRace(rules));
         const rom=packId?assets(base):editorBytes;
-        gameplay=readGameplay(m,rom);
         const showroom=decodeShowroom(rom,(id,size)=>{
           const p=packId && m._rnr_resource(id);
           return p?m.HEAPU8.slice(p,p+size):null;
         },loadDrivers(data.pack?new Uint8Array(data.pack):null));
+        installExtras(rules,showroom.dealer);
+        series=installSeries(m,rules.series);
+        if(data.rules)check(setRace(rules));
+        gameplay=readGameplay(m,rom);
         menuScene=createMenuScenes(showroom,rom);
         views=createRaceViews(m);
         outstanding=0;
@@ -387,9 +387,10 @@ export function familyEngine(module,base,config,assetPack,independent=true) {
   graphics={wide:true,hd:true,effectMap:false,family:true};
   const rom=assets(base);
   gameplay=readGameplay(m,rom);
-  menuScene=createMenuScenes(decodeShowroom(rom,()=>null,loadDrivers(assetPack)),rom);
+  const showroom=decodeShowroom(rom,()=>null,loadDrivers(assetPack));
+  menuScene=createMenuScenes(showroom,rom);
   views=createRaceViews(m);
-  installExtras(config,independent);
+  installExtras(config,showroom.dealer,independent);
   series=installSeries(m,config.series);
   check(setRace(config));
   individual=true;

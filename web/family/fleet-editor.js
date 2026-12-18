@@ -1,5 +1,4 @@
 import {designs,bodies,paints,stats,limits} from '../motorsport.js';
-import {pose} from '../coachwork.js';
 
 function element(tag,cls,text){
   const node=document.createElement(tag);
@@ -7,15 +6,8 @@ function element(tag,cls,text){
   if(text)node.textContent=text;
   return node;
 }
-function preview(car,angle=29){
-  const canvas=element('canvas');
-  canvas.width=canvas.height=144;
-  const pixels=pose(car,angle,3);
-  canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer),144,144),0,0);
-  return canvas;
-}
 const menu=list=>list.map((name,i)=>[i,name]);
-export function fleetEditor({fleet,setFleet,button,block,hint,title,choices,labeled,loadout,refresh,rerender,state}){
+export function fleetEditor({fleet,setFleet,button,block,hint,title,choices,labeled,loadout,refresh,rerender,state,preview}){
   const cars=fleet?.cars??[],picked=Math.min(cars.length-1,state.index);
   const root=block('ed-stack');
   function add(index){
@@ -70,9 +62,10 @@ export function fleetEditor({fleet,setFleet,button,block,hint,title,choices,labe
     refresh();
   };
   const stage=block('fleet-body');
+  stage.setAttribute('role','img');
   function draw(){
     stage.replaceChildren(preview(car,state.angle));
-    stage.firstChild.setAttribute('aria-label',paints[car.color]+' '+bodies[car.body]);
+    stage.setAttribute('aria-label',paints[car.color]+' '+bodies[car.body]);
   }
   draw();
   const turn=button('Rotate',()=>{state.angle=(state.angle+4)%32;draw();},'ed-reset');

@@ -23,7 +23,7 @@ Each upgrade adds one bundle to your starting and lap refill supply, up to seven
 ## Phase 22 · Pocket Rocket and Vulcan Minigun
 
 1. Choose **Presets → Family → Use these rules** before starting a new game. Leave your Fleet seat on **Dealer car**.
-2. All four cars are visible at the dealer from the first planet. Move right to the **Pocket Rocket** in the last bay. It shares the Marauder's price ($18,000 by default). Choose **Red** for the red body and white roof.
+2. All four cars are visible at the dealer from the first planet. Move right to the **Pocket Rocket** in the last bay. It shares the Marauder's price ($18,000 by default). The hatch uses the same paint shades as its neighbors, with twin stripes across the roof and hood.
 3. Tap **X** on Xbox or touch (**A** on P1's keyboard) for one shot. Hold it for six rounds per second at normal speed. Release to stop firing and save ammunition. Tap **B** (**F**) to drop Dynamite and **Y** (**S**) to fire the Jump Jets.
 
 The dashboard shows rounds remaining. A new minigun starts with six rounds. Each upgrade adds six more to your starting supply. A charge pickup adds six rounds during a race, up to 42. **Upgrades → Equipment → VK Plasma Rifle** sets the price per six-round upgrade ($14,000 by default).

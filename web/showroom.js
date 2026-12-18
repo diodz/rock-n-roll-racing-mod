@@ -61,6 +61,15 @@ function raceColor(rom,id,k) {
   if(garagePaint[id] && k>=1 && k<=5)return garagePaint[id][k-1].map(expand);
   return color(rom,0x590d+32*(id===9||id>=6&&k>=6?0:id)+2*k);
 }
+// Match the dealer's 4bpp paint and metal indices. Keep index zero clear
+// in the RGBA race view as well as the indexed menu sheet.
+export function dealerPalettes(rom) {
+  return Array.from({length:10},(_,id)=>Uint32Array.from({length:16},(_,k)=>{
+    if(!k)return 0;
+    const [r,g,b]=raceColor(rom,id,k);
+    return 0xff000000 | b<<16 | g<<8 | r;
+  }));
+}
 function carPalettes(rom) {
   const common = palette(unpack(rom, 0x21)).slice(0,32);
   const paints = palette(unpack(rom, 0x25));
@@ -161,10 +170,10 @@ export function decodeShowroom(bytes,override,custom=[]) {
   const models = Array.from({length:5}, (_,i) => ({
     tiles:unpack(bytes,0x26+i), map:unpack(bytes,0x2b+i), images:[]
   }));
-  return {drivers,models,paints:carPalettes(bytes)};
+  return {drivers,models,paints:carPalettes(bytes),dealer:dealerPalettes(bytes)};
 }
 
-export function createShowroom({drivers,models,paints}) {
+export function createShowroom({drivers,models,paints,dealer}) {
   const hatch={images:[]};
   return {
     hero(ctx,index,x,y,w,h) {
@@ -175,7 +184,7 @@ export function createShowroom({drivers,models,paints}) {
     car(ctx,index,x,y,w,h,paint=4) {
       const car = index===5?hatch:models[index];
       if (!Number.isInteger(paint) || !paints[paint]) paint=4;
-      car.images[paint] ??= index===5?framed(hatchbackPicture(paint)):picture(car.tiles,car.map,paints[paint]);
+      car.images[paint] ??= index===5?framed(hatchbackPicture(dealer,paint)):picture(car.tiles,car.map,paints[paint]);
       draw(ctx,car.images[paint],x,y,w,h);
     }
   };

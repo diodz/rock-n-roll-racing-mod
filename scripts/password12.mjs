@@ -6,12 +6,15 @@ import {loadFamilyModule} from './fixtures/family-module.mjs';
 import {prepare} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
 import {installMotorsport} from '../web/coachwork.js';
+import {libraryView} from '../web/library.js';
+import {dealerPalettes} from '../web/showroom.js';
 import {familyVehicles,fleetBytes,stockVehicles} from '../web/motorsport.js';
 import {menuView} from '../web/new-game.js';
 
 const read=path=>readFileSync(new URL('../.local/'+path,import.meta.url));
 const m=await loadFamilyModule();
-const game=prepare(m,read('build/game.rnrlib'),original());
+const library=read('build/game.rnrlib');
+const game=prepare(m,library,original());
 const r=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
 const a=0x80,start=0x1000,left=0x200,right=0x100,up=0x800,down=0x400;
 const keys='BCDFGHJKLMNPQRSTVWXYZ0123456789!';
@@ -231,7 +234,7 @@ try{
   tap(a);
   assert.equal(r[0x2d8],0);
   enter(1);
-  installMotorsport(m,{vehicles:familyVehicles()});
+  installMotorsport(m,{vehicles:familyVehicles()},dealerPalettes(libraryView(library)));
   type(0,'X9C82S8WMC9Q');
   toEnd(0);
   tap(a);

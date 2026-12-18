@@ -695,7 +695,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   const state={index:0,angle:29};
   function garage(){
     content.append(fleetEditor({fleet,setFleet:next=>fleet=next,button,block,hint,title,choices,labeled,loadout,
-      refresh,rerender:render,state}));
+      refresh,rerender:render,state,preview:art.fleet}));
   }
   const sections={Race:race,Fleet:garage,Economy:economy,Vehicles:dealer,Drivers:drivers,Upgrades:upgrades,Difficulty:difficulty,Presets:presets};
   function render(scroll=false){

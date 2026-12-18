@@ -16,9 +16,12 @@ import {familyVehicles,fleetBytes,validateFleet,minigun,dynamite,gearNames} from
 import {minigunIcon} from '../web/minigun.js';
 import {dynamiteIcon} from '../web/dynamite.js';
 import {installMotorsport,pose} from '../web/coachwork.js';
+import {libraryView} from '../web/library.js';
+import {dealerPalettes} from '../web/showroom.js';
 
 const read=file=>readFileSync(new URL('../'+file,import.meta.url));
 const library=read('.local/build/game.rnrlib');
+const paints=dealerPalettes(libraryView(library));
 const gas=0x8000, left=0x200, right=0x100, down=0x400, up=0x800;
 const fleet={seats:[1,2,3,4],cars:[
   {name:'Swift',body:0,color:1,stats:[48,173,189,5,35,5],gains:[5,15,11,2,8,7],equipment:[4,0,6]},
@@ -113,7 +116,7 @@ function inspectArt(draw,seats,activeFleet) {
     const id=view.car;
     const car=view.cars.find(c=>c.car===id);
     assert.equal(car.frame,-1,'Stock art would cover custom body');
-    const sprite=pose(activeFleet.cars[id],car.heading);
+    const sprite=pose(activeFleet.cars[id],car.heading,1,paints);
     const hd=new Uint32Array(cameras[id]),basic=new Uint32Array(normal.cameras[id]);
     let painted=0;
     for(let i=0;i<sprite.length;i++)if(sprite[i]){

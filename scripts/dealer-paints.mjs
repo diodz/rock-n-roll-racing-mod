@@ -6,11 +6,15 @@ import {crc32,deflateSync} from 'node:zlib';
 import {loadFamilyModule} from './fixtures/family-module.mjs';
 import {atCount,prepare} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {familyVehicles} from '../web/motorsport.js';
+import {dealerPaints,familyVehicles} from '../web/motorsport.js';
+import {libraryView} from '../web/library.js';
+import {dealerPalettes} from '../web/showroom.js';
+import {hatchbackPose} from '../web/coachwork.js';
 import {createRaceViews} from '../web/race-views.js';
 import {racePads} from './fixtures/race-pads.mjs';
 
 const library=readFileSync(new URL('../.local/build/game.rnrlib',import.meta.url));
+const paints=dealerPalettes(libraryView(library));
 const ok=0x8000,up=0x800,down=0x400,left=0x200,right=0x100;
 function screenshot(name,frame){
   if(!process.argv.includes('--screenshots'))return;
@@ -71,9 +75,19 @@ async function play(versus=false){
     assert.deepEqual(cars.map(a=>a.paint),[paint,paint,paint],'Lost HD dealer paint');
     assert.deepEqual(cars.map(a=>a.x),[56,104,152],'Stock car bays moved');
     const pixels=new Uint32Array(frame.pixels);
-    let roof=0;
-    for(let y=149;y<181;y++)for(let x=200;x<248;x++)if(pixels[y*256+x]===0xffffffff)roof++;
-    assert.ok(roof>50,'Pocket Rocket roof missing from the fourth bay');
+    // A parked car faces down-right. The selection rotates through both
+    // halves of the same turntable, with its nose facing right at phase 18.
+    const phase=frame.scene.model===5?r[0xb33]:22;
+    const heading=(24+Math.round(Math.min(phase,24-phase)*4/3))%32;
+    const sprite=hatchbackPose(paints,paint,heading);
+    let left=48,right=-1;
+    for(let i=0;i<sprite.length;i++){
+      if(!sprite[i])continue;
+      const x=phase>12?i%48:47-i%48,y=Math.floor(i/48);
+      assert.equal(pixels[(149+y)*256+200+x],sprite[i],'Fourth bay paint or orientation at phase '+phase);
+      left=Math.min(left,x);right=Math.max(right,x);
+    }
+    if(phase===22 || phase===18)assert.ok(right-left+1>=40,'Undersized Pocket Rocket');
   }
   function lineup(){
     game.save(18);
@@ -92,6 +106,18 @@ async function play(versus=false){
     check(1);
     screenshot(versus?'versus-lineup':'career-lineup',frame.pixels);
     for(const slot of [2,3,3]){tap(right,0);check(slot);}
+    for(let phase=0;phase<24;phase++){
+      for(let i=0;i<4;i++)step();
+      check(3);
+      if(r[0xb33]===18)screenshot(versus?'versus-side':'career-side',frame.pixels);
+    }
+    for(const [index,[paint]] of dealerPaints.entries()){
+      cursor(index+2,0);
+      const previous=r[0xe2d];
+      tap(ok,0);
+      dealer(paint===r[0x2a3]?previous:paint); // Blue is reserved for P2.
+    }
+    cursor(1,0);
     for(const slot of [2,1,0,0]){tap(left,0);check(slot);}
     tap(right,0);check(1);
     game.restore(18);
@@ -130,6 +156,10 @@ async function play(versus=false){
         tap(right);
       }
       if(seat){
+        if(seat===1){
+          cursor(3,seat);tap(ok,seat);
+          dealer(0);
+        }
         const preview=r[0xe2d];
         cursor(chosen[0]+1,seat);
         tap(ok,seat);

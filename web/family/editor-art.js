@@ -1,5 +1,5 @@
 import {decodePicture, decodeShowroom, menuSprites} from '../showroom.js';
-import {hatchbackPicture} from '../coachwork.js';
+import {hatchbackPicture,pose} from '../coachwork.js';
 import {minigunIcon} from '../minigun.js';
 import {dynamiteIcon} from '../dynamite.js';
 import {rallyModel,minigun,dynamite,gearNames} from '../motorsport.js';
@@ -34,8 +34,11 @@ export function editorArt(gameBytes) {
     return word(0x9667 + groups.indexOf(group) * 2) + level;
   }
   return {
+    fleet(car,angle=29) {
+      return preview({width:144,height:144,pixels:pose(car,angle,3,garage().dealer)});
+    },
     car(index, paint=paints[index]) {
-      if(index===rallyModel)return preview(hatchbackPicture(paint));
+      if(index===rallyModel)return preview(hatchbackPicture(garage().dealer,paint));
       const {models, paints:colors} = garage();
       const {tiles, map} = models[index];
       return preview(decodePicture(tiles, map, colors[paint]));

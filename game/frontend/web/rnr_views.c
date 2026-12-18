@@ -128,13 +128,14 @@ static int hatch_palette(uint8_t *palette, unsigned bank, unsigned paint) {
 int rnr_hatch_sprite(uint8_t *screen, uint8_t *palette, unsigned bank, int x, int y,
                      unsigned paint, unsigned pose, int flip) {
     if (pose > 12 || !hatch_palette(palette,bank,paint)) return 0;
-    /* A shop turntable has 24 frames and uses a mirrored half-turn. */
+    /* The shop's unflipped half-turn faces left. The generated racing
+       sheet runs from nose-on through right-facing to tail-on. */
     unsigned heading = (24 + (pose*4+1)/3) & 31;
     for (unsigned j = 0; j < 48; ++j) {
         if ((unsigned)y+j >= HEIGHT) continue;
         for (unsigned i = 0; i < 48; ++i) {
             if ((unsigned)x+i >= WIDTH) continue;
-            unsigned k = hatch.poses[heading][j*48+(flip ? 47-i : i)];
+            unsigned k = hatch.poses[heading][j*48+(flip ? i : 47-i)];
             if (k) screen[((unsigned)y+j)*WIDTH+(unsigned)x+i] = (uint8_t)(bank+k);
         }
     }
