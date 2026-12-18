@@ -5,7 +5,7 @@
 
 enum {
     RNR_SERIES_MODE = 255, RNR_SERIES_ROUNDS = 12, RNR_SERIES_BYTES = 8192,
-    RNR_USER_FIRST = 240, RNR_USER_COURSES = 8
+    RNR_USER_FIRST = 240, RNR_USER_COURSES = 8, RNR_WORLD_CHILE = 10
 };
 typedef struct {
     uint8_t track, laps, world;

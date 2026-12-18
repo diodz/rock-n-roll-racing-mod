@@ -52,8 +52,11 @@ A cup can mix up to eight user tracks and the built-in tracks in 1–12 rounds. 
 | Aurelia | Emerald rain | Bogmire |
 | Helion | Copper dust | New Mojave |
 | Vesper | Polar night | NHO |
+| Chile Central | Andean sunset | New Mojave |
 
-[Frontier Cup](http://127.0.0.1:8080/?cup=frontier) races Skyline, Solar Bend and Switchback 37 on those three worlds. These are bonus destinations for championship races. They share the indicated terrain and physics with the existing planets. The native renderer changes the terrain colors separately from vehicles, items and the HUD. The browser adds a round banner and weather. Original display mode and the performance limiter can turn weather off. Reduced motion suppresses moving particles.
+[Chile Central](http://127.0.0.1:8080/?cup=chile) visits Santiago (3 laps), Valparaíso (2), Valle de Colchagua (3) and Portillo (2). In Family play, open **Rules → Race → Circuit** and choose **Chile Central**, then **Use these rules**. If another custom series already occupies the circuit slot, use **Track editor → Load cup → Chile Central · 4 races → Use championship** first. The four routes are editable. On this planet, the course name selects the local scenery, even when you reorder rounds. Other names get landmarks from all four regions.
+
+[Frontier Cup](http://127.0.0.1:8080/?cup=frontier) races Skyline, Solar Bend and Switchback 37 on Aurelia, Helion and Vesper. These bonus destinations share the indicated terrain and physics with the existing planets. The native renderer changes the terrain colors separately from vehicles, items and the HUD. The browser adds a round banner and weather. Original display mode and the performance limiter can turn weather off. Reduced motion suppresses moving particles.
 
 The [browser schema](../web/track-data.js) validates the cup, then encodes an RNS1 packet of bounded course fields. [WebAssembly](../game/runtime/rnr_series.c) independently checks the packet and tests feature placement on all six terrain types before publishing it. A rollback slot carries the round and race status plus a digest of the installed content. An invitation binds the full definitions to the rules fingerprint. Each participant builds the maps locally from their own game library. Only the definitions and settings travel with the cup.
 
@@ -71,6 +74,7 @@ python -B scripts/web.py family
 node scripts/course-check.mjs
 node scripts/family-simulation-test.mjs --single-view --switchback
 node scripts/series-check.mjs
+node scripts/chile-check.mjs
 node scripts/family-simulation-test.mjs --single-view --championship
 node server/check-track-editor.mjs
 node server/cloudflare/family-stage.mjs

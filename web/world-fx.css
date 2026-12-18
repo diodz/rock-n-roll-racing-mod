@@ -7,6 +7,10 @@
 .world-fx[data-world="7"]{--accent:#73ffd3}
 .world-fx[data-world="8"]{--accent:#ffba72}
 .world-fx[data-world="9"]{--accent:#a5ebff}
+.world-fx[data-world="10"]{--accent:#ffbd82}
+.world-fx[data-world="10"][data-region="Valparaiso"]{--accent:#75eadc}
+.world-fx[data-world="10"][data-region="Valle de Colchagua"]{--accent:#c5e973}
+.world-fx[data-world="10"][data-region="Portillo"]{--accent:#a3e3ff}
 .world-intro{
   position:absolute;bottom:9%;left:50%;transform:translateX(-50%);
   padding:.55em 1.65em .65em 2em;width:max-content;max-width:80%;
@@ -80,6 +84,23 @@
     radial-gradient(1.5px at 134px 47px,#ddfbff 75%,transparent),
     radial-gradient(1px at 128px 103px,#f3fcff 75%,transparent);
   animation-duration:3.2s
+}
+.world-fx[data-world="10"] .world-air{
+  background:linear-gradient(14deg,color-mix(in srgb,var(--accent) 16%,transparent),transparent 39%)
+}
+.world-fx[data-world="10"] .world-air::before{
+  inset:0 -160px 0 0;
+  background-image:radial-gradient(2px 1px at 45px 10px,var(--accent),transparent),
+    radial-gradient(1px at 91px 83px,#fffbd2,transparent);
+  animation:world-drift 7s linear infinite
+}
+.world-fx[data-region="Portillo"] .world-air::before{
+  --slant:16deg;opacity:.55;
+  background-image:radial-gradient(1px at 37px 39px,white,transparent),
+    radial-gradient(2px at 91px 83px,#dcf4ff,transparent),
+    radial-gradient(1.5px at 138px 12px,white,transparent),
+    radial-gradient(1px at 46px 105px,#dcf4ff,transparent);
+  animation:world-fall 3s linear infinite
 }
 @keyframes world-fall{
   from{transform:skewX(var(--slant)) translateY(0)}

@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {original,validateRules,fromPreset,describe,details,rulePack,fingerprint} from '../web/family/rules.js';
-import {exampleSeries,validateSeries,seriesBytes,SERIES} from '../web/track-data.js';
+import {exampleSeries,chileSeries,validateSeries,seriesBytes,SERIES} from '../web/track-data.js';
 import {designs,fleetBytes,limits} from '../web/motorsport.js';
 import {maxPresetBytes,parsePreset,serializePreset} from '../web/family/editor-presets.js';
 import {manifest,verify} from '../web/family/session.js';
@@ -320,13 +320,22 @@ test('championship rules bind the route, features, worlds and schedule to an inv
   assert.throws(()=>validateRules({...original(),circuit:SERIES}));
 });
 
+test('Chile Central carries all four editable races in the invitation',async()=>{
+  const rules={...original(),circuit:SERIES,series:chileSeries()};
+  const full=manifest('a'.repeat(64),rules,await fingerprint(rules));
+  assert.deepEqual(await verify(full),rules);
+  assert.deepEqual(describe(rules).slice(2),['Chile Central','1. Santiago · Chile Central · 3 laps',
+    '2. Valparaíso · Chile Central · 2 laps','3. Valle de Colchagua · Chile Central · 3 laps',
+    '4. Portillo · Chile Central · 2 laps']);
+});
+
 test('malformed or unsupported tracks are rejected before touching the engine',()=>{
   for(const change of [
     s=>s.v=2, s=>s.name=' ',s=>s.tracks[0].name='A'.repeat(32),
     s=>s.tracks[0].name=s.tracks[1].name,s=>s.tracks[0].url='unexpected',
     s=>s.rounds.length=0,s=>s.rounds=Array(13).fill(s.rounds[0]),
     s=>s.rounds[0].track=242,s=>s.rounds[0].track=0,s=>s.rounds[0].track=38,
-    s=>s.rounds[0].world=10,s=>s.rounds[0].laps=0,s=>s.rounds[0].laps=10,
+    s=>s.rounds[0].world=11,s=>s.rounds[0].laps=0,s=>s.rounds[0].laps=10,
     s=>s.tracks[0].route.pop(),s=>s.tracks[0].route[2]=58,
     s=>s.tracks[0].route[0]=64,s=>s.tracks[0].route[3]=55,
     s=>s.tracks[0].hills.push(58),s=>s.tracks[0].hazards.push(40),

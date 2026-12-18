@@ -4,10 +4,19 @@ import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBu
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild} from '../web/family/engine-pins.js';
+import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild} from '../web/family/engine-pins.js';
+import {chileSeries,SERIES} from '../web/track-data.js';
 import {familyVehicles,designs} from '../web/motorsport.js';
 
 const rules=original();
+test('Chile Central preserves existing careers and requires a compatible engine for new rounds',()=>{
+  const cup={...rules,circuit:SERIES,series:chileSeries()};
+  assert.ok(canResume({build:clawBuild,rules},nativeBuild));
+  assert.deepEqual(replayEngine(nativeBuild,clawBuild,false),{role:'primary',careerBuild:nativeBuild});
+  assert.ok(canResume({build:nativeBuild,rules:cup},nativeBuild));
+  assert.equal(canResume({build:clawBuild,rules:cup},nativeBuild),false);
+  assert.equal(canResume({build:nativeBuild,rules:cup},clawBuild),false);
+});
 test('careers from before the dealer claw fix retain their shop and audio checksums',()=>{
   assert.ok(canResume({build:skidBuild,rules},nativeBuild));
   assert.equal(canResume({build:nativeBuild,rules},skidBuild),false);

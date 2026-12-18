@@ -40,6 +40,7 @@ static inline void rnr_overlay_cell(RnrRaster *r, int k, unsigned owner, unsigne
 void rnr_raster_prepare(RnrRaster *r, const uint8_t *ram, const uint8_t *vram,
                         const uint16_t *colors);
 void rnr_raster_world(RnrRaster *r, unsigned world);
+void rnr_raster_grade(RnrRaster *r, const uint8_t ramp[4][3], unsigned strength);
 void rnr_terrain(RnrRaster *r, int left, int top);
 void rnr_hud_tile(RnrRaster *r, int x, int y, unsigned cell);
 void rnr_sprite(RnrRaster *r, int x, int y, int size, unsigned tile,

@@ -1,9 +1,10 @@
-import {worlds,climates} from './track-data.js';
+import {worlds,conditions,venueName,CHILE} from './track-data.js';
 
 function overlay({number,total,world,title}){
   const pane=document.createElement('div');
   pane.className='world-fx';
   pane.dataset.world=world;
+  if(world===CHILE)pane.dataset.region=title;
   pane.setAttribute('aria-hidden','true');
   if(world>=7){
     const air=document.createElement('div');
@@ -14,8 +15,8 @@ function overlay({number,total,world,title}){
   banner.className='world-intro';
   const round=document.createElement('span'),name=document.createElement('strong');
   round.textContent='Round '+number+'/'+total;
-  name.textContent=title;
-  banner.append(round,worlds[world],world>=7?' · '+climates[world]:'',name);
+  name.textContent=venueName(world,title);
+  banner.append(round,worlds[world],world>=7?' · '+conditions(world,title):'',name);
   banner.addEventListener('animationend',()=>banner.remove(),{once:true});
   pane.append(banner);
   return pane;

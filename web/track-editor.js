@@ -1,5 +1,5 @@
 import {trackBoard} from './track-board.js';
-import {FIRST_TRACK,MAX_TRACKS,MAX_ROUNDS,worlds,climates,trackName,firstSeries,exampleSeries,
+import {FIRST_TRACK,MAX_TRACKS,MAX_ROUNDS,worlds,conditions,venueName,trackName,firstSeries,exampleSeries,CHILE,chileSeries,
   courseProblem,validateSeries} from './track-data.js';
 import {coursePreview} from './courses.js';
 
@@ -57,10 +57,63 @@ function nameInput(value,change){
 }
 
 // Small, deterministic pixel landscapes, drawn locally for the planet picker.
+function chileSky(c,name){
+  const rect=(color,x,y,w,h)=>{c.fillStyle=color;c.fillRect(x,y,w,h);};
+  const port=name==='Valparaiso',snow=name==='Portillo',valley=name==='Valle de Colchagua';
+  const night='#231e4d',light='#fffad7',ice='#9bcdeb',blue='#3978b5',red='#e54a3f',gold='#ffbb40';
+  for(let y=0;y<48;y++)rect('hsl('+(snow?225-y:256+3*y)+' 76% '+(22+y*1.5)+'%)',0,y,208,1);
+  for(let i=0;i<42;i++)rect(ice,(i*83)%208,(i*i+7*i)%23,1,1);
+  for(let i=-12;i<=12;i++){
+    const w=Math.round(Math.sqrt(144-i*i));
+    rect(i<1?light:gold,165-w,19+i,2*w,1);
+  }
+  for(const [x,y] of [[109,15],[136,9],[185,12],[152,19],[197,23]]){
+    for(let i=0;i<39-y;i++){
+      const w=Math.floor(i*1.3);
+      rect(i<6?light:'#a47193',x-w,y+i,w+1,1);
+      rect(i<5?ice:'#585788',x+1,y+i,w,1);
+      if(i<12)rect(i<8?light:'#ae93aa',x-w+2,y+i,3,1);
+    }
+  }
+  for(let x=0;x<208;x++)rect(night,x,Math.round(32+3*Math.sin(x/9)),1,20);
+  if(port){
+    rect('#158eae',0,41,208,7);
+    for(let i=0;i<12;i++){
+      const x=117+i*6,y=22+i+(i*7)%6;
+      rect([gold,'#47c7b8',red][i%3],x,y,7,9);
+      rect(night,x-1,y-1,9,2);rect(light,x+1,y+3,2,3);
+    }
+    for(let i=0;i<8;i++)rect(ice,129+9*i,43+3*(i%2),5,1);
+  }else if(valley){
+    rect(light,133,28,38,8);rect(red,131,26,42,3);
+    for(let i=0;i<8;i++)rect(night,135+i*4,31,2,5);
+    for(let i=0;i<12;i++)for(let j=0;j<12;j++)
+      rect(i%2?'#afcc54':'#598441',120+i*6-j+Math.floor(i*j/8),36+j,4,1);
+  }else if(snow){
+    rect('#47b7d5',0,37,208,11);
+    rect(gold,133,28,45,10);rect(light,133,27,45,2);
+    for(let i=0;i<10;i++)for(let j=0;j<2;j++)rect(night,136+i*4,30+j*4,2,2);
+    for(let i=0;i<6;i++)rect(ice,131+9*i,39+3*(i%2),6,1);
+  }else{
+    for(let i=0;i<15;i++){
+      const h=5+(i*7)%14,x=108+6*i;
+      rect(night,x,43-h,5,h);
+      for(let y=44-h;y<41;y+=3)rect(i%2?gold:ice,x+2,y,2,1);
+    }
+    rect(night,142,12,10,32);rect(blue,143,14,8,26);rect(ice,144,14,3,26);
+    for(let y=15;y<40;y+=3)rect('#395794',143,y,8,1);
+  }
+  rect(light,182,22,1,19);rect(light,183,22,13,8);
+  rect(blue,183,22,5,4);rect(light,185,23,1,2);rect(red,183,26,13,4);
+}
 const hues=[230,191,8,110,30,205,352,156,21,254];
-function landscape(world){
+function landscape(world,name){
   const canvas=el('canvas','sky'),c=canvas.getContext('2d');
   canvas.width=208;canvas.height=48;canvas.setAttribute('aria-hidden','true');
+  if(world===CHILE){
+    chileSky(c,name);
+    return canvas;
+  }
   const hue=hues[world];
   const pixel=(x,y,l,s=70,h=hue,w=1,d=1)=>{
     c.fillStyle='hsl('+h+' '+s+'% '+l+'%)';c.fillRect(x,y,w,d);
@@ -140,9 +193,10 @@ export function openTrackEditor({series,onUse,locked=false}){
   const loader=box('loader');
   function refreshLibrary(){
     const list=select([['','Load cup'],['new','New cup'],['sample','Frontier Cup · example'],
-      ...library.map((s,i)=>[i,s.name])],'',value=>{
+      ['chile','Chile Central · 4 races'],...library.map((s,i)=>[i,s.name])],'',value=>{
       list.value='';
       if(value==='new')replace();
+      else if(value==='chile')replace(chileSeries());
       else if(value!=='')replace(value==='sample'?exampleSeries():library[+value]);
     });
     list.setAttribute('aria-label','Load cup');
@@ -204,7 +258,7 @@ export function openTrackEditor({series,onUse,locked=false}){
       const copy=action('Duplicate track',()=>createTrack(true),'copy',true);
       copy.disabled=add.disabled;
       tools.prepend(field('Track name',nameInput(t.name,name=>{
-        t.name=name;drawList();check();
+        t.name=name;drawList();drawPlanet();check();
         right.querySelector('[aria-label="Round track"]').selectedOptions[0].textContent=name;
       })));
       tools.append(copy,action('Delete track',deleteTrack,'remove',true));
@@ -229,7 +283,7 @@ export function openTrackEditor({series,onUse,locked=false}){
     cup.rounds.forEach(({track:id,laps,world},i)=>{
       const selected=i===active,invalid=id>=FIRST_TRACK && courseProblem(cup.tracks[id-FIRST_TRACK]);
       const num=el('span','index',String(i+1).padStart(2,'0'));
-      const name=el('strong','title',trackName(cup,id)||'Untitled');
+      const name=el('strong','title',venueName(world,trackName(cup,id))||'Untitled');
       const pick=action('',()=>{if(i!==active){active=i;render();}});
       pick.className='te-pick';pick.setAttribute('aria-pressed',selected);
       pick.append(num,box('summary',name,el('span','',worlds[world]+' · '+laps+(laps===1?' lap':' laps')+(invalid?' · Incomplete':''))));
@@ -245,6 +299,13 @@ export function openTrackEditor({series,onUse,locked=false}){
       }
       rounds.append(row);
     });
+  }
+  function drawPlanet(){
+    const r=current(),title=trackName(cup,r.track);
+    const scenery=right.querySelector('.te-planet');
+    scenery.querySelector('canvas')?.remove();
+    scenery.prepend(landscape(r.world,title));
+    scenery.querySelector('.te-weather').textContent=conditions(r.world,title);
   }
   function render(){
     drawTrack();
@@ -266,22 +327,18 @@ export function openTrackEditor({series,onUse,locked=false}){
       if(!track())drawTrack();
       drawList();check();
     });
-    const planet=select([7,8,9,0,1,2,3,4,5,6].map(id=>[id,worlds[id]]),r.world,id=>{
+    const planet=select([7,8,9,CHILE,0,1,2,3,4,5,6].map(id=>[id,worlds[id]]),r.world,id=>{
       r.world=+id;drawList();drawPlanet();check();
     });
     const scenery=box('planet');
     const weather=el('span','weather');
     scenery.append(box('world',field('Planet',planet),weather));
-    function drawPlanet(){
-      scenery.querySelector('canvas')?.remove();
-      scenery.prepend(landscape(r.world));
-      weather.textContent=climates[r.world];
-    }
-    drawPlanet();drawList();
+    drawList();
     right.replaceChildren(box('row',name,remove),box('row',el('h3','name','Race schedule'),add),rounds,
       box('detail',el('div','caption','Round '+(active+1)+' of '+cup.rounds.length),
         box('row',field('Round track',circuit),field('Laps',laps)),scenery),
       el('p','note','After the final round, the schedule repeats. Career progress and shops stay the same.'));
+    drawPlanet();
     const selected=rounds.querySelector('.te-selected');
     if(selected.offsetTop<rounds.scrollTop || selected.offsetTop+selected.offsetHeight>rounds.scrollTop+rounds.clientHeight)
       rounds.scrollTop=selected.offsetTop;

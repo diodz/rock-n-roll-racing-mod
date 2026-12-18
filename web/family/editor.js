@@ -5,7 +5,7 @@ import {libraryView} from '../library.js';
 import {createCreator,bonusHint} from '../creator.js';
 import {fieldUnit} from '../characters.js';
 import {openTrackEditor,cupLabel} from '../track-editor.js';
-import {SERIES} from '../track-data.js';
+import {SERIES,chileSeries} from '../track-data.js';
 import {coursePreview} from '../courses.js';
 import {circuits,original,shortcutOptions,validTrack,validateRules,
   opponentStyles,opponentSkills,opponentSummary} from './rules.js';
@@ -259,13 +259,15 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const tracks=button('Track editor',()=>openTrackEditor({series,onUse:next=>{
       series=next;circuit=SERIES;render();
     }}));
-    const choicesList=[...circuits];
-    if(series)choicesList.push([SERIES,series.name]);
+    const choicesList=[...circuits,[SERIES,series?.name??'Chile Central']];
     const options=block('ed-stack',block('ed-row',title('Race options'),reset),
       labeled('Speed',choices('Speed',[75,100,110].map(n=>[n,n+'%']),speed,n=>{speed=n;refresh();})),
       labeled('Shortcuts',choices('Shortcuts',shortcutOptions,jetSkips,n=>{jetSkips=n;refresh();})),
       hint('Spend a Jump Jets charge to take a longer shortcut. Ordinary jumps keep the original limit of one checkpoint.'),
-      labeled('Circuit',choices('Circuit',choicesList,circuit,n=>{circuit=n;render();})),
+      labeled('Circuit',choices('Circuit',choicesList,circuit,n=>{
+        if(n===SERIES)series??=chileSeries();
+        circuit=n;render();
+      })),
       block('te-launch',tracks,hint(circuit===SERIES?cupLabel(series):'Draw tracks and schedule a championship.')),
       route.element);
     if(circuit!==SERIES)options.append(

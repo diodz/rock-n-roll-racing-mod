@@ -61,7 +61,10 @@ void rnr_raster_world(RnrRaster *r, unsigned world) {
     };
     r->ground = r->palette;
     if (world < 7 || world > 9) return;
-    const uint8_t (*ramp)[3] = ramps[world-7];
+    rnr_raster_grade(r, ramps[world-7], 2);
+}
+
+void rnr_raster_grade(RnrRaster *r, const uint8_t ramp[4][3], unsigned strength) {
     for (unsigned i = 0; i < 128; ++i) {
         uint32_t c = r->palette[i], color = 0xff000000u;
         unsigned luma = (3*(c & 255) + 5*((c >> 8) & 255) + ((c >> 16) & 255)) / 9;
@@ -69,7 +72,7 @@ void rnr_raster_world(RnrRaster *r, unsigned world) {
         for (unsigned k = 0; k < 3; ++k) {
             unsigned v = ((256-t)*ramp[stop][k] + t*ramp[stop+1][k]) >> 8;
             unsigned original = (c >> (8*k)) & 255;
-            color |= ((v + original) / 2) << (8*k);
+            color |= ((strength*v + (4-strength)*original) / 4) << (8*k);
         }
         r->terrain[i] = color;
     }

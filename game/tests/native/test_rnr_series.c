@@ -41,7 +41,7 @@ static void parser(void) {
     data[4] = 2;
     CHECK(!rnr_series_set(data, sizeof data - 15, valid, stub)); /* duplicate IDs */
     const uint8_t edits[][2] = {
-        {0,0},{4,9},{5,0},{5,13},{6,241},{6,239},{7,0},{7,10},{8,10},
+        {0,0},{4,9},{5,0},{5,13},{6,241},{6,239},{7,0},{7,10},{8,11},
         {15,37},{15,248},{16,10},{17,65},{18,65},{19,65},{20,33},{21,32},
         {22,' '},{23,'"'},{25,0},{41,3},{55,35},{59,1},{63,20},{64,1},
         {65,7},{66,167},{67,2},{68,114},{69,5}
@@ -123,7 +123,7 @@ static void race(void) {
     CHECK(!rnr_mods_set(&mods,255,100) && rnr_mods_set(&mods,37,100));
     for (unsigned i = 0; i < 6; ++i)
         CHECK(rnr_series_planet(0,i) == i && rnr_series_planet(i+1,0) == i);
-    CHECK(rnr_series_planet(10,255) < 6);
+    CHECK(rnr_series_planet(10,0) == 3 && rnr_series_planet(11,255) == 0);
 }
 
 static void long_series(void) {
@@ -135,7 +135,7 @@ static void long_series(void) {
     for (unsigned i = 0; i < 12; ++i) {
         data[6+3*i] = (uint8_t)(i+1);
         data[7+3*i] = (uint8_t)(i%9+1);
-        data[8+3*i] = (uint8_t)(i%10);
+        data[8+3*i] = (uint8_t)(i%11);
     }
     CHECK(rnr_series_set(data,sizeof data,valid,stub));
     CHECK(rnr_mods_set(&mods,255,100));

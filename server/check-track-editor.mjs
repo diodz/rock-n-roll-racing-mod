@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {makeServer} from './server.mjs';
-import {validateSeries} from '../web/track-data.js';
+import {chileSeries,validateSeries} from '../web/track-data.js';
 
 const {chromium}=createRequire(import.meta.url)('playwright');
 const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome'});
@@ -42,6 +42,18 @@ async function run(phone){
   await editor.waitFor();
   assert.equal(await editor.evaluate(e=>e.scrollWidth<=e.clientWidth),true);
   if(!phone)assert.equal(await p.locator('.te-main').evaluate(e=>e.scrollHeight<=e.clientHeight),true);
+  await input('Load cup').selectOption('chile');
+  assert.equal(await input('Championship').inputValue(),'Chile Central');
+  const chile=chileSeries();
+  for(const [i,track] of chile.tracks.entries()){
+    await editor.locator('.te-pick').nth(i).click();
+    assert.equal(await input('Track name').inputValue(),track.name);
+    assert.equal(await input('Planet').inputValue(),'10');
+    assert.equal(await input('Laps').inputValue(),String(chile.rounds[i].laps));
+    assert.equal(await editor.locator('.te-sky').count(),1);
+  }
+  const [tour]=await Promise.all([p.waitForEvent('download'),click('Export cup')]);
+  assert.deepEqual(JSON.parse(await readFile(await tour.path())),chile);
   await input('Load cup').selectOption('new');
   await input('Track name').fill('Bay Loop');
   await click('Use championship');

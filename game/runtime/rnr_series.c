@@ -29,9 +29,10 @@ const RnrCourse *rnr_series_course(unsigned id) {
 }
 
 unsigned rnr_series_planet(unsigned world, unsigned career) {
-    /* Aurelia, Helion and Vesper share the terrain and driving physics of
-       Bogmire, New Mojave and NHO. Never use a world ID as a ROM index. */
-    static const uint8_t base[] = {0, 1, 2, 3, 4, 5, 2, 3, 4};
+    /* Bonus worlds share driving physics with stock surfaces. Chile Central
+       uses New Mojave. Never use a world ID as a ROM index. */
+    static const uint8_t base[] = {0, 1, 2, 3, 4, 5, 2, 3, 4, 3};
+    _Static_assert(sizeof base == RNR_WORLD_CHILE, "Check world IDs");
     if (world && world <= sizeof base) return base[world-1];
     return career < 6 ? career : 0;
 }
@@ -114,7 +115,7 @@ int rnr_series_set(const uint8_t *data, size_t size, const uint8_t *store, RnrCh
     next.count = data[5];
     const uint8_t *p = data + 6, *end = data + size;
     for (unsigned i = 0; i < next.count; ++i, p += 3) {
-        if (!p[0] || !p[1] || p[1] > 9 || p[2] > 9) return 0;
+        if (!p[0] || !p[1] || p[1] > 9 || p[2] > RNR_WORLD_CHILE) return 0;
         next.rounds[i] = (RnrRound){p[0], p[1], p[2]};
     }
     for (unsigned i = 0; i < data[4]; ++i) {

@@ -3,7 +3,7 @@
 import {validateFleet,validateTour,meetSummary,stats as carStats,validateVehicles,stockGear,modelNames,gearNames,gearButtons,dealerPaints} from '../motorsport.js';
 import {validateDrivers,driverBytes,talentNames} from '../characters.js';
 import {extraCourses} from '../course-catalog.js';
-import {SERIES,validateSeries,trackName,worlds} from '../track-data.js';
+import {SERIES,validateSeries,trackName,venueName,worlds} from '../track-data.js';
 export const original=()=>({v:1,speed:100,circuit:0,settings:null,laps:[]});
 export const opponentStyles=['Balanced','Cautious','Aggressive'];
 export const opponentSkills=['Beginner','Skilled','Expert'];
@@ -110,7 +110,7 @@ export function describe(rules,previewNames,previewAbilities){
     });
   }
   series?.rounds.forEach(({track,laps,world},i)=>lines.push(
-    (i+1)+'. '+trackName(series,track)+' · '+worlds[world]+' · '+laps+(laps===1?' lap':' laps')));
+    (i+1)+'. '+venueName(world,trackName(series,track))+' · '+worlds[world]+' · '+laps+(laps===1?' lap':' laps')));
   if(s) lines.push('$'+(s[0]*1000).toLocaleString('en-US')+' starting cash',
     'Prizes '+s.slice(1,5).map(n=>'$'+(n*1000).toLocaleString('en-US')).join(' / '),
     'Opponents · '+['Match game difficulty','Rookie','Veteran','Warrior'][s[127]]);

@@ -1,6 +1,8 @@
 #include "rnr_views.h"
+#include "rnr_chile.h"
 #ifdef RNR_LIBRARY
 #include "rnr_fleet.h"
+#include "rnr_series.h"
 #endif
 #include <stddef.h>
 #include <string.h>
@@ -12,6 +14,7 @@ typedef struct { int valid, x, y, tick; } Lead;
 static Lead history[4];
 static RnrRaster raster;
 static RnrView view;
+static int chile;
 static int poses[4], seats, lights, frame;
 static uint32_t pixels[PIXELS];
 /* Contiguous terrain, effects, vehicle ownership. Copy only active pixels. */
@@ -38,7 +41,14 @@ void rnr_views_prepare(const uint8_t *ram, const uint8_t *video, const uint16_t 
     lights = hd ? light : 0;
     memcpy(poses, frames, sizeof poses);
     rnr_raster_prepare(&raster, ram, video, colors);
-    if (world >= 7) rnr_raster_world(&raster, world);
+    chile = 0;
+#ifdef RNR_LIBRARY
+    if (world == RNR_WORLD_CHILE) {
+        const RnrCourse *course = rnr_series_course(ram[0x13bf]);
+        chile = rnr_chile_prepare(&raster, course ? course->name : NULL);
+    }
+#endif
+    if (!chile && world >= 7) rnr_raster_world(&raster, world);
     raster.width = view.width = wide ? WIDE : WIDTH;
     raster.height = view.height = HEIGHT;
     int length = view.width * HEIGHT;
@@ -152,6 +162,7 @@ const RnrView *rnr_view_draw(int car, int look, int max_hp, int pickup) {
     view.top = floor_px(cy) + 325 - y;
     view.car_count = view.sprite_count = 0;
     rnr_terrain(&raster, view.left, view.top);
+    if (chile) rnr_chile_draw(&raster, chile, view.left, view.top);
 
     /* Respect the original OAM order, including overlaps and bridges. */
     for (int slot = 18; slot >= 0; slot -= 6) {

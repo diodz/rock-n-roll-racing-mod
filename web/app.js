@@ -11,7 +11,7 @@ import {createGraphicsPack} from './graphics-pack.js';
 import {remaster} from './remaster.js';
 import {lightFlags} from './race-light.js';
 
-import {SERIES,exampleSeries} from './track-data.js';
+import {SERIES,exampleSeries,chileSeries} from './track-data.js';
 import {openTrackEditor,cupLabel} from './track-editor.js';
 import {drawStandings} from './standings.js';
 import {openEditor} from './family/editor.js';
@@ -355,6 +355,7 @@ async function dispatch({data:d}) {
       // A local test link selects only a registered bonus circuit. Loading
       // a save afterwards still restores that save's own settings.
       if(params.get('cup')==='frontier') useSeries(exampleSeries());
+      else if(params.get('cup')==='chile') useSeries(chileSeries());
       else if(linkedCourse) {
         el('track').value=String(linkedCourse.id);
         applyRaceOptions();
@@ -620,9 +621,11 @@ showCircuit();
 const linkedCourse=extraCourses.find(c=>String(c.id)===requestedTrack);
 for(const [id,name] of shortcutOptions)el('shortcuts').add(new Option(name,id));
 for(const {id,name} of extraCourses)el('track').add(new Option(name,id));
+el('track').add(new Option('Chile Central',SERIES));
 el('track').closest('label').after(route.element);
 function applyRaceOptions(){
   const circuit=+el('track').value;
+  if(circuit===SERIES)cup??=chileSeries();
   showCircuit();
   send('mods',{speed:+el('speed').value,jetSkips:+el('shortcuts').value,circuit,series:circuit===SERIES?cup:null});
 }

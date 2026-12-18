@@ -47,6 +47,9 @@
 .te-round{display:flex;align-items:center;border:1px solid #313c5d;border-radius:9px;background:#1a2140;padding-right:5px}
 .te-round.te-selected{background:#222e3c;border-color:#a8de68}
 .te-round button.te-pick{flex:1;padding:8px;justify-content:flex-start;gap:10px;background:transparent;border-color:transparent;text-align:left}
+/* Keep a four-race schedule visible together, with a full touch target. */
+.te-rounds:has(>.te-round:nth-child(4):last-child){gap:3px}
+.te-rounds:has(>.te-round:nth-child(4):last-child) button.te-pick{padding-block:3px;min-height:44px}
 .te-round button.te-icon{width:31px;min-height:34px;padding:4px;border-color:transparent;background:transparent}
 .te-index{display:grid;place-items:center;flex:none;font:italic 900 15px/1 Racer,Impact,sans-serif;background:#354366;color:#f7f8ff;border-radius:6px;width:34px;height:34px}
 .te-selected .te-index{background:var(--te-green);color:#171c32}

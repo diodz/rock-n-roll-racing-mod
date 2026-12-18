@@ -1,10 +1,23 @@
 // The course format travels with an invitation and its input journal. The
 // engine receives only bounded scalar fields, never a map or executable data.
-export const SERIES=255, FIRST_TRACK=240, MAX_TRACKS=8, MAX_ROUNDS=12;
+export const SERIES=255, FIRST_TRACK=240, MAX_TRACKS=8, MAX_ROUNDS=12, CHILE=10;
 export const worlds=['Career planet','Chem VI','Drakonis','Bogmire','New Mojave','NHO','Inferno',
-  'Aurelia','Helion','Vesper'];
+  'Aurelia','Helion','Vesper','Chile Central'];
 export const climates=['Current conditions','Industrial','Badlands','Wetlands','Desert','Ice','Volcanic',
-  'Emerald rain','Copper dust','Polar night'];
+  'Emerald rain','Copper dust','Polar night','Andean sunset'];
+// The portable course packet accepts ASCII names. Use local spelling on signs.
+export function venueName(world,name){
+  return world===CHILE && name==='Valparaiso'?'Valparaíso':name;
+}
+export function conditions(world,name){
+  if(world===CHILE)switch(name){
+    case 'Santiago':return 'Cerro San Cristóbal';
+    case 'Valparaiso':return 'Cerros del puerto';
+    case 'Valle de Colchagua':return 'Viñas de Santa Cruz';
+    case 'Portillo':return 'Laguna del Inca';
+  }
+  return climates[world];
+}
 const kinds=['slip','damage','cash','charge','repair'];
 const integer=(n,lo,hi)=>Number.isInteger(n)&&n>=lo&&n<=hi;
 const keys=(o,list)=>o && typeof o==='object' && !Array.isArray(o) &&
@@ -58,6 +71,29 @@ export function exampleSeries(){
       {cell:13,kind:'repair'},{cell:39,kind:'slip'},{cell:62,kind:'charge'}]});
   s.rounds.push({track:FIRST_TRACK+1,laps:2,world:8},{track:37,laps:3,world:9});
   return s;
+}
+export function chileSeries(){
+  const tracks=[
+    // A fast avenue along the Mapocho, then a pair of city blocks.
+    {name:'Santiago',route:[60,59,58,57,56,48,40,32,24,25,26,18,10,11,12,13,14,22,30,29,28,36,44,45,46,47,55,63,62,61],
+      hills:[40,45],hazards:[25,36],pickups:[{cell:58,kind:'charge'},{cell:18,kind:'repair'},
+        {cell:12,kind:'cash'},{cell:22,kind:'charge'},{cell:55,kind:'repair'},{cell:62,kind:'cash'}]},
+    // Leave the waterfront for steep, closely spaced turns in the cerros.
+    {name:'Valparaiso',route:[31,39,47,55,63,62,61,53,45,44,43,51,59,58,57,49,41,33,25,26,27,19,20,21,13,5,6,7,15,23],
+      hills:[47,53,51,41,13],hazards:[44,26],pickups:[{cell:55,kind:'charge'},{cell:62,kind:'cash'},
+        {cell:58,kind:'repair'},{cell:33,kind:'cash'},{cell:20,kind:'slip'},{cell:6,kind:'cash'},{cell:15,kind:'charge'}]},
+    // Two long passing straights flank a tight detour between vineyard rows.
+    {name:'Valle de Colchagua',route:[52,51,50,49,41,33,25,17,9,10,11,19,27,28,29,21,13,14,15,23,31,39,47,55,54,53],
+      hills:[33,19,31],hazards:[21,47],pickups:[{cell:41,kind:'charge'},{cell:17,kind:'cash'},
+        {cell:10,kind:'repair'},{cell:28,kind:'cash'},{cell:14,kind:'cash'},{cell:39,kind:'repair'},{cell:54,kind:'charge'}]},
+    // The long approach gives way to the switchbacks of Los Caracoles.
+    {name:'Portillo',route:[47,39,31,23,15,7,6,5,4,3,2,1,0,8,16,17,18,19,20,21,29,37,36,35,34,33,41,49,50,51,52,53,61,62,63,55],
+      hills:[23,5,3,18,35,51],hazards:[15,8,29,41],pickups:[{cell:31,kind:'charge'},{cell:6,kind:'cash'},
+        {cell:1,kind:'repair'},{cell:20,kind:'charge'},{cell:36,kind:'cash'},{cell:34,kind:'slip'},
+        {cell:50,kind:'repair'},{cell:62,kind:'charge'}]}
+  ];
+  const rounds=[3,2,3,2].map((laps,i)=>({track:FIRST_TRACK+i,laps,world:CHILE}));
+  return {v:1,name:'Chile Central',tracks,rounds};
 }
 export function trackName(series,id){
   return id===37?'Switchback 37':id<FIRST_TRACK?'Track '+id:series.tracks[id-FIRST_TRACK]?.name;
