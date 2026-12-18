@@ -20,6 +20,11 @@ test('only the private library decoder is part of the family shell',()=>{
   const env={FAMILY_AUTO_GAME:'library'};
   assert.equal(autoGame(env),true);
   assert.equal(autoGame({FAMILY_AUTO_GAME:'typo'}),false);
+  const legacy={FAMILY_AUTO_GAME:'1'};
+  assert.equal(autoGame(legacy),false);
+  assert.equal(asset('/family/game',legacy),undefined);
+  assert.equal(asset('/family/game'),undefined);
+  assert.equal(asset('/game/usa-v1.sfc',env),undefined);
   assert.deepEqual(asset('/family/game',env),{private:true,game:true,file:libraryKey});
   assert.equal(validGameSize(libraryKey,LIBRARY_SIZE),true);
   assert.equal(validGameSize(libraryKey,1048576),false);

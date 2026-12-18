@@ -1,6 +1,7 @@
 // Private integration run. All state and activation secrets belong to
 // disposable contexts. Only --cloudflare-turn uses an external relay.
-// --worker --auto-game puts the local game in a disposable private R2 bucket.
+// --worker --auto-game uses the private library in a disposable R2 bucket.
+// --worker --library also tests clearing and restoring it.
 // --worker --race --edited --championship tests shared tracks and career recovery.
 // --race --compare --relay --handoff tests in-race network changes on loopback.
 // --race --field-sample --direct or --relay saves 60s loopback reports from both ends.
@@ -48,10 +49,10 @@ const {chromium}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'family-game-'));
 const evidence=join(tmpdir(),'rnr-family-evidence');
 await mkdir(evidence,{recursive:true});
-const game=await readFile(new URL(library?'../.local/build/game.rnrlib':"../.local/rom/Rock n' Roll Racing (USA).sfc",import.meta.url));
+const game=await readFile(new URL(autoGame?'../.local/build/game.rnrlib':"../.local/rom/Rock n' Roll Racing (USA).sfc",import.meta.url));
 const server=await makeFamilyServer({stateDir:temp,env,buildDir});
 server.listen(0,'127.0.0.1');await once(server,'listening');
-const bindings=autoGame?{...env,FAMILY_AUTO_GAME:library?'library':'1'}:env;
+const bindings=autoGame?{...env,FAMILY_AUTO_GAME:'library'}:env;
 const hosted=process.argv.includes('--worker') ?
   await (await import('./cloudflare/family-emulator.mjs')).familyEmulator(server.adminToken,bindings,autoGame?{game}:undefined):null;
 const url=hosted ? hosted.site+'/' : 'http://127.0.0.1:'+server.address().port+'/';
@@ -63,6 +64,24 @@ async function checkGame(p,expected=1){
   if(!autoGame)return;
   assert.equal(gameRequests.get(p),expected,'Unexpected number of game downloads');
   assert.ok(await p.locator('#select').isHidden(),'File picker shown in automatic setup');
+}
+async function checkAssetReset(p){
+  await p.locator('#options').click();
+  const clear=p.getByRole('button',{name:'Clear downloaded game assets',exact:true});
+  const [dialog]=await Promise.all([
+    p.waitForEvent('dialog').then(async d=>{await d.accept();return d;}),
+    clear.click()
+  ]);
+  assert.equal(dialog.type(),'confirm');
+  assert.match(dialog.message(),/careers/i);
+  await wait(p,'#downloadGame');
+  assert.equal(await p.locator('#downloadGame').innerText(),'Load game');
+  assert.equal(gameRequests.get(p),1,'Clearing assets immediately downloaded them again');
+  const [response]=await Promise.all([p.waitForResponse(url+'family/game'),p.locator('#downloadGame').click()]);
+  assert.ok((await response.body()).equals(game),'Expected the exact private .rnrlib file');
+  await wait(p,'#sound',100000);
+  await checkGame(p,2);
+  assert.ok(await p.locator('#devices').isVisible(),'Clearing assets removed administrator access');
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const lag=process.argv.includes('--lag');
@@ -492,6 +511,8 @@ try{
   await sleep(2300);console.log('creator reloaded',await state(a),await state(b));
   await a.locator('#pause').click();await wait(a,'#lobby');
   await a.locator('#exit').click();await wait(a,'#careers');
+  // The same saved career must still resume after the library has been replaced.
+  if(library)await checkAssetReset(a);
   await a.locator('#careers').click();await wait(a,'#body section');
   await shot(a,'career');
   assert.match(await a.locator('#body').innerText(),/Family race/);
@@ -534,8 +555,9 @@ try{
   }
   assert.deepEqual(errors,[]);
   if(autoGame){
-    assert.ok(pages.every(p=>gameRequests.get(p)===1));
-    console.log('PASS one game request per browser, guest waits for Join, reload uses the cached copy');
+    for(const p of pages)assert.equal(gameRequests.get(p),library && p===a?2:1);
+    console.log('PASS one initial download per browser, guest waits for Join, reload uses the cached copy');
+    if(library)console.log('PASS explicit library reload preserved administrator access and the playable career');
   }
   console.log('PASS real game, '+(compare?'automatic':direct?'direct only':cloud?'Cloudflare TURN':relay?'TURN':'direct')+' WebRTC, pause, refresh, career',evidence);
 }catch(e){

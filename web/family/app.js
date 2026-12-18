@@ -428,8 +428,8 @@ async function prepareHost(){
   return true;
 }
 function showSource(failed){
-  welcome(failed?'Couldn’t load the game':'Game removed from this browser',
-    failed?'Try again or choose a private .rnrlib library or USA SNES game file.':'Load the family game again or choose a file on this device.',
+  welcome(failed?'Couldn’t load the game assets':'Game assets cleared',
+    failed?'Try again or choose a private .rnrlib library or USA SNES game file.':'Your careers are safe. Choose “Load game” to download the assets again or select a file on this device.',
     'downloadGame');
   $('downloadGame').textContent=failed?'Try again':'Load game';
   show('select',true);show('leaveSetup',!!net.room);
@@ -456,7 +456,7 @@ async function enter(){
   if(room!==net.room?.id || fetchingGame || loading)return;
   if(!gameBytes && net.autoGame){
     if(localStorage.getItem('family-game-removed'))return showSource(false);
-    welcome('Loading the family game','Downloading and checking the game file. This browser will remember it.','progress');
+    welcome('Loading the family game','Downloading and checking game assets. This browser will keep them for next time.','progress');
     $('progress').removeAttribute('value');
     try{
       fetchingGame=true;
@@ -972,8 +972,9 @@ $('options').onclick=()=>{
     const name=make('input');name.value=net.name||'Driver';name.maxLength=40;
     name.onchange=()=>{localStorage.setItem('family-name',name.value.trim());info('Device name saved for the next connection.');};
     body.append(label('Device name',name));
-    if(gameBytes)body.append(button('Remove local game copy',async()=>{
-      if(!confirm('Remove this browser’s game copy? Career files will be kept.'))return;
+    if(gameBytes)body.append(button('Clear downloaded game assets',async()=>{
+      const restore=net.autoGame?'Choose “Load game” to download the assets again.':'Select a game file to play again.';
+      if(!confirm('Clear game assets and temporary checkpoints from this browser? Your saved careers and device access will stay.\n\n'+restore))return;
       await removeGame();localStorage.removeItem('family-tested');
       localStorage.setItem('family-game-removed','1');location.reload();
     },'danger'));

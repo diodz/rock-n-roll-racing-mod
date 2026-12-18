@@ -1,7 +1,7 @@
 // Read-only smoke test. No device approval, cookies, game files or room needed.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {shell,builds,gameKey,libraryKey,teamKey} from '../family/assets.mjs';
+import {shell,builds,libraryKey,teamKey} from '../family/assets.mjs';
 import {flowBuild,nativeBuild,firstBuild,previousBuild,awardsBuild,skidBuild} from '../../web/family/engine-pins.js';
 import {preflight} from './family-preflight.mjs';
 
@@ -38,7 +38,7 @@ const restricted=['family/music','family/music/unknown','family/ice','family/roo
 ])];
 if(process.argv.includes('--auto-game'))restricted.push('family/game');
 else await check('family/game',404);
-const hidden=['local/engine','.local/rom/',teamKey,gameKey,libraryKey,'family/team','family/build/'+teamKey,
+const hidden=['local/engine','.local/rom/',teamKey,'game/usa-v1.sfc',libraryKey,'family/team','family/build/'+teamKey,
   ...builds.flatMap(file=>['build/'+file,...[nativeBuild,flowBuild,firstBuild,previousBuild,awardsBuild,skidBuild].map(id=>'engines/'+id+'/'+file)])];
 for(const key of restricted)await check(key,403);
 for(const key of hidden)await check(key,404);

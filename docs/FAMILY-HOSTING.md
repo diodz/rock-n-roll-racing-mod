@@ -178,17 +178,12 @@ For an existing site, record the current Worker version and keep its assets. Run
 
 ### Optional automatic first load
 
-By default, each browser imports a private library or a verified USA copy. Existing devices automatically convert their cached game. A private installation can serve one fixed object to authorized devices. Keep this object outside the public shell and separate from the two engine files. The setting belongs under `[vars]` in the ignored `family-site.toml`.
+The hosted Family site downloads a private asset library once per approved browser. Guests must join a race first. The WebAssembly engine uses the library for graphics, audio, tracks and gameplay tables. Existing browsers reuse their verified library or convert an older cached cartridge locally.
 
-| `FAMILY_AUTO_GAME` | Private object | Behavior |
-| --- | --- | --- |
-| Unset | None | Manual import only |
-| `"library"` | `game/usa-v1.rnrlib` | Uses the verified library directly |
-| `"1"` | `game/usa-v1.sfc` | Preserves existing installations and converts the verified import on the device |
-
-The server never falls back to another object. The loopback server uses the same relative keys under `.local/family/`. After building both browser targets and staging the shell, run `node server/check-family.mjs --worker --library --creator --race --cold` for a library-only race on a disposable local Worker.
-
-Check the configured object against its matching SHA-256 in `web/library.js`. Anonymous requests for `/family/game` must return 403 and the raw storage path must return 404. The authenticated endpoint only accepts a same-site GET for the configured object. The browser verifies the checksum before saving. The `--auto-game` test above uses disposable R2 storage and checks that a guest must join first, each fresh browser downloads once, and reloads reuse the verified copy. Removing the setting and redeploying disables future downloads.
+1. Check `.local/build/game.rnrlib` against `LIBRARY_SIZE` and `LIBRARY_SHA256` in `web/library.js`. Put it at `game/usa-v1.rnrlib` inside the private `FAMILY_BUILD` bucket and verify the readback before deploying. Keep the library out of the public shell. The loopback server uses the same key under `.local/family/`.
+2. Set `FAMILY_AUTO_GAME = "library"` under `[vars]` in the ignored `family-site.toml`. Replace any legacy `"1"` setting. Both an unset value and the old setting now leave setup manual. The server has no cartridge download route or fallback. Manual file selection can still convert a compatible cartridge on the device.
+3. After staging, run `node server/check-family.mjs --worker --library --creator --race --cold` on a disposable local Worker. This checks the guest join gate, one initial download per browser, cached reloads and career recovery after **Clear downloaded game assets** followed by **Load game**.
+4. After deployment, run the live check with `--auto-game`. Anonymous requests for `/family/game` must return 403. Both direct storage paths must return 404. The browser checks the downloaded length and SHA-256 before saving.
 
 ## Real network verification and recovery
 

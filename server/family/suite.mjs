@@ -1,7 +1,7 @@
 // Same black-box suite against the loopback server and the local Worker.
 import assert from 'node:assert/strict';
 import {crc32, deflateSync} from 'node:zlib';
-import {maxTeamBytes, teamKey, maxPortraitBytes} from './assets.mjs';
+import {librarySize, maxTeamBytes, teamKey, maxPortraitBytes} from './assets.mjs';
 import {fields,original} from '../../web/family/rules.js';
 
 // Exercise the largest roster using only synthetic portraits and name clips.
@@ -84,7 +84,7 @@ export async function securitySuite({url, request, connect, bootstrap, sockets, 
     await assert.rejects(save(user,revision,original()), /action is unavailable/);
   }
   // Synthetic bytes test access and transport only. The browser validates the actual game digest.
-  const fixture = putGame && Buffer.alloc(1048576,0x5a);
+  const fixture = putGame && Buffer.alloc(librarySize,0x5a);
   const portrait = portraitFixture(), id='c7'.repeat(32);
   const route='/family/portraits/'+id, key='portraits/'+id+'.png';
   async function checkPortrait(cookie='',status=403,{method='GET',path=route,site='same-origin',from=origin}={}) {
@@ -195,6 +195,8 @@ export async function securitySuite({url, request, connect, bootstrap, sockets, 
   if (putGame) {
     await checkGame(admin.cookie,404);
     await putGame(fixture.subarray(0,32));
+    await checkGame(admin.cookie,502);
+    await putGame(Buffer.alloc(1048576));
     await checkGame(admin.cookie,502);
     await putGame(fixture);
     await checkGame(admin.cookie,200);

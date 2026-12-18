@@ -3,7 +3,7 @@
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 import {familyEmulator} from './family-emulator.mjs';
-import {gameKey,gameSize} from '../family/assets.mjs';
+import {libraryKey,librarySize} from '../family/assets.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const {site,token,emulator}=await familyEmulator();
 let browser;
@@ -73,7 +73,7 @@ try {
 
   // Even a full-sized corrupt file must not enter IndexedDB. Retry in the
   // same live session, without having to re-use a one-time invitation.
-  const auto=await familyEmulator(undefined,{FAMILY_AUTO_GAME:'1'},{game:new Uint8Array(gameSize)});
+  const auto=await familyEmulator(undefined,{FAMILY_AUTO_GAME:'library'},{game:new Uint8Array(librarySize)});
   try{
     const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
     page.setDefaultTimeout(10000);
@@ -86,7 +86,7 @@ try {
     assert.equal(await page.locator('#select').isVisible(),true);
     assert.ok(await page.evaluate(async()=> (await (await import('/family/storage.js')).readGame())===null));
     const bucket=await auto.emulator.getR2Bucket('FAMILY_BUILD');
-    await bucket.delete(gameKey);
+    await bucket.delete(libraryKey);
     await Promise.all([page.waitForResponse(auto.site+'/family/game'),retry.click()]);
     await retry.waitFor();
     assert.deepEqual(results,[200,404]);

@@ -200,14 +200,14 @@ export async function downloadGame(){
     redirect:'error',signal:AbortSignal.timeout(20000)});
   const length=response.headers.get('Content-Length');
   if(response.status!==200 || response.headers.get('Content-Type')!=='application/octet-stream' ||
-     (length!==null && ![ROM_SIZE,LIBRARY_SIZE].includes(Number(length)))){
+     (length!==null && Number(length)!==LIBRARY_SIZE)){
     await response.body?.cancel();
     throw Error('The family game is unavailable.');
   }
-  // Support both the existing private source and library-only hosts.
-  // Verify the payload even when a proxy omits the Content-Length header.
+  // Only manual imports and old browser records may contain a cartridge.
+  // Check the actual size even if a proxy omits the Content-Length header.
   const file=await response.blob();
-  if(file.size!==ROM_SIZE && file.size!==LIBRARY_SIZE) throw Error('The family game is unavailable.');
+  if(file.size!==LIBRARY_SIZE) throw Error('The family game is unavailable.');
   return importGame(file);
 }
 export async function removeGame() {

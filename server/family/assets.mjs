@@ -19,8 +19,6 @@ export const shell = [
 export const builds = ['rnr.js', 'rnr.wasm'];
 // Admit only the historical pairs served by both local and hosted releases.
 export const recoveryRoute = path => /^\/family\/build\/(compat|first|previous|awards|skid)\/(rnr\.(?:js|wasm))$/.exec(path);
-export const gameKey = 'game/usa-v1.sfc';
-export const gameSize = 1048576;
 export const libraryKey = 'game/usa-v1.rnrlib';
 export const librarySize = 980722;
 export const teamKey = 'presets/family-team-v1.json';
@@ -53,7 +51,7 @@ export function sourceFile(file) {
   return file.startsWith('build/') ? 'game/' + file.slice(6) : 'web/' + file;
 }
 const types = {js: 'text/javascript', wasm: 'application/wasm', html: 'text/html', css: 'text/css',
-  png: 'image/png', woff2: 'font/woff2', txt: 'text/plain', sfc: 'application/octet-stream',
+  png: 'image/png', woff2: 'font/woff2', txt: 'text/plain',
   rnrlib: 'application/octet-stream'};
 export const headers = {
   'Cache-Control': 'private, no-store',
@@ -70,8 +68,7 @@ export const headers = {
 };
 export function asset(path,env={}) {
   if (path === '/') path = '/family/index.html';
-  if (path === '/family/game') return {private:true, game:true,
-    file:env.FAMILY_AUTO_GAME==='library'?libraryKey:gameKey};
+  if (path === '/family/game' && autoGame(env)) return {private:true, game:true,file:libraryKey};
   if (path.startsWith('/family/portraits/')) {
     const file=portraitKey(path.slice('/family/portraits/'.length));
     if (file) return {private:true, portrait:true, file};
@@ -84,8 +81,8 @@ export function asset(path,env={}) {
 }
 // The game and optional portrait downloads share the live session check
 // used for the engine. The game also requires explicit server configuration.
-export const autoGame=env=>env.FAMILY_AUTO_GAME==='1' || env.FAMILY_AUTO_GAME==='library';
-export const validGameSize=(file,size)=>size===(file===libraryKey?librarySize:gameSize);
+export const autoGame=env=>env.FAMILY_AUTO_GAME==='library';
+export const validGameSize=(file,size)=>file===libraryKey && size===librarySize;
 export function downloadError(request,entry,env) {
   if (entry.game && !autoGame(env)) return 404;
   if (request.method !== 'GET') return 405;

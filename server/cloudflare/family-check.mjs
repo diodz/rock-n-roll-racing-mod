@@ -2,7 +2,7 @@
 import {createRequire} from 'node:module';
 import {familyModules} from './family-modules.mjs';
 import {securitySuite} from '../family/suite.mjs';
-import {teamKey} from '../family/assets.mjs';
+import {libraryKey,teamKey} from '../family/assets.mjs';
 import {digest, secret} from '../family/credentials.mjs';
 import assert from 'node:assert/strict';
 
@@ -15,7 +15,7 @@ const worker = new Miniflare(convertV4MiniflareOptions({
   compatibilityDate:'2026-10-01',
   durableObjects:{FAMILY:{className:'Family',useSQLite:true}},
   bindings:{FAMILY_ADMIN_HASH:await digest(bootstrap), FAMILY_TURN_KEY_ID:'test-key', FAMILY_TURN_API_TOKEN:'test-token',
-    FAMILY_AUTO_GAME:'1', FAMILY_ENGINE_SHA256:engine},
+    FAMILY_AUTO_GAME:'library', FAMILY_ENGINE_SHA256:engine},
   // Exercise the Worker runtime's fetch options without contacting Cloudflare.
   outboundService:async request => {
     assert.equal(request.url,'https://rtc.live.cloudflare.com/v1/turn/keys/test-key/credentials/generate-ice-servers');
@@ -33,6 +33,8 @@ const sockets = [];
 const request = (path, options) => worker.dispatchFetch(url + path, options);
 try {
   const bucket = await worker.getR2Bucket('FAMILY_BUILD');
+  // A legacy object must never be served, even when the library is missing.
+  await bucket.put('game/usa-v1.sfc',new Uint8Array(1048576));
   await bucket.put('rnr.wasm','old');
   await bucket.put('engines/'+engine+'/rnr.wasm','toy');
   assert.equal((await request('/engines/'+engine+'/rnr.wasm')).status,404);
@@ -45,7 +47,7 @@ try {
   };
   assert.equal(await (await request('/')).text(),'/family/index.html');
   await securitySuite({url, request, connect, bootstrap, sockets, inviteOnly:true, expectTurn:true,
-    putGame:bytes => bucket.put('game/usa-v1.sfc',bytes),putTeam:bytes => bucket.put(teamKey,bytes),
+    putGame:bytes => bucket.put(libraryKey,bytes),putTeam:bytes => bucket.put(teamKey,bytes),
     putPortrait:(key,bytes) => bucket.put(key,bytes)});
   assert.equal(issued,1);
   console.log('PASS isolated Worker, Durable Object, private R2 engine and game access, family security checks');

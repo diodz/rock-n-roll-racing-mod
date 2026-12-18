@@ -337,14 +337,22 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
         // Simulate the approved download entirely in-page.
         const originalFetch=window.fetch;
         try {
-          window.fetch=async()=>new Response(file,{headers:{'Content-Type':'application/octet-stream'}});
+          // A valid cartridge may still be imported by hand, never downloaded.
+          for (const length of [null,String(file.size)]) {
+            const headers={'Content-Type':'application/octet-stream'};
+            if(length) headers['Content-Length']=length;
+            window.fetch=async()=>new Response(file,{headers});
+            await reject(()=>store.downloadGame());
+            if(await cache()!==undefined) throw Error('Raw download populated the cache');
+          }
+          window.fetch=async()=>new Response(data,{headers:{'Content-Type':'application/octet-stream'}});
           await check(await store.downloadGame());
           await check(await cache());
           window.fetch=async()=>new Response(data,{headers:{'Content-Type':'application/octet-stream',
             'Content-Length':String(LIBRARY_SIZE)}});
           await check(await store.downloadGame());
           await check(await cache());
-          window.fetch=async()=>new Response(badRaw,{headers:{'Content-Type':'application/octet-stream'}});
+          window.fetch=async()=>new Response(damaged,{headers:{'Content-Type':'application/octet-stream'}});
           await reject(()=>store.downloadGame());
           await check(await cache());
         } finally { window.fetch=originalFetch; }
