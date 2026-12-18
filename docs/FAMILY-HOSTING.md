@@ -14,7 +14,7 @@ node server/family/server.mjs --open
 
 The server binds only to `127.0.0.1:8096`. On Windows, **Play family.cmd** or `--open` opens the browser with the one-time administrator link, or reopens an existing server. For manual setup, retrieve the pending link privately in a second terminal with `node server/family/server.mjs --link`. It expires on first use or a server restart. Subsequent visits use [the ordinary local address](http://127.0.0.1:8096/) in the same browser profile.
 
-The local site now uses the same verified primary and recovery engines as hosting. **Play family.cmd** runs the preparation step automatically. On a fresh install use a full Git checkout containing `fb0c57e`, `fae9b17` and `7055804`. Preparation reads those historical sources into `.cache/family-release/`, builds the missing versions and checks the loaders and Wasm against the release hashes. It leaves the active checkout and game library alone. Reusing a prepared release skips compilation. Stop an older Family server with Ctrl+C between races before reopening the launcher.
+The local site now uses the same verified primary and recovery engines as hosting. **Play family.cmd** runs the preparation step automatically. On a fresh install use a full Git checkout containing `fb0c57e`, `fae9b17`, `7055804` and `2d4bc06`. Preparation reads those historical sources into `.cache/family-release/`, builds the missing versions and checks the loaders and Wasm against the release hashes. It leaves the active checkout and game library alone. Reusing a prepared release skips compilation. Stop an older Family server with Ctrl+C between races before reopening the launcher.
 
 Use separate **browser profiles** for a local test of multiple computers. A second tab in the same profile takes over its device connection. Each device imports its own verified game data and remembers it locally where browser storage permits. The local server never publishes an invitation outside this computer. Close the process with Ctrl+C to end its rooms. A different port or domain creates a different browser storage origin.
 
@@ -111,6 +111,7 @@ node server/check-family.mjs --race --backup --migration
 node server/check-family.mjs --worker --race --backup --migration=flow
 node server/check-family.mjs --worker --race --backup --migration=first
 node server/check-family.mjs --worker --race --backup --migration=previous
+node server/check-family.mjs --worker --race --backup --migration=skid
 node --test scripts/rollback-checkpoint.test.mjs
 ```
 
@@ -124,8 +125,8 @@ These steps provision external services and can incur charges. Use an authorized
    npx wrangler@4 login
    npx wrangler@4 whoami
    npx wrangler@4 r2 bucket create rnr-family-private-build
-   $pins = node --input-type=module -e "import {nativeBuild,flowBuild,firstBuild,previousBuild,awardsBuild} from './web/family/engine-pins.js'; console.log(JSON.stringify({preview:nativeBuild,compat:flowBuild,first:firstBuild,previous:previousBuild,awards:awardsBuild}))" | ConvertFrom-Json
-   foreach ($folder in 'preview','compat','first','previous','awards') {
+   $pins = node --input-type=module -e "import {nativeBuild,flowBuild,firstBuild,previousBuild,awardsBuild,skidBuild} from './web/family/engine-pins.js'; console.log(JSON.stringify({preview:nativeBuild,compat:flowBuild,first:firstBuild,previous:previousBuild,awards:awardsBuild,skid:skidBuild}))" | ConvertFrom-Json
+   foreach ($folder in 'preview','compat','first','previous','awards','skid') {
      $id = $pins.$folder
      foreach ($file in 'rnr.js','rnr.wasm') {
        $key = "rnr-family-private-build/engines/$id/$file"
@@ -171,9 +172,9 @@ These steps provision external services and can incur charges. Use an authorized
 
 ### Updating a private engine
 
-The hosted site uses a private primary engine and four historical releases. Update the primary loader and engine digests in [engine-pins.js](../web/family/engine-pins.js), preserving the previous primary in the ordered career release history. Keep the recovery pairs fixed for old careers. Verify historical replay, the new size and exports, and the matching configuration in the deployment template and your private site file. The Worker enables the recovery routes only for the pinned primary build.
+The hosted site uses a private primary engine and five historical releases. Update the primary loader and engine digests in [engine-pins.js](../web/family/engine-pins.js), preserving the previous primary in the ordered career release history. Keep the recovery pairs fixed for old careers. Verify historical replay, the new size and exports, and the matching configuration in the deployment template and your private site file. The Worker enables the recovery routes only for the pinned primary build.
 
-For an existing site, record the current Worker version and keep its assets. Run `node server/cloudflare/family-stage.mjs` followed by `node server/cloudflare/family-preflight.mjs`. Check all ten private files against preflight. Use the upload loop above with just the missing release folders. Set `FAMILY_ENGINE_SHA256` in the private site's `[vars]` to the primary Wasm hash. Deploy with the existing site configuration, then run the live check. Leave previous objects intact for rollback. Deploy between races because active invitations and rooms may close when the Worker restarts.
+For an existing site, record the current Worker version and keep its assets. Run `node server/cloudflare/family-stage.mjs` followed by `node server/cloudflare/family-preflight.mjs`. Check all twelve private files against preflight. Use the upload loop above with just the missing release folders. Set `FAMILY_ENGINE_SHA256` in the private site's `[vars]` to the primary Wasm hash. Deploy with the existing site configuration, then run the live check. Leave previous objects intact for rollback. Deploy between races because active invitations and rooms may close when the Worker restarts.
 
 ### Optional automatic first load
 

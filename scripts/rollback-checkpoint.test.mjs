@@ -865,10 +865,12 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     });
     console.log(useWebKit ? 'WebKit' : 'Chromium', '5400-frame race probe', report);
     assert.deepEqual(report,{
-      audio:'4c0c36f1da03b5a59372f2f65c0b08c9e7ecb8ce2bd72bc1c9eb31d4be207425',
-      states:candidate?'0473f040aa13bb8b04f05569098e0b90d5ffe1dc9bcdd7994261421b872b01fd'
+      // The native dealer stops its motor and exits each purchase at x=254.
+      audio:candidate?'29166337952a8310820fb7c1af5801309ca4d9a1c76debc78c172f455795fdea'
+        :'4c0c36f1da03b5a59372f2f65c0b08c9e7ecb8ce2bd72bc1c9eb31d4be207425',
+      states:candidate?'a9faf3629cd1eb368b8ba6b85176bf1c831eca1c41d34731a6747830d9022f4d'
         :'22ef1c7e53ccf7542ff5e397cce53f071c069faa88e8aa27b7c8225cbfe4e978',
-      end:candidate?4146551601:1405387572
+      end:candidate?1349534656:1405387572
     });
   }
   assert.deepEqual(denied,[]);

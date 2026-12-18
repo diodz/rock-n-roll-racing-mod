@@ -4,10 +4,16 @@ import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBu
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild} from '../web/family/engine-pins.js';
+import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild} from '../web/family/engine-pins.js';
 import {familyVehicles,designs} from '../web/motorsport.js';
 
 const rules=original();
+test('careers from before the dealer claw fix retain their shop and audio checksums',()=>{
+  assert.ok(canResume({build:skidBuild,rules},nativeBuild));
+  assert.equal(canResume({build:nativeBuild,rules},skidBuild),false);
+  assert.deepEqual(replayEngine(nativeBuild,skidBuild,false),{role:'skid',careerBuild:skidBuild});
+  assert.deepEqual(replayEngine(nativeBuild,skidBuild,true),{role:'compat',careerBuild:nativeBuild});
+});
 test('The pre-skid mixer resumes awards and Phase 21 careers with flexible equipment',()=>{
   const edited={...rules,vehicles:familyVehicles()};
   assert.ok(canResume({build:airborne21Build,rules:edited},nativeBuild));

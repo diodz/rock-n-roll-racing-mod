@@ -223,7 +223,9 @@ Both browser builds use the [WebAssembly shop](../game/frontend/web/rnr_shop.c) 
 * The [garage](../game/frontend/web/rnr_garage_art.c) shows the current driver and rival, both vehicles, credits, division progress and equipment. Left and right cycle between racing, buying equipment, changing planet, buying a car and options. Returning from a shop leaves its icon selected.
 * The [equipment screen](../game/frontend/web/rnr_parts_art.c) uses each chassis's directional layout. A purchase applies the next available level or adds one charge. The limits are three upgrades and seven total charges. The rules pack supplies prices and the assigned Fleet design supplies the equipment.
 
-A sale commits the new car, loadout and balance once, before animating the claw. The transition receives only an exit request. The working balance also supports an older career whose garage has pending charges. Each renderer rebuilds the picture and HD mask positions from the saved state and the verified local resources. The new rotation, claw and cursor timing differs slightly from the original.
+Career and Versus share the original dealer's rail positions at pixels 82, 140 and 196. The selection changes immediately. The claw travels two pixels per tick from its current position, so a second tap can reverse it or send it across both bays. Effect 27 starts the motor. The stop cue sets sound flag 13 on arrival or exit, including a return to the garage during a slide.
+
+A sale commits the new car, loadout and balance once. The claw finishes aligning over the selected car, waits for the turntable, then descends, lifts the car and carries it to pixel 254. The transition receives only an exit request. The saved state includes the claw position, motor and rotation, so both renderers and the HD masks agree after a restore.
 
 The scene controller sets up these screens, handles options and passes control to the next driver. Phase 11D covers division reviews, travel and trophy presentation. Versus has its own shared menu flow. The separate late-join garage continues to use the career module.
 
@@ -231,12 +233,13 @@ Run these checks with both browser builds installed.
 
 ```powershell
 node scripts/shop11.mjs
+node scripts/dealer-claw.mjs
 node scripts/fleet-check.mjs
 node scripts/tour-check.mjs
 node scripts/local-race10.mjs
 ```
 
-The [shop checks](../scripts/shop11.mjs) cover held directions, consecutive taps, paint reservations, insufficient funds, edited prices, replacement, upgrade limits and independent wallets. They restore a purchase during the claw animation and again during the exit fade, then compare the result with an uninterrupted run. A separate replay crosses from an earlier shop version to the new one between player turns. The offline worker rejects a nonexistent showroom slot even with a matching checksum. The browser checkpoint test compares a partially completed sale on the creator's device with replay by a guest.
+The [claw checks](../scripts/dealer-claw.mjs) follow the rendered carriage and isolate the motor in the stereo output during selection, reversal, purchase and early exit. The [shop checks](../scripts/shop11.mjs) cover held directions, consecutive taps, paint reservations, insufficient funds, edited prices, replacement, upgrade limits and independent wallets. They restore a purchase during the claw animation and again during the exit fade, then compare the result with an uninterrupted run. A separate replay crosses from an earlier shop version to the new one between player turns. The offline worker rejects a nonexistent showroom slot even with a matching checksum. The browser checkpoint test compares a partially completed sale on the creator's device with replay by a guest.
 
 ## Phase 11C race finishes and career results
 

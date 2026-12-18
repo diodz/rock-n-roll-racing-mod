@@ -15,7 +15,7 @@
 #include <string.h>
 
 enum { LEFT=0x200, RIGHT=0x100, UP=0x800, DOWN=0x400, SELECT=0x2000, CONFIRM=0xd0c0 };
-enum { QUIET=1, MOVE, ACCEPT, DENY, PAINT, GRIP=7, LOWER=8, SLIDE=28 };
+enum { QUIET=1, MOVE, ACCEPT, DENY, PAINT, LOWER=8 };
 enum { HERO=1, DEALER, HUB, PARTS, PLANET, OPTIONS, RESULTS, GRID, TITLE };
 enum { CURSOR=0x13b8, LIGHT=0x35f, PORT=0x33c, HUMANS=0xbff, SPRITES=0x13fa, READY=0x241 };
 static const uint8_t modes[] = {0,24,6,10,4,24,22,18};
@@ -31,7 +31,7 @@ int rnr_versus_valid(const uint8_t *r, unsigned count) {
     if (v.page < HERO || v.page > RESULTS || modes[v.page] != r[0x355] ||
         v.next > TITLE || v.player >= r[HUMANS] || r[HUMANS] > 2 || r[PORT] >= r[HUMANS] ||
         v.reserved || v.focus >= r[HUMANS] || v.slide > 31 || v.mandatory > 1 ||
-        v.animation > 140 || v.message > RNR_SHOP_SUCCESS || v.timer > 90 || v.prompt > 2 ||
+        v.message > RNR_SHOP_SUCCESS || v.timer > 90 || v.prompt > 2 ||
         v.voice.enabled > 1 || v.voice.phase >= 4096 || v.voice.duck > 1024 ||
         r[0x255] || r[0x31b] || r[0x33b] || r[0xf0e] || r[0x336] >= 3 ||
         r[0x299] >= RNR_PLANETS || r[LIGHT] > 15 || r[0x31e] > 31 ||
@@ -61,7 +61,7 @@ int rnr_versus_valid(const uint8_t *r, unsigned count) {
                r[CURSOR] < count && (!v.player || r[CURSOR] != r[0x29c]);
     case PLANET: return (!v.next || v.next == HUB) && r[CURSOR] < RNR_PLANETS;
     case DEALER:
-        if (r[0x2c8] >= 3 ||
+        if (!rnr_claw_valid(r,v.animation,v.next && v.message == RNR_SHOP_SUCCESS) ||
             r[0xdf2] >= 5 || r[0xdf3] >= 5 || r[0xdf4] >= 5 ||
             r[CURSOR] >= 2+rnr_paint_count(r[0xdf2+r[0x2c8]]) ||
             !rnr_paint_available(r[0xdf2+r[0x2c8]],r[0xe2d]) ||
@@ -69,8 +69,7 @@ int rnr_versus_valid(const uint8_t *r, unsigned count) {
         if (v.message == RNR_SHOP_SUCCESS)
             return r[CURSOR] == 1 && !v.timer && r[0xe2d] == r[0x2a2+v.player] &&
                    r[0xdf2+r[0x2c8]] == r[0x2a0+v.player] &&
-                   (v.animation < 140 ? !v.next :
-                    v.next == (v.mandatory && v.player+1 < r[HUMANS] ? DEALER : HUB));
+                   (!v.next || v.next == (v.mandatory && v.player+1 < r[HUMANS] ? DEALER : HUB));
         return !v.animation && (!v.next || (!v.mandatory && v.next == HUB));
     case HUB:
         if (v.next && v.next != PARTS && v.next != PLANET && v.next != DEALER &&
@@ -152,6 +151,7 @@ static void enter(JSV10_2Machine *m, const RnrMods *mods, RnrVersus *v, unsigned
     case DEALER:
         r[CURSOR] = v->mandatory;
         r[0x2c8] = v->mandatory ? 1+v->player : 0;
+        rnr_claw_init(r);
         for (unsigned i=0; i<3; ++i) {
             r[0xdf2+i] = RNR_BUS_DATA(m->rom,0x929c+6*i+r[0x299]);
             r[0xe2d+i] = r[0x2a2+v->player];
@@ -255,13 +255,9 @@ static int choose(JSV10_2Machine *m, const RnrMods *mods, RnrVersus *v, unsigned
 
 static int dealer(JSV10_2Machine *m, RnrVersus *v, unsigned edge) {
     uint8_t *r = m->wram;
-    if (v->message == RNR_SHOP_SUCCESS) {
-        if (++v->animation == 140)
-            return leave(r,v,v->mandatory && v->player+1 < r[HUMANS] ? DEALER : HUB);
-        if (v->animation == 36) return GRIP;
-        if (v->animation == 73) return SLIDE;
-        return QUIET;
-    }
+    int sold = v->message == RNR_SHOP_SUCCESS;
+    int action = rnr_claw_step(r,v->ticks,sold ? &v->animation : NULL);
+    if (sold) return action ? action : leave(r,v,v->mandatory && v->player+1 < r[HUMANS] ? DEALER : HUB);
     if (v->timer && !--v->timer) v->message = 0;
     if (!edge) return QUIET;
     v->message = v->timer = 0;
@@ -293,11 +289,10 @@ static int dealer(JSV10_2Machine *m, RnrVersus *v, unsigned edge) {
         r[CURSOR] = (cursor + (edge & UP ? count-1 : 1)) % count;
         return MOVE;
     }
-    if (((edge & LEFT) && r[0x2c8]) || ((edge & RIGHT) && r[0x2c8] < 2)) {
+    if (edge & LEFT ? r[0x2c8] > 0 : (edge & RIGHT) && r[0x2c8] < 2) {
         r[0x2c8] += edge & LEFT ? -1 : 1;
         rnr_shop_preview(r,NULL);
         if (cursor >= 2+rnr_paint_count(r[0xdf2+r[0x2c8]])) r[CURSOR] = 1;
-        return SLIDE;
     }
     return QUIET;
 }
@@ -448,6 +443,7 @@ int rnr_versus_input(JSV10_2Machine *m, const RnrMods *mods, uint16_t a, uint16_
 
 int rnr_versus_advance(JSV10_2Machine *m, int action) {
     if (m->wram[0x355] == SHOP_OPTIONS) return rnr_options_advance(m,action);
+    if (m->wram[0x355] == SHOP_DEALER) return rnr_dealer_tick(m,action);
     return rnr_menu_tick(m,action-QUIET);
 }
 

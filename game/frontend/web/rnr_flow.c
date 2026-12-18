@@ -332,6 +332,7 @@ static int career(JSV10_2Machine *m, RnrMods *mods, Flow *f, uint16_t *pads) {
         if (action) return rnr_shop_advance(m,action);
         if (!r[0x35f]) return leave_shop(m,mods,f,pads);
         --r[0x35f];
+        if (r[0x355] == SHOP_DEALER) return rnr_dealer_tick(m,1);
     } else if (rnr_podium()) {
         if (rnr_podium_input(m,mods,&a,&b)) return rnr_podium_advance(m);
         if (r[0x35f]) --r[0x35f];

@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 COMPAT = 'fb0c57e52466f5ac5cf644284f36edcabc6b1a7f'
 PREVIOUS = 'fae9b176cad25445e6e980b690c3801f999a1667'
 AWARDS = '70558041fc154f28c25319110aa227f532b99d9a'
+SKID = '2d4bc066a43ba44ce469321efafde957932511c9'
 # The first native deployment preceded the gameplay fixes committed with
 # Phase 14. Overlay just its build, startup and library changes on Phase 13.
 FIRST_FILES = (
@@ -34,9 +35,9 @@ def release():
     manifest = """
         import {fileURLToPath} from 'node:url';
         import {compatDir,pins,previewDir,primaryPins,previousDir,previousPins,
-            firstDir,firstPins,awardsDir,awardsPins} from './server/family/compat.mjs';
+            firstDir,firstPins,awardsDir,awardsPins,skidDir,skidPins} from './server/family/compat.mjs';
         console.log(JSON.stringify([[compatDir,pins],[previewDir,primaryPins],
-            [previousDir,previousPins],[firstDir,firstPins],[awardsDir,awardsPins]]
+            [previousDir,previousPins],[firstDir,firstPins],[awardsDir,awardsPins],[skidDir,skidPins]]
             .map(([dir,pair])=>[fileURLToPath(dir),Object.fromEntries(pair)])));
     """
     data = subprocess.check_output(['node', '--input-type=module', '-e', manifest], cwd=ROOT)
@@ -62,11 +63,11 @@ def archive(folder, commit, files):
 
 def historical(role, pins):
     source = ROOT / '.cache/family-release' / pins['rnr.wasm'][:16]
-    target = 'family' if role in ('compat', 'awards') else 'native-only'
+    target = 'family' if role in ('compat', 'awards', 'skid') else 'native-only'
     output = source / '.local' / target
     if not matches(output, pins):
         print(f'Building the {role} career engine from verified history.', flush=True)
-        archive(source, {'previous': PREVIOUS, 'awards': AWARDS}.get(role, COMPAT),
+        archive(source, {'previous': PREVIOUS, 'awards': AWARDS, 'skid': SKID}.get(role, COMPAT),
                 ('game', 'scripts', 'web/course-catalog.js'))
         if role == 'first':
             archive(source, PREVIOUS, FIRST_FILES)
@@ -80,9 +81,12 @@ def main():
         print('Family engines verified.')
         return
     sources = []
-    for (folder, pins), role in zip(engines, ('compat', 'current', 'previous', 'first', 'awards'), strict=True):
+    for (folder, pins), role in zip(engines, ('compat', 'current', 'previous', 'first', 'awards', 'skid'), strict=True):
         if matches(folder, pins):
             source = folder
+        elif role == 'skid' and matches(engines[1][0], pins):
+            # The installer reads every pair before replacing the old primary.
+            source = engines[1][0]
         elif role == 'current':
             source = ROOT / '.local/family'
             if not matches(source, pins):

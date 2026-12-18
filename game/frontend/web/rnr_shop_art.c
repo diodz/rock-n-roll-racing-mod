@@ -152,17 +152,15 @@ static unsigned lift(const RnrShopView *v) {
     return v->animation < 70 ? v->animation-36 : 34;
 }
 static unsigned travel(const RnrShopView *v) {
-    if (v->text_id != RNR_SHOP_SUCCESS || v->animation <= 73) return 0;
-    return 2*(v->animation-73);
+    if (v->animation <= RNR_CLAW_DELIVERY) return 0;
+    return 2*(v->animation-RNR_CLAW_DELIVERY);
 }
 
 static DisplayCar display_car(const RnrShopView *v, unsigned slot) {
     static const unsigned x[] = {65,121,176};
     DisplayCar car = {(int)x[slot], 141, 1, 2};
     if (slot == v->slot) {
-        unsigned age = v->frame;
-        if (v->text_id == RNR_SHOP_SUCCESS && age >= v->animation) age -= v->animation;
-        unsigned phase = (age/4 + 23) % 24;
+        unsigned phase = v->rotation;
         car.flip = phase > 12;
         car.pose = car.flip ? 24-phase : phase;
         car.x += (int)travel(v);
@@ -185,11 +183,11 @@ void rnr_shop_sprites(const RnrShopView *view, uint8_t *sprites) {
 
 static void crane(uint8_t *screen, const RnrShopView *v) {
     static const uint8_t fingers[][2] = {{0,0x44},{4,0x48},{8,0x4c},{12,0x80},{0x40,0x84}};
-    int x = 84 + 56*v->slot + (int)travel(v), y = 104;
+    int x = v->claw_x, y = 104;
     unsigned grip = 0;
     if (v->text_id == RNR_SHOP_SUCCESS) {
         unsigned t = v->animation;
-        y += t > 35 ? 34 - (int)lift(v) : t ? (int)t-1 : 0;
+        y += t > 34 ? 34 - (int)lift(v) : (int)t;
         grip = t > 37 ? 2 : t < 12 ? 0 : t < 17 ? 1 : t < 22 ? 2 : t < 27 ? 3 : 4;
     }
     /* The cable ends at the rail. During pickup the two segments move
@@ -277,7 +275,7 @@ static void swatches(uint8_t *screen, uint8_t *palette, const uint8_t *store,
 int rnr_shop_art(uint32_t *rgba, const uint8_t *store, const RnrShopView *view) {
     if (!rgba || !store || !view || view->player >= 4 || view->slot >= 3 ||
         view->brightness > 15 || view->text_id > RNR_SHOP_SUCCESS ||
-        view->animation > 155 || !prepare(store)) return 0;
+        view->rotation >= 24 || view->claw_x > RNR_CLAW_EXIT || !prepare(store)) return 0;
     unsigned model = view->models[view->slot], count = rnr_paint_count(model);
     if (view->cursor >= count+2) return 0;
     uint8_t screen[WIDTH*HEIGHT], palette[512];

@@ -102,9 +102,12 @@ async function play(seats,rules,route,legacyFlow=false){
       assert.deepEqual(frame.pixels,pixels,'Restoring the claw changed the image');
     }
     // Remain in the native path through grab, lift and horizontal travel.
-    for(let i=rewind?58:8;i<135;i++)step();
+    // The distance to the exit depends on which car the player bought.
+    // A fixed wait can skip the entire fade and land in P2's showroom.
+    wait(()=>r[0x35f]<15,'Sale did not finish',250);
+    assert.equal(game.status.mode,dealer);
+    assert.equal(r[0x2c9],254,'Dealer faded before the claw reached the exit');
     assert.equal(cpu(),instructions,'Compatibility CPU advanced during sale animation');
-    wait(()=>game.status.mode!==dealer || r[0x35f]<15,'Sale did not finish',250);
     if(rewind){
       // The sale has committed. Restore while control crosses back to
       // the transition code, then verify the next player's setup.

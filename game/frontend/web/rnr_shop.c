@@ -16,7 +16,9 @@
 
 enum { OPEN=1, SOLD, LEAVING, TO_OPTIONS, OPTIONS, FROM_OPTIONS };
 enum { LEFT=512, RIGHT=256, UP=2048, DOWN=1024, CONFIRM=0xd0c0 };
-enum { QUIET=1, MOVE, ACCEPT, DENY, PAINT, GRIP=7, LOWER=8, SLIDE=28 };
+enum { QUIET=1, MOVE, ACCEPT, DENY, PAINT, GRIP=7, LOWER=8 };
+enum { MOTOR=0x2ca, MOVING=0x2cc, SOUND_PHASE=0x1a60 };
+static const uint8_t rail[] = {82,140,196};
 static RnrShop menu;
 static int enabled;
 
@@ -124,13 +126,66 @@ unsigned rnr_part_price(const uint8_t *r, unsigned kind) {
     return level < 3 ? rules->costs[part_id[kind]][level] : 0;
 }
 
+void rnr_claw_init(uint8_t *r) {
+    r[RNR_CLAW_X] = rail[r[0x2c8]];
+    r[MOVING] = r[MOTOR] = 0;
+    r[RNR_CAR_ROTATION] = 23;
+}
+
+int rnr_claw_valid(const uint8_t *r, unsigned animation, int delivered) {
+    unsigned x = r[RNR_CLAW_X];
+    if (r[0x2c8] > 2 || r[RNR_CAR_ROTATION] >= 24 || r[MOVING] > 1 ||
+        r[MOTOR] > 2 || x < rail[0] || (x & 1)) return 0;
+    if (!animation) return !delivered && x <= rail[2];
+    unsigned target = rail[r[0x2c8]];
+    if (animation > RNR_CLAW_DELIVERY) target += 2*(animation-RNR_CLAW_DELIVERY);
+    return x == target && x <= RNR_CLAW_EXIT && delivered == (x == RNR_CLAW_EXIT);
+}
+
+/* $81:91B4 and $92:E46A move toward the previous tick's selection before
+   reading the pad. A second tap changes the destination, never the position.
+   A paid car waits for alignment and the turntable before the hook drops. */
+int rnr_claw_step(uint8_t *r, unsigned ticks, uint8_t *animation) {
+    unsigned x = r[RNR_CLAW_X], target = rail[r[0x2c8]];
+    unsigned phase = r[RNR_CAR_ROTATION];
+    if (!(ticks & 3) && (!animation || phase < 23)) r[RNR_CAR_ROTATION] = (phase+1)%24;
+    if (animation && *animation >= RNR_CLAW_DELIVERY) {
+        ++*animation;
+        r[RNR_CLAW_X] += 2;
+        return r[RNR_CLAW_X] == RNR_CLAW_EXIT ? 0 : QUIET;
+    }
+    r[MOVING] = x != target;
+    if (r[MOVING]) r[RNR_CLAW_X] += x < target ? 2 : -2;
+    else if (animation && phase >= 15) {
+        if (++*animation == 36) return GRIP;
+        if (*animation == RNR_CLAW_DELIVERY) r[MOVING] = 1;
+    }
+    return QUIET;
+}
+
+/* Effect 27 starts two looping voices. The original $3F cue sets flag
+   13 for both. Do not lose a stop to a click, a busy port or an early exit.
+   Give the score two ticks to initialize the loop before setting its flag. */
+int rnr_dealer_tick(JSV10_2Machine *m, int action) {
+    uint8_t *r = m->wram;
+    if (r[0x35f] < 15) r[MOVING] = 0;
+    if (r[MOTOR] == 1) r[MOTOR] = 2;
+    else if (!!r[MOTOR] != r[MOVING]) {
+        uint8_t phase = r[SOUND_PHASE];
+        int ok = r[MOVING] ? rnr_menu_tick(m,27) : rnr_menu_command(m,13,11);
+        if (phase != r[SOUND_PHASE]) r[MOTOR] = r[MOVING];
+        return ok;
+    }
+    return rnr_menu_tick(m,action-QUIET);
+}
+
 int rnr_shop_valid(const RnrShop *v, const uint8_t *r, const RnrMenus *u, unsigned count) {
     static const uint8_t choices[] = {7,6,8,8,8};
     if (!v || !career(r) || v->mode != r[0x355] || v->state < OPEN || v->state > FROM_OPTIONS ||
         v->player > 3 || v->player != player(r,u) || v->rival >= count ||
         v->cash > 99999999 || v->cash != dollars(r+0x13bb) ||
         (v->state < LEAVING && (r[0x35f] != 15 || v->cursor != r[0x13b8])) ||
-        v->slot > 2 || v->paint > 9 || v->animation > 140 || v->timer > 90 ||
+        v->slot > 2 || v->paint > 9 || v->timer > 90 ||
         v->message > RNR_SHOP_SUCCESS || (v->state == SOLD && v->message != RNR_SHOP_SUCCESS) ||
         (v->message == RNR_SHOP_SUCCESS && (v->mode != SHOP_DEALER || v->state == OPEN))) return 0;
     if (v->state >= TO_OPTIONS) {
@@ -141,10 +196,10 @@ int rnr_shop_valid(const RnrShop *v, const uint8_t *r, const RnrMenus *u, unsign
         if (v->mode != SHOP_GARAGE || v->cursor != 4 || r[0x35f] >= 15) return 0;
     } else if (!shopping(r)) return 0;
     if (v->mode == SHOP_DEALER) {
+        if (!rnr_claw_valid(r,v->animation,v->state == LEAVING && v->message == RNR_SHOP_SUCCESS)) return 0;
         if (v->message == RNR_SHOP_SUCCESS) {
             if (v->cursor != 1 || v->timer || v->paint != r[0x2a2+r[0x33c]] ||
-                r[0xdf2+v->slot] != r[0x2a0+r[0x33c]] ||
-                (v->state == SOLD ? v->animation >= 140 : v->animation != 140)) return 0;
+                r[0xdf2+v->slot] != r[0x2a0+r[0x33c]]) return 0;
         } else if (v->animation) return 0;
         unsigned model = r[0xdf2+v->slot];
         return v->slot == r[0x2c8] && v->paint == r[0xe2d] &&
@@ -180,6 +235,7 @@ void rnr_shop_transition(JSV10_2Machine *m, const RnrMods *mods,
     if (mode == SHOP_DEALER) {
         next.slot = r[0x2c8];
         if (next.slot > 2) return;
+        rnr_claw_init(m->wram);
         rnr_shop_preview(m->wram,&mods->menus);
         next.paint = r[0xe2d];
     } else if (mode == SHOP_GARAGE) {
@@ -190,13 +246,12 @@ void rnr_shop_transition(JSV10_2Machine *m, const RnrMods *mods,
 
 RnrShopView rnr_dealer_view(const uint8_t *r) {
     RnrShopView view = {.player=menu.player,.slot=menu.slot,.cursor=menu.cursor,
+                        .claw_x=r[RNR_CLAW_X],.rotation=r[RNR_CAR_ROTATION],
                         .brightness=r[0x35f]&15,.frame=menu.ticks,.cash=menu.cash,
                         .text_id=menu.message,.animation=menu.animation,.banner=r[0x2d0]==2};
     memcpy(view.models,r+0xdf2,3);
     memset(view.paints,menu.paint,3);
     view.cost = rnr_session_rules()->prices[view.models[view.slot]];
-    if (menu.state == LEAVING && menu.message == RNR_SHOP_SUCCESS)
-        view.animation = 155-view.brightness;
     return view;
 }
 
@@ -270,13 +325,12 @@ static int dealer(JSV10_2Machine *m, const RnrMods *mods, unsigned edge) {
         menu.cursor = (menu.cursor + (edge & UP ? count-1 : 1)) % count;
         return MOVE;
     }
-    if ((edge & LEFT && menu.slot) || (edge & RIGHT && menu.slot < 2)) {
+    if (edge & LEFT ? menu.slot > 0 : (edge & RIGHT) && menu.slot < 2) {
         menu.slot += edge & LEFT ? -1 : 1;
         r[0x2c8] = menu.slot;
         rnr_shop_preview(r,&mods->menus);
         menu.paint = r[0xe2d];
         if (menu.cursor >= 2 + rnr_paint_count(r[0xdf2+menu.slot])) menu.cursor = 1;
-        return SLIDE;
     }
     return QUIET;
 }
@@ -311,12 +365,9 @@ static int parts(JSV10_2Machine *m, unsigned edge) {
 }
 
 static int navigate(JSV10_2Machine *m, const RnrMods *mods, unsigned edge) {
-    if (menu.state == SOLD) {
-        ++menu.animation;
-        if (menu.animation == 140) return 0;
-        if (menu.animation == 36) return GRIP;
-        if (menu.animation == 73) return SLIDE;
-        return QUIET;
+    if (menu.mode == SHOP_DEALER) {
+        int action = rnr_claw_step(m->wram,menu.ticks+1,menu.state == SOLD ? &menu.animation : NULL);
+        if (menu.state == SOLD) return action;
     }
     if (menu.timer && !--menu.timer) menu.message = RNR_SHOP_NORMAL;
     if (!(edge & (CONFIRM|UP|DOWN|LEFT|RIGHT))) return QUIET;
@@ -386,5 +437,6 @@ int rnr_shop_input(JSV10_2Machine *m, const RnrMods *mods, uint16_t *a, uint16_t
 int rnr_shop_advance(JSV10_2Machine *m, int action) {
     ++menu.ticks;
     if (menu.state == OPTIONS) return rnr_options_advance(m,action);
+    if (menu.mode == SHOP_DEALER) return rnr_dealer_tick(m,action);
     return rnr_menu_tick(m,action-QUIET);
 }

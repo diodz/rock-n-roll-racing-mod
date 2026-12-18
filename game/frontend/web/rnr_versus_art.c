@@ -8,11 +8,11 @@
 
 RnrShopView rnr_versus_dealer(const uint8_t *r, const RnrVersus *v) {
     RnrShopView view = {.player=v->player,.slot=r[0x2c8],.cursor=r[0x13b8],
+                        .claw_x=r[RNR_CLAW_X],.rotation=r[RNR_CAR_ROTATION],
                         .brightness=r[0x35f],.frame=v->ticks,.versus=1,
                         .text_id=v->message,.animation=v->animation,.banner=v->mandatory && r[0xbff]==2};
     memcpy(view.models,r+0xdf2,3);
     memcpy(view.paints,r+0xe2d,3);
-    if (v->next && v->message == RNR_SHOP_SUCCESS) view.animation = 155-view.brightness;
     return view;
 }
 

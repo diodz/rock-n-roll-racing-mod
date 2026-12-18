@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import {familyModules} from './family-modules.mjs';
 import {generate,signed,client} from '../family/suite.mjs';
 import {digest,secret} from '../family/credentials.mjs';
-import {flowBuild,nativeBuild,firstBuild,previousBuild,awardsBuild} from '../../web/family/engine-pins.js';
+import {flowBuild,nativeBuild,firstBuild,previousBuild,awardsBuild,skidBuild} from '../../web/family/engine-pins.js';
 
 const {Miniflare,convertV4MiniflareOptions}=createRequire(import.meta.url)('miniflare');
 const origin='https://family.example';
@@ -28,7 +28,8 @@ async function check(engine) {
     const modern=engine===nativeBuild;
     const routes=[];
     for (const [dir,hash,prefix] of [['preview',nativeBuild,''],['compat',flowBuild,'compat/'],
-      ['first',firstBuild,'first/'],['previous',previousBuild,'previous/'],['awards',awardsBuild,'awards/']]) {
+      ['first',firstBuild,'first/'],['previous',previousBuild,'previous/'],['awards',awardsBuild,'awards/'],
+      ['skid',skidBuild,'skid/']]) {
       for (const name of ['rnr.js','rnr.wasm']) {
         const key='engines/'+hash+'/'+name;
         const bytes=await readFile(new URL('../../.local/native-only/'+dir+'/'+name,import.meta.url));
@@ -53,7 +54,7 @@ async function check(engine) {
     socket=room.webSocket;
     socket.accept();
     await client(socket).rpc('ping');
-    for(const prefix of ['compat/','first/','previous/','awards/','private/','primary/'])
+    for(const prefix of ['compat/','first/','previous/','awards/','skid/','private/','primary/'])
       for(const name of ['rnr.js.map','game.rnrlib','family/game','rnr.wasm/more','index.html'])
         assert.equal((await get(base+prefix+name)).status,404);
     for(const {key,path,name,bytes} of routes) {

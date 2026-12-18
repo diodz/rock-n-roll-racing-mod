@@ -28,6 +28,12 @@ void rnr_shop_latch(const uint16_t held[4]);
 int rnr_shop_input(JSV10_2Machine *m, const RnrMods *mods, uint16_t *a, uint16_t *b);
 int rnr_shop_advance(JSV10_2Machine *m, int action);
 
+/* Career and Versus share the same rail and motor in checkpointed WRAM. */
+enum { RNR_CLAW_X=0x2c9, RNR_CAR_ROTATION=0xb33 };
+void rnr_claw_init(uint8_t *r);
+int rnr_claw_valid(const uint8_t *r, unsigned animation, int delivered);
+int rnr_claw_step(uint8_t *r, unsigned ticks, uint8_t *animation);
+int rnr_dealer_tick(JSV10_2Machine *m, int action);
 RnrShopView rnr_dealer_view(const uint8_t *r);
 unsigned rnr_shop_item(const uint8_t *store, unsigned player, unsigned model, unsigned slot);
 void rnr_shop_labels(uint8_t *r, unsigned player);

@@ -5,13 +5,14 @@ import {musicAPI,musicPath} from '../family/music.mjs';
 import {FamilyCoordinator} from '../family/coordinator.mjs';
 import {readShared, saveShared, sharedKey, SharedError} from '../family/shared-settings.mjs';
 import {flowBuild,flowLoader,nativeBuild,nativeLoader,firstBuild,firstLoader,
-  previousBuild,previousLoader,awardsBuild,awardsLoader} from '../../web/family/engine-pins.js';
+  previousBuild,previousLoader,awardsBuild,awardsLoader,skidBuild,skidLoader} from '../../web/family/engine-pins.js';
 import {digest} from '../../web/family/rules.js';
 
 const refuse = status => new Response(null, {status, headers});
 const releases = {
   primary:[nativeBuild,nativeLoader], compat:[flowBuild,flowLoader],
-  first:[firstBuild,firstLoader], previous:[previousBuild,previousLoader], awards:[awardsBuild,awardsLoader]
+  first:[firstBuild,firstLoader], previous:[previousBuild,previousLoader],
+  awards:[awardsBuild,awardsLoader], skid:[skidBuild,skidLoader]
 };
 // Route all engines through the same live-session check. No client can
 // supply a bucket key or choose a release by changing the request URL.

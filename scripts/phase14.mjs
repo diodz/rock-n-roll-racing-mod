@@ -8,7 +8,7 @@ import {original} from '../web/family/rules.js';
 import {InputLog} from '../web/family/storage.js';
 import {racePads,raceRoute} from './fixtures/race-pads.mjs';
 import {loadFamilyModule} from './fixtures/family-module.mjs';
-import {previewDir,compatDir,firstDir,previousDir,awardsDir,verifiedFile,primaryPins,pins,firstPins,previousPins,awardsPins} from '../server/family/compat.mjs';
+import {previewDir,compatDir,firstDir,previousDir,awardsDir,skidDir,verifiedFile,primaryPins,pins,firstPins,previousPins,awardsPins,skidPins} from '../server/family/compat.mjs';
 import {checkLoader,loadFamilyEngine} from '../server/cloudflare/family-preflight.mjs';
 
 const library=readFileSync(new URL('../.local/build/game.rnrlib',import.meta.url));
@@ -18,7 +18,7 @@ const paired=process.argv.includes('--migration');
 async function load(role){
   if(!paired && role==='current')return loadFamilyModule(false);
   const [dir,expected]={current:[previewDir,primaryPins],first:[firstDir,firstPins],
-    previous:[previousDir,previousPins],awards:[awardsDir,awardsPins],compat:[compatDir,pins]}[role];
+    previous:[previousDir,previousPins],awards:[awardsDir,awardsPins],skid:[skidDir,skidPins],compat:[compatDir,pins]}[role];
   const loader=new URL('rnr.js',dir);
   await verifiedFile('rnr.js',loader,expected);
   const wasmBinary=await verifiedFile('rnr.wasm',new URL('rnr.wasm',dir),expected);
@@ -124,7 +124,7 @@ async function run(role,reference,old){
     assert.deepEqual(picture(),pictures[0],'Title cache changed the first frame');
     atCount(game,4);
     pictures.push(picture());
-    let last,age=0,route,race=0,mid,offset;
+    let last,age=0,route,race=0,mid,offset,firstSale;
     for(let t=0;t<16000;t++){
       const {mode,turn,phase,choice,driving,results}=game.status;
       const key=[mode,turn,phase,choice].join('/');
@@ -146,6 +146,7 @@ async function run(role,reference,old){
         }
       }else if(mode===12 && age%100===70)pads[0]=0x8000;
       else if([6,10,24].includes(mode) && age===60)pads[turn]=0x8000;
+      if(mode===6 && pads[turn])firstSale??=t;
       if(reference)assert.deepEqual(pads,reference.inputs[t],'Different controls at '+t);
       inputs.push(pads);
       log.append(pads,pads);
@@ -193,7 +194,7 @@ async function run(role,reference,old){
     }
     const bed=Buffer.concat(stream);
     stream.length=0;
-    if(bed.length && (role==='awards' || role==='current')){
+    if(bed.length && ['awards','skid','current'].includes(role)){
       game.restore(17);
       for(const pads of inputs){
         const r=m._rnr_career_ram();
@@ -201,7 +202,7 @@ async function run(role,reference,old){
         step(pads);
       }
     }
-    return {cold,title,titleState,mid,pictures,samples,inputs,pcm,bed,music:Buffer.concat(stream),
+    return {cold,title,titleState,mid,pictures,samples,inputs,firstSale,pcm,bed,music:Buffer.concat(stream),
       stride:m._rnr_ring_stride()};
   }finally{delete globalThis.postMessage;game.dispose();}
 }
@@ -254,14 +255,27 @@ console.log('PASS music and effects matched across',current.pcm.length/4,
 console.log('PASS full native audio replay, unchanged race and podium, rewind bytes',
   previous.stride,'to',current.stride);
 
-// The drive now triggers tire squeals on this route. Keep the historical
-// effects comparison above, then isolate the score for the new mixer.
+// The skid build added tire squeals on this route. The current dealer
+// stops its motor after every purchase, even without horizontal input.
+const skid=await run('skid');
+await run('skid',skid,old);
+assert.deepEqual(skid.inputs,current.inputs);
+assert.deepEqual(pictures(skid),pictures(current));
+assert.equal(skid.pcm.length,current.pcm.length);
+assert.ok(skid.music.length && skid.music.equals(current.music),'Race music changed with effects off');
+assert.ok(!skid.bed.equals(current.bed),'Missing skid effects');
+assert.ok(!skid.pcm.equals(skid.bed),'Missing skid build commentary');
 const live=await run('current');
 await run('current',live,old);
-assert.deepEqual(live.inputs,current.inputs);
-assert.deepEqual(pictures(live),pictures(current));
-assert.equal(live.pcm.length,current.pcm.length);
-assert.ok(live.music.length && live.music.equals(current.music),'Race music changed with effects off');
-assert.ok(!live.bed.equals(current.bed),'Missing new skid effects');
+// Delivery time now depends on how far the selected car must travel.
+// Until the first sale, frames and audio must match the previous engine.
+assert.ok(live.firstSale>0 && live.firstSale===skid.firstSale);
+const prefix=game=>game.samples.slice(0,game.firstSale);
+const initial=game=>pictures(game).filter(([frame])=>frame<=game.samples[game.firstSale-1][0]);
+assert.deepEqual(prefix(live),prefix(skid));
+assert.deepEqual(initial(live),initial(skid));
+const delivery=game=>game.samples.slice(game.firstSale,game.firstSale+200).map(row=>row[3]);
+assert.notDeepEqual(delivery(live),delivery(skid),'Dealer still plays the old pickup audio');
+assert.ok(live.music.length && !live.music.equals(live.bed),'Missing live effects');
 assert.ok(!live.pcm.equals(live.bed),'Missing live commentary');
-console.log('PASS current race, podium, music, new effects, full audio replay and restore');
+console.log('PASS current race, podium, music, skid and dealer effects, full audio replay and restore');

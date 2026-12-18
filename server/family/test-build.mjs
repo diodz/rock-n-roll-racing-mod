@@ -3,7 +3,7 @@
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
-import {previewDir,primaryPins,verifiedFile,compatDir,pins,firstDir,firstPins,previousDir,previousPins,awardsDir,awardsPins} from './compat.mjs';
+import {previewDir,primaryPins,verifiedFile,compatDir,pins,firstDir,firstPins,previousDir,previousPins,awardsDir,awardsPins,skidDir,skidPins} from './compat.mjs';
 
 const hosted=process.argv.includes('--worker');
 const compat=process.argv.includes('--compat-only');
@@ -12,7 +12,7 @@ const migration=process.argv.some(a=>a==='--migration' || a.startsWith('--migrat
 if(compat && (hosted || experimental || migration))throw Error('Use --compat-only for standalone local checks.');
 const paired=!compat && (hosted || migration || !experimental);
 const folder=paired?previewDir:compat?compatDir:new URL('../../.local/native-only/',import.meta.url);
-if(paired)for(const [dir,expected] of [[compatDir,pins],[firstDir,firstPins],[previousDir,previousPins],[awardsDir,awardsPins]])
+if(paired)for(const [dir,expected] of [[compatDir,pins],[firstDir,firstPins],[previousDir,previousPins],[awardsDir,awardsPins],[skidDir,skidPins]])
   for(const file of expected.keys())await verifiedFile(file,new URL(file,dir),expected);
 const expected=paired?primaryPins:compat?pins:null;
 if(expected)await verifiedFile('rnr.js',new URL('rnr.js',folder),expected);
