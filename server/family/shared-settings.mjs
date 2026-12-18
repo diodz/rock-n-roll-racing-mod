@@ -1,4 +1,4 @@
-import {validateRules,fields,refreshDriverVoices} from '../../web/family/rules.js';
+import {validateRules,fields,refreshFamilyDrivers} from '../../web/family/rules.js';
 import {validTeam} from './assets.mjs';
 import {digest,secret} from './credentials.mjs';
 
@@ -34,8 +34,10 @@ async function decodeDocument(text) {
     const saved=JSON.parse(text);
     if (!revisionOK(saved?.revision)) throw Error();
     const legacy=!Object.hasOwn(saved,'equipmentVersion');
+    const extendRoster=!Object.hasOwn(saved,'rosterVersion');
+    if(!extendRoster && (legacy || saved.rosterVersion!==2))throw Error();
     if (legacy ? Object.keys(saved).length!==2 :
-        saved.equipmentVersion!==2 || Object.keys(saved).length!==3) throw Error();
+        saved.equipmentVersion!==2 || Object.keys(saved).length!==(extendRoster?3:4)) throw Error();
     const rules=sharedRules(saved.rules);
     let revision=saved.revision;
     // Only the previous shared Family kit inherits the new default. Give
@@ -46,7 +48,7 @@ async function decodeDocument(text) {
       if (devil) devil.equipment[1]=6;
       revision=await digest('equipment-v2\n'+revision);
     }
-    return {revision,rules,team:null};
+    return {revision,rules,extendRoster};
   } catch {
     throw invalid();
   }
@@ -57,11 +59,11 @@ export async function readShared({readDocument,readTeam}) {
     const text=await readDocument();
     if (text!=null) {
       const saved=await decodeDocument(text);
-      const rules=await refreshDriverVoices(saved.rules,async()=>{
+      const rules=await refreshFamilyDrivers(saved.rules,async()=>{
         const bytes=await readTeam();
         return bytes && new TextDecoder().decode(bytes);
-      });
-      if (rules===saved.rules) return saved;
+      },{extendRoster:saved.extendRoster});
+      if (rules===saved.rules) return {revision:saved.revision,rules,team:null};
       // Refresh followers and reject stale editors without mutating the stored preset on read.
       const revision=await digest(saved.revision+'\n'+JSON.stringify(rules.drivers));
       return {rules,revision,team:null};
@@ -91,7 +93,8 @@ export async function saveShared(store,request,check=()=>{}) {
   if (request.revision!==current.revision)
     throw new SharedError(409,'Family settings changed. Reload Family before saving again.');
   const revision=secret();
-  const text=JSON.stringify({revision,rules,equipmentVersion:2});
+  // A subsequent save explicitly chooses its roster, including removals.
+  const text=JSON.stringify({revision,rules,equipmentVersion:2,rosterVersion:2});
   if (new TextEncoder().encode(text).length>maxSharedBytes)
     throw new SharedError(400,'Invalid Family settings.');
   try {

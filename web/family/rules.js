@@ -176,10 +176,11 @@ const oldNameClips=new Set([
   '5d389d354ffb7aa62ce76c3d49127d54ea495f13f8483bccbae39f7afadeb5c1'
 ]);
 
-export async function refreshDriverVoices(rules,readTeam) {
+export async function refreshFamilyDrivers(rules,readTeam,{extendRoster=false}={}) {
   if(!rules.drivers?.length)return rules;
+  const previousRoster=extendRoster && rules.drivers.length===6;
   const keys=await Promise.all(rules.drivers.map(d=>digest(new TextEncoder().encode(d.name+'\n'+d.voice))));
-  if(!keys.some(key=>oldNameClips.has(key)))return rules;
+  if(!previousRoster && !keys.some(key=>oldNameClips.has(key)))return rules;
   const text=await readTeam();
   if(!text)return rules;
   const team=validateDrivers(JSON.parse(text).drivers);
@@ -188,5 +189,11 @@ export async function refreshDriverVoices(rules,readTeam) {
     const voice=team.find(d=>d.name===driver.name)?.voice;
     return voice && voice!==driver.voice ? {...driver,voice} : driver;
   });
+  // The first six may have been reordered or customized. Only append to
+  // the complete earlier lineup, keeping every existing slot in place.
+  if(previousRoster && team.length===7 &&
+      team.slice(0,6).every(member=>drivers.some(d=>d.name===member.name))){
+    drivers.push(team[6]);
+  }
   return drivers.some((d,i)=>d!==rules.drivers[i]) ? validateRules({...rules,drivers}) : rules;
 }

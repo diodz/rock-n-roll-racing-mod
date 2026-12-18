@@ -6,7 +6,7 @@ import {Session,manifest,verify} from './session.js';
 import {Diagnostics} from './diagnostics.js';
 import {readGame,importGame,downloadGame,removeGame,persistentStorage,careers,saveCareer,readCareer,
         deleteCareer,exportCareer,importCareer,canResume,nativeBuild} from './storage.js';
-import {original,validateRules,describe,details,refreshDriverVoices} from './rules.js';
+import {original,validateRules,describe,details,refreshFamilyDrivers} from './rules.js';
 import {parsePreset,readChoice,refreshChoice,setApplied} from './editor-presets.js';
 import {driverMedia} from '../characters.js';
 import * as input from '../input.js';
@@ -412,15 +412,16 @@ async function prepareHost(){
       error('Could not refresh Family settings. Using the last available version.');
     }
   }else if(choice.rules.drivers?.length){
-    // Locally applied teams and private launcher links have no shared
-    // revision. Update their stock clips before creating the room manifest.
+    // Older browser choices may predate the expanded Family team. Newly
+    // applied presets and explicit edits keep their chosen roster.
     try{
-      const updated=await refreshDriverVoices(choice.rules,()=>net.request('team'));
+      const updated=await refreshFamilyDrivers(choice.rules,()=>net.request('team'),
+        {extendRoster:choice.extendRoster});
       if(!canPrepare() || choice!==hostChoice)return false;
       if(updated!==choice.rules)hostChoice={rules:updated};
     }catch{
       if(!canPrepare() || choice!==hostChoice)return false;
-      error('Could not refresh driver names. Using the current recordings.');
+      error('Could not refresh Family drivers. Using the available roster.');
     }
   }
   rules=hostChoice.rules;
@@ -1001,7 +1002,7 @@ $('rules').onclick=safe(async()=>{
     // Imported and saved local presets can be applied after prepareHost ran.
     if(!revision && validated.drivers?.length){
       const currentEditor=editor;
-      try{validated=await refreshDriverVoices(validated,()=>net.request('team'));}
+      try{validated=await refreshFamilyDrivers(validated,()=>net.request('team'));}
       catch{error('Could not refresh driver names. Using the current recordings.');}
       if(!canEdit() || !panel.open || currentEditor!==editor)return;
     }
@@ -1086,7 +1087,7 @@ async function main(){
     // profiles selected on this device when opening one of those links.
     const {opponents}=readChoice().rules;
     rules=parsePreset(decodeURIComponent(raw),opponents?{...original(),opponents}:undefined);
-    hostChoice={rules};
+    hostChoice={rules,extendRoster:true};
   }
   const current=await net.connect(localStorage.getItem('family-name')||'Driver');
   initial=false;

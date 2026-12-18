@@ -41,13 +41,17 @@ export function familySnapshot(model, data) {
 // that go into an invitation, save, room fingerprint or exported preset.
 const validRevision=value=>typeof value==='string' && /^[\w-]{43}$/.test(value);
 export function decodeChoice(raw) {
-  const {familyRevision,...rules}=JSON.parse(raw);
+  const {familyRevision,rosterVersion,...rules}=JSON.parse(raw);
   if(familyRevision!==undefined && !validRevision(familyRevision))throw Error('Invalid Family revision.');
-  return {rules:validateRules(rules),revision:familyRevision};
+  if(rosterVersion!==undefined && rosterVersion!==2)throw Error('Invalid roster version.');
+  const choice={rules:validateRules(rules),revision:familyRevision};
+  if(!familyRevision && !rosterVersion && rules.drivers?.length===6)choice.extendRoster=true;
+  return choice;
 }
 export function encodeChoice(rules,revision) {
   if(revision!==undefined && !validRevision(revision))throw Error('Invalid Family revision.');
-  return {...validateRules(rules),...(revision?{familyRevision:revision}:{})};
+  return {...validateRules(rules),...(revision?{familyRevision:revision}:{}),
+    ...(!revision && rules.drivers?.length===6?{rosterVersion:2}:{})};
 }
 export async function refreshChoice(gameBytes, choice, read) {
   if(!choice.revision)return choice;

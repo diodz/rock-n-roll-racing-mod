@@ -10,7 +10,8 @@ import {makeFamilyServer} from './family/server.mjs';
 import {FamilyCoordinator} from './family/coordinator.mjs';
 import {readShared,saveShared} from './family/shared-settings.mjs';
 import {client,generate,signed} from './family/suite.mjs';
-import {fields,original} from '../web/family/rules.js';
+import {fields,original,refreshFamilyDrivers} from '../web/family/rules.js';
+import {decodeChoice,encodeChoice} from '../web/family/editor-presets.js';
 import {familyVehicles} from '../web/motorsport.js';
 
 async function listen(server) {
@@ -60,6 +61,44 @@ test('only shared Phase 20 Dirt Devil defaults inherit Nitro, and a deliberate o
   text=JSON.stringify({revision,rules});
   assert.deepEqual(await readShared(store),{revision,rules,team:null});
   text=JSON.stringify({revision,rules,equipmentVersion:3});
+  await assert.rejects(readShared(store),/Invalid saved/);
+});
+
+test('the previous Family lineup gains one driver and respects later removals',async()=>{
+  const team=Array.from({length:7},(_,i)=>({
+    name:'RACER '+i,planet:'EARTH',role:0,bonus:[0,16,0,1],
+    portrait:Buffer.alloc(2080,i).toString('base64'),voice:''
+  }));
+  const seed=JSON.stringify({version:1,values:{},drivers:team});
+  const rules={...original(),vehicles:familyVehicles(),drivers:structuredClone(team.slice(0,6)).reverse()};
+  rules.drivers[0].bonus=[1,0,8,0];
+  rules.drivers[2].voice=Buffer.from([1,0,0,0,0,0,0,0,0]).toString('base64');
+  const expected={...rules,drivers:[...rules.drivers,team[6]]};
+  const revision='x'.repeat(43);
+  const before=JSON.stringify({revision,rules,equipmentVersion:2});
+  let text=before;
+  const store={readDocument:async()=>text,writeDocument:async value=>{text=value;},
+    readTeam:async()=>Buffer.from(seed)};
+  const next=await readShared(store);
+  assert.notEqual(next.revision,revision);
+  assert.deepEqual(next.rules,expected);
+  assert.deepEqual(await readShared(store),next);
+  assert.equal(text,before);
+  await assert.rejects(saveShared(store,{revision,rules}),/settings changed/);
+  const removed=await saveShared(store,{revision:next.revision,rules});
+  assert.deepEqual(await readShared(store),removed);
+  assert.deepEqual(removed.rules,rules);
+
+  const browser=decodeChoice(JSON.stringify(rules));
+  assert.deepEqual(await refreshFamilyDrivers(browser.rules,async()=>seed,browser),expected);
+  const edited=decodeChoice(JSON.stringify(encodeChoice(rules)));
+  assert.equal(await refreshFamilyDrivers(edited.rules,()=>assert.fail(),edited),edited.rules);
+  assert.equal(await refreshFamilyDrivers(expected,()=>assert.fail(),browser),expected);
+  const custom=structuredClone(rules);
+  custom.drivers[0].name='CUSTOM';
+  text=JSON.stringify({revision,rules:custom});
+  assert.deepEqual(await readShared(store),{revision,rules:custom,team:null});
+  text=JSON.stringify({revision,rules,equipmentVersion:2,rosterVersion:99});
   await assert.rejects(readShared(store),/Invalid saved/);
 });
 
