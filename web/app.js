@@ -12,7 +12,7 @@ import {remaster} from './remaster.js';
 import {lightFlags} from './race-light.js';
 
 import {SERIES,exampleSeries,chileSeries} from './track-data.js';
-import {openTrackEditor,cupLabel} from './track-editor.js';
+import {openTrackEditor,cupLabel,createCupMenu} from './track-editor.js';
 import {drawStandings} from './standings.js';
 import {openEditor} from './family/editor.js';
 import {decodeChoice,encodeChoice,refreshChoice} from './family/editor-presets.js';
@@ -568,11 +568,14 @@ el('garage').onclick=()=>{
 };
 const route=coursePreview();
 const params=new URLSearchParams(location.search), requestedTrack=params.get('track');
-let cup;
+const cupMenu=createCupMenu();
+let cup,menuCups=[];
 function registerSeries(series){
   cup=series;
-  el('track').querySelector('[value="'+SERIES+'"]')?.remove();
-  el('track').add(new Option(series.name,SERIES));
+  const track=el('track');
+  for(const {id} of menuCups)track.querySelector('[value="'+id+'"]').remove();
+  menuCups=cupMenu(series);
+  for(const {id,label} of menuCups)track.add(new Option(label,id));
 }
 function useSeries(series){
   registerSeries(series);
@@ -621,11 +624,15 @@ showCircuit();
 const linkedCourse=extraCourses.find(c=>String(c.id)===requestedTrack);
 for(const [id,name] of shortcutOptions)el('shortcuts').add(new Option(name,id));
 for(const {id,name} of extraCourses)el('track').add(new Option(name,id));
-el('track').add(new Option('Chile Central',SERIES));
+registerSeries();
 el('track').closest('label').after(route.element);
 function applyRaceOptions(){
+  const choice=menuCups.find(item=>item.id===+el('track').value);
+  if(choice && (!cup || choice.id!==SERIES)){
+    registerSeries(choice.series);
+    el('track').value=SERIES;
+  }
   const circuit=+el('track').value;
-  if(circuit===SERIES)cup??=chileSeries();
   showCircuit();
   send('mods',{speed:+el('speed').value,jetSkips:+el('shortcuts').value,circuit,series:circuit===SERIES?cup:null});
 }

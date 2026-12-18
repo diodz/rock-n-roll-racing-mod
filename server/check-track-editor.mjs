@@ -100,6 +100,12 @@ async function run(phone){
   await p.getByText('Save loaded.',{exact:true}).waitFor();
   assert.equal(await p.inputValue('#track'),'255');
   assert.match(await p.locator('#cupInfo').textContent(),/Test Cup · 2 rounds/);
+  for(const [label,rounds] of [['Skyline Cup',1],['Chile Central',4],['Test Cup',2]]){
+    await p.selectOption('#track',{label});
+    assert.equal(await p.inputValue('#track'),'255');
+    assert.equal(await p.locator('#track option:checked').textContent(),label);
+    assert.equal(await p.locator('#cupInfo').textContent(),label+' · '+rounds+(rounds===1?' round':' rounds'));
+  }
   console.log('PASS',phone?'Touch':'Desktop','drawing, validation, features, reordering, export, library, import, quicksave');
   if(!phone){
     await p.click('#settings form button:last-child');

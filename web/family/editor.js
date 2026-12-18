@@ -4,8 +4,8 @@ import {models,heroes as roster,money} from '../career.js';
 import {libraryView} from '../library.js';
 import {createCreator,bonusHint} from '../creator.js';
 import {fieldUnit} from '../characters.js';
-import {openTrackEditor,cupLabel} from '../track-editor.js';
-import {SERIES,chileSeries} from '../track-data.js';
+import {openTrackEditor,cupLabel,createCupMenu} from '../track-editor.js';
+import {SERIES} from '../track-data.js';
 import {coursePreview} from '../courses.js';
 import {circuits,original,shortcutOptions,validTrack,validateRules,
   opponentStyles,opponentSkills,opponentSummary} from './rules.js';
@@ -88,6 +88,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   const profiles=rules=>rules.opponents?.slice()??[0,0,0,0];
   let opponents=profiles(applied);
   let series=applied.series, fleet=structuredClone(applied.fleet),tour=applied.tour;
+  const cupMenu=createCupMenu();
   // Keep the old rule fingerprint when no dealer overrides were supplied.
   // An explicit stock setup in a saved Family preset is meaningful too.
   const stock=stockVehicles();
@@ -259,14 +260,17 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const tracks=button('Track editor',()=>openTrackEditor({series,onUse:next=>{
       series=next;circuit=SERIES;render();
     }}));
-    const choicesList=[...circuits,[SERIES,series?.name??'Chile Central']];
+    const cups=cupMenu(series);
+    const choicesList=[...circuits,...cups.map(({id,label})=>[id,label])];
     const options=block('ed-stack',block('ed-row',title('Race options'),reset),
       labeled('Speed',choices('Speed',[75,100,110].map(n=>[n,n+'%']),speed,n=>{speed=n;refresh();})),
       labeled('Shortcuts',choices('Shortcuts',shortcutOptions,jetSkips,n=>{jetSkips=n;refresh();})),
       hint('Spend a Jump Jets charge to take a longer shortcut. Ordinary jumps keep the original limit of one checkpoint.'),
       labeled('Circuit',choices('Circuit',choicesList,circuit,n=>{
-        if(n===SERIES)series??=chileSeries();
-        circuit=n;render();
+        const choice=cups.find(cup=>cup.id===n);
+        if(choice)series=choice.series;
+        circuit=choice?SERIES:n;
+        render();
       })),
       block('te-launch',tracks,hint(circuit===SERIES?cupLabel(series):'Draw tracks and schedule a championship.')),
       route.element);

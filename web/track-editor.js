@@ -1,5 +1,5 @@
 import {trackBoard} from './track-board.js';
-import {FIRST_TRACK,MAX_TRACKS,MAX_ROUNDS,worlds,conditions,venueName,trackName,firstSeries,exampleSeries,CHILE,chileSeries,
+import {SERIES,FIRST_TRACK,MAX_TRACKS,MAX_ROUNDS,worlds,conditions,venueName,trackName,firstSeries,exampleSeries,CHILE,chileSeries,
   courseProblem,validateSeries} from './track-data.js';
 import {coursePreview} from './courses.js';
 
@@ -11,6 +11,24 @@ const saved=()=>{
   return items.map(validateSeries);
 };
 export const cupLabel=s=>s.name+' · '+s.rounds.length+(s.rounds.length===1?' round':' rounds');
+
+// All cups share one engine circuit. Keep other choices in the menu only,
+// including the last custom draft while the player tries a built-in cup.
+export function createCupMenu(){
+  const builtins=[chileSeries(),firstSeries(),exampleSeries()];
+  let custom;
+  return current=>{
+    const selected=JSON.stringify(current??builtins[0]);
+    const match=builtins.find(cup=>JSON.stringify(cup)===selected);
+    if(current && !match)custom=current;
+    const cups=custom?[...builtins,custom]:builtins;
+    return cups.map((series,i)=>{
+      const duplicate=series===custom && builtins.some(cup=>fold(cup.name)===fold(series.name));
+      return {id:series===(match??current)?SERIES:-(i+1),
+        label:series.name+(duplicate?' (custom)':''),series};
+    });
+  };
+}
 const paths={
   close:'M6 6l12 12M6 18 18 6',add:'M12 4v16M4 12h16',up:'M5 15l7-7 7 7',down:'M5 9l7 7 7-7',
   copy:'M9 9h11v12H9zM15 5V3H4v12h1',remove:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',

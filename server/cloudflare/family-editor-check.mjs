@@ -10,6 +10,7 @@ import {teamKey} from '../family/assets.mjs';
 import {createEditorModel} from '../../web/family/editor-model.js';
 import {familyVehicles} from '../../web/motorsport.js';
 import {fields,fingerprint,fromPreset,original} from '../../web/family/rules.js';
+import {SERIES,firstSeries,chileSeries} from '../../web/track-data.js';
 
 const {chromium}=createRequire(import.meta.url)('playwright');
 const game=await readFile(new URL("../../.local/rom/Rock n' Roll Racing (USA).sfc",import.meta.url));
@@ -84,7 +85,7 @@ async function setup(p) {
 async function open(p) {
   await p.locator('#rules').click();
   await p.getByRole('heading',{name:'Gameplay editor',exact:true}).waitFor();
-  await input(p,'Track laps').waitFor();
+  await input(p,'Circuit').waitFor();
   await p.evaluate(()=>document.fonts.ready);
 }
 
@@ -400,6 +401,27 @@ try {
   await setup(phone);
   await open(phone);
   await shot(phone,'phone-race');
+  // A saved Skyline Cup used to displace Chile Central on the next visit.
+  const circuit=input(phone,'Circuit');
+  const selectedCup=()=>circuit.locator('option:checked').textContent();
+  const skyline={...original(),circuit:SERIES,series:firstSeries()};
+  const chile={...original(),circuit:SERIES,series:chileSeries()};
+  await circuit.selectOption({label:'Skyline Cup'});
+  await apply(phone,skyline);
+  await phone.reload();await ready(phone,skyline);await open(phone);
+  assert.equal(await selectedCup(),'Skyline Cup');
+  assert.equal(await circuit.getByRole('option',{name:'Chile Central',exact:true}).count(),1);
+  await circuit.selectOption({label:'Chile Central'});
+  assert.equal(await selectedCup(),'Chile Central');
+  assert.equal(await phone.locator('.te-launch .ed-hint').textContent(),'Chile Central · 4 rounds');
+  await apply(phone,chile);
+  await phone.reload();await ready(phone,chile);await open(phone);
+  assert.equal(await selectedCup(),'Chile Central');
+  await circuit.selectOption({label:'Skyline Cup'});
+  assert.equal(await selectedCup(),'Skyline Cup');
+  await circuit.selectOption('0');
+  await apply(phone,original());await open(phone);
+  console.log('PASS mobile Skyline Cup → Chile Central, apply and reload');
   await click(phone,'Track editor');
   const editor=phone.getByRole('dialog',{name:'Track editor',exact:true});
   await editor.getByLabel('Load cup').selectOption('sample');
@@ -410,6 +432,12 @@ try {
   await editor.getByRole('button',{name:'Use championship',exact:true}).tap();
   assert.equal(await input(phone,'Circuit').inputValue(),'255');
   assert.ok(await input(phone,'Track laps').isHidden());
+  assert.equal(await selectedCup(),'Frontier Cup (custom)');
+  await circuit.selectOption({label:'Chile Central'});
+  await circuit.selectOption({label:'Frontier Cup (custom)'});
+  await click(phone,'Track editor');
+  assert.equal(await editor.getByLabel('Planet',{exact:true}).inputValue(),'9');
+  await editor.getByRole('button',{name:'Use championship',exact:true}).tap();
   await click(phone,'Discard');
   await input(phone,'Circuit').selectOption('37');
   await shot(phone,'phone-switchback');
