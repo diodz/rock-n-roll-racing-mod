@@ -563,7 +563,8 @@ async function main() {
   if(useOpponents)rules.opponents=[1,2,9,5]; // Include human seats to test ownership.
   // A pre-hatch reference cannot install six-row dealer packs.
   if(vulcan || process.argv.includes('--vehicles'))rules.vehicles=baseline && !vulcan?familyVehicles().slice(0,5):familyVehicles();
-  if(dynamite)rules.vehicles[5].equipment=[8,9,7];
+  if(dynamite)assert.deepEqual(rules.vehicles[5].equipment,[8,9,7]);
+  else if(vulcan)rules.vehicles[5].equipment=[8,6,7]; // Original Vulcan replay fixture.
   if(process.argv.includes('--tour')){
     rules.tour={mode:2,target:3};
     rules.fleet={seats:[1,2,3,1],cars:designs.slice(0,3)};

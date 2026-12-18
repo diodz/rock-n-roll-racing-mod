@@ -14,7 +14,7 @@ Use **Presets → Original → Use these rules** to return to the unmodified set
 
 ## Dynamite
 
-Under **Vehicles** or **Fleet**, set any equipment button to **Dynamite**. For example, choose **Presets → Family → Vehicles → Pocket Rocket**, change **B button** to **Dynamite**, then choose **Use these rules**. This keeps the minigun on X and Jump Jets on Y. The default presets keep their existing equipment.
+The **Family** dealer Pocket Rocket comes with **Dynamite** on **B**. Choose **Presets → Family → Use these rules** and leave your Fleet seat on **Dealer car**. You can also put Dynamite on any equipment button under **Vehicles** or **Fleet**.
 
 Tap the assigned button on the ground to drop one bundle behind the car. Holding it spends only one charge. You can drive over the bundle while the fuse burns. The ring marks the blast area and turns red as the warning ticks speed up. After **two seconds** the blast hits every vulnerable grounded car inside the ring at the same elevation, including yours. It takes **3 HP** and throws surviving cars into a skid. Drive clear or time a jump to be airborne when the fuse runs out.
 
@@ -23,8 +23,8 @@ Each upgrade adds one bundle to your starting and lap refill supply, up to seven
 ## Phase 22 · Pocket Rocket and Vulcan Minigun
 
 1. Choose **Presets → Family → Use these rules** before starting a new game. Leave your Fleet seat on **Dealer car**.
-2. At the dealer, move right past the third car. The **Pocket Rocket** is a fourth choice on every planet. It shares the Marauder's price ($18,000 by default). Choose **Red** for the red body and white roof.
-3. Tap **X** on Xbox or touch (**A** on P1's keyboard) for one shot. Hold it for six rounds per second at normal speed. Release to stop firing and save ammunition. **B** activates Nitro and **Y** fires the Jump Jets.
+2. All four cars are visible at the dealer from the first planet. Move right to the **Pocket Rocket** in the last bay. It shares the Marauder's price ($18,000 by default). Choose **Red** for the red body and white roof.
+3. Tap **X** on Xbox or touch (**A** on P1's keyboard) for one shot. Hold it for six rounds per second at normal speed. Release to stop firing and save ammunition. Tap **B** (**F**) to drop Dynamite and **Y** (**S**) to fire the Jump Jets.
 
 The dashboard shows rounds remaining. A new minigun starts with six rounds. Each upgrade adds six more to your starting supply. A charge pickup adds six rounds during a race, up to 42. **Upgrades → Equipment → VK Plasma Rifle** sets the price per six-round upgrade ($14,000 by default).
 

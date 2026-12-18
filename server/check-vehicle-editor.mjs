@@ -117,10 +117,11 @@ async function run(local){
   assert.deepEqual((await loadout()).map(x=>x.item),[3,6,7]);
   assert.equal(await panel.locator('.ed-paint[aria-pressed=true]').count(),9);
   await click('Pocket Rocket');
-  assert.deepEqual((await loadout()).map(x=>x.item),[8,6,7]);
+  assert.deepEqual((await loadout()).map(x=>x.item),[8,9,7]);
+  assert.ok(await panel.getByText(/Dynamite · Tap B/).isVisible());
   assert.ok(await panel.getByText(/Vulcan Minigun · Tap X.*42\./).isVisible());
   await input('B button').selectOption('8');
-  assert.deepEqual((await loadout()).map(x=>x.item),[6,8,7]);
+  assert.deepEqual((await loadout()).map(x=>x.item),[9,8,7]);
   await input('B charge limit').selectOption('3');
   assert.ok(await panel.getByText(/Vulcan Minigun · Tap B.*18\./).isVisible());
   await input('X button').selectOption('0');
@@ -187,7 +188,6 @@ async function run(local){
   await click('Reset Armor HP');
   const vehicles=familyVehicles();
   vehicles[2]={equipment:[6,7,3],capacity:[3,6,1],armor:[3,5,7,12],paints:0x3c4};
-  vehicles[5].equipment=[8,9,7];
   for(const [i,hp] of vehicles[2].armor.entries())await input('Armor level '+i+' health').fill(String(hp));
   await click('Marauder');
   assert.equal(await input('X button').inputValue(),'1');

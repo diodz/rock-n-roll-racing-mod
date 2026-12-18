@@ -4,7 +4,7 @@
 import {digest,validateRules} from './rules.js';
 import {CHILE} from '../track-data.js';
 import {flexibleKit,minigun,dynamite,rallyModel} from '../motorsport.js';
-import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild} from './engine-pins.js';
+import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild} from './engine-pins.js';
 export {flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild};
 import {clearCheckpoints} from './checkpoint.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256,SOURCE_SHA256,packLibrary} from '../library.js';
@@ -300,7 +300,7 @@ export const openingBuild='5daaca1553d6e160b0dd478afcbfe6e144c9ed30c2cbf0ae541f7
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,nativeBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,nativeBuild];
 
 // A room negotiates the current website build. Each validated journal then
 // chooses its own engine locally. Re-exported pre-12B saves keep their loader

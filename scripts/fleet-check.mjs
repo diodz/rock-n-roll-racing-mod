@@ -84,7 +84,7 @@ function registry(m) {
   const withHatch=m._rnr_state_hash();
   assert.notEqual(withHatch,edited);
   // Bad header, duplicated or unknown gear, descending armor, illegal cap or palette.
-  for(const [i,value] of [[3,50],[69,6],[69,10],[73,1],[76,0],[79,255],[80,4]]){
+  for(const [i,value] of [[3,50],[69,rally[70]],[69,10],[73,1],[76,0],[79,255],[80,4]]){
     const bad=rally.slice();
     bad[i]=value;
     assert.equal(set(bad),0,'Invalid RNF3 field '+i);

@@ -4,7 +4,7 @@ import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBu
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild} from '../web/family/engine-pins.js';
+import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild} from '../web/family/engine-pins.js';
 import {chileSeries,SERIES} from '../web/track-data.js';
 import {familyVehicles,designs} from '../web/motorsport.js';
 
@@ -20,13 +20,16 @@ test('Chile Central preserves existing careers and requires a compatible engine 
   assert.equal(canResume({build:nativeBuild,rules:cup},clawBuild),false);
 });
 test('Dynamite requires the new engine, while Vulcan careers replay on it unchanged',()=>{
-  const vehicles=familyVehicles();
-  assert.ok(canResume({build:vulcanBuild,rules:{...rules,vehicles}},nativeBuild));
+  const oldVehicles=familyVehicles();
+  oldVehicles[5].equipment=[8,6,7];
+  assert.ok(canResume({build:vulcanBuild,rules:{...rules,vehicles:oldVehicles}},nativeBuild));
   assert.deepEqual(replayEngine(nativeBuild,vulcanBuild,false),{role:'primary',careerBuild:nativeBuild});
-  vehicles[5].equipment=[8,9,7];
+  const vehicles=familyVehicles();
   const fleet={seats:[1,0,0,0],cars:[{...designs[0],equipment:[9,0,8]}]};
   for(const extra of [{vehicles},{fleet}]){
     const edited={...rules,...extra};
+    assert.ok(canResume({build:dynamiteBuild,rules:edited},nativeBuild));
+    assert.deepEqual(replayEngine(nativeBuild,dynamiteBuild,false),{role:'primary',careerBuild:nativeBuild});
     assert.ok(canResume({build:nativeBuild,rules:edited},nativeBuild));
     for(const build of [clawBuild,chileBuild,vulcanBuild]){
       assert.equal(canResume({build,rules:edited},nativeBuild),false);

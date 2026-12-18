@@ -28,11 +28,16 @@ export function stockVehicles(){
 export function pocketRocket(){
   return {equipment:[minigun,6,7],armor:[5,6,8,10],capacity:[7,7,7],paints:0x3fd};
 }
+export function familyPocketRocket(){
+  const car=pocketRocket();
+  car.equipment[1]=dynamite;
+  return car;
+}
 export function familyVehicles(){
   const cars=stockVehicles();
   for(const car of cars)car.paints=0x3fd;
   cars[2].equipment=[3,6,7];
-  cars.push(pocketRocket());
+  cars.push(familyPocketRocket());
   return cars;
 }
 export const kits=['Bear Claw','VK Plasma','Slipsauce','Rogue','Sundog','Scatterpack','Nitro','Jump Jets','Vulcan','Dynamite'];

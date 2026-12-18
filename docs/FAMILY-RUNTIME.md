@@ -375,7 +375,9 @@ Run `node scripts/vulcan-check.mjs --frames` to check the shop, held input, fram
 
 ## Phase 22 · Pocket Rocket and Vulcan Minigun
 
-The [Family preset](MOTORSPORT.md#phase-22--pocket-rocket-and-vulcan-minigun) adds model 5 as a fourth dealer choice on each planet. The three visible bays scroll at the outer stops. RNF3 supplies six dealer rows. Five-row RNF2 and Fleet-only RNF1 data still select the original lineup. Shared Family documents acquire the new row on read until the owner saves a version 3 equipment configuration. Named presets and career journals keep their own rules.
+The [Family preset](MOTORSPORT.md#phase-22--pocket-rocket-and-vulcan-minigun) adds model 5 as a fourth dealer choice on each planet. Career and Versus show all four cars at once. The display maps the recorded three-slot window onto four fixed bays, keeping the original motor timing and purchase history intact. RNF3 supplies six dealer rows. Five-row RNF2 and Fleet-only RNF1 data still select the original lineup.
+
+Shared Family settings from before equipment version 3 gain the sixth dealer row on read. Version 4 replaces Nitro with Dynamite on B for the previous default Pocket Rocket with Vulcan on X and Jump Jets on Y. A new revision refreshes browsers following Family. Removed cars, other equipment combinations, later edits, Fleet designs, named presets and career journals keep their own rules.
 
 Equipment type 8 is the Vulcan. Each purchased tier supplies six rounds, including on lap refill. The live counter stores individual rounds. The two other equipped items determine which unused counter in the original eight-item wallet stores the Vulcan tier. All three equipment codes must be installed before looking up a counter. A hit spends half a health point. The race saves that fraction, the firing cadence, the bot burst counter and the gun sound position along with normal rollback state.
 

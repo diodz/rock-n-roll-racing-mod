@@ -7,7 +7,7 @@
 #include <string.h>
 
 RnrShopView rnr_versus_dealer(const uint8_t *r, const RnrVersus *v) {
-    RnrShopView view = {.player=v->player,.slot=r[0x2c8],.cursor=r[0x13b8],
+    RnrShopView view = {.player=v->player,.slot=r[0x2c8],.cursor=r[0x13b8],.planet=r[0x299],
                         .claw_x=r[RNR_CLAW_X],.rotation=r[RNR_CAR_ROTATION],
                         .brightness=r[0x35f],.frame=v->ticks,.versus=1,
                         .text_id=v->message,.animation=v->animation,.banner=v->mandatory && r[0xbff]==2};

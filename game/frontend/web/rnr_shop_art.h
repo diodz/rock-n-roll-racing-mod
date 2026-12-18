@@ -10,14 +10,17 @@ enum {
 
 typedef struct {
     uint8_t player, slot, cursor, brightness;
-    uint8_t models[3], paints[3];
-    uint8_t claw_x, rotation;
+    uint8_t models[4], paints[4];
+    uint8_t claw_x, rotation, planet, four;
     unsigned frame, cash, cost, text_id, animation, banner, versus;
 } RnrShopView;
 
 enum { RNR_CLAW_DELIVERY = 72, RNR_CLAW_EXIT = 254 };
+/* These three positions are part of the recorded motor timeline. */
+static const uint8_t rnr_claw_rail[] = {82,140,196};
 
-int rnr_shop_art(uint32_t *rgba, const uint8_t *store, const RnrShopView *view);
+void rnr_shop_layout(RnrShopView *view, const uint8_t *store);
+int rnr_shop_art(uint32_t *rgba, const uint8_t *store, RnrShopView *view);
 void rnr_shop_sprites(const RnrShopView *view, uint8_t *sprites);
 
 /* All screen coordinates and dimensions are pixels. The caller owns the

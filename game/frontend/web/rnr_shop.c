@@ -18,7 +18,6 @@ enum { OPEN=1, SOLD, LEAVING, TO_OPTIONS, OPTIONS, FROM_OPTIONS };
 enum { LEFT=512, RIGHT=256, UP=2048, DOWN=1024, CONFIRM=0xd0c0 };
 enum { QUIET=1, MOVE, ACCEPT, DENY, PAINT, GRIP=7, LOWER=8 };
 enum { MOTOR=0x2ca, MOVING=0x2cc, SOUND_PHASE=0x1a60 };
-static const uint8_t rail[] = {82,140,196};
 static RnrShop menu;
 static int enabled;
 
@@ -130,7 +129,7 @@ unsigned rnr_part_price(const uint8_t *r, unsigned kind) {
 }
 
 void rnr_claw_init(uint8_t *r) {
-    r[RNR_CLAW_X] = rail[r[0x2c8]];
+    r[RNR_CLAW_X] = rnr_claw_rail[r[0x2c8]];
     r[MOVING] = r[MOTOR] = 0;
     r[RNR_CAR_ROTATION] = 23;
 }
@@ -138,9 +137,9 @@ void rnr_claw_init(uint8_t *r) {
 int rnr_claw_valid(const uint8_t *r, unsigned animation, int delivered) {
     unsigned x = r[RNR_CLAW_X];
     if (r[0x2c8] > 2 || r[RNR_CAR_ROTATION] >= 24 || r[MOVING] > 1 ||
-        r[MOTOR] > 2 || x < rail[0] || (x & 1)) return 0;
-    if (!animation) return !delivered && x <= rail[2];
-    unsigned target = rail[r[0x2c8]];
+        r[MOTOR] > 2 || x < rnr_claw_rail[0] || (x & 1)) return 0;
+    if (!animation) return !delivered && x <= rnr_claw_rail[2];
+    unsigned target = rnr_claw_rail[r[0x2c8]];
     if (animation > RNR_CLAW_DELIVERY) target += 2*(animation-RNR_CLAW_DELIVERY);
     return x == target && x <= RNR_CLAW_EXIT && delivered == (x == RNR_CLAW_EXIT);
 }
@@ -149,7 +148,7 @@ int rnr_claw_valid(const uint8_t *r, unsigned animation, int delivered) {
    reading the pad. A second tap changes the destination, never the position.
    A paid car waits for alignment and the turntable before the hook drops. */
 int rnr_claw_step(uint8_t *r, unsigned ticks, uint8_t *animation) {
-    unsigned x = r[RNR_CLAW_X], target = rail[r[0x2c8]];
+    unsigned x = r[RNR_CLAW_X], target = rnr_claw_rail[r[0x2c8]];
     unsigned phase = r[RNR_CAR_ROTATION];
     if (!(ticks & 3) && (!animation || phase < 23)) r[RNR_CAR_ROTATION] = (phase+1)%24;
     if (animation && *animation >= RNR_CLAW_DELIVERY) {
@@ -248,7 +247,7 @@ void rnr_shop_transition(JSV10_2Machine *m, const RnrMods *mods,
 }
 
 RnrShopView rnr_dealer_view(const uint8_t *r) {
-    RnrShopView view = {.player=menu.player,.slot=menu.slot,.cursor=menu.cursor,
+    RnrShopView view = {.player=menu.player,.slot=menu.slot,.cursor=menu.cursor,.planet=r[0x299],
                         .claw_x=r[RNR_CLAW_X],.rotation=r[RNR_CAR_ROTATION],
                         .brightness=r[0x35f]&15,.frame=menu.ticks,.cash=menu.cash,
                         .text_id=menu.message,.animation=menu.animation,.banner=r[0x2d0]==2};
@@ -288,8 +287,8 @@ void rnr_shop_preview(uint8_t *r, const RnrMenus *u) {
     }
 }
 
-/* The claw has three stops. Scroll the lineup one car at an outer
-   stop so the extra chassis never displaces a planet's stock offers. */
+/* Keep the recorded three-slot window for purchases and replays.
+   rnr_shop_layout expands it to four fixed bays for the display. */
 int rnr_dealer_move(uint8_t *r, const uint8_t *store, int left) {
     unsigned slot = r[0x2c8];
     if (left ? slot > 0 : slot < 2) {

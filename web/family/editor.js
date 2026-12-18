@@ -427,7 +427,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       updates.push(()=>swatch.setAttribute('aria-pressed',String(!!(setup.paints&(1<<id)))));
     }
     const overview=block('ed-stack ed-car-info',preview,
-      block('ed-stack',title(models[car]),hint(rally?'On every planet, move right past the third car at the dealer.':
+      block('ed-stack',title(models[car]),hint(rally?'Available in the fourth dealer bay on every planet.':
         'Available on '+new Intl.ListFormat('en').format(availability[car]))),
       field(key+'price','Dealer price'));
     if(rally || (active && car===3))overview.append(hint('Marauder and Pocket Rocket share the dealer price and base tuning. The hatch adds 8 acceleration and 1 cornering, with 2 less top speed.'));

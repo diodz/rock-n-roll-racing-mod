@@ -146,6 +146,43 @@ typedef struct {
     unsigned pose;
 } DisplayCar;
 
+/* Keep the three-stop controller, motor and delivery clock in the journal.
+   Only the display expands the moving window back into a fixed lineup. */
+enum { FIRST_BAY = 56, BAY_WIDTH = 48, FIRST_HOOK = FIRST_BAY + 8 };
+void rnr_shop_layout(RnrShopView *v, const uint8_t *store) {
+    if (!rnr_model_valid(RNR_HATCH) || v->four || v->slot > 2) return;
+    unsigned shifted = v->models[2] == RNR_HATCH;
+    unsigned x = v->claw_x, stop = rnr_claw_rail[v->slot];
+    v->four = 1;
+    v->slot += shifted;
+    if (shifted) {
+        v->models[2] = v->models[1];
+        v->models[1] = v->models[0];
+        v->models[0] = RNR_BUS_DATA(store,0x929c+v->planet);
+    }
+    v->models[3] = RNR_HATCH;
+    v->paints[3] = v->paints[0];
+    if (v->animation > RNR_CLAW_DELIVERY) {
+        unsigned start = FIRST_HOOK + BAY_WIDTH*v->slot;
+        v->claw_x = start + (x-stop)*(RNR_CLAW_EXIT-start)/(RNR_CLAW_EXIT-stop);
+    } else {
+        unsigned segment = x > rnr_claw_rail[1];
+        unsigned from = rnr_claw_rail[segment], to = rnr_claw_rail[segment+1];
+        v->claw_x = FIRST_HOOK + (shifted+segment)*BAY_WIDTH + (x-from)*BAY_WIDTH/(to-from);
+    }
+}
+
+/* Retain the original rail and turntable artwork. Each model gets an
+   unscaled 48-pixel sprite and a separate bay between the paint and frame. */
+static void four_bays(uint8_t *screen) {
+    for (unsigned y=96; y<208; ++y) {
+        uint8_t *row = screen + y*WIDTH + FIRST_BAY;
+        const uint8_t *source = shop.scene + y*WIDTH + 68;
+        for (unsigned x=0; x<BAY_WIDTH; ++x) row[x] = source[(x*56+28)/BAY_WIDTH];
+        for (unsigned i=1; i<4; ++i) memcpy(row+i*BAY_WIDTH,row,BAY_WIDTH);
+    }
+}
+
 /* Lower the claw, close it around the selected model, lift and travel to
    the exit. Both the raster and the HD mask use these same coordinates. */
 static unsigned lift(const RnrShopView *v) {
@@ -159,12 +196,13 @@ static unsigned travel(const RnrShopView *v) {
 
 static DisplayCar display_car(const RnrShopView *v, unsigned slot) {
     static const unsigned x[] = {65,121,176};
-    DisplayCar car = {(int)x[slot], 141, 1, 2};
+    DisplayCar car = {v->four ? FIRST_BAY-8 + BAY_WIDTH*(int)slot : (int)x[slot], 141, 1, 2};
     if (slot == v->slot) {
         unsigned phase = v->rotation;
         car.flip = phase > 12;
         car.pose = car.flip ? 24-phase : phase;
-        car.x += (int)travel(v);
+        if (!v->four) car.x += (int)travel(v);
+        else if (v->animation > RNR_CLAW_DELIVERY) car.x = (int)v->claw_x - 16;
         car.y -= (int)lift(v);
     }
     return car;
@@ -277,29 +315,36 @@ static void swatches(uint8_t *screen, uint8_t *palette, const uint8_t *store,
     }
 }
 
-int rnr_shop_art(uint32_t *rgba, const uint8_t *store, const RnrShopView *view) {
+int rnr_shop_art(uint32_t *rgba, const uint8_t *store, RnrShopView *view) {
     if (!rgba || !store || !view || view->player >= 4 || view->slot >= 3 ||
         view->brightness > 15 || view->text_id > RNR_SHOP_SUCCESS ||
         view->rotation >= 24 || view->claw_x > RNR_CLAW_EXIT || !prepare(store)) return 0;
+    rnr_shop_layout(view,store);
     unsigned model = view->models[view->slot], count = rnr_paint_count(model);
     if (view->cursor >= count+2) return 0;
     uint8_t screen[WIDTH*HEIGHT], palette[512];
     memcpy(screen, shop.scene, sizeof screen);
     memcpy(palette, shop.palette, sizeof palette);
-    for (unsigned i = 0; i < 3; ++i) {
+    if (view->four) four_bays(screen);
+    for (unsigned i = 0; i < (view->four ? 4 : 3); ++i) {
         unsigned paint = view->paints[i], model = view->models[i];
         if (paint > 9 || !rnr_model_valid(model)) return 0;
         if (model == RNR_HATCH) {
             DisplayCar hatch = display_car(view,i);
-            if (!rnr_hatch_sprite(screen,palette,128+16*i,hatch.x+8,hatch.y+8,paint,hatch.pose,hatch.flip)) return 0;
+            if (!rnr_hatch_sprite(screen,palette,160,hatch.x+8,hatch.y+8,paint,hatch.pose,hatch.flip)) return 0;
             continue;
         }
-        uint8_t *ramp = palette + 256 + i*32;
-        rnr_paint_ramp(ramp,store,paint,1);
-        memcpy(ramp+12,RNR_TABLE(store,0x590d+32*(paint>=6 ? 0 : paint)+12),20);
+        /* Stock models preview the same paint. Share their ramp so the
+           hatch can use bank 160 without touching the merchant at 176. */
+        unsigned bank = view->four ? 128 : 128+16*i;
+        if (!view->four || !i) {
+            uint8_t *ramp = palette + 2*bank;
+            rnr_paint_ramp(ramp,store,paint,1);
+            memcpy(ramp+12,RNR_TABLE(store,0x590d+32*(paint>=6 ? 0 : paint)+12),20);
+        }
         DisplayCar car = display_car(view, i);
         unsigned offset = 0x50000 + (45*model + car.pose)*0x480;
-        rnr_shop_tile(screen, RNR_TABLE(store, offset), 6, 0, car.x+8, car.y+8, 48, 128+16*i, car.flip);
+        rnr_shop_tile(screen, RNR_TABLE(store, offset), 6, 0, car.x+8, car.y+8, 48, bank, car.flip);
     }
     int custom = rnr_model_paints(model) != RNR_STOCK_PAINTS;
     if (view->text_id != RNR_SHOP_SUCCESS && (!custom || view->cursor < 2)) {
@@ -309,15 +354,11 @@ int rnr_shop_art(uint32_t *rgba, const uint8_t *store, const RnrShopView *view) 
     if (custom) swatches(screen,palette,store,view,count);
     crane(screen, view);
     details(screen, store, view);
-    if (rnr_model_valid(RNR_HATCH) && view->text_id == RNR_SHOP_NORMAL) {
-        /* A chevron points at the next offer outside the three claw stops. */
-        int prev = view->models[2] == RNR_HATCH;
-        for (int j=-6; j<=6; ++j) {
-            int dx = j < 0 ? -j : j;
-            int x = prev ? 66+dx : 242-dx;
-            for (int t=0; t<4; ++t)
-                screen[(166+j)*WIDTH+x+t] = t == 3 ? 3 : 1;
-        }
+    if (view->four && view->text_id != RNR_SHOP_SUCCESS) {
+        /* Confirm the new selection immediately while the claw catches up. */
+        int center = FIRST_BAY + BAY_WIDTH*view->slot + BAY_WIDTH/2;
+        for (int j=0; j<6; ++j)
+            memset(screen+(198+j)*WIDTH+center-j,1,2*j+1);
     }
     if (view->banner && view->player < 2 && view->frame < 120 && ((view->frame+16)&32) == 0 &&
         view->text_id == RNR_SHOP_NORMAL) {

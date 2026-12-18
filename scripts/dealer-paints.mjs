@@ -69,6 +69,34 @@ async function play(versus=false){
     game.show();
     const cars=frame.scene.art.filter(a=>a.id.startsWith('frame-'));
     assert.deepEqual(cars.map(a=>a.paint),[paint,paint,paint],'Lost HD dealer paint');
+    assert.deepEqual(cars.map(a=>a.x),[56,104,152],'Stock car bays moved');
+    const pixels=new Uint32Array(frame.pixels);
+    let roof=0;
+    for(let y=149;y<181;y++)for(let x=200;x<248;x++)if(pixels[y*256+x]===0xffffffff)roof++;
+    assert.ok(roof>50,'Pocket Rocket roof missing from the fourth bay');
+  }
+  function lineup(){
+    game.save(18);
+    const before=game.hash();
+    const stock=[...r.slice(0xdf2,0xdf5)];
+    const offers=[...stock,5];
+    const check=slot=>{
+      dealer(r[0xe2d]);
+      assert.equal(frame.scene.model,offers[slot]);
+      const cars=frame.scene.art.filter(a=>a.id.startsWith('frame-'));
+      assert.deepEqual(cars.map(a=>Math.floor(Number(a.id.slice(6))/45)),stock);
+      const pixels=new Uint32Array(frame.pixels);
+      for(let i=0;i<4;i++)
+        assert.equal(pixels[203*256+80+48*i]===0xffffffff,i===slot,'Selection pointer in bay '+i);
+    };
+    check(1);
+    screenshot(versus?'versus-lineup':'career-lineup',frame.pixels);
+    for(const slot of [2,3,3]){tap(right,0);check(slot);}
+    for(const slot of [2,1,0,0]){tap(left,0);check(slot);}
+    tap(right,0);check(1);
+    game.restore(18);
+    assert.equal(game.hash(),before);
+    check(1);
   }
   try{
     if(versus){
@@ -87,6 +115,7 @@ async function play(versus=false){
     const chosen=versus?[8,7]:[6,7,8,9];
     for(const [seat,paint] of chosen.entries()){
       menu(6,seat);
+      if(!seat)lineup();
       if(!versus && !seat){
         // Changing chassis must update both the selection and cursor.
         cursor(10,seat);

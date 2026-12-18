@@ -219,7 +219,7 @@ try {
       if(section==='Vehicles' && i===5){
         assert.equal(await pick.getAttribute('aria-label'),'Pocket Rocket');
         assert.equal(await input(p,'X button').inputValue(),'8');
-        assert.equal(await input(p,'B button').inputValue(),'6');
+        assert.equal(await input(p,'B button').inputValue(),'9');
         assert.equal(await input(p,'Y button').inputValue(),'7');
         assert.equal(await field(p,'car.3.price').inputValue(),'18000');
         assert.equal(await input(p,'Armor level 0 health').inputValue(),'5');

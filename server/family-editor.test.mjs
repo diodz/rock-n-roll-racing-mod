@@ -53,7 +53,7 @@ test('dealer vehicles travel with rules, not seat designs or the legacy pack',sy
   const revision='F'.repeat(43);
   const snapshot=familySnapshot(model,{revision,rules:old});
   const v=snapshot.rules.vehicles;
-  assert.deepEqual(v.map(c=>c.equipment),[[3,5,6],[4,5,6],[3,6,7],[1,2,7],[3,0,6],[8,6,7]]);
+  assert.deepEqual(v.map(c=>c.equipment),[[3,5,6],[4,5,6],[3,6,7],[1,2,7],[3,0,6],[8,9,7]]);
   assert.deepEqual(stockVehicles()[2].equipment,[1,2,7]);
   assert.equal(dealerPaints.length,9);
   for(const c of v)assert.equal(c.paints,0x3fd);
@@ -67,7 +67,7 @@ test('dealer vehicles travel with rules, not seat designs or the legacy pack',sy
   assert.deepEqual(rulePack(old),rulePack(snapshot.rules));
   assert.notEqual(await fingerprint(old),await fingerprint(snapshot.rules));
   assert.ok(describe(snapshot.rules).includes('Dirt Devil · Rogue Missile, Lightning Nitro, Locust Jump Jets'));
-  assert.ok(describe(snapshot.rules).includes('Pocket Rocket · Vulcan Minigun, Lightning Nitro, Locust Jump Jets, custom armor'));
+  assert.ok(describe(snapshot.rules).includes('Pocket Rocket · Vulcan Minigun, Dynamite, Locust Jump Jets, custom armor'));
   const reset=familySettings(model,original());
   assert.deepEqual(familySnapshot(model,{revision,rules:reset}).rules.vehicles,stockVehicles());
   const preset={...next.rules,fleet:{seats:[1,0,0,0],cars:[designs[0]]}};
@@ -78,7 +78,7 @@ test('dealer vehicles travel with rules, not seat designs or the legacy pack',sy
   const dealer=fleetBytes(parsed.fleet,parsed.vehicles);
   assert.deepEqual([...dealer.slice(0,5)],[82,78,70,51,1]);
   assert.equal(dealer.length,9+15+6*12);
-  assert.deepEqual([...dealer.slice(-12)],[8,6,7,5,6,8,10,7,7,7,253,3]);
+  assert.deepEqual([...dealer.slice(-12)],[8,9,7,5,6,8,10,7,7,7,253,3]);
   assert.deepEqual(Array.from(fleetBytes(parsed.fleet,parsed.vehicles).slice(48,60)),
     [3,6,7,1,2,5,8,3,4,5,253,3]);
   const parts=partList({model:2,levels:[0,0,0,0,2,1,0],...parsed.vehicles[2]});

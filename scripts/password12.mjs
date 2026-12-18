@@ -237,13 +237,13 @@ try{
   tap(a);
   garage();
   assert.equal(r[0x2a0],5);
-  assert.deepEqual([r[0xe33],r[0xe37],r[0xe3b]],[8,6,1]);
-  assert.deepEqual([r[0xe73],r[0xe87],r[0xe8b]],[4,5,3]);
+  assert.deepEqual([r[0xe33],r[0xe37],r[0xe3b]],[8,9,1]);
+  assert.deepEqual([r[0xe73],r[0xe6f],r[0xe8b]],[4,5,3]);
   tap(a);
   wait(()=>m._rnr_race_active(),300);
   const live=m.HEAPU8.subarray(m._rnr_race_ram());
-  assert.deepEqual([live[0xe95],live[0xea9],live[0xead]],[24,5,3]);
-  console.log('PASS Pocket Rocket password restores four belts in Family and is excluded from Original');
+  assert.deepEqual([live[0xe95],live[0xe91],live[0xead]],[24,5,3]);
+  console.log('PASS Family Pocket Rocket password restores Vulcan, Dynamite and Jump Jets and is excluded from Original');
 }finally{
   game.dispose();
 }

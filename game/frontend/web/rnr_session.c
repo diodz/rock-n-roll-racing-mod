@@ -178,16 +178,26 @@ EMSCRIPTEN_KEEPALIVE const MenuView *rnr_menu_view(void) {
     if (rnr_review()) v.player = rnr_review()->player;
     if (rnr_podium()) rnr_results_sprites(v.sprites,rnr_podium()->frame);
     const RnrShop *shop = rnr_shop();
+    if (mode == SHOP_DEALER && (shop || rnr_versus_active(r))) {
+        RnrShopView view;
+        if (shop) view = rnr_dealer_view(r);
+        else {
+            RnrVersus vs;
+            memcpy(&vs,r+RNR_VS_OFFSET,sizeof vs);
+            view = rnr_versus_dealer(r,&vs);
+        }
+        /* HD replacements track the three stock models. The hatch has
+           its own native artwork. Never write these positions into WRAM. */
+        rnr_shop_layout(&view,rnr_recomp_rom(game));
+        v.paint = view.paints[view.slot];
+        v.model = view.models[view.slot];
+        memcpy(v.models,view.models,3);
+        memcpy(v.paints,view.paints,3);
+        rnr_shop_sprites(&view,v.sprites);
+    }
     if (shop) {
         v.player = shop->player;
-        if (mode == SHOP_DEALER) {
-            RnrShopView view = rnr_dealer_view(r);
-            v.paint = shop->paint;
-            v.model = view.models[shop->slot];
-            memcpy(v.models,view.models,3);
-            memcpy(v.paints,view.paints,3);
-            rnr_shop_sprites(&view,v.sprites);
-        } else if (mode == SHOP_PARTS) {
+        if (mode == SHOP_PARTS) {
             rnr_parts_sprites(v.sprites,rnr_recomp_rom(game),r);
         } else if (mode == SHOP_GARAGE) {
             rnr_garage_sprites(v.sprites,r,shop->ticks);

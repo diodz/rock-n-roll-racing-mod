@@ -86,6 +86,38 @@ test('existing Family dealer setups gain the hatch once and preserve later remov
   assert.deepEqual(removed.rules,rules);
 });
 
+test('Family swaps only the previous Pocket Rocket kit and respects later Nitro choices',async()=>{
+  const revision='H'.repeat(43);
+  const rules={...original(),vehicles:familyVehicles()};
+  rules.vehicles[2].equipment=[3,2,7];
+  rules.vehicles[5].equipment=[8,6,7];
+  rules.vehicles[5].capacity=[4,2,3];
+  rules.vehicles[5].armor=[4,5,7,9];
+  const document=rules=>JSON.stringify({revision,rules,equipmentVersion:3,rosterVersion:2});
+  let text=document(rules);
+  const store={readDocument:async()=>text,writeDocument:async value=>{text=value;}};
+  const next=await readShared(store);
+  const expected=structuredClone(rules);
+  expected.vehicles[5].equipment=[8,9,7];
+  assert.deepEqual(next.rules,expected);
+  assert.notEqual(next.revision,revision);
+  assert.deepEqual(await readShared(store),next);
+  assert.equal(text,document(rules));
+  await assert.rejects(saveShared(store,{revision,rules}),/settings changed/);
+  const saved=await saveShared(store,{revision:next.revision,rules});
+  assert.deepEqual(await readShared(store),saved);
+  assert.deepEqual(saved.rules,rules);
+
+  rules.vehicles[5].equipment=[3,6,7];
+  text=document(rules);
+  assert.deepEqual(await readShared(store),{revision,rules,team:null});
+  rules.vehicles.pop();
+  text=document(rules);
+  assert.deepEqual(await readShared(store),{revision,rules,team:null});
+  text=document(original());
+  assert.notEqual((await readShared(store)).revision,revision);
+});
+
 test('the previous Family lineup gains one driver and respects later removals',async()=>{
   const team=Array.from({length:7},(_,i)=>({
     name:'RACER '+i,planet:'EARTH',role:0,bonus:[0,16,0,1],

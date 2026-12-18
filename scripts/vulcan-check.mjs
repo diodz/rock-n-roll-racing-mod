@@ -154,7 +154,7 @@ async function test(target,seats,dynamite=false){
     const {hud,cars}=view('grid');
     assert.equal(race()[0xdf2+owner],5);
     assert.equal(cars.find(c=>c.car===owner)?.frame,-1);
-    assert.deepEqual(hud.equipment,dynamite?[9,7,8]:[8,7,6]);
+    assert.deepEqual(hud.equipment,dynamite?[9,7,8]:[8,7,9]);
     assert.deepEqual(hud.charges,dynamite?[2,1,6]:[12,1,1]);
     assert.equal(hud.maxHp,5);
     for(let i=0;i<240 && !race()[0xbeb];i++)step();
@@ -194,7 +194,7 @@ async function test(target,seats,dynamite=false){
     game.restore(18);
     assert.equal(rounds(),midway);
     assert.equal(finish(),expected,'Replaying mid-burst diverged');
-    console.log('PASS',target,seats+'P, player '+(owner+1),'dealer scroll, purchase, belt upgrade, HD, tap, burst, lap and rollback');
+    console.log('PASS',target,seats+'P, player '+(owner+1),'fourth bay, purchase, belt upgrade, HD, tap, burst, lap and rollback');
   }finally{game.dispose();}
 }
 async function versus(target){
@@ -227,7 +227,7 @@ async function versus(target){
     visit(10);tap(gas);
     wait(()=>m._rnr_race_active());
     const {hud}=createRaceViews(m).render(1,{wide:true,hd:false},[]).views[0];
-    assert.deepEqual(hud.equipment,[8,7,6]);
+    assert.deepEqual(hud.equipment,[8,7,9]);
     assert.deepEqual(hud.charges,[42,7,7]);
     assert.equal(hud.hp,10);
     console.log('PASS',target,'Versus Pocket Rocket, full armor and 42 rounds');

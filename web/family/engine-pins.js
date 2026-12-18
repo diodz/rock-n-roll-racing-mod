@@ -20,7 +20,9 @@ export const clawBuild='8bbe8e6dd3fef41b8fa207e8cf551559dc3219d01a011346201087cb
 export const chileBuild='64eb6ebbd0ab5a5306e06b918c2b92e803307ccf0914bfae357a504b5409633e';
 // The original Pocket Rocket build predates timed Dynamite.
 export const vulcanBuild='62f3e4c4f8a39fdbd31ca8db7cbcfd2f577889baea293c4ee449e20f6a9c3775';
-export const nativeBuild='bf49520922a0fed9e10222510a6f4924c4ade25682f497a5ace25852f76a3c54';
+// Four visible dealer bays preserve the previous input and audio timeline.
+export const dynamiteBuild='bf49520922a0fed9e10222510a6f4924c4ade25682f497a5ace25852f76a3c54';
+export const nativeBuild='d27de62d74ad622bc8f0f75df6268388bb6e46be0b55fe7603fcd16992f7af12';
 export const awardsLoader='5cdcfc1748a89b319cc716d02dc4dfa91a3093e754237627125f05497fe9a1c3';
 export const skidLoader=awardsLoader;
 export const nativeLoader='d21cb78ba0d657837f1d4d75ba503cfcad7aca0febd7fd7265dda84b66ddf21c';
