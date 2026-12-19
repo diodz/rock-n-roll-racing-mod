@@ -1,6 +1,7 @@
 import {validOpponents} from './family/rules.js';
 import {SERIES,installSeries,trackName} from './track-data.js';
 import {installMotorsport} from './coachwork.js';
+import {validateWeaponDamage} from './motorsport.js';
 import {createRaceViews} from './race-views.js';
 import {readGameplay,money,setCharacters} from './career.js';
 import {sessionView,menuView,restoreLegacy} from './new-game.js';
@@ -10,6 +11,20 @@ import {LIBRARY_SIZE,libraryView} from './library.js';
 const rate = 39375000 / 655171;
 const period = 1000 / rate;
 let series=null, tourView, fleet, vehicles;
+function installDamage(damage){
+  if(damage===undefined){
+    if(m._rnr_weapon_damage && !m._rnr_weapon_damage(0,0))throw Error('Could not reset weapon damage.');
+    return;
+  }
+  if(!m._rnr_weapon_damage)throw Error('Update the game to use custom weapon damage.');
+  const bytes=Uint8Array.from(validateWeaponDamage(damage),hp=>hp*2);
+  const p=m._malloc(bytes.length);
+  if(!p)throw Error('Could not allocate weapon settings.');
+  try{
+    m.HEAPU8.set(bytes,p);
+    if(!m._rnr_weapon_damage(p,bytes.length))throw Error('Could not set weapon damage.');
+  }finally{m._free(p);}
+}
 function installExtras(rules,dealer,independent=true){
   if(independent)m._rnr_independent?.(1);
   m._rnr_native_flow?.(+independent);
@@ -24,6 +39,7 @@ function installExtras(rules,dealer,independent=true){
   if(m._rnr_opponents ? !m._rnr_opponents(...opponents) : opponents.some(Boolean))
     throw Error('Update the game to use custom computer drivers.');
   installMotorsport(m,rules,dealer);
+  installDamage(rules.weaponDamage);
   fleet=rules.fleet;
   vehicles=rules.vehicles;
   tourView=rules.tour?new Uint32Array(m.HEAPU8.buffer,m._rnr_tour_view(),28):null;

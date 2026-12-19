@@ -26,7 +26,9 @@ export const dynamiteBuild='bf49520922a0fed9e10222510a6f4924c4ade25682f497a5ace2
 export const fourBayBuild='d27de62d74ad622bc8f0f75df6268388bb6e46be0b55fe7603fcd16992f7af12';
 // The 42 by 31 showroom release predates the in-race pitch sheet.
 export const rocketBuild='fbb52fd391aed385463fbc553a02f5be1bcf88665c29d15a994f0d5e1606cd64';
-export const nativeBuild='d766d391adc17f48e210f220e9670cf18aa8fd68f98840e71c30ca33e7ae04d2';
+// Last release with fixed 3 HP Dynamite.
+export const tiltBuild='d766d391adc17f48e210f220e9670cf18aa8fd68f98840e71c30ca33e7ae04d2';
+export const nativeBuild='e4c9c0a506c304b7b98f537f434dbf463d5adf51357661f4f7b8a50d4d1dbb5c';
 export const awardsLoader='5cdcfc1748a89b319cc716d02dc4dfa91a3093e754237627125f05497fe9a1c3';
 export const skidLoader=awardsLoader;
-export const nativeLoader='d21cb78ba0d657837f1d4d75ba503cfcad7aca0febd7fd7265dda84b66ddf21c';
+export const nativeLoader='cd1662ca58bb9d350ccb8326fc769ae0bbb6857d8b5c565a9529a62a26eee6d7';

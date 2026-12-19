@@ -365,6 +365,12 @@ The worker downloads a recovery engine only on demand and tests its speed once p
 
 The regular launcher uses port 8096. The migration preview on 8098 has a separate origin and approval registry. The single-engine previews on 8097 and 8099 are for isolated tests. The [embedded laptop launcher](DEVELOPMENT.md#browser-startup) has a separate local recovery path for older quicksaves.
 
+## Weapon damage
+
+The editor, presets and invitations express [damage in HP](MOTORSPORT.md#weapon-damage). Rules omit `weaponDamage` when every value matches the defaults. A custom table has ten entries in equipment ID order. Nitro and Jump Jets stay at zero. The host and guests validate the same table before play. The browser converts it to half points when loading the native engine. Each vehicle carries its remaining half point through rollback. A dropped oil slick records which cars it already damaged.
+
+New races default to 4 HP per Dynamite blast. When resuming older careers with Dynamite, `careerRules` sets an explicit 3 HP override for the entire journal. Run the four-browser check below with `--custom-damage` to verify that all guests see the 2 HP override before joining and that the blast uses it in the race.
+
 ## Timed Dynamite
 
 [Equipment type 9](MOTORSPORT.md#dynamite) uses a rear weapon slot in the race object pool. A successful tap spends one charge. Each bundle stays still for 40 physics updates at 20 Hz, then applies damage once within a radius of 40 world units. Its slot remains visible for six more updates. The camera doubles horizontal distances, so the warning ring spans 160 × 80 pixels. A pause stops the fuse. The remaining lifetime, animation, owner and position are part of the existing race snapshot.
@@ -379,7 +385,7 @@ The [Family preset](MOTORSPORT.md#phase-22--pocket-rocket-and-vulcan-minigun) ad
 
 Shared Family settings from before equipment version 3 gain the sixth dealer row on read. Version 4 replaces Nitro with Dynamite on B for the previous default Pocket Rocket with Vulcan on X and Jump Jets on Y. A new revision refreshes browsers following Family. Removed cars, other equipment combinations, later edits, Fleet designs, named presets and career journals keep their own rules.
 
-Equipment type 8 is the Vulcan. Each purchased tier supplies six rounds, including on lap refill. The live counter stores individual rounds. The two other equipped items determine which unused counter in the original eight-item wallet stores the Vulcan tier. All three equipment codes must be installed before looking up a counter. A hit spends half a health point. The race saves that fraction, the firing cadence, the bot burst counter and the gun sound position along with normal rollback state.
+Equipment type 8 is the Vulcan. Each purchased tier supplies six rounds, including on lap refill. The live counter stores individual rounds. The two other equipped items determine which unused counter in the original eight-item wallet stores the Vulcan tier. All three equipment codes must be installed before looking up a counter. A hit deals half a health point by default. The race saves that fraction, the firing cadence, the bot burst counter and the gun sound position along with normal rollback state.
 
 Run these checks after building both browser engines.
 

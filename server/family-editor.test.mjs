@@ -7,7 +7,7 @@ import {readApplied, setApplied, listPresets, savePreset, deletePreset, savedLab
   familySnapshot,parseTeam, parsePreset, serializePreset} from '../web/family/editor-presets.js';
 import {fromPreset, original, rulePack,validateRules,describe,fingerprint} from '../web/family/rules.js';
 import {exampleSeries,SERIES} from '../web/track-data.js';
-import {designs,familyVehicles,stockVehicles,validateVehicles,fleetBytes,dealerPaints,gearNames} from '../web/motorsport.js';
+import {designs,familyVehicles,stockVehicles,validateVehicles,fleetBytes,dealerPaints,gearNames,defaultWeaponDamage} from '../web/motorsport.js';
 import {partList} from '../web/career.js';
 import {manifest,verify} from '../web/family/session.js';
 
@@ -47,6 +47,39 @@ print(json.dumps(dict(
 
 const fixture = desktop();
 const synthetic = {skip:fixture ? false : 'The desktop fixture requires Python.'};
+test('weapon HP stays in half steps and only overrides change the invitation',async()=>{
+  const base=original(),defaults=[2,2,0,3,1,1,0,0,0.5,4];
+  assert.deepEqual(defaultWeaponDamage,defaults);
+  assert.deepEqual(validateRules({...base,weaponDamage:defaults}),base);
+  assert.equal(await fingerprint({...base,weaponDamage:defaults}),await fingerprint(base));
+  const edited={...base,weaponDamage:[0,1,2,3.5,4,5,0,0,1.5,12]};
+  assert.equal(rulePack(edited),null);
+  assert.notEqual(await fingerprint(edited),await fingerprint(base));
+  const room=manifest('a'.repeat(64),edited,await fingerprint(edited));
+  assert.deepEqual(await verify(room),edited);
+  assert.ok(describe(edited).includes('Dynamite · 12 HP per hit'));
+  room.rules.weaponDamage[9]=3;
+  assert.equal(edited.weaponDamage[9],12);
+  await assert.rejects(verify(room),/Incompatible/);
+  for(const weaponDamage of [null,{},[],defaults.slice(1),[...defaults,0],new Array(10),
+    defaults.with(6,1),defaults.with(7,1),...[-1,0.25,12.5,'4',null,NaN,Infinity].map(v=>defaults.with(9,v))])
+    assert.throws(()=>validateRules({...base,weaponDamage}),/damage/);
+});
+test('weapon overrides survive export and Family refresh without changing the host race',synthetic,async()=>{
+  const model=createEditorModel(fixture.bytes);
+  const race={...original(),speed:75,circuit:2,laps:[[1,5]],opponents:[1,0,0,0]};
+  const tuned={...race,weaponDamage:defaultWeaponDamage.with(8,1.5)};
+  const imported=parsePreset(serializePreset(model,tuned));
+  assert.deepEqual(imported.weaponDamage,tuned.weaponDamage);
+  const rules=familySettings(model,tuned);
+  assert.deepEqual(rules,{...original(),vehicles:stockVehicles(),weaponDamage:tuned.weaponDamage});
+  const choice={rules:race,revision:'A'.repeat(43)};
+  const updated=await refreshChoice(fixture.bytes,choice,async()=>({rules,revision:'B'.repeat(43)}));
+  assert.deepEqual(updated.rules,{...tuned,vehicles:stockVehicles()});
+  const reset=await refreshChoice(fixture.bytes,updated,async()=>({rules:original(),revision:'C'.repeat(43)}));
+  assert.deepEqual(reset.rules,{...race,vehicles:familyVehicles()});
+  assert.equal(familyRules(model,tuned,0).weaponDamage,undefined);
+});
 test('dealer vehicles travel with rules, not seat designs or the legacy pack',synthetic,async()=>{
   const model=createEditorModel(fixture.bytes);
   const old=toRules(model,{...model.presets.Family,startingCash:91000});

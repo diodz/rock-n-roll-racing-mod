@@ -1,6 +1,7 @@
 /* One-way adapter from the browser's course, garage and art loaders.
    Neither the physics clock nor a race snapshot needs the machine. */
 #include "rnr_grid10.h"
+#include "rnr_events10.h"
 #include "rnr_fleet.h"
 #include "rnr_inventory.h"
 #include "rnr_flow.h"
@@ -8,6 +9,12 @@
 #include "rnr_pickup.h"
 #include "rnr_roster.h"
 #include <string.h>
+
+static uint8_t weapon_damage[RNR_EQUIPMENT_COUNT];
+
+int rnr_grid_damage(const uint8_t *data, size_t size) {
+    return rnr_damage_table(weapon_damage,data,size);
+}
 
 static unsigned word(const uint8_t *p) {
     return p[0] | (unsigned)p[1] << 8;
@@ -182,6 +189,7 @@ int rnr_grid_import(RnrGrid *grid, const JSV10_2Machine *m, const RnrMods *mods,
         !r[0x1f40] || r[0x1f40] > 9 || !r[0x13bf]) return 0;
     RnrGrid g;
     memset(&g,0,sizeof g);
+    memcpy(g.damage,weapon_damage,sizeof g.damage);
     g.track = r[0x13bf];
     g.start = r[0x1f42];
     g.laps = r[0x1f40];

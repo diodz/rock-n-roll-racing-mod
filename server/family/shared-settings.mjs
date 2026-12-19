@@ -13,7 +13,7 @@ export class SharedError extends Error {
 const difficulty=fields.findIndex(([key])=>key==='difficulty');
 const revisionOK=value=>typeof value==='string' && /^[\w-]{43}$/.test(value);
 const invalid=()=>new SharedError(422,'Invalid saved Family settings.');
-const keys=new Set(['v','speed','circuit','laps','settings','drivers','vehicles']);
+const keys=new Set(['v','speed','circuit','laps','settings','drivers','vehicles','weaponDamage']);
 
 // Share only the gameplay balance and driver roster. Each host still selects
 // their own race, fleet, custom tracks and computer difficulty.

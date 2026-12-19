@@ -1,6 +1,7 @@
 /* Standalone simulation, no browser, game library, CPU or audio device. */
 #include "rnr_race.h"
 #include "rnr_equipment.h"
+#include "rnr_events10.h"
 #include "rnr_lap.h"
 #include "rnr_motion10.h"
 #include "rnr_respawn.h"
@@ -26,6 +27,7 @@ static void wait_frames(unsigned n) {
 
 static void prepare(void) {
     memset(&g,0,sizeof g);
+    CHECK(rnr_damage_table(g.damage,NULL,0));
     memset(g.markers,255,sizeof g.markers);
     g.markers[0] = 1;
     g.markers[1] = 2;
@@ -163,7 +165,7 @@ static void fuse_clock(void) {
     wait_frames(59);
     CHECK(!ev.detonate && r.objects[0].life == 1 && r.cars[0].hp == 8);
     frame(0,0);
-    CHECK(ev.detonate == 1 && ev.hit == 1 && r.cars[0].hp == 5 && r.cars[0].air);
+    CHECK(ev.detonate == 1 && ev.hit == 1 && r.cars[0].hp == 4 && r.cars[0].air);
     frame(0,0);
     CHECK(!ev.detonate && !ev.hit);
 }

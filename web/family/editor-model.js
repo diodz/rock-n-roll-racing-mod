@@ -92,23 +92,25 @@ export function presetRules(model, rules, difficulty, opponents) {
 
 // Before the first shared save, the private seed supplies only the roster.
 export function familyRules(model, race, difficulty, team) {
+  const {weaponDamage,...options}=race;
   return toRules(model,{...model.presets.Family,difficulty},
-    {...race,vehicles:familyVehicles(),...(team?{drivers:team.drivers}:{})});
+    {...options,vehicles:familyVehicles(),...(team?{drivers:team.drivers}:{})});
 }
 
 // A shared preset carries the roster and tuning only. Derive it from a
 // validated draft so local races, custom tracks and AI overrides stay local.
 export function familySettings(model, rules) {
-  const {drivers,vehicles}=rules;
+  const {drivers,vehicles,weaponDamage}=rules;
   return toRules(model,{...valuesFor(model,rules),difficulty:0},
-    {...original(),vehicles:vehicles??stockVehicles(),...(drivers?{drivers}:{})});
+    {...original(),vehicles:vehicles??stockVehicles(),...(weaponDamage?{weaponDamage}:{}),...(drivers?{drivers}:{})});
 }
 
 export function useFamily(model, race, difficulty, snapshot) {
-  const {drivers,...options}=race;
+  const {drivers,weaponDamage:previousDamage,...options}=race;
+  const {weaponDamage}=snapshot.rules;
   const roster=snapshot.keepDrivers?drivers:snapshot.rules.drivers;
   return toRules(model,{...valuesFor(model,snapshot.rules),difficulty},
-    {...options,vehicles:snapshot.rules.vehicles,...(roster?{drivers:roster}:{})});
+    {...options,vehicles:snapshot.rules.vehicles,...(weaponDamage?{weaponDamage}:{}),...(roster?{drivers:roster}:{})});
 }
 
 // Desktop v1 files only carry tuning values. Keep track-specific overrides,

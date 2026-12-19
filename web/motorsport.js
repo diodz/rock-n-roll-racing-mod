@@ -18,6 +18,20 @@ export const baseItem=id=>id===minigun?1:id===dynamite?0:id;
 export const roundsPerCharge=6;
 export const gearNames=['Bear Claw Mine','VK Plasma Rifle',"BF’s Slipsauce",'Rogue Missile','Sundog Beam',
   'K.OS Scatterpack','Lightning Nitro','Locust Jump Jets','Vulcan Minigun','Dynamite'];
+// Editor, presets and invitations use HP. Only the native boundary uses
+// half-HP units. Keep the two movement slots empty so gear IDs stay stable.
+export const weaponIds=Object.freeze([0,1,2,3,4,5,minigun,dynamite]);
+export const defaultWeaponDamage=Object.freeze([2,2,0,3,1,1,0,0,0.5,4]);
+export function validateWeaponDamage(input){
+  if(!Array.isArray(input) || input.length!==gearNames.length)
+    throw Error('Check the weapon damage settings.');
+  return Array.from(input,(hp,id)=>{
+    if(typeof hp!=='number' || !Number.isInteger(hp*2) || hp<0 || hp>12 ||
+       (!weaponIds.includes(id) && hp!==0))
+      throw Error('Check '+gearNames[id]+' damage. Use 0–12 HP in half-point steps for weapons only.');
+    return hp;
+  });
+}
 export const stockGear=[[3,5,6],[4,5,6],[1,2,7],[1,2,7],[3,0,6]];
 // IDs follow the original indexed palettes. 1 belongs to the computer racers.
 export const dealerPaints=[[2,'Black'],[0,'Blue'],[4,'Red'],[5,'Green'],[3,'Yellow'],

@@ -4,6 +4,7 @@
 #include "rnr_vehicle.h"
 #include "rnr_terrain.h"
 #include "rnr_object_life.h"
+#include "rnr_equipment.h"
 
 enum { RNR_GRID_ITEMS=300, RNR_GRID_SEATS=4, RNR_GRID_MARKERS=16 };
 enum { RACE_GAS=0x8000, RACE_Y=0x4000, RACE_SELECT=0x2000, RACE_START=0x1000,
@@ -35,6 +36,7 @@ typedef struct {
     uint8_t oil_blocked[114][384/8];
     RnrGridCar cars[4];
     uint8_t refined; /* Preserve the original AI and finish for older journals. */
+    uint8_t damage[RNR_EQUIPMENT_COUNT]; /* Half HP per hit, indexed by equipment. */
 } RnrGrid;
 
 typedef struct {
@@ -60,7 +62,9 @@ typedef struct {
     uint16_t life;
     uint8_t kind,owner,target,tile,attr,size,phase;
 } RnrRaceObject;
-typedef struct { uint16_t col,row,tile; uint8_t cell,u,v; } RnrRaceDrop;
+/* Use the former tail padding to remember which cars this slick has hit. */
+typedef struct { uint16_t col,row,tile; uint8_t cell,u,v,oil_hits; } RnrRaceDrop;
+_Static_assert(sizeof(RnrRaceDrop) == 10, "Keep rollback drop slots byte-compatible");
 enum { RACE_GRID, RACE_GREEN, RACE_FINISH, RACE_PODIUM };
 typedef struct {
     RnrRaceCar cars[4];

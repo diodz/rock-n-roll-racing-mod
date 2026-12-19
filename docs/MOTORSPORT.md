@@ -12,11 +12,30 @@ These additions share the [course and planet system from 5A–5C](COURSES.md). B
 
 Use **Presets → Original → Use these rules** to return to the unmodified settings. To move a complete preset between browsers, choose **Export** under **Presets**, then **Import** on the other device. A cup export in the track editor carries only its schedule and tracks. Presets can include portraits and name recordings, so share them privately.
 
+## Weapon damage
+
+Open **Gameplay editor → Weapons**. Use **−** or **+** or type a value from **0 to 12 HP** in steps of **0.5 HP**. Choose **Use these rules** to play. To share the values as the Family defaults, choose **Presets → Save Family settings**. **Reset** on the Weapons tab restores just the damage values.
+
+| Weapon | Default damage | Applies to |
+| --- | ---: | --- |
+| Dynamite | 4 HP | Each car caught in the blast |
+| Rogue Missile | 3 HP | Each missile hit |
+| Bear Claw Mine | 2 HP | Each dropped mine |
+| VK Plasma Rifle | 2 HP | Each shot |
+| Sundog Beam | 1 HP | Each hit |
+| K.OS Scatterpack | 1 HP | Each projectile |
+| Vulcan Minigun | 0.5 HP | Each bullet |
+| BF’s Slipsauce | 0 HP | Each car once per dropped slick |
+
+The same values apply to all cars, including computer drivers. Half points carry over across weapons. The dashboard rounds remaining HP up, so two 0.5 HP hits take one point off the gauge. At 0 HP, weapons still cause their usual skids and knockback. Mines, oil and other hazards built into the track keep their original effects.
+
+Invited players can review changes before joining. Older Family careers with Dynamite keep the original 3 HP blast so their race replays stay in sync.
+
 ## Dynamite
 
 The **Family** dealer Pocket Rocket comes with **Dynamite** on **B**. Choose **Presets → Family → Use these rules** and leave your Fleet seat on **Dealer car**. You can also put Dynamite on any equipment button under **Vehicles** or **Fleet**.
 
-Tap the assigned button on the ground to drop one bundle behind the car. Holding it spends only one charge. You can drive over the bundle while the fuse burns. The ring marks the blast area and turns red as the warning ticks speed up. After **two seconds** the blast hits every vulnerable grounded car inside the ring at the same elevation, including yours. It takes **3 HP** and throws surviving cars into a skid. Drive clear or time a jump to be airborne when the fuse runs out.
+Tap the assigned button on the ground to drop one bundle behind the car. Holding it spends only one charge. You can drive over the bundle while the fuse burns. The ring marks the blast area and turns red as the warning ticks speed up. After **two seconds** the blast hits every vulnerable grounded car inside the ring at the same elevation, including yours. It deals **4 HP per car** by default and throws surviving cars into a skid. Drive clear or time a jump to be airborne when the fuse runs out.
 
 Each upgrade adds one bundle to your starting and lap refill supply, up to seven. **Upgrades → Equipment → Bear Claw Mine** sets the price for both traps ($20,000 by default). Each has its own supply even if you equip both.
 
@@ -145,6 +164,8 @@ node server/cloudflare/family-preflight.mjs
 node server/cloudflare/family-editor-check.mjs
 node server/check-family.mjs --worker --race --championship --creator --library --backup
 node server/check-family-four.mjs --worker --race --mixed-graphics --tour
+node server/check-family-four.mjs --worker --race --mixed-graphics --dynamite
+node server/check-family-four.mjs --worker --race --mixed-graphics --dynamite --custom-damage
 ```
 
 The Switchback replay drives a real one-lap race through 16 checkpoints. The local browser test restores that winner. The long tour tests supply controlled finish orders after the grid to check ties, streaks, quitting, promotion, replay and final saves. The network checks use separate browser contexts on loopback. A phone-sized viewport tests the layout. Physical device performance and long-distance network quality need separate measurements.

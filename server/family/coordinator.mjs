@@ -2,6 +2,7 @@ import {digest, iceConfig, secret, verifyDevice} from './credentials.mjs';
 import {autoGame, headers, validTeam} from './assets.mjs';
 import {SharedError} from './shared-settings.mjs';
 import {validOpponents} from '../../web/family/rules.js';
+import {validateWeaponDamage} from '../../web/motorsport.js';
 
 const linkTTL = 15 * 60_000, grace = 90_000, sessionTTL = 8 * 3600_000;
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data),
@@ -25,9 +26,12 @@ const valid = (condition, reason = 'This action is unavailable.') => {
   if (!condition) throw Error(reason);
 };
 const maskOK = (room, mask) => Number.isInteger(mask) && mask >= 0 && mask < 1 << room.seats;
-const validateRules = rules => valid(rules && typeof rules === 'object' && !Array.isArray(rules) &&
-  (!Object.hasOwn(rules.rules??{},'opponents') || validOpponents(rules.rules.opponents)) &&
-  JSON.stringify(rules).length <= (rules.rules?.drivers ? 190_000 : 20_480), 'Invalid room settings.');
+function validateRules(rules){
+  valid(rules && typeof rules === 'object' && !Array.isArray(rules) &&
+    (!Object.hasOwn(rules.rules??{},'opponents') || validOpponents(rules.rules.opponents)) &&
+    JSON.stringify(rules).length <= (rules.rules?.drivers ? 190_000 : 20_480), 'Invalid room settings.');
+  if(Object.hasOwn(rules.rules??{},'weaponDamage'))validateWeaponDamage(rules.rules.weaponDamage);
+}
 
 // Login and identity responses preview the lineup. Portraits and voice clips
 // travel only in the room after claim. Keep the full rulesId to bind the

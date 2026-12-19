@@ -5,7 +5,7 @@ import {FamilyNet} from './net.js';
 import {Session,manifest,verify} from './session.js';
 import {Diagnostics} from './diagnostics.js';
 import {readGame,importGame,downloadGame,removeGame,persistentStorage,careers,saveCareer,readCareer,
-        deleteCareer,exportCareer,importCareer,canResume,nativeBuild} from './storage.js';
+        deleteCareer,exportCareer,importCareer,canResume,careerRules,nativeBuild} from './storage.js';
 import {original,validateRules,describe,details,refreshFamilyDrivers} from './rules.js';
 import {parsePreset,readChoice,refreshChoice,setApplied} from './editor-presets.js';
 import {driverMedia} from '../characters.js';
@@ -67,7 +67,7 @@ function select(name,values,value,change){
 }
 function summary(target,r,names,abilities){
   target.replaceChildren(...describe(r,names,abilities).map(line=>make('div',line)));
-  if(r.settings || r.fleet || r.vehicles){
+  if(r.settings || r.fleet || r.vehicles || r.weaponDamage){
     const more=make('details');
     more.append(make('summary','All gameplay values'),make('pre',details(r)));target.append(more);
   }
@@ -1018,7 +1018,7 @@ $('rules').onclick=safe(async()=>{
 let queuedSave,queuedSeats;
 async function loadSave(s){
   if(!s || !loaded || !canResume(s,session.loaded.build))throw Error('Open this career with its original game version.');
-  rules=validateRules(s.rules);
+  rules=careerRules(s);
   panel.close();queuedSave=s;
   if(JSON.stringify(rules)!==JSON.stringify(currentRules))launch();
   else {queuedSave=null;await create(s.seats,s);}
@@ -1105,7 +1105,7 @@ async function main(){
       const last=await readCareer(creator.id);
       if(last){
         if(!canResume(last,current.room.rules.build)||last.seats!==creator.seats||
-           JSON.stringify(last.rules)!==JSON.stringify(creator.rules))throw Error('This save requires another build or ruleset.');
+           JSON.stringify(careerRules(last))!==JSON.stringify(creator.rules))throw Error('This save requires another build or ruleset.');
         session.save=last;storedAt=last.ticks;
       }
     }

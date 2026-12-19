@@ -19,6 +19,7 @@ static const uint16_t idle[4] = {0};
 
 static RnrRaceCar *setup(int step) {
     memset(&g,0,sizeof g);
+    CHECK(rnr_damage_table(g.damage,NULL,0));
     memset(&r,0,sizeof r);
     g.refined = 1;
     g.gravity = 4;

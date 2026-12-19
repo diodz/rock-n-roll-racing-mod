@@ -73,6 +73,9 @@ static void counters(uint32_t *out) {
 
 int rnr_session_init(RockNRollRacingRecomp *instance, int restart) {
     unsigned seats = restart ? s.seats : 2, locked = restart && s.locked;
+#ifdef RNR_INDEPENDENT
+    if (!restart) rnr_grid_damage(NULL,0);
+#endif
     game = instance;
     clear_samples();
     memset(&s, 0, sizeof(s));

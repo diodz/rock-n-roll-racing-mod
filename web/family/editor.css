@@ -137,6 +137,19 @@ body:has(#panel.editing[open]){overflow:hidden}
 .ed-piece,.ed-level,.ed-world{padding:11px 0;border-bottom:1px solid #303753;min-width:0}
 .ed-piece .ed-field{flex:1}
 .ed-piece canvas,.ed-part canvas{width:46px;image-rendering:pixelated}
+.ed-weapons{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:26px}
+.ed-weapon{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:10px}
+.ed-weapon canvas{width:42px}
+.ed-weapon label{cursor:pointer}
+.ed-weapon small{display:block;color:var(--muted);font-size:14px;margin-top:2px;text-wrap:balance}
+.ed-damage{display:flex;align-items:stretch}
+#panel .ed-damage :is(input,button){padding:0;border-radius:0;min-height:42px}
+#panel .ed-damage input[type=number]{width:54px;font-size:17px;font-weight:700;background:#0c1024}
+#panel .ed-damage button{width:39px;font-size:20px;line-height:1;justify-content:center}
+#panel .ed-damage button:first-child{border-radius:8px 0 0 8px;border-right:0}
+#panel .ed-damage button:last-child{border-radius:0 8px 8px 0;border-left:0}
+#panel .ed-damage :focus-visible{z-index:1}
+.ed-weapon.ed-changed label{color:var(--mint)}
 .ed-part{min-width:0}
 .ed-part small,.ed-part strong{display:block}
 .ed-level,.ed-world{display:grid;gap:16px;align-items:center;grid-template-columns:minmax(0,1.5fr) 112px repeat(2,minmax(80px,1fr))}
@@ -221,7 +234,7 @@ body:has(#panel.editing[open]){overflow:hidden}
   #body .ed-opponent select{padding-inline:5px;font-size:16px}
   .ed-feedback{flex-basis:100%}
   .ed-footer button{flex:1}
-  .ed-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:5px 10px}
+  .ed-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:5px 10px}
   .ed-nav button{padding:4px;justify-content:center;min-height:34px;font-size:14px}
   .ed-nav button:last-child{grid-column:auto}
   .ed-active{font-size:14px}
@@ -229,6 +242,10 @@ body:has(#panel.editing[open]){overflow:hidden}
   #body .ed-choice select{max-width:100%;width:auto}
 }
 @media(max-width:360px){
+  .ed-weapon{grid-template-columns:32px minmax(0,1fr) auto;gap:6px}
+  .ed-weapon canvas{width:32px}
+  #panel .ed-damage button{width:34px}
+  #panel .ed-damage input[type=number]{width:48px}
   .ed-car-kit .ed-gear-row{grid-template-columns:36px minmax(0,1fr) 56px;gap:6px}
   .ed-car-kit .ed-gear-icon canvas{width:36px;height:36px;margin-bottom:3px}
   #panel #body .ed-car-kit select{padding-inline:4px}
@@ -238,7 +255,7 @@ body:has(#panel.editing[open]){overflow:hidden}
   .editing .dialogHead{padding:4px var(--g)}
   .editing #heading{font-size:24px}
   .editing #close{min-height:34px}
-  .ed-nav{padding-block:4px}
+  .ed-nav{display:flex;padding-block:4px}
   .ed-footer{padding-block:6px}
   .ed-footer button{min-height:36px;padding-block:6px}
   .ed-content{padding-block:12px;gap:10px}

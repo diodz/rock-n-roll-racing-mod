@@ -15,6 +15,9 @@ import {makeFamilyServer} from './family/server.mjs';
 const distant=process.argv.includes('--distant-pair');
 const longHistory=process.argv.includes('--long-history');
 const dynamite=process.argv.includes('--dynamite');
+const customDamage=process.argv.includes('--custom-damage');
+if(customDamage)assert.ok(dynamite,'Use --custom-damage with --dynamite');
+const blastDamage=customDamage?2:4;
 if(dynamite)assert.ok(process.argv.includes('--race') && !longHistory && !process.argv.includes('--tour'),
   'Use --dynamite with --race and a fresh career');
 const historyTicks=longHistory?218100:0;
@@ -114,6 +117,7 @@ async function player(href,seat) {
   else{
     await page.locator('#join').waitFor();
     assert.match(await page.locator('#message').textContent(),new RegExp('P'+seat+' .*4 drivers'));
+    if(customDamage)assert.match(await page.locator('#preview').textContent(),/Dynamite · 2 HP per hit/);
     await page.locator('#join').click();
     await page.locator('#lobby').waitFor();
   }
@@ -294,6 +298,10 @@ try{
     await editor.getByRole('button',{name:'Vehicles',exact:true}).click();
     await editor.getByRole('button',{name:'Dirt Devil',exact:true}).click();
     await editor.getByLabel('B button',{exact:true}).selectOption({label:'Dynamite'});
+    await editor.getByRole('button',{name:'Weapons',exact:true}).click();
+    const damage=editor.getByLabel('Dynamite damage',{exact:true});
+    assert.equal(await damage.inputValue(),'4');
+    if(customDamage)await damage.fill(String(blastDamage));
     await editor.getByRole('button',{name:'Use these rules',exact:true}).click();
     await editor.waitFor({state:'hidden'});
     await host.locator('#sound').waitFor();
@@ -328,8 +336,8 @@ try{
       await Promise.all(pages.map(page=>page.waitForFunction(()=>window.trap.blast,null,{timeout:8000})));
       const traps=await Promise.all(pages.map(page=>page.evaluate(()=>window.trap)));
       assert.ok(traps.every(t=>t.lit && t.blast));
-      assert.equal(traps[3].damage,3);
-      assert.ok(traps.slice(0,3).some(t=>t.damage===3));
+      assert.equal(traps[3].damage,blastDamage);
+      assert.ok(traps.slice(0,3).some(t=>t.damage===blastDamage));
       console.log('Verified P4 Dynamite on four live cameras, damage',traps.map(t=>t.damage));
       await Promise.all(pages.map(page=>page.keyboard.up('d')));
     }else await wait(3500);

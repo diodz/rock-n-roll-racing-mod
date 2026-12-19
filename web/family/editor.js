@@ -14,13 +14,14 @@ import {listPresets,savePreset,deletePreset,savedLabel,parsePreset,familySnapsho
 import {editorArt} from './editor-art.js';
 
 import {fleetEditor} from './fleet-editor.js';
-import {tourNames,stockVehicles,dealerPaints,slots,gearNames,gearButtons,
+import {tourNames,stockVehicles,dealerPaints,slots,gearNames,gearButtons,weaponIds,defaultWeaponDamage,
   dealerNames as models,rallyModel,pocketRocket,minigun,dynamite,roundsPerCharge,baseModel,baseItem} from '../motorsport.js';
 
 const heroes=roster.slice(0,15);
-const pages={Race:'frames',Economy:'economy',Vehicles:'vehicles',Fleet:'fleet',Upgrades:'upgrades',
+const pages={Race:'frames',Economy:'economy',Vehicles:'vehicles',Fleet:'fleet',Weapons:'weapons',Upgrades:'upgrades',
   Drivers:'characters',Difficulty:'tuning',Presets:'bookmark'};
 const paths={
+  weapons:'M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
   fleet:'M4 5h16v4H4zM4 13h16v5H4zM7 7h2m-2 8h2M15 7h2m-2 8h2M6 18v2m12-2v2',
   bookmark:'M5 3h14v18l-7-5-7 5z',
   economy:'M3 11a6 2.7 0 1 1 12 0a6 2.7 0 1 1-12 0M3 11v8c0 3 12 3 12 0v-8M3 15c0 3 12 3 12 0M9 8V5a6 2.7 0 0 1 12 0v10c0 1-3 2-6 2M9 5c0 3 12 3 12 0M15 12q6 0 6-3',
@@ -94,6 +95,8 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   // An explicit stock setup in a saved Family preset is meaningful too.
   const stock=stockVehicles();
   let vehicles=structuredClone(applied.vehicles??stock),explicitVehicles=!!applied.vehicles;
+  const initialDamage=applied.weaponDamage??defaultWeaponDamage;
+  let weaponDamage=initialDamage.slice();
   let parked;
   let custom=structuredClone(applied.drivers??[]);
   let family,reading,navigation=0,selectedPreset=revision?'Family':undefined;
@@ -118,6 +121,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   function draftRace(){
     return {...original(),speed,circuit,laps:circuit===SERIES?[]:readLaps(lapText),...(jetSkips?{jetSkips}:{}),
       ...(explicitVehicles || !same(vehicles,stock)?{vehicles}:{}),
+      ...(!same(weaponDamage,defaultWeaponDamage)?{weaponDamage}:{}),
       ...(opponents.some(Boolean)?{opponents}:{}),
       ...(circuit===SERIES?{series}:{}),...(custom.length?{drivers:custom}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{})};
   }
@@ -130,6 +134,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const balance=family?.values??initial;
     return keys.every(k=>k==='difficulty'||values[k]===balance[k]) &&
       same(next.vehicles??stock,(family?.rules??applied).vehicles??stock) &&
+      same(next.weaponDamage??defaultWeaponDamage,(family?.rules??applied).weaponDamage??defaultWeaponDamage) &&
       (family?.keepDrivers || same(next.drivers,(family?.rules??applied).drivers));
   }
   function changes(){
@@ -139,6 +144,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const originalVehicles=applied.vehicles??stock;
     const edited=models.filter((_,i)=>!same(vehicles[i],originalVehicles[i])).length;
     total+=edited||Number(explicitVehicles!==!!applied.vehicles);
+    total+=weaponIds.filter(id=>weaponDamage[id]!==initialDamage[id]).length;
     try{total+=Number(!same(circuit===SERIES?[]:readLaps(lapText),applied.laps));}catch{total++;}
     return total+Number(!same(fleet,applied.fleet))+Number(!same(tour,applied.tour))+Number(circuit===SERIES && !same(series,applied.series))+Number(!same(custom,applied.drivers??[]));
   }
@@ -148,6 +154,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     values=valuesFor(model,next);
     opponents=profiles(next);
     vehicles=structuredClone(next.vehicles??stock);explicitVehicles=!!next.vehicles;
+    weaponDamage=(next.weaponDamage??defaultWeaponDamage).slice();
     parked=undefined;
     if(!vehicles[car])car=2;
     custom=structuredClone(next.drivers??[]);
@@ -346,6 +353,53 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     strip.scrollLeft=item.offsetLeft-(strip.clientWidth-item.offsetWidth)/2;
   }
   const gearPrice=id=>cash(values['price.'+equipment[baseItem(id)]]);
+  function weapons(){
+    const units=['mine','shot','slick','missile','hit','projectile',null,null,'bullet','car'];
+    const grid=block('ed-equipment ed-weapons');
+    const reset=button('Reset',()=>{
+      weaponDamage=defaultWeaponDamage.slice();
+      render();
+      content.querySelector('.ed-reset').focus({preventScroll:true});
+    },'ed-reset');
+    reset.setAttribute('aria-label','Reset weapon damage');
+    for(const id of weaponIds){
+      const name=gearNames[id],base=defaultWeaponDamage[id];
+      const input=el('input'),label=el('label','',name);
+      input.id='weapon-damage-'+id;label.htmlFor=input.id;
+      input.type='number';input.inputMode='decimal';input.step=0.5;input.min=0;input.max=12;
+      input.value=weaponDamage[id]??'';
+      input.setAttribute('aria-label',name+' damage');
+      const detail=el('small','','Default '+base+'\u00a0HP per '+units[id]);
+      detail.id=input.id+'-detail';
+      input.setAttribute('aria-describedby',detail.id);
+      input.oninput=()=>{
+        notice.textContent='';
+        weaponDamage[id]=input.value===''?null:input.valueAsNumber;
+        refresh();
+      };
+      function step(up){
+        const b=button(up?'+':'−',()=>{
+          if(up)input.stepUp();else input.stepDown();
+          input.oninput();
+        });
+        b.setAttribute('aria-label',(up?'Increase ':'Decrease ')+name+' damage');
+        return b;
+      }
+      const down=step(false),up=step(true);
+      const row=block('ed-piece ed-field ed-weapon',art.part('Equipment',id),block('',label,detail),
+        block('ed-damage',down,input,up));
+      updates.push(()=>{
+        row.classList.toggle('ed-changed',weaponDamage[id]!==base);
+        input.setAttribute('aria-invalid',String(!input.value||!input.validity.valid));
+        down.disabled=weaponDamage[id]===0;
+        up.disabled=weaponDamage[id]===12;
+      });
+      grid.append(row);
+    }
+    content.append(block('ed-row',title('Weapon damage'),reset),
+      hint('Set 0–12 HP in steps of 0.5 for players and computer drivers. At 0 HP, knockback and skids still work.'),
+      grid,hint('Half points add up across hits. Slipsauce deals damage only when a dropped slick causes a skid. Track hazards stay unchanged.'));
+  }
   function loadout(setup,base){
     const kit=block(base?'ed-car-kit':'fleet-kit');
     // Wire order is SNES Y/A/X. The browser and touch pad show Xbox labels.
@@ -386,17 +440,19 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       if(fire.hidden)return;
       const max=(setup.capacity?.[slot]??7)*roundsPerCharge;
       fire.textContent='Vulcan Minigun · Tap '+gearButtons[slot]+' for one shot or hold for six rounds per second. '+
-        'Each charge gives six rounds at the VK Plasma Rifle price. Maximum starting ammo is '+max+'.';
+        'Each bullet deals '+(weaponDamage[minigun]??'—')+' HP. Each charge gives six rounds at the VK Plasma Rifle price. Maximum starting ammo is '+max+'.';
     });
     const fuse=hint('');
     updates.push(()=>{
       const slot=setup.equipment.indexOf(dynamite);
       fuse.hidden=slot===-1;
       if(fuse.hidden)return;
-      fuse.textContent='Dynamite · Tap '+gearButtons[slot]+' on the ground to drop a charge. After 2 seconds the blast hits every grounded car in the ring, including yours. Jump or drive clear to avoid 3 HP of damage and a spin.';
+      const hp=weaponDamage[dynamite];
+      fuse.textContent='Dynamite · Tap '+gearButtons[slot]+' on the ground to drop a charge. After 2 seconds the blast hits every grounded car in the ring, including yours. '+
+        (hp===0?'Jump or drive clear to avoid a spin.':'Jump or drive clear to avoid '+(hp??'—')+' HP of damage and a spin.');
     });
     return block('ed-stack',kit,fire,fuse,hint('Xbox and touch X, B, Y match P1 keys A, F, S. Pick an equipped item to swap buttons.'),
-      hint((base?'Each button starts with one charge. Max sets its limit. ':'')+'Set prices per charge in Upgrades → Equipment.'));
+      hint((base?'Each button starts with one charge. Max sets its limit. ':'')+'Set damage in Weapons and prices per charge in Upgrades → Equipment.'));
   }
   function dealer(){
     const active=!!vehicles[rallyModel],rally=car===rallyModel;
@@ -597,7 +653,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const replacement=family.rules.drivers && !shared.drivers ?
       'This removes all custom drivers from Family.\n\n':'';
     if(!confirm('Save Family settings for '+audience+'?\n\n'+replacement+
-      names+'\n'+cash(values.startingCash)+' per driver\n\nThis shares the driver roster, portraits, voices, dealer vehicles and gameplay tuning. Race setup and computer driver settings stay local. Existing careers keep their rules.'))return;
+      names+'\n'+cash(values.startingCash)+' per driver\n\nThis shares the driver roster, portraits, voices, dealer vehicles, weapon damage and other gameplay tuning. Race setup and computer driver settings stay local. Existing careers keep their rules.'))return;
     saving=true;published=false;refresh();nav.inert=content.inert=true;
     status.textContent='Saving Family settings…';
     try{
@@ -697,7 +753,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     content.append(fleetEditor({fleet,setFleet:next=>fleet=next,button,block,hint,title,choices,labeled,loadout,
       refresh,rerender:render,state,preview:art.fleet}));
   }
-  const sections={Race:race,Fleet:garage,Economy:economy,Vehicles:dealer,Drivers:drivers,Upgrades:upgrades,Difficulty:difficulty,Presets:presets};
+  const sections={Race:race,Fleet:garage,Economy:economy,Vehicles:dealer,Weapons:weapons,Drivers:drivers,Upgrades:upgrades,Difficulty:difficulty,Presets:presets};
   function render(scroll=false){
     if(!live)return;
     const top=scroll?0:content.scrollTop;

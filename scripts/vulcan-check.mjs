@@ -8,6 +8,7 @@ import {familyEngine} from '../web/engine.js';
 import {atCount,prepare} from '../web/family/game.js';
 import {createEditorModel,familyRules} from '../web/family/editor-model.js';
 import {original,rulePack} from '../web/family/rules.js';
+import {defaultWeaponDamage,dynamite as dynamiteId,minigun,gearNames,stockVehicles} from '../web/motorsport.js';
 import {createRaceViews} from '../web/race-views.js';
 import {racePads,raceRoute} from './fixtures/race-pads.mjs';
 
@@ -39,7 +40,7 @@ function capture(name,data){
 }
 // Keep the car still inside its own blast radius. Hold the button across
 // the entire fuse, save halfway through and replay the impact sample for sample.
-function checkDynamite(game,owner,race,view){
+function checkDynamite(game,owner,race,view,damage){
   const pads=idle.slice(),pcm=[];
   pads[owner]=fire;
   game.setSound(({audio})=>pcm.push(Buffer.from(audio)));
@@ -63,7 +64,7 @@ function checkDynamite(game,owner,race,view){
     assert.equal(hp(),5);
     assert.ok(item(250));
     hold();
-    assert.equal(hp(),2,'Expected one 3 HP blast on frame 120');
+    assert.equal(hp(),5-damage,'Expected one '+damage+' HP blast on frame 120');
     assert.equal(stock(),1);
     assert.ok(race()[0xc7e+owner],'No lift from explosion');
     const hit=item(251);
@@ -75,7 +76,7 @@ function checkDynamite(game,owner,race,view){
       hold();
     }
     assert.ok(!item(251));
-    assert.equal(hp(),2,'Animation hit twice');
+    assert.equal(hp(),5-damage,'Animation hit twice');
     assert.ok(pcm.length);
     return [game.hash(),createHash('sha256').update(Buffer.concat(pcm)).digest('hex')];
   }
@@ -84,8 +85,32 @@ function checkDynamite(game,owner,race,view){
   assert.deepEqual(blast(),expected,'Mid-fuse rollback changed the blast or sound');
 }
 
-async function test(target,seats,dynamite=false){
+// From a standing start, P3 drives through P1's line of fire. A half hit
+// carries over to the second bullet, even across a checkpoint in between.
+function checkBullets(game,step,race,damage){
+  game.save(19);
+  const targetHp=()=>race()[0xedf+2];
+  assert.equal(targetHp(),6);
+  const tap=()=>{
+    step([0x80,0,0,0]); // B, because the test hatch has Dynamite on X.
+    for(let i=0;i<14;i++)step();
+  };
+  for(let i=0;i<19;i++)step();
+  tap();
+  assert.equal(targetHp(),6-Math.floor(damage));
+  game.save(18);
+  tap();
+  assert.equal(targetHp(),6-2*damage);
+  const expected=game.hash();
+  game.restore(18);
+  tap();
+  assert.equal(game.hash(),expected,'Lost half damage when restoring between bullets');
+  game.restore(19);
+}
+
+async function test(target,seats,dynamite=false,weaponDamage){
   const rules=structuredClone(family);
+  if(weaponDamage)rules.weaponDamage=weaponDamage;
   if(dynamite)rules.vehicles[5].equipment=[9,8,7];
   const game=await boot(target,rules),m=game.module;
   const ram=addr=>m.HEAPU8.subarray(addr,addr+0x20000);
@@ -160,8 +185,14 @@ async function test(target,seats,dynamite=false){
     for(let i=0;i<240 && !race()[0xbeb];i++)step();
     assert.ok(race()[0xbeb]);
     if(dynamite){
-      checkDynamite(game,owner,race,view);
-      console.log('PASS',target,seats+'P, player '+(owner+1),'Dynamite upgrade, stationary fuse, frame 120 hit, lift, sound and replay');
+      if(seats===2){
+        const perBullet=weaponDamage?.[minigun]??0.5;
+        checkBullets(game,step,race,perBullet);
+        console.log('PASS',target,perBullet+' HP per bullet, half damage and replay');
+      }
+      const damage=weaponDamage?.[dynamiteId]??4;
+      checkDynamite(game,owner,race,view,damage);
+      console.log('PASS',target,seats+'P, player '+(owner+1),damage+' HP Dynamite, stationary fuse, frame 120 hit, lift, sound and replay');
       return;
     }
     const route=raceRoute(race());
@@ -195,6 +226,53 @@ async function test(target,seats,dynamite=false){
     assert.equal(rounds(),midway);
     assert.equal(finish(),expected,'Replaying mid-burst diverged');
     console.log('PASS',target,seats+'P, player '+(owner+1),'fourth bay, purchase, belt upgrade, HD, tap, burst, lap and rollback');
+  }finally{game.dispose();}
+}
+// Start with the Original Marauder. Plasma needs no vehicle override.
+// Put the other items on X to check that damage follows the weapon.
+async function weapon(target,id,damage){
+  const rules=original();
+  if(id!==1){
+    rules.vehicles=stockVehicles();
+    rules.vehicles[3].equipment=[id,6,7];
+  }
+  if(damage!==defaultWeaponDamage[id]){
+    rules.weaponDamage=[...defaultWeaponDamage];
+    rules.weaponDamage[id]=damage;
+  }
+  const game=await boot(target,rules),m=game.module;
+  const race=()=>m.HEAPU8.subarray(m._rnr_race_ram());
+  const step=(pads=idle)=>game.advance(pads,pads,true,-1,true);
+  try{
+    atCount(game,2);
+    for(let i=0;i<8000 && !game.racing();i++){
+      const pads=idle.slice();
+      if(i%20===0)pads[game.status.turn]=gas;
+      step(pads);
+    }
+    assert.ok(game.racing());
+    for(let i=0;i<240 && !race()[0xbeb];i++)step();
+    assert.ok(race()[0xbeb]);
+    assert.equal(race()[0xe33],id);
+    // P1 runs over its own mine after the grace period, the rear weapons
+    // catch P2 and P3 drives across P1's forward shots.
+    const victim=id===0?0:(id===2||id===5?1:2);
+    assert.equal(race()[0xedf+victim],6);
+    if(id===2){
+      // Delay P2's start so it reaches the slick at speed.
+      const route=raceRoute(race());
+      for(let i=0;i<90;i++){
+        const pads=racePads(race(),route);
+        if(i<18)pads[1]=0;
+        if(i>=66 && i<69)pads[0]|=fire;
+        step(pads);
+      }
+    }else{
+      for(let i=0;i<(id===0?81:24);i++)step(i===19?[fire,0,0,0]:idle);
+      assert.ok(race()[0xc7e+victim],gearNames[id]+' should lift the target');
+    }
+    assert.equal(race()[0xedf+victim],6-damage,gearNames[id]+' damage');
+    console.log('PASS',target,gearNames[id],damage+' HP');
   }finally{game.dispose();}
 }
 async function versus(target){
@@ -236,6 +314,16 @@ async function versus(target){
 
 for(const target of ['family','local']){
   if(process.argv.includes('--family') && target!=='family')continue;
+  await weapon(target,1,2); // Unmodified Original preset.
+  // Each custom value differs from its stock counterpart. Include a
+  // zero-damage Missile that should still knock its target into the air.
+  for(const [id,damage] of [5,4,1,0,2,3].entries())await weapon(target,id,damage);
+  for(const damage of [0,3]){
+    const custom=[...defaultWeaponDamage];
+    custom[dynamiteId]=damage;
+    custom[minigun]=1.5;
+    await test(target,2,true,custom);
+  }
   for(const seats of [2,4]){
     await test(target,seats);
     await test(target,seats,true);

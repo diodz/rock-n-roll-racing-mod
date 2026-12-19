@@ -9,7 +9,8 @@ import {parseArgs} from 'node:util';
 import {isMainThread,parentPort,Worker,workerData} from 'node:worker_threads';
 import {once} from 'node:events';
 import {RollbackTimeline} from '../web/family/timeline.js';
-import {InputLog} from '../web/family/storage.js';
+import {InputLog,careerRules} from '../web/family/storage.js';
+import {tiltBuild} from '../web/family/engine-pins.js';
 import {boot,prepare,atCount,catchUp} from '../web/family/game.js';
 import {packLibrary} from '../web/library.js';
 import {SERIES,exampleSeries} from '../web/track-data.js';
@@ -138,7 +139,11 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
   // Native-only release comparisons need the native opening on both sides.
   // The older Phase 8 diagnostic builds still use classic ticks and slots.
   const independent=!physicsNative && (!baseline || !!m._rnr_native_only?.());
-  const game=prepare(m,library,rules,null,independent);
+  // A historical Dynamite replay must use the old 3 HP blast on the
+  // configurable engine, while the old binary has it built in.
+  const replayRules=module=>baseline && dynamite && module._rnr_weapon_damage
+    ? careerRules({build:tiltBuild,rules}) : rules;
+  const game=prepare(m,library,replayRules(m),null,independent);
   atCount(game,seats);
   const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
   const turns=[], history=new InputLog(), packets=[], confirmedHashes=new Map();
@@ -180,7 +185,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
       assert(core._rnr_assets(p,pack.length));
       core._free(p);
     }
-    mirror=familyEngine(core,base,rules,pack,independent);
+    mirror=familyEngine(core,base,replayRules(core),pack,independent);
     mirror.bootTitle(null);
     atCount(mirror,seats);
     assert.equal(mirror.hash(),game.hash());

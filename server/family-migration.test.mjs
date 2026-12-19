@@ -4,7 +4,8 @@ import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBu
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild} from '../web/family/engine-pins.js';
+import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild} from '../web/family/engine-pins.js';
+import {careerRules} from '../web/family/storage.js';
 import {chileSeries,SERIES} from '../web/track-data.js';
 import {familyVehicles,designs} from '../web/motorsport.js';
 
@@ -28,9 +29,18 @@ test('Dynamite requires the new engine, while Vulcan careers replay on it unchan
   const fleet={seats:[1,0,0,0],cars:[{...designs[0],equipment:[9,0,8]}]};
   for(const extra of [{vehicles},{fleet}]){
     const edited={...rules,...extra};
-    for(const build of [dynamiteBuild,fourBayBuild,rocketBuild]){
+    assert.equal(careerRules({build:nativeBuild,rules:edited}).weaponDamage,undefined);
+    for(const build of [dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild]){
       assert.ok(canResume({build,rules:edited},nativeBuild));
       assert.deepEqual(replayEngine(nativeBuild,build,false),{role:'primary',careerBuild:nativeBuild});
+      const migrated=careerRules({build,rules:edited});
+      assert.deepEqual(migrated.weaponDamage,[2,2,0,3,1,1,0,0,0.5,3]);
+      assert.ok(canResume({build,rules:migrated},nativeBuild));
+      assert.deepEqual(careerRules({build:nativeBuild,rules:migrated}),migrated);
+      assert.equal(careerRules({build,rules}).weaponDamage,undefined);
+      migrated.weaponDamage[0]=1;
+      assert.equal(canResume({build,rules:migrated},nativeBuild),false);
+      assert.ok(canResume({build:nativeBuild,rules:migrated},nativeBuild));
     }
     assert.ok(canResume({build:nativeBuild,rules:edited},nativeBuild));
     for(const build of [clawBuild,chileBuild,vulcanBuild]){

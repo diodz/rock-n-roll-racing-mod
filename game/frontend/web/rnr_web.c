@@ -163,6 +163,15 @@ EMSCRIPTEN_KEEPALIVE int rnr_opponents(unsigned a, unsigned b, unsigned c, unsig
 EMSCRIPTEN_KEEPALIVE int rnr_mods(int circuit, int speed_percent, int jet_skips) {
     return rnr_recomp_set_race(game, circuit, speed_percent, jet_skips);
 }
+#ifdef RNR_INDEPENDENT
+EMSCRIPTEN_KEEPALIVE int rnr_weapon_damage(const uint8_t *data, size_t size) {
+    error[0] = 0;
+    if (game && !rnr_running() && ((!data && !size) || in_memory(data,size)) &&
+        rnr_grid_damage(data,size)) return 1;
+    strcpy(error, "Cannot install these weapon damage settings.");
+    return 0;
+}
+#endif
 #ifdef RNR_LIBRARY
 EMSCRIPTEN_KEEPALIVE int rnr_body(unsigned car, const uint32_t *data, size_t size) {
     if (!data && !size) return rnr_view_sheet(car, NULL);

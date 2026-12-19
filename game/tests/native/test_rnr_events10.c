@@ -18,6 +18,7 @@ static RnrRaceEvents e;
 
 static RnrRaceCar *setup(unsigned seats) {
     memset(&g,0,sizeof(g));
+    CHECK(rnr_damage_table(g.damage,NULL,0));
     memset(&r,0,sizeof(r));
     memset(&e,0,sizeof(e));
     r.humans = (uint8_t)seats;
@@ -532,7 +533,7 @@ static void blast(void) {
     CHECK(e.detonate == 1 && !e.fuse && e.hit == 11 && e.spin == 11 && !e.wreck);
     CHECK(o->kind == RNR_DYNAMITE_BLAST && o->tile == RNR_BLAST_TILE);
     CHECK(o->life == RNR_BLAST_TICKS && !o->phase && o->x == x && o->y == y);
-    CHECK(c->hp == 3 && c[1].hp == 3 && c[2].hp == 6 && c[3].hp == 3);
+    CHECK(c->hp == 2 && c[1].hp == 2 && c[2].hp == 6 && c[3].hp == 2);
     CHECK(c->air && c->vz && c->vehicle.slip && c->vehicle.heading != 12);
     CHECK(c->vehicle.vx < 0 && c->vehicle.vy < 0 && c[1].vehicle.vx > 0 && c[1].vehicle.vy > 0);
     CHECK(!c[2].air && !c[2].vehicle.slip && c[3].vehicle.vx);
@@ -579,7 +580,7 @@ static void blast(void) {
     /* A driver's own wreck earns nothing. Each rival wreck earns credit. */
     c = setup(3);
     g.cars[0].equipment[1] = RNR_DYNAMITE;
-    c->hp = c[1].hp = c[2].hp = 3;
+    c->hp = c[1].hp = c[2].hp = 4;
     step(RACE_A);
     wait_ticks(20);
     RnrRace saved = r, after;
@@ -590,6 +591,108 @@ static void blast(void) {
         CHECK(c->bonus == 2000 && !c[1].bonus && !c[2].bonus);
         if (!pass) after = r;
         else CHECK(!memcmp(&after,&r,sizeof r));
+    }
+}
+
+static void weapon_tuning(void) {
+    const uint8_t defaults[] = {4,4,0,6,2,2,0,0,1,8};
+    uint8_t values[] = {5,3,7,9,1,11,0,0,2,0};
+    RnrRaceCar *c = setup(2);
+    CHECK(!memcmp(g.damage,defaults,sizeof defaults));
+    CHECK(!rnr_damage_table(g.damage,values,sizeof values-1));
+    CHECK(!rnr_damage_table(g.damage,NULL,sizeof values));
+    for (unsigned i=0; i<RNR_EQUIPMENT_COUNT; ++i) {
+        uint8_t copy[sizeof values];
+        memcpy(copy,values,sizeof copy);
+        copy[i] = i == 6 || i == 7 ? 1 : 25;
+        CHECK(!rnr_damage_table(g.damage,copy,sizeof copy));
+        CHECK(!memcmp(g.damage,defaults,sizeof defaults));
+    }
+
+    /* A normal hit retains its lift even when the chosen amount is 0 or
+       half a point. A tracer never behaves like a heavy projectile. */
+    static const uint8_t rounds[] = {1,3,4,5,RNR_MINIGUN};
+    for (unsigned j=0; j<sizeof rounds; ++j) {
+        unsigned id = rounds[j];
+        for (unsigned damage=0; damage<=24; ++damage) {
+            c = setup(2);
+            c->hp = 12;
+            values[id] = (uint8_t)damage;
+            CHECK(rnr_damage_table(g.damage,values,sizeof values));
+            r.objects[0] = (RnrRaceObject){.x=56*256,.y=188*256,.life=5,.owner=1,
+                .kind=id == RNR_MINIGUN ? RNR_TRACER : (uint8_t)id};
+            step(0);
+            CHECK(e.hit == 1 && c->hp == 12-damage/2 && c->half_hit == (damage&1));
+            CHECK(e.wreck == (damage == 24));
+            CHECK(c->air == (id != RNR_MINIGUN && damage < 24));
+        }
+    }
+
+    /* Two fractional impacts from different weapons add exactly. */
+    c = setup(2);
+    g.damage[1] = 3;
+    g.damage[3] = 5;
+    r.objects[0] = (RnrRaceObject){.x=56*256,.y=188*256,.kind=1,.life=5,.owner=1};
+    step(0);
+    CHECK(c->hp == 5 && c->half_hit);
+    r.objects[0] = (RnrRaceObject){.x=56*256,.y=188*256,.kind=3,.life=5,.owner=1};
+    step(0);
+    CHECK(c->hp == 2 && !c->half_hit);
+
+    /* Mines placed by drivers are configurable. The track's own hazards
+       still deal their usual two points. */
+    c = setup(2);
+    g.damage[0] = 5;
+    step(RACE_A);
+    step(0);
+    CHECK(e.hit == 2 && c[1].hp == 4 && c[1].half_hit && c[1].air);
+    c = setup(1);
+    g.damage[0] = 24;
+    g.item_count = 1;
+    g.items[0] = (RnrRaceItem){.col=72,.row=66,.tile=RNR_TILE_HAZARD};
+    step(0);
+    CHECK(e.hit == 1 && c->hp == 4 && !c->half_hit && c->air);
+
+    /* A slick stays on the track but damages each vulnerable car only
+       once. Its mask is part of a rewind and the usual immunities hold. */
+    c = setup(4);
+    g.damage[2] = 3;
+    g.cars[0].equipment[1] = 2;
+    for (unsigned i=0; i<4; ++i) c[i].vehicle.speed = 10;
+    g.cars[2].model = 1;
+    c[3].vehicle.speed = 9;
+    step(RACE_A);
+    step(0);
+    CHECK(e.hit == 2 && r.drops[0].oil_hits == 2 && c[1].hp == 5 && c[1].half_hit);
+    CHECK(c[1].vehicle.slip && !c[2].vehicle.slip && !c[3].vehicle.slip);
+    RnrRace before = r;
+    for (unsigned pass=0; pass<2; ++pass) {
+        r = before;
+        c[3].vehicle.speed = 10;
+        step(0);
+        CHECK(e.hit == 8 && r.drops[0].oil_hits == 10 && c[3].hp == 5);
+        wait_ticks(24);
+        CHECK(!e.hit && r.drops[0].oil_hits == 11 && c[0].hp == 5);
+        CHECK(c[1].hp == 5 && c[2].hp == 6 && c[3].hp == 5);
+    }
+    c = setup(1);
+    g.damage[2] = 24;
+    c->vehicle.speed = 10;
+    g.item_count = 1;
+    g.items[0] = (RnrRaceItem){.col=72,.row=66,.tile=RNR_TILE_OIL};
+    step(0);
+    CHECK(!e.hit && c->hp == 6 && c->vehicle.slip);
+
+    /* Zero, historical 3 HP and fractional values use the same fuse and
+       throw the surviving owner outward. */
+    for (unsigned damage=0; damage<=9; damage+=3) {
+        c = setup(1);
+        g.damage[RNR_DYNAMITE] = (uint8_t)damage;
+        g.cars[0].equipment[1] = RNR_DYNAMITE;
+        step(RACE_A);
+        wait_ticks(RNR_FUSE_TICKS);
+        CHECK(e.detonate && e.spin && c->air && c->vehicle.slip);
+        CHECK(c->hp == 6-damage/2 && c->half_hit == (damage&1));
     }
 }
 
@@ -692,6 +795,7 @@ int main(void) {
     tracers();
     dynamite();
     blast();
+    weapon_tuning();
     recovery();
     credit();
     rollback();

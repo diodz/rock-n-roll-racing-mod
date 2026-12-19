@@ -164,7 +164,7 @@ export function parsePreset(text,baseRules=original()) {
   }
   const race = file.race;
   if (!race || typeof race !== 'object' || !['speed','circuit','laps'].every(k=>Object.hasOwn(race,k)) ||
-      Object.keys(race).some(k=>!['speed','circuit','laps','jetSkips','series','fleet','vehicles','tour','opponents'].includes(k)))
+      Object.keys(race).some(k=>!['speed','circuit','laps','jetSkips','series','fleet','vehicles','weaponDamage','tour','opponents'].includes(k)))
     throw Error('Check the speed, circuit and track laps in this preset.');
   return validateRules({v:1,settings,...race,...roster});
 }

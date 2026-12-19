@@ -27,6 +27,21 @@ enum { HAZARD_HIT, PROJECTILE, BULLET, BLAST };
 enum { NOTICE_TIME = 20, DROP_GRACE = 20, OIL_DELAY = 2, BOOST_TIME = 20, NO_OWNER = 255 };
 #define DROP_COUNT (sizeof(((RnrRace *)0)->drops) / sizeof(RnrRaceDrop))
 
+int rnr_damage_table(uint8_t out[RNR_EQUIPMENT_COUNT], const uint8_t *data, size_t size) {
+    static const uint8_t defaults[RNR_EQUIPMENT_COUNT] = {
+        [CLAW]=4, [PLASMA]=4, [ROGUE]=6, [SUNDOG]=2, [SCATTER]=2,
+        [RNR_MINIGUN]=1, [RNR_DYNAMITE]=8
+    };
+    if (!data && !size) data = defaults;
+    else {
+        if (!data || size != RNR_EQUIPMENT_COUNT || data[NITRO] || data[JETS]) return 0;
+        for (unsigned i = 0; i < RNR_EQUIPMENT_COUNT; ++i)
+            if (data[i] > 24) return 0;
+    }
+    memcpy(out,data,sizeof defaults);
+    return 1;
+}
+
 static int whole(int32_t n) {
     /* Arithmetic shift, including the fractional part of negative positions. */
     return n / 256 - (n % 256 < 0);
@@ -103,17 +118,15 @@ static void wreck(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
 }
 
 static void strike(RnrRace *r, const RnrGrid *g, RnrRaceEvents *e,
-                   unsigned i, uint8_t amount, unsigned owner, int impact) {
+                   unsigned i, unsigned half_hp, unsigned owner, int impact) {
     RnrRaceCar *c = &r->cars[i];
     if (!active(c) || c->invincible) return;
     e->hit |= 1u << i;
     /* HP is rounded up for the classic gauge. Half damage belongs to the
        target, so changing shooters or mixing weapons never discards it. */
-    if (impact == BULLET) {
-        c->half_hit ^= 1;
-        if (c->half_hit) return;
-    }
-    c->hp = rnr_damage_hit(c->hp,amount).hp;
+    half_hp += c->half_hit;
+    c->half_hit = (uint8_t)(half_hp & 1);
+    c->hp = rnr_damage_hit(c->hp,(uint8_t)(half_hp/2)).hp;
     if (!c->hp) {
         if (owner != i && owner < r->humans) {
             r->cars[owner].bonus += 1000;
@@ -251,11 +264,21 @@ static void pickup(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
                 v->slip = 10;
             } else if (v->slip < 254) v->slip += 2;
             v->heading = rnr_oil_heading(v->heading,c->oil);
+            /* The slick keeps steering cars on later passes. Only a
+               driver-placed slick can deal damage, once per car. */
+            if (item >= RNR_GRID_ITEMS && g->damage[OIL]) {
+                RnrRaceDrop *slick = &r->drops[item-RNR_GRID_ITEMS];
+                if (!(slick->oil_hits & (1u << i))) {
+                    slick->oil_hits |= (uint8_t)(1u << i);
+                    strike(r,g,e,i,g->damage[OIL],NO_OWNER,HAZARD_HIT);
+                }
+            }
             return;
         }
         c->vz = rnr_damage_lift(c->vz);
         c->air = 1;
-        strike(r,g,e,i,RNR_HAZARD_DAMAGE,NO_OWNER,HAZARD_HIT);
+        strike(r,g,e,i,item < RNR_GRID_ITEMS ? 2*RNR_HAZARD_DAMAGE : g->damage[CLAW],
+               NO_OWNER,HAZARD_HIT);
         if (!c->hp) e->mine |= 1u << i;
     } else {
         if (tile == RNR_TILE_REPAIR) {
@@ -319,6 +342,7 @@ static int try_drop(RnrRace *r, const RnrGrid *g, RnrRaceCar *c, unsigned gear,
     free_drop->cell = c->road.cell;
     free_drop->u = c->road.u;
     free_drop->v = c->road.v;
+    free_drop->oil_hits = 0;
     free_drop->tile = gear == CLAW ? RNR_TILE_HAZARD : RNR_TILE_OIL;
     c->shield = DROP_GRACE;
     return 1;
@@ -409,7 +433,7 @@ static void surface(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) 
     case 7:
         if (!c->damage_delay && !c->invincible) {
             c->damage_delay = RNR_TERRAIN_DELAY;
-            strike(r,g,e,i,RNR_TERRAIN_DAMAGE,NO_OWNER,HAZARD_HIT);
+            strike(r,g,e,i,2*RNR_TERRAIN_DAMAGE,NO_OWNER,HAZARD_HIT);
         }
         break;
     }
@@ -583,7 +607,7 @@ static void detonate(RnrRace *r, const RnrGrid *g, RnrRaceObject *o, RnrRaceEven
             rnr_object_gap(c->height >> 8,(uint16_t)o->z) >= RNR_HIT_NORMAL.z) continue;
         RnrVehicle *v = &c->vehicle;
         if (!near_stick(v,o,RNR_BLAST_RADIUS)) continue;
-        strike(r,g,e,i,3,o->owner,BLAST);
+        strike(r,g,e,i,g->damage[RNR_DYNAMITE],o->owner,BLAST);
         if (!c->hp) continue;
         /* Shove survivors outward, keeping a quarter of their momentum.
            Split cars exactly on the stick by seat without drawing RNG. */
@@ -666,13 +690,12 @@ static void update(RnrRace *r, const RnrGrid *g, RnrRaceObject *o, RnrRaceEvents
         if (rnr_object_eligible(i,o->owner,c.hp,c.laps) != RNR_HIT_OVERLAP) continue;
         if (rnr_object_overlap(c,point(o),RNR_HIT_NORMAL) != RNR_HIT_OVERLAP) continue;
         if (o->kind == RNR_TRACER) {
-            strike(r,g,e,i,1,o->owner,BULLET);
+            strike(r,g,e,i,g->damage[RNR_MINIGUN],o->owner,BULLET);
             o->kind = RNR_SPARK;
             o->tile = RNR_SPARK_TILE;
             o->life = 2;
         } else {
-            uint8_t damage = o->kind == PLASMA ? 2 : o->kind == ROGUE ? 3 : 1;
-            strike(r,g,e,i,damage,o->owner,PROJECTILE);
+            strike(r,g,e,i,g->damage[o->kind],o->owner,PROJECTILE);
             flash(o,0);
         }
         break;
