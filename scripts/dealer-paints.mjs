@@ -80,14 +80,16 @@ async function play(versus=false){
     const phase=frame.scene.model===5?r[0xb33]:22;
     const heading=(24+Math.round(Math.min(phase,24-phase)*4/3))%32;
     const sprite=hatchbackPose(paints,paint,heading);
-    let left=48,right=-1;
+    let left=48,right=-1,top=48,bottom=-1;
     for(let i=0;i<sprite.length;i++){
       if(!sprite[i])continue;
       const x=phase>12?i%48:47-i%48,y=Math.floor(i/48);
       assert.equal(pixels[(149+y)*256+200+x],sprite[i],'Fourth bay paint or orientation at phase '+phase);
       left=Math.min(left,x);right=Math.max(right,x);
+      top=Math.min(top,y);bottom=Math.max(bottom,y);
     }
-    if(phase===22 || phase===18)assert.ok(right-left+1>=40,'Undersized Pocket Rocket');
+    if(phase===22)assert.deepEqual([right-left+1,bottom-top+1],[42,31],'Parked Pocket Rocket');
+    if(phase===18)assert.equal(right-left+1,39,'Pocket Rocket side profile');
   }
   function lineup(){
     game.save(18);

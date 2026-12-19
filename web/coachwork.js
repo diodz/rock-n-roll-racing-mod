@@ -162,12 +162,13 @@ export function pose({body,color},angle,scale=1,dealer){
 function render(body,color,angle,scale,parts=false){
   const w=parts?224:48*scale,height=parts?120:w,a=angle*Math.PI/16,s=Math.sin(a),c=Math.cos(a);
   const image=body===3?new Uint8Array(w*height):new Uint32Array(w*height);
-  // Match the dealer's broad stance and shallow view of the roof. Keep
-  // the same ground line and framing for the separate parts portrait.
-  const hatch=body===3&&!parts,span=hatch?1.2*scale:scale;
+  // The parked hatch fills 42×31 pixels at heading 27. Project each angle
+  // about the same ground line and keep the parts portrait at its own scale.
+  const hatch=body===3&&!parts;
+  const span=hatch ? 1.15*scale : scale, rise=hatch ? .94*scale : scale;
   const z=new Float32Array(w*height).fill(-1000),slope=parts ? .25 : hatch ? .4 : .53;
   const point=([x,y,h])=>[w/2+(x*c+y*s)*span,
-    (parts?84:30*scale)+((y*c-x*s)*slope-h)*scale,(y*c-x*s)+h*slope];
+    (parts?84:30*scale)+((y*c-x*s)*slope-h)*rise,(y*c-x*s)+h*slope];
   function face(col,...vertices){
     const pts=vertices.map(point),pixel=body===3?col:rgba(col);
     for(let k=2;k<pts.length;k++){

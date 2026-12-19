@@ -45,7 +45,7 @@ test('dealer sheet covers every heading, palette and parts portrait at the nativ
     frames.add(Buffer.from(indices).toString('base64'));
     assert.ok(indices.every((c,i)=>c<16 && (!c || (i>=48 && i<47*48 && i%48!==0 && i%48!==47))));
     const size=indices.filter(Boolean).length;
-    assert.ok(size>680 && size<1150,'Turntable footprint at heading '+h);
+    assert.ok(size>640 && size<1050,'Turntable footprint at heading '+h);
     assert.ok(indices.filter(i=>i===10).length<size*.04,'Excess chrome at heading '+h);
     assert.deepEqual(unpack(4,indices),hatchbackPose(dealer,4,h));
   }
