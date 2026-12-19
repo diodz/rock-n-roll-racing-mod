@@ -51,22 +51,29 @@ static void scenery(uint16_t *colors, unsigned planet, uint32_t tick) {
     }
 }
 
-/* Ground slopes have two pitches in either direction. In flight the
-   pitch is selected by vertical velocity, reversed for a leftward car. */
-static int pitch(const RnrRaceCar *car) {
-    if (!car->air && !car->fall) return 2*car->road.slope;
+/* Road slopes and the original pose table are screen-relative. The 3D
+   body rotates about its own axle, so uphill always lifts the grille. */
+static int pitch_direction(unsigned h) {
+    return h >= 8 && h < 24 ? -1 : 1;
+}
+
+int rnr_race_pitch(const RnrRaceCar *car) {
+    if (!car->air && !car->fall) {
+        int slope = car->road.slope;
+        if (slope < -2 || slope > 2) return 0;
+        return 2 * slope * pitch_direction(car->vehicle.heading & 31);
+    }
     int z = (int8_t)car->vz;
     int tilt = z/4 - (z%4 < 0);
     if (car->fall || tilt < -4) tilt = -4;
     if (tilt > 4) tilt = 4;
-    unsigned heading = car->vehicle.heading & 31;
-    return heading >= 8 && heading < 24 ? -tilt : tilt;
+    return tilt;
 }
 
 static void pose(JSV10_2Machine *m, unsigned i, unsigned model, const RnrRaceCar *car) {
     static const unsigned bases[4] = {0,6,0x60,0x66};
     unsigned h = car->vehicle.heading & 31;
-    int tilt = pitch(car);
+    int tilt = rnr_race_pitch(car) * pitch_direction(h);
     unsigned index;
     if (car->wreck && car->wreck <= RNR_WRECK_TICKS)
         index = 45 + (car->wreck-1)/2;

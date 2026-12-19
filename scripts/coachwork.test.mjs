@@ -70,3 +70,49 @@ test('a new session refreshes paint on the cached geometry',()=>{
   assert.equal(new Uint32Array(b.buffer)[index],next[4][3]);
   assert.deepEqual(a.subarray(640),b.subarray(640));
 });
+
+const pitchHeader=640+32*48*48+224*120;
+test('the packed hatch sheet keeps all headings and eight pitches inside the race sprite',()=>{
+  const sheet=install({vehicles:familyVehicles()}).get(4);
+  assert.equal(sheet[pitchHeader],1);
+  let offset=pitchHeader+5;
+  for(const pitch of [-4,-3,-2,-1,1,2,3,4]){
+    for(let h=-8;h<=8;h++){
+      const pixels=hatchbackPose(dealer,4,h&31,1,pitch);
+      const packed=sheet.subarray(offset,offset+48*24);
+      offset+=packed.length;
+      assert.equal(packed.length,48*24);
+      const indices=Uint8Array.from({length:48*48},(_,i)=>packed[i>>1]>>(4*(i&1))&15);
+      assert.deepEqual(Uint32Array.from(indices,k=>dealer[4][k]),pixels);
+      assert.ok(indices.filter(Boolean).length>500);
+      assert.ok(indices.every((c,i)=>!c || (i>=48 && i<47*48 && i%48!==0 && i%48!==47)));
+      if(Math.abs(h)<8){
+        const reverse=hatchbackPose(dealer,4,16-h,1,pitch);
+        assert.deepEqual(reverse,pixels.map((_,i)=>pixels[i+47-2*(i%48)]));
+      }
+    }
+  }
+  // Look at the front and rear wheel hubs in the right-facing profile.
+  const hub=dealer[4][11];
+  let previous=-Infinity;
+  for(let pitch=-4;pitch<=4;pitch++){
+    const pixels=hatchbackPose(dealer,4,0,1,pitch);
+    const rows=[[],[]];
+    pixels.forEach((c,i)=>{
+      const x=i%48,y=i/48|0;
+      if(c===hub && y>=26 && x>11 && x<36)rows[x<24?0:1].push(y);
+    });
+    const [rear,front]=rows.map(values=>values.reduce((a,b)=>a+b,0)/values.length);
+    assert.ok(rear-front>previous,'the nose should rise with pitch '+pitch);
+    previous=rear-front;
+  }
+});
+
+test('Fleet-only hatches use their own paint and release the seat on a new game',()=>{
+  const fleet={cars:[{...designs[3],color:0},designs[0],{...designs[3],name:'Silver',color:5}],seats:[1,2,3,1]};
+  const paints=sheet=>[...sheet.subarray(pitchHeader+1,pitchHeader+5)];
+  assert.deepEqual(paints(install({fleet}).get(4)),[1,0,8,1]);
+  assert.deepEqual(paints(install({vehicles:familyVehicles()}).get(4)),[0,0,0,0]);
+  fleet.seats=[0,2,0,0];
+  assert.equal(install({fleet}).has(4),false);
+});

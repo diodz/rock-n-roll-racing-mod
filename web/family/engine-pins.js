@@ -24,7 +24,9 @@ export const vulcanBuild='62f3e4c4f8a39fdbd31ca8db7cbcfd2f577889baea293c4ee449e2
 export const dynamiteBuild='bf49520922a0fed9e10222510a6f4924c4ade25682f497a5ace25852f76a3c54';
 // The updated turntable only changes how the hatch is drawn.
 export const fourBayBuild='d27de62d74ad622bc8f0f75df6268388bb6e46be0b55fe7603fcd16992f7af12';
-export const nativeBuild='fbb52fd391aed385463fbc553a02f5be1bcf88665c29d15a994f0d5e1606cd64';
+// The 42 by 31 showroom release predates the in-race pitch sheet.
+export const rocketBuild='fbb52fd391aed385463fbc553a02f5be1bcf88665c29d15a994f0d5e1606cd64';
+export const nativeBuild='d766d391adc17f48e210f220e9670cf18aa8fd68f98840e71c30ca33e7ae04d2';
 export const awardsLoader='5cdcfc1748a89b319cc716d02dc4dfa91a3093e754237627125f05497fe9a1c3';
 export const skidLoader=awardsLoader;
 export const nativeLoader='d21cb78ba0d657837f1d4d75ba503cfcad7aca0febd7fd7265dda84b66ddf21c';

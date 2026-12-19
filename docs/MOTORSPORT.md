@@ -26,6 +26,8 @@ Each upgrade adds one bundle to your starting and lap refill supply, up to seven
 2. All four cars are visible at the dealer from the first planet. Move right to the **Pocket Rocket** in the last bay. It shares the Marauder's price ($18,000 by default). The hatch uses the same paint shades as its neighbors, with twin stripes across the roof and hood.
 3. Tap **X** on Xbox or touch (**A** on P1's keyboard) for one shot. Hold it for six rounds per second at normal speed. Release to stop firing and save ammunition. Tap **B** (**F**) to drop Dynamite and **Y** (**S**) to fire the Jump Jets.
 
+The Pocket Rocket follows the slope of a ramp. In the air its nose lifts on the way up and dips on the way down. Dealer and Fleet versions use the same poses.
+
 The dashboard shows rounds remaining. A new minigun starts with six rounds. Each upgrade adds six more to your starting supply. A charge pickup adds six rounds during a race, up to 42. **Upgrades → Equipment → VK Plasma Rifle** sets the price per six-round upgrade ($14,000 by default).
 
 **Vehicles → Pocket Rocket** lets you change the equipment, charge limits, armor and available paints. The hatch uses the Marauder's base tuning with 8 more acceleration, 1 more cornering and 2 less top speed. Changing either car's base tuning or price affects both. Dealer armor starts at 5 HP and increases to 6, 8 and 10 HP.
@@ -122,6 +124,7 @@ Build both browser targets first. Use the [family testing setup](FAMILY-RUNTIME.
 node --test server/*.test.mjs scripts/*.test.mjs
 node scripts/fleet-check.mjs
 node scripts/vulcan-check.mjs
+node scripts/rocket-tilt.mjs
 node scripts/vehicle-kit-check.mjs
 node scripts/password12.mjs
 node scripts/dealer-paints.mjs --screenshots

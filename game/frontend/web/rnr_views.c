@@ -2,6 +2,7 @@
 #include "rnr_chile.h"
 #ifdef RNR_INDEPENDENT
 #include "rnr_race_host.h"
+#include "rnr_race_view.h"
 #include "rnr_dynamite.h"
 #endif
 #ifdef RNR_LIBRARY
@@ -92,9 +93,11 @@ static uint8_t custom[5];
 
 /* Same packing as web/coachwork.js. One set of poses serves all drivers,
    including opponents with a different paint and split-screen cameras. */
-static struct {
+static struct HatchSheet {
     uint32_t colors[10][16];
     uint8_t poses[32][48*48], parts[224*120];
+    uint8_t pitched, fleet_paint[4]; /* one-based, zero for other bodies */
+    uint8_t slopes[8][17][48*24];   /* two 4-bit palette indices per byte */
 } hatch;
 _Static_assert(sizeof hatch <= RNR_SHEET_WORDS * 4, "Dealer sheet exceeds staging buffer");
 
@@ -104,8 +107,11 @@ int rnr_view_sheet(unsigned car, const uint32_t *pixels) {
         const uint8_t *p = (const uint8_t *)pixels;
         for (size_t i = 0; i < sizeof hatch.colors / sizeof *pixels; ++i)
             if (i%16 ? (pixels[i] >> 24) != 255 : pixels[i] != 0) return 0;
-        for (size_t i = sizeof hatch.colors; i < sizeof hatch; ++i)
+        for (size_t i = sizeof hatch.colors; i < offsetof(struct HatchSheet, pitched); ++i)
             if (p[i] >= 16) return 0;
+        if (p[offsetof(struct HatchSheet, pitched)] > 1) return 0;
+        for (unsigned i = 0; i < 4; ++i)
+            if (p[offsetof(struct HatchSheet, fleet_paint)+i] > 10) return 0;
         memcpy(&hatch,pixels,sizeof hatch);
     } else if (pixels) memcpy(sheets[car], pixels, sizeof sheets[car]);
     custom[car] = pixels != NULL;
@@ -154,13 +160,31 @@ int rnr_hatch_parts(uint8_t *screen, uint8_t *palette, unsigned paint) {
    replacement identity so a stock chassis cannot cover a new body. */
 static void body(int id, unsigned seat, int x, int y, int heading, unsigned paint) {
     const uint32_t *p = seat == RNR_HATCH_SHEET ? NULL : sheets[seat] + heading * 48 * 48;
+    const uint8_t *sloped = NULL;
+    int mirror = 0;
+#ifdef RNR_INDEPENDENT
+    if (custom[RNR_HATCH_SHEET] && hatch.pitched && (!p || hatch.fleet_paint[seat])) {
+        const RnrRace *race = rnr_running_race();
+        int tilt = race ? rnr_race_pitch(&race->cars[id]) : 0;
+        if (tilt) {
+            if (p) paint = hatch.fleet_paint[seat]-1;
+            mirror = heading > 8 && heading < 24;
+            unsigned angle = mirror ? 24-heading : (heading+8)&31;
+            sloped = hatch.slopes[tilt+4-(tilt>0)][angle];
+        }
+    }
+#endif
     int end = x + 48 <= view.width ? 48 : view.width - x;
     for (int j = y < 0 ? -y : 0; j < 48 && j + y < HEIGHT; ++j) {
         int start = (y + j) * view.width + x;
         for (int i = x < 0 ? -x : 0; i < end; ++i) {
             const int k = start + i;
             unsigned index = j * 48 + i;
-            uint32_t color = p ? p[index] : hatch.colors[paint][hatch.poses[heading][index]];
+            uint32_t color;
+            if (sloped) {
+                unsigned n = mirror ? j*48+47-i : index;
+                color = hatch.colors[paint][(sloped[n/2] >> (4*(n&1))) & 15];
+            } else color = p ? p[index] : hatch.colors[paint][hatch.poses[heading][index]];
             if (!color || raster.depth[k] > 10) continue;
             raster.output[k] = color;
             raster.depth[k] = 10;

@@ -1,5 +1,5 @@
-// Original pixel bodies. Build 32 isometric poses once, never in a race
-// tick. The native compositor handles clipping, overlap and jump height.
+// Original pixel bodies. Build isometric poses once, never in a race
+// tick. The native compositor selects heading, pitch and jump height.
 import {assigned,fleetBytes} from './motorsport.js';
 
 const colors=[
@@ -159,7 +159,7 @@ export function pose({body,color},angle,scale=1,dealer){
   return body===3 ? hatchbackPose(dealer,fleetPaint[color],angle,scale) : render(body,color,angle,scale);
 }
 
-function render(body,color,angle,scale,parts=false){
+function render(body,color,angle,scale,parts=false,pitch=0){
   const w=parts?224:48*scale,height=parts?120:w,a=angle*Math.PI/16,s=Math.sin(a),c=Math.cos(a);
   const image=body===3?new Uint8Array(w*height):new Uint32Array(w*height);
   // The parked hatch fills 42×31 pixels at heading 27. Project each angle
@@ -167,8 +167,18 @@ function render(body,color,angle,scale,parts=false){
   const hatch=body===3&&!parts;
   const span=hatch ? 1.15*scale : scale, rise=hatch ? .94*scale : scale;
   const z=new Float32Array(w*height).fill(-1000),slope=parts ? .25 : hatch ? .4 : .53;
-  const point=([x,y,h])=>[w/2+(x*c+y*s)*span,
-    (parts?84:30*scale)+((y*c-x*s)*slope-h)*rise,(y*c-x*s)+h*slope];
+  // Rotate the whole mesh around the line between the axles before
+  // projection. The two ramp grades rise 1/4 and 1/2 pixel per pixel.
+  const tilt=pitch*7*Math.PI/180,up=Math.sin(tilt),forward=Math.cos(tilt);
+  const point=([x,y,h])=>{
+    if(pitch){
+      const dx=x*forward-(h-3)*up;
+      h=3+(h-3)*forward+x*up;
+      x=dx;
+    }
+    const depth=y*c-x*s;
+    return [w/2+(x*c+y*s)*span,(parts?84:30*scale)+(depth*slope-h)*rise,depth+h*slope];
+  };
   function face(col,...vertices){
     const pts=vertices.map(point),pixel=body===3?col:rgba(col);
     for(let k=2;k<pts.length;k++){
@@ -188,8 +198,9 @@ function render(body,color,angle,scale,parts=false){
   }
   function box(x,y,l,b,h,t,top,side,end=side){
     const X=x+l,Y=y+b;
-    face(top,[x,y,t],[X,y,t],[X,Y,t],[x,Y,t]);
-    const v=c>=0?Y:y, u=s>0?x:X;
+    if(s*up+slope*forward<0)face(9,[x,y,h],[X,y,h],[X,Y,h],[x,Y,h]);
+    else face(top,[x,y,t],[X,y,t],[X,Y,t],[x,Y,t]);
+    const v=c>=0?Y:y, u=s*forward>slope*up?x:X;
     face(side,[x,v,h],[X,v,h],[X,v,t],[x,v,t]);
     face(end,[u,y,h],[u,Y,h],[u,Y,t],[u,y,t]);
   }
@@ -253,9 +264,12 @@ function render(body,color,angle,scale,parts=false){
   return image;
 }
 
-export function hatchbackPose(dealer,paint,angle,scale=1) {
+export function hatchbackPose(dealer,paint,angle,scale=1,pitch=0) {
   const palette=dealer[paint];
-  return Uint32Array.from(render(3,0,angle,scale),i=>palette[i]);
+  const mirror=pitch && angle>8 && angle<24;
+  const pixels=render(3,0,mirror?(16-angle)&31:angle,scale,false,pitch);
+  const width=48*scale;
+  return Uint32Array.from(pixels,(k,i)=>palette[mirror?pixels[i+width-1-2*(i%width)]:k]);
 }
 
 let portrait,atlas;
@@ -271,9 +285,11 @@ export function hatchbackPicture(dealer,paint=4){
   return {pixels:Uint32Array.from(indices,i=>palette[i]),width:224,height:120,left,top,right,bottom};
 }
 
-// The dealer's fifth sheet slot is indexed. Keep the same upload size as
-// Fleet sheets so the worker can reuse its staging allocation.
-function dealerSheet(dealer){
+// Preserve the flat sheet and parts offsets for older engines. Eight
+// pitches fit in the spare space by packing two palette indices per byte
+// and mirroring the 17 headings from nose-on through right to tail-on.
+const hatchInfo=10*16*4+32*48*48+224*120;
+function dealerSheet(dealer,fleet){
   if(!atlas){
     atlas=new Uint8Array(32*48*48*4);
     let offset=10*16*4;
@@ -282,10 +298,23 @@ function dealerSheet(dealer){
       offset+=48*48;
     }
     atlas.set(partsIndices(),offset);
+    atlas[hatchInfo]=1;
+    offset=hatchInfo+5;
+    for(let pitch=-4;pitch<=4;pitch++){
+      if(!pitch)continue;
+      for(let h=-8;h<=8;h++){
+        const pixels=render(3,0,h&31,1,false,pitch);
+        for(let i=0;i<pixels.length;i+=2)atlas[offset++]=pixels[i]|pixels[i+1]<<4;
+      }
+    }
   }
   // Only geometry survives a change of library or paint tables.
   const words=new Uint32Array(atlas.buffer);
   dealer.forEach((ramp,id)=>words.set(ramp,id*16));
+  for(let i=0;i<4;i++){
+    const car=assigned(fleet,i);
+    atlas[hatchInfo+1+i]=car?.body===3 ? fleetPaint[car.color]+1 : 0;
+  }
   return atlas;
 }
 
@@ -293,7 +322,8 @@ export function installMotorsport(m,{fleet,tour,vehicles},dealer){
   if(tour && !m._rnr_tour?.(tour.mode,tour.target))throw Error('Rebuild the game to use this race format.');
   if(!fleet&&!vehicles){m._rnr_fleet?.(0,0);return;}
   const bytes=fleetBytes(fleet,vehicles),sheet=fleet?new Uint32Array(32*48*48):null;
-  const rallyCar=vehicles?.length===6?dealerSheet(dealer):null;
+  const hatch=vehicles?.length===6 || fleet?.seats.some((_,i)=>assigned(fleet,i)?.body===3);
+  const rallyCar=hatch?dealerSheet(dealer,fleet):null;
   const p=m._malloc(sheet?.byteLength??rallyCar?.byteLength??bytes.length);
   if(!p)throw Error('Insufficient memory for vehicle designs.');
   try{
