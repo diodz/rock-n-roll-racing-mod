@@ -13,16 +13,31 @@ const rgba=c=>(0xff000000|(c&255)<<16|(c&0xff00)|(c>>16))>>>0;
 // Use the same palette indices as the other cars in the current showroom.
 const fleetPaint=[0,3,4,5,8,7];
 
+// The original frame number cannot describe a custom body. Copy only the
+// poses the compositor actually painted, before another camera reuses them.
+// Older engines have no draw list and keep using their native pixels.
+export function hatchDraws(m){
+  const p=m._rnr_hatch_draws?.();
+  if(!p)return;
+  const w=new Int32Array(m.HEAPU8.buffer,p,29);
+  if(!w[0])return;
+  const poses=[];
+  for(let i=0,j=1;i<w[0];i++,j+=7){
+    poses.push({car:w[j],x:w[j+1],y:w[j+2],heading:w[j+3],pitch:w[j+4],paint:w[j+5],flip:!!w[j+6]});
+  }
+  return poses;
+}
+
 // Pocket Rocket. X runs from the hatch to the grille, Z from ground to roof.
 // Separate glass, fenders, trim and tires keep the silhouette at every angle.
-function rally(face,box,detail) {
+function rally(face,box,parts) {
   const gleam=1,highlight=2,bright=3,paint=4,shade=5,red=6,steel=7,rubber=8,black=9,
     glint=10,white=11,alloy=12,gray=13;
   function disc(color,origin,radius,side=false) {
     const [x,y,z]=origin;
     const ring=t=>side ? [x+radius*Math.cos(t),y,z+radius*Math.sin(t)] :
       [x,y+radius*Math.cos(t),z+radius*Math.sin(t)];
-    const n=detail?16:10;
+    const n=24;
     const points=Array.from({length:n},(_,i)=>ring(i*2*Math.PI/n));
     face(color,...points);
   }
@@ -53,6 +68,8 @@ function rally(face,box,detail) {
   face(bright,...roof);
   face(paint,[-12.2,-6,17.35],[-10.9,-7.7,17.35],[-7,-7.7,17.35],[-10,7.7,17.35],[-12,6,17.35]);
   face(highlight,[2,-7,17.35],[3.6,-5,17.35],[3.6,5,17.35],[2.6,6,17.35]);
+  // A rolled roof edge and a narrow specular line over the door.
+  face(gleam,[3.25,-5.6,17.36],[3.6,-5,17.36],[3.6,2.5,17.36],[3.28,1,17.36]);
   // Dark glass with a short diagonal reflection under the roof.
   face(steel,[3.7,-6.8,16],[3.7,6.8,16],[4.6,7,14],[4.6,-7,14]);
   face(alloy,[3.9,-5.6,15.7],[3.9,-3.7,15.7],[6.3,1,10.4],[6.3,-.9,10.4]);
@@ -85,11 +102,17 @@ function rally(face,box,detail) {
     box(4,10.1*side-1.15,1.6,2.3,9.6,11.2,highlight,paint,shade);
     // Rally roundel and number on each door.
     disc(shade,[0,y+side*.21,6.3],2.97,true);
-    disc(alloy,[0,y+side*.27,6.3],2.4,true);
-    if(detail){
-      panel(-1.25,7.3,2.5,.7,black,.33);
-      const b=y+side*.34;
-      face(black,[side*1.2,b,7.3],[side*.3,b,7.3],[-side*1,b,4.6],[-side*.1,b,4.6]);
+    disc(white,[0,y+side*.27,6.3],2.4,true);
+    panel(-1.25,7.3,2.5,.7,black,.33);
+    const b=y+side*.34;
+    // Two unused indices carry opposite strokes of the 7. Choose the
+    // visible one after mirroring, so the decal is readable on both doors.
+    const stroke=(s,k)=>face(k,[s*1.25,b,7.3],[s*.35,b,7.3],[-s*1,b,4.6],[-s*.1,b,4.6]);
+    stroke(side,parts?black:14);
+    if(!parts){
+      stroke(-side,15);
+      // Their diamond-shaped intersection is ink in either orientation.
+      face(black,[0,b,6.6],[.45,b,5.7],[0,b,4.8],[-.45,b,5.7]);
     }
     // Two satin stripes over the roof and down the bonnet to the grille.
     const stripe=side*2.9;
@@ -101,25 +124,27 @@ function rally(face,box,detail) {
     // Wide arches and deep-dish wheels tucked into the corners.
     for(const x of [-9.2,9.2]){
       const hub=(d,r,color)=>disc(color,[x,side*d,3],r,true);
-      const steps=20;
+      const steps=32;
       for(let k=0;k<steps;k++){
         const a=2*Math.PI*k/steps,b=2*Math.PI*(k+1)/steps;
         const p=(t,r,d)=>[x+r*Math.cos(t),side*d,3+r*Math.sin(t)];
         // Alternating lugs stay visible even when the tires face the camera.
-        const lug=k%2 ? black : steel;
+        const lug=k%2 ? black : rubber;
         face(lug,p(a,5.4,5.4),p(a,5.4,11.5),p(b,5.4,11.5),p(b,5.4,5.4));
+        if(k%2===0)face(steel,p(a,5.42,9.2),p(a,5.42,11.5),p(b,5.42,11.5),p(b,5.42,9.2));
         if(k<steps/2){
-          face(k<3||k>6?paint:bright,p(a,6.3,8.6),p(a,6,10.8),p(b,6,10.8),p(b,6.3,8.6));
+          const arch=k<4||k>=12 ? paint : k>=7&&k<=10 ? highlight : bright;
+          face(arch,p(a,6.3,8.6),p(a,6,10.8),p(b,6,10.8),p(b,6.3,8.6));
           face(shade,p(a,6,10.8),p(a,5.4,10.8),p(b,5.4,10.8),p(b,6,10.8));
         }
       }
-      hub(11.51,5.4,black);hub(11.56,4.3,rubber);
-      hub(11.6,3.45,black);hub(11.65,2.95,alloy);
+      hub(11.51,5.4,black);hub(11.56,4.6,rubber);
+      hub(11.6,3.65,black);hub(11.63,3.17,white);hub(11.65,2.75,alloy);
       for(let spoke=0;spoke<5;spoke++){
         const k=spoke*2*Math.PI/5;
         disc(black,[x+1.92*Math.cos(k),side*11.7,3+1.92*Math.sin(k)],.87,true);
       }
-      hub(11.75,1.04,white);
+      hub(11.72,1.1,gray);hub(11.75,.9,white);
       disc(glint,[x-.6,side*11.75,5.3],.77,true);
     }
     // Round headlamps, turn signals and vertical tail lamps.
@@ -147,10 +172,8 @@ function rally(face,box,detail) {
   box(8,-1.45,3.3,2.9,9.55,10.6,gray,steel,black);
   for(const [y,z] of [[-.69,10.3],[.69,10.3],[0,11.3]]){
     box(9.7,y-.47,6.6,.94,z-.45,z+.45,alloy,steel,black);
-    if(detail) {
-      disc(gray,[16.36,y,z],.54);
-      disc(black,[16.46,y,z],.32);
-    }
+    disc(gray,[16.36,y,z],.54);
+    disc(black,[16.46,y,z],.32);
   }
   box(14.4,-1.36,.8,2.72,9.67,11.95,gray,black);
 }
@@ -160,12 +183,12 @@ export function pose({body,color},angle,scale=1,dealer){
 }
 
 function render(body,color,angle,scale,parts=false,pitch=0){
-  const w=parts?224:48*scale,height=parts?120:w,a=angle*Math.PI/16,s=Math.sin(a),c=Math.cos(a);
+  const w=(parts?224:48)*scale,height=(parts?120:48)*scale,a=angle*Math.PI/16,s=Math.sin(a),c=Math.cos(a);
   const image=body===3?new Uint8Array(w*height):new Uint32Array(w*height);
   // The parked hatch fills 42×31 pixels at heading 27. Project each angle
   // about the same ground line and keep the parts portrait at its own scale.
   const hatch=body===3&&!parts;
-  const span=hatch ? 1.15*scale : scale, rise=hatch ? .94*scale : scale;
+  const span=(parts?3.86:hatch?1.15:1)*scale, rise=(parts?3.86:hatch?0.94:1)*scale;
   const z=new Float32Array(w*height).fill(-1000),slope=parts ? .25 : hatch ? .4 : .53;
   // Rotate the whole mesh around the line between the axles before
   // projection. The two ramp grades rise 1/4 and 1/2 pixel per pixel.
@@ -177,7 +200,7 @@ function render(body,color,angle,scale,parts=false,pitch=0){
       x=dx;
     }
     const depth=y*c-x*s;
-    return [w/2+(x*c+y*s)*span,(parts?84:30*scale)+(depth*slope-h)*rise,depth+h*slope];
+    return [w/2+(x*c+y*s)*span,(parts?84:30)*scale+(depth*slope-h)*rise,depth+h*slope];
   };
   function face(col,...vertices){
     const pts=vertices.map(point),pixel=body===3?col:rgba(col);
@@ -205,9 +228,14 @@ function render(body,color,angle,scale,parts=false,pitch=0){
     face(end,[u,y,h],[u,Y,h],[u,Y,t],[u,y,t]);
   }
   if(body===3){
-    rally(face,box,scale>1);
-    for(let i=w;i<image.length-w;i++)
-      if(!image[i]&&(z[i+1]>-999||z[i-1]>-999||z[i+w]>-999||z[i-w]>-999))image[i]=9;
+    rally(face,box,parts);
+    // Ink the outside only. At six samples per pixel a one-sample line
+    // disappears at phone scale, especially against the white track edges.
+    const rim=parts?scale:Math.max(1,Math.round(scale*2/3));
+    for(let i=w*rim;i<image.length-w*rim;i++){
+      if(image[i])continue;
+      if(z[i-rim]>-999||z[i+rim]>-999||z[i-w*rim]>-999||z[i+w*rim]>-999)image[i]=9;
+    }
     return image;
   }
   const [dark,mid,light,shine]=colors[color],truck=body===1,buggy=body===2;
@@ -264,25 +292,105 @@ function render(body,color,angle,scale,parts=false,pitch=0){
   return image;
 }
 
+// Resolve 36 samples per native pixel. Vote in palette indices so white
+// accents, black windows and every paint ramp survive the 4-bit sheet.
+// The edge band stays inked even where a narrow diagonal crosses a cell.
+export const rocketScale=6;
+const master=rocketScale, side=48*master, packedSize=side*side/2;
+const masterBytes=17*9*packedSize;
+const nativePoses=new Map();
+let masters;
+// The worker already visits every pose to build the native sheet. Keep one
+// 4-bit master for each of 17 angles × 9 slopes and transfer ownership once.
+// Painting a second car or a split-screen view needs no new model renders.
+const masterOffset=(h,pitch)=>((pitch+4)*17+((h+8)&31))*packedSize;
+export function takeRocketMasters(){
+  const data=masters;
+  masters=undefined;
+  return data;
+}
+export function useRocketMasters(data){
+  if(data?.byteLength===masterBytes)masters=data;
+}
+function reducePose(source){
+  const out=new Uint8Array(48*48),counts=new Uint8Array(16);
+  for(let i=0;i<out.length;i++){
+    const first=(i%48+side*(i/48|0))*master;
+    counts.fill(0);
+    let best=0,score=0;
+    for(let row=first;row<first+side*master;row+=side)for(let x=0;x<master;x++){
+      // At native size keep the roundel clear instead of a broken digit.
+      const sample=source[row+x],k=sample>=14?11:sample,n=++counts[k];
+      if(k && n>score){best=k;score=n;}
+    }
+    if(counts[0]>24)continue;
+    if(counts[0]>=10)out[i]=9;
+    else if(counts[10]>=7)out[i]=10;
+    else if(counts[11]>=10)out[i]=11;
+    else out[i]=best;
+  }
+  return out;
+}
+function nativePose(h,pitch=0,output){
+  const key=masterOffset(h,pitch);
+  if(!nativePoses.has(key)){
+    const pose=render(3,0,h,master,false,pitch);
+    if(output){
+      for(let i=0;i<pose.length;i+=2)output[key+(i>>1)]=pose[i]|pose[i+1]<<4;
+    }
+    nativePoses.set(key,reducePose(pose));
+  }
+  return nativePoses.get(key);
+}
+
+function paintPose(data,colors,width,flip){
+  const pixels=new Uint32Array(data.length);
+  for(let i=0;i<pixels.length;i++)pixels[i]=colors[data[flip?i+width-1-2*(i%width):i]];
+  return pixels;
+}
 export function hatchbackPose(dealer,paint,angle,scale=1,pitch=0) {
-  const palette=dealer[paint];
-  const mirror=pitch && angle>8 && angle<24;
-  const pixels=render(3,0,mirror?(16-angle)&31:angle,scale,false,pitch);
-  const width=48*scale;
-  return Uint32Array.from(pixels,(k,i)=>palette[mirror?pixels[i+width-1-2*(i%width)]:k]);
+  const mirror=angle>8 && angle<24;
+  const h=mirror?(16-angle)&31:angle;
+  if(scale===1)return paintPose(nativePose(h,pitch),dealer[paint],48,mirror);
+  const colors=dealer[paint].slice();
+  colors[14]=colors[mirror?11:9];
+  colors[15]=colors[mirror?9:11];
+  if(scale===master && masters){
+    const offset=masterOffset(h,pitch);
+    const pixels=new Uint32Array(side*side);
+    for(let y=0,k=offset;y<side*side;y+=side){
+      for(let x=0;x<side;x+=2){
+        const pair=masters[k++],i=y+(mirror?side-1-x:x);
+        pixels[i]=colors[pair&15];
+        pixels[i+(mirror?-1:1)]=colors[pair>>4];
+      }
+    }
+    return pixels;
+  }
+  return paintPose(render(3,0,h,scale,false,pitch),colors,48*scale,mirror);
+}
+
+// The HD layer receives the paint of the displayed body. For a Fleet
+// override this can differ from the paint of the underlying dealer car.
+export function rocketMaster({colors,heading,pitch}){
+  if(heading===-1)return hatchbackPicture([colors],0,master);
+  return {pixels:hatchbackPose([colors],0,heading,master,pitch),width:side,height:side};
 }
 
 let portrait,atlas;
 // Keep both headlamps above the lower row of 32px equipment sockets.
-const partsIndices=()=>portrait??=render(3,0,19.8,3.86,true);
-export function hatchbackPicture(dealer,paint=4){
-  const palette=dealer[paint],indices=partsIndices();
+const partsIndices=()=>portrait??=render(3,0,19.8,1,true);
+export function hatchbackPicture(dealer,paint=4,scale=1){
+  // Use the same crop at every scale in the extra players' pit lanes.
+  const indices=partsIndices();
   let left=224,top=120,right=0,bottom=0;
   for(let i=0;i<indices.length;i++)if(indices[i]){
     const x=i%224,y=(i/224)|0;
     left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);
   }
-  return {pixels:Uint32Array.from(indices,i=>palette[i]),width:224,height:120,left,top,right,bottom};
+  const width=224*scale,height=120*scale;
+  const pixels=paintPose(scale===1?indices:render(3,0,19.8,scale,true),dealer[paint],width,false);
+  return {pixels,width,height,left:left*scale,top:top*scale,right:(right+1)*scale-1,bottom:(bottom+1)*scale-1};
 }
 
 // Preserve the flat sheet and parts offsets for older engines. Eight
@@ -291,10 +399,15 @@ export function hatchbackPicture(dealer,paint=4){
 const hatchInfo=10*16*4+32*48*48+224*120;
 function dealerSheet(dealer,fleet){
   if(!atlas){
+    masters=new Uint8Array(masterBytes);
+    nativePoses.clear();
     atlas=new Uint8Array(32*48*48*4);
     let offset=10*16*4;
     for(let h=0;h<32;h++){
-      atlas.set(render(3,0,h,1),offset);
+      const mirror=h>8 && h<24;
+      const pose=nativePose(mirror?(16-h)&31:h,0,masters);
+      if(mirror)for(let i=0;i<pose.length;i++)atlas[offset+i]=pose[i+47-2*(i%48)];
+      else atlas.set(pose,offset);
       offset+=48*48;
     }
     atlas.set(partsIndices(),offset);
@@ -303,7 +416,7 @@ function dealerSheet(dealer,fleet){
     for(let pitch=-4;pitch<=4;pitch++){
       if(!pitch)continue;
       for(let h=-8;h<=8;h++){
-        const pixels=render(3,0,h&31,1,false,pitch);
+        const pixels=nativePose(h&31,pitch,masters);
         for(let i=0;i<pixels.length;i+=2)atlas[offset++]=pixels[i]|pixels[i+1]<<4;
       }
     }

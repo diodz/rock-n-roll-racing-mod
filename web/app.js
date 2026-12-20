@@ -2,6 +2,7 @@ import * as input from './input.js';
 import {frameLoop,idleAudio} from './lifecycle.js';
 import {createPlayers} from './players.js';
 import {createShowroom} from './showroom.js';
+import {useRocketMasters} from './coachwork.js';
 import {drawPit} from './pit.js';
 import {heroes,models,money,setCharacters} from './career.js';
 import {extraCourses} from './course-catalog.js';
@@ -309,6 +310,7 @@ async function dispatch({data:d}) {
       players.setCount(d.seats);
       break;
     case 'ready':
+      useRocketMasters(d.rockets);
       editorBytes=d.editorBytes;
       saveKey=customKey??(d.packId?'v1:'+d.packId:'v1');
       if(localRevision && !checkedFamily){

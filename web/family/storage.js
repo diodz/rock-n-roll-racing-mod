@@ -4,7 +4,7 @@
 import {digest,validateRules} from './rules.js';
 import {CHILE} from '../track-data.js';
 import {flexibleKit,minigun,dynamite,rallyModel,defaultWeaponDamage} from '../motorsport.js';
-import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild} from './engine-pins.js';
+import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild} from './engine-pins.js';
 export {flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild};
 import {clearCheckpoints} from './checkpoint.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256,SOURCE_SHA256,packLibrary} from '../library.js';
@@ -300,7 +300,7 @@ export const openingBuild='5daaca1553d6e160b0dd478afcbfe6e144c9ed30c2cbf0ae541f7
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,nativeBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,nativeBuild];
 
 // Old input journals need their original blast strength for every replay.
 // Bind it to the room and subsequent saves, never to new games or presets.

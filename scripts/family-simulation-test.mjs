@@ -4,13 +4,13 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 import {isMainThread,parentPort,Worker,workerData} from 'node:worker_threads';
 import {once} from 'node:events';
 import {RollbackTimeline} from '../web/family/timeline.js';
 import {InputLog,careerRules} from '../web/family/storage.js';
-import {tiltBuild} from '../web/family/engine-pins.js';
 import {boot,prepare,atCount,catchUp} from '../web/family/game.js';
 import {packLibrary} from '../web/library.js';
 import {SERIES,exampleSeries} from '../web/track-data.js';
@@ -141,8 +141,10 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
   const independent=!physicsNative && (!baseline || !!m._rnr_native_only?.());
   // A historical Dynamite replay must use the old 3 HP blast on the
   // configurable engine, while the old binary has it built in.
-  const replayRules=module=>baseline && dynamite && module._rnr_weapon_damage
-    ? careerRules({build:tiltBuild,rules}) : rules;
+  const referenceBuild=baseline && dynamite &&
+    createHash('sha256').update(readFileSync(resolve(baseline,'rnr.wasm'))).digest('hex');
+  const replayRules=module=>referenceBuild && module._rnr_weapon_damage
+    ? careerRules({build:referenceBuild,rules}) : rules;
   const game=prepare(m,library,replayRules(m),null,independent);
   atCount(game,seats);
   const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);

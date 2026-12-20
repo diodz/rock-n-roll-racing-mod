@@ -4,12 +4,21 @@ import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBu
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild} from '../web/family/engine-pins.js';
+import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild} from '../web/family/engine-pins.js';
 import {careerRules} from '../web/family/storage.js';
 import {chileSeries,SERIES} from '../web/track-data.js';
 import {familyVehicles,designs} from '../web/motorsport.js';
 
 const rules=original();
+test('HD Pocket Rocket replays the previous engine with default and custom damage unchanged',()=>{
+  const vehicles=familyVehicles();
+  for(const tuning of [{},{weaponDamage:[2,2,0,3,1,1,0,0,0.5,2.5]}]){
+    const save={build:damageBuild,rules:{...rules,vehicles,...tuning}};
+    assert.equal(canResume(save,nativeBuild),true);
+    assert.deepEqual(careerRules(save),save.rules);
+    assert.deepEqual(replayEngine(nativeBuild,save.build,false),{role:'primary',careerBuild:nativeBuild});
+  }
+});
 test('Chile Central preserves existing careers and requires a compatible engine for new rounds',()=>{
   const cup={...rules,circuit:SERIES,series:chileSeries()};
   assert.ok(canResume({build:clawBuild,rules},nativeBuild));

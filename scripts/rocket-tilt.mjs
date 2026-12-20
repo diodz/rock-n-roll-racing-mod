@@ -53,6 +53,7 @@ function inspect(draw,local,id,pitch,name){
   assert.equal(car.model,id?3:5);
   assert.equal(car.frame,-1,'Stock art would cover the hatch');
   const paint=id?5:4;
+  assert.deepEqual(car.hatch,{heading:car.heading,pitch,paint,colors:paints[paint]},name+' HD pose');
   const sprite=hatchbackPose(paints,paint,car.heading,1,pitch);
   const flat=hatchbackPose(paints,paint,car.heading);
   let visible=0,changed=0;
@@ -79,7 +80,7 @@ async function test(local){
   const game=await boot(local),m=game.module;
   try{
     grid(game);
-    const draw=createRaceViews(m);
+    const draw=createRaceViews(m,paints);
     const race=()=>m.HEAPU8.subarray(m._rnr_race_ram());
     for(let t=0;t<240 && !race()[0xbeb];t++)game.advance(idle,idle,true,-1,true);
     assert.ok(race()[0xbeb]);

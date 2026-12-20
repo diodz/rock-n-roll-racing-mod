@@ -1,4 +1,4 @@
-import {hatchbackPicture} from './coachwork.js';
+import {hatchbackPicture,hatchbackPose} from './coachwork.js';
 
 // US cartridge resource directory at $93:8000. Each offset in the directory
 // advances to the next LoROM bank after 32 KiB ($80:8320).
@@ -174,16 +174,27 @@ export function decodeShowroom(bytes,override,custom=[]) {
 }
 
 export function createShowroom({drivers,models,paints,dealer}) {
-  const hatch={images:[]};
+  // The laptop can draw a native pit and an HD pit for each extra seat.
+  // Keep only the current two high-resolution paints at one scale.
+  const hatch={images:[]},portraits=new Map();
+  let lastScale;
   return {
     hero(ctx,index,x,y,w,h) {
       const hero = drivers[index];
       hero.image ??= picture(hero.tiles,null,hero.colors);
       draw(ctx,hero.image,x,y,w,h);
     },
-    car(ctx,index,x,y,w,h,paint=4) {
+    car(ctx,index,x,y,w,h,paint=4,scale=1) {
       const car = index===5?hatch:models[index];
       if (!Number.isInteger(paint) || !paints[paint]) paint=4;
+      if(index===5 && scale>1){
+        if(scale!==lastScale){portraits.clear();lastScale=scale;}
+        if(!portraits.has(paint)){
+          if(portraits.size===2)portraits.delete(portraits.keys().next().value);
+          portraits.set(paint,framed(hatchbackPicture(dealer,paint,scale)));
+        }
+        return draw(ctx,portraits.get(paint),x,y,w,h);
+      }
       car.images[paint] ??= index===5?framed(hatchbackPicture(dealer,paint)):picture(car.tiles,car.map,paints[paint]);
       draw(ctx,car.images[paint],x,y,w,h);
     }
@@ -256,7 +267,7 @@ export function maskResultLabels(art,standings,prize,family) {
 // Identify only native compositions we can verify. The player banners,
 // fading palettes and moving part icons are already in the finished frame.
 // A packed replacement may touch only pixels still owned by its source.
-export function createMenuScenes({drivers,models,paints},rom) {
+export function createMenuScenes({drivers,models,paints,dealer:ramps},rom) {
   const cache=new Map();
   const showroomFrames=new Map();
   let displayedHero;
@@ -307,9 +318,11 @@ export function createMenuScenes({drivers,models,paints},rom) {
       const {tiles,colors}=drivers[id];
       cache.set(id,decodePicture(tiles,null,colors));
     }
-    const face=cache.get(id);
+    return dimmed(cache.get(id),level);
+  }
+  function dimmed(face,level){
     if(level===15)return face;
-    const dim=face.dim??={width:64,height:64,pixels:new Uint32Array(4096)};
+    const dim=face.dim??={width:face.width,height:face.height,pixels:new Uint32Array(face.pixels.length)};
     if(dim.level!==level){
       const shade=c=>expand(Math.floor(((c>>3)&31)*level/15));
       for(let i=0;i<face.pixels.length;i++){
@@ -319,6 +332,22 @@ export function createMenuScenes({drivers,models,paints},rom) {
       dim.level=level;
     }
     return dim;
+  }
+  // Use the completed screen as a stencil. The crane, parts sockets and
+  // banners can cover the car even when its pose and paint have not changed.
+  function rocket(art,rgba,{x,y,heading,pitch,paint,flip},level){
+    if(!ramps?.[paint] || !level)return;
+    const id='rocket-'+heading, key=id+'/'+paint;
+    if(!cache.has(key))cache.set(key,heading===-1 ? hatchbackPicture(ramps,paint) :
+      {pixels:hatchbackPose(ramps,paint,heading),width:48,height:48});
+    const ref=cache.get(key);
+    const at=b=>match(art,rgba,id,dimmed(ref,b),x,y,paint,flip,b);
+    if(at(level) || (level<15 && at(level+1))){
+      const item=art.at(-1);
+      // Match the flipped native mask, then draw the final orientation
+      // directly so the number on the door never appears backwards.
+      item.hatch={heading:flip?(16-heading)&31:heading,pitch,paint,colors:ramps[paint]};
+    }
   }
   // The dealer ($81:8D2C) centers each rotating 48px model in a 64px
   // object. Live rotation and the upload do not always advance together.
@@ -448,6 +477,7 @@ export function createMenuScenes({drivers,models,paints},rom) {
         if(planet===6 && r.winner>=15)portrait(r.winner,0);
         break;
     }
+    for(const draw of r.hatches??[])if(draw.car<0)rocket(art,rgba,draw,r.brightness);
     previousFaces=faces;
     return {mode,player,hero,model,paint,planet,background,scrollX:0,scrollY:0,art};
   };

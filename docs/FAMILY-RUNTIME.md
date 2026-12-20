@@ -385,6 +385,8 @@ The [Family preset](MOTORSPORT.md#phase-22--pocket-rocket-and-vulcan-minigun) ad
 
 Shared Family settings from before equipment version 3 gain the sixth dealer row on read. Version 4 replaces Nitro with Dynamite on B for the previous default Pocket Rocket with Vulcan on X and Jump Jets on Y. A new revision refreshes browsers following Family. Removed cars, other equipment combinations, later edits, Fleet designs, named presets and career journals keep their own rules.
 
+For a lineup with the Pocket Rocket, the local worker draws 17 angles at nine inclinations and mirrors them to cover all 32 headings. It derives the standard sprites from 288 × 288 masters and transfers the packed 4-bit artwork to the local display once (6.05 MiB). The Remastered renderer shares up to 48 painted race poses across cameras. The native compositor supplies the visible pixels, heading, tilt and paint for each car. The artwork stays out of peer traffic, journals and rollback snapshots. Engines without pose metadata retain the standard sprites.
+
 Equipment type 8 is the Vulcan. Each purchased tier supplies six rounds, including on lap refill. The live counter stores individual rounds. The two other equipped items determine which unused counter in the original eight-item wallet stores the Vulcan tier. All three equipment codes must be installed before looking up a counter. A hit deals half a health point by default. The race saves that fraction, the firing cadence, the bot burst counter and the gun sound position along with normal rollback state.
 
 Run these checks after building both browser engines.
@@ -392,6 +394,7 @@ Run these checks after building both browser engines.
 | Command | Coverage |
 | --- | --- |
 | `node scripts/vulcan-check.mjs` | Buy and upgrade in Career, fire and refill during a lap, restore mid-burst and verify Versus |
+| `node scripts/rocket-remaster.mjs --screenshots` | Verify Pocket Rocket detail, paint and occlusion in both browser builds. Save comparisons in `.cache/rocket-remaster/` |
 | `node scripts/password12.mjs` | All 720 item orders, plus an extra car password that Original must reject |
 | `node scripts/family-simulation-test.mjs --vulcan --mesh --full-race --objects --verify-audio` | Four independent players, delayed inputs, seat changes, corrected sound, podium and journal replay |
 

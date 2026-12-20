@@ -16,6 +16,7 @@ import {remaster} from '../remaster.js';
 import {familyPortrait} from '../portraits.js';
 import {lightFlags} from '../race-light.js';
 import {palette} from '../showroom.js';
+import {useRocketMasters} from '../coachwork.js';
 
 const $=id=>document.getElementById(id);
 const make=(tag,text,cls)=>{
@@ -571,6 +572,7 @@ async function onWorker(d){
       return;
     case 'error':failure(d.message);return;
     case 'loaded':
+      useRocketMasters(d.rockets);
       loading=false;loaded=true;
       // Preferences may have changed during first-run qualification.
       updateDisplay();session.worker(d);

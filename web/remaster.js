@@ -7,6 +7,7 @@ import {drawHDPit} from './pit.js';
 import {createGpuLighting,createLighting} from './race-light.js';
 import {surfaceArt,surfaces} from './surface-art.js';
 import {crashArt} from './crash-art.js';
+import {rocketMaster,rocketScale} from './coachwork.js';
 
 // Resolve only the winning opaque source. A vehicle cannot paint over a
 // higher-priority sprite, bridge or dashboard.
@@ -97,14 +98,57 @@ function applyPaint(image,mask,paint){
   ctx.drawImage(image,0,0);ctx.globalCompositeOperation='source-atop';ctx.globalAlpha=.61;
   ctx.drawImage(fill.canvas,0,0);return ctx.canvas;
 }
-function menuArt(ctx,pack,scale,frame){
+// Cache the final sized sprites across cameras. Render at 6× even on a
+// low-resolution screen, then reduce only once for that display setting.
+// Frames arrive as new structured clones, even while a car is driving
+// straight. Avoid cache lookups and texture uploads until a pose changes.
+function sameRocket(a,b){
+  if(a===b)return true;
+  if(!a||!b||a.heading!==b.heading||a.pitch!==b.pitch||a.paint!==b.paint)return false;
+  for(let i=0;i<a.colors.length;i++)if(a.colors[i]!==b.colors[i])return false;
+  return true;
+}
+// Keep the large upgrades portrait separate so it cannot evict race poses.
+function rocketArtwork(){
+  const sprites=new Map();
+  let portrait;
+  return (hatch,scale)=>{
+    const {heading,pitch,colors}=hatch;
+    const big=heading===-1;
+    const key=scale+'/'+heading+'/'+pitch+'/'+colors.join(',');
+    if(big && portrait?.key===key)return portrait.canvas;
+    if(!big && sprites.has(key)){
+      const image=sprites.get(key);
+      sprites.delete(key);sprites.set(key,image);
+      return image;
+    }
+    const {pixels,width,height}=rocketMaster(hatch);
+    const src=surface(width,height);
+    src.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer),width,height),0,0);
+    let image=src.canvas;
+    if(scale!==rocketScale){
+      const target=surface(width/rocketScale*scale,height/rocketScale*scale);
+      target.imageSmoothingEnabled=true;
+      target.imageSmoothingQuality='high';
+      target.drawImage(image,0,0,target.canvas.width,target.canvas.height);
+      image=target.canvas;
+    }
+    if(big)portrait={key,canvas:image};
+    else{
+      sprites.set(key,image);
+      if(sprites.size>48)sprites.delete(sprites.keys().next().value);
+    }
+    return image;
+  };
+}
+function menuArt(ctx,pack,scale,frame,rocket){
   const {pit,scene}=frame;
   if(pit){
     function draw(kind){
       return (c,id,x,y,w,h,paint)=>{
         const name=(kind==='hero'?'hero-':'car-')+id;
         const image=pack.get(name,scale);
-        if(!image)return pit.art[kind](c,id,x,y,w,h,paint);
+        if(!image)return pit.art[kind](c,id,x,y,w,h,paint,scale);
         const ratio=Math.min(w/image.width,h/image.height);
         const dx=image.width*ratio,dy=image.height*ratio;
         c.drawImage(applyPaint(image,pack.get(name,scale,'masks'),paint),x+(w-dx)/2,y+(h-dy)/2,dx,dy);
@@ -117,13 +161,13 @@ function menuArt(ctx,pack,scale,frame){
   let used=drawLabels(ctx,scene,scale,pack);
   for(const art of scene.art){
     const {id,x,y,width,height,mask,paint}=art;
-    const image=pack.get(id,scale);
+    const image=art.hatch?rocket(art.hatch,scale):pack.get(id,scale);
     if(!image||!mask||image.width!==width*scale||image.height!==height*scale)continue;
     const clip=surface(width,height),alpha=clip.createImageData(width,height);
     for(let i=0;i<mask.length;i++)alpha.data[i*4+3]=mask[i]?255:0;
     clip.putImageData(alpha,0,0);
     const part=surface(image.width,image.height);
-    if(art.flip){part.translate(image.width,0);part.scale(-1,1);}
+    if(art.flip&&!art.hatch){part.translate(image.width,0);part.scale(-1,1);}
     part.drawImage(applyPaint(image,pack.get(id,scale,'masks'),paint),0,0);
     part.resetTransform();
     if(art.brightness<1){
@@ -145,13 +189,15 @@ function sameArt(last,scene,scale,pack){
     const a=last.art[i],b=scene.art[i];
     if(a.id!==b.id || a.x!==b.x || a.y!==b.y || a.paint!==b.paint || a.flip!==b.flip || a.brightness!==b.brightness ||
         last.images[i]!==pack.get(b.id,scale) || last.masks[i]!==pack.get(b.id,scale,'masks'))return false;
-    if(last.images[i])for(let p=0;p<a.mask.length;p++)if(a.mask[p]!==b.mask[p])return false;
+    if(!sameRocket(a.hatch,b.hatch))return false;
+    if(last.images[i]||a.hatch)for(let p=0;p<a.mask.length;p++)if(a.mask[p]!==b.mask[p])return false;
   }
   return true;
 }
 
 export function remaster(base,portraitOptions){
   const faces=createPortraits(surface,portraitOptions);
+  const rocket=rocketArtwork();
   const pack={
     get count(){return base.count;},
     entry:id=>base.entry(id),
@@ -282,7 +328,17 @@ export function remaster(base,portraitOptions){
         gl.texImage2D(target,0,gl.RGBA,size*4,size,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
       }
       carData.fill(0);
-      for(const {car,x,y,flip,frame,paint} of view.cars){
+      for(const {car,x,y,flip,frame,paint,hatch} of view.cars){
+        if(hatch){
+          if(!sameRocket(lastCar[car]?.hatch,hatch)){
+            upload(car*size,0,rocket(hatch,scale));
+            lastCar[car]={hatch};
+          }
+          // Heading, pitch and paint are already baked in. Never apply the
+          // underlying chassis's flip to the custom body a second time.
+          carData.set([x,y,0,1],car*4);
+          continue;
+        }
         carData.set([x,y,Number(flip),0],car*4);
         if(frame<0)continue;
         const id='frame-'+String(frame).padStart(3,'0');
@@ -325,7 +381,7 @@ export function remaster(base,portraitOptions){
         if(pit||scene.count||scene.art.length){
           if(pit||!sameArt(lastMenu,scene,scale,pack)){
             if(menu?.canvas.width!==256*scale)menu=surface(256*scale,224*scale);
-            const used=menuArt(menu,pack,scale,frame);
+            const used=menuArt(menu,pack,scale,frame,rocket);
             if(used)image('menu',menu.canvas);
             lastMenu=pit?undefined:{used,scale,art:scene.art,count:scene.count,total:pack.count,
               images:scene.art.map(a=>pack.get(a.id,scale)),masks:scene.art.map(a=>pack.get(a.id,scale,'masks'))};

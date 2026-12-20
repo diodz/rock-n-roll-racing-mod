@@ -366,6 +366,7 @@ static const uint32_t *legacy_pixels(void) {
 }
 
 static const uint32_t *draw_menu(uint32_t *rgba, unsigned choice, int locked, int *gold) {
+    rnr_hatch_reset();
     *gold = 0;
 #ifdef RNR_INDEPENDENT
     const RnrOpening *opening = rnr_opening();
@@ -438,6 +439,9 @@ static const uint32_t *draw_menu(uint32_t *rgba, unsigned choice, int locked, in
 }
 
 static int count_gold;
+EMSCRIPTEN_KEEPALIVE const int32_t *rnr_hatch_draws(void) {
+    return rnr_hatch_metadata();
+}
 EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_menu_pixels(unsigned choice, int locked) {
     static uint32_t rgba[RNR_MENU_WIDTH * RNR_MENU_HEIGHT];
     return draw_menu(rgba,choice,locked,&count_gold);
@@ -491,6 +495,7 @@ EMSCRIPTEN_KEEPALIVE int rnr_camera_begin(int wide, int hd, int light) {
     return (int)seats;
 }
 EMSCRIPTEN_KEEPALIVE const RnrView *rnr_camera_draw(unsigned car) {
+    rnr_hatch_reset();
     if (car >= 4) return NULL;
     const JSV10_2Machine *m = rnr_recomp_render_state(game);
     if (!m) return NULL;

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {installMotorsport,hatchbackPicture,hatchbackPose,pose} from '../web/coachwork.js';
+import {installMotorsport,hatchbackPicture,hatchbackPose,pose,
+  rocketMaster,takeRocketMasters,useRocketMasters} from '../web/coachwork.js';
 import {familyVehicles,stockVehicles,dealerPaints,designs} from '../web/motorsport.js';
 import {dealerPalettes} from '../web/showroom.js';
 
@@ -18,6 +19,27 @@ function install(rules,paints=dealer){
   },rules,paints);
   return sheets;
 }
+
+test('one transfer preserves the full-resolution Pocket Rocket at all headings and slopes',()=>{
+  install({vehicles:familyVehicles()});
+  const raw=takeRocketMasters();
+  assert.equal(raw.byteLength,17*9*288*144);
+  const received=structuredClone(raw,{transfer:[raw.buffer]});
+  assert.equal(raw.byteLength,0);
+  assert.equal(takeRocketMasters(),undefined);
+  // Compare the packed sheet with fresh renders, including mirrored sevens.
+  const examples=[[0,0],[27,4],[12,-4],[4,-3],[8,2],[24,1]].map(([heading,pitch],i)=>{
+    const input={colors:dealer[i],heading,pitch};
+    return {input,expected:rocketMaster(input)};
+  });
+  useRocketMasters(received);
+  for(const {input,expected} of examples)assert.deepEqual(rocketMaster(input),expected);
+  for(let pitch=-4;pitch<=4;pitch++)for(let heading=0;heading<32;heading++){
+    const {pixels}=rocketMaster({colors:dealer[4],heading,pitch});
+    assert.equal(pixels.length,288*288);
+    assert.ok(pixels.some(Boolean),'missing pose '+heading+'/'+pitch);
+  }
+});
 
 test('stock dealer packs skip the hatch sheet, and a Fleet design retains its own RGBA poses',()=>{
   assert.equal(install({vehicles:stockVehicles()}).size,0);

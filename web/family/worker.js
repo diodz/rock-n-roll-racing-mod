@@ -7,6 +7,7 @@ import {InputLog,validateRows,canResume,usesLegacyHash,replayPrefixes,replayEngi
 import {digest,fingerprint,validateRules} from './rules.js';
 import {cacheTitle,readTitle,cacheCheckpoint,restoreCheckpoint} from './checkpoint.js';
 import {raceMusic} from './music-player.js';
+import {takeRocketMasters} from '../coachwork.js';
 
 const send=(type,fields={})=>postMessage({type,...fields});
 const period=1000*655171/39375000;
@@ -168,7 +169,10 @@ async function load({library,rules,qualified,hd,light,powerSaver}){
   game.setSound(playback,listening);
   if(!cached && title)await optionalStorage(cacheTitle(build,title));
   game.display(15,hd,light,saver);
-  game.show();send('loaded',{build,rulesId});
+  game.show();
+  // This is private to the local renderer, never a peer or a save file.
+  const rockets=takeRocketMasters();
+  postMessage({type:'loaded',build,rulesId,rockets},rockets?[rockets.buffer]:[]);
 }
 async function compatibility(role,current){
   const expected={compat:flowBuild,first:firstNativeBuild,previous:previousBuild,awards:awardsBuild,skid:skidBuild}[role];

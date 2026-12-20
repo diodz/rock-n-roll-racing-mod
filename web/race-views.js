@@ -1,7 +1,9 @@
+import {hatchDraws} from './coachwork.js';
+
 // rnr_views.h publishes a read-only scene. The same native scratch memory
 // is reused for the next camera, so copy just the active display rectangle
 // and transfer its HD maps as a single buffer. Never transfer the heap.
-function scene(m,w,extras,effectMap,take){
+function scene(m,w,extras,effectMap,take,dealer){
   const [car,left,top,width,height,x,y,planet,track,carCount,spriteCount,lights,
     ,maps,visible,light,laps,place,hp,maxHp,l,middle,r,a,b,c,seats,grid,player]=w;
   const view={car,left,top,width,height,x,y,planet,track,cars:[],sprites:[],
@@ -14,6 +16,12 @@ function scene(m,w,extras,effectMap,take){
     view.sprites.push({slot:w[j],x:w[j+1],y:w[j+2],size:w[j+3],tile:w[j+4],attr:w[j+5]});
   }
   if(maps){
+    if(dealer){
+      for(const {car,heading,pitch,paint} of hatchDraws(m)??[]){
+        const shown=view.cars.find(c=>c.car===car && c.frame===-1);
+        if(shown && dealer[paint])shown.hatch={heading,pitch,paint,colors:dealer[paint]};
+      }
+    }
     const n=width*height;
     // Both supported rectangles have a multiple of four pixels. Pack
     // visibility and light commands after the maps in the same transfer.
@@ -49,7 +57,7 @@ function scene(m,w,extras,effectMap,take){
   return view;
 }
 
-export function createRaceViews(m){
+export function createRaceViews(m,dealer){
   if(!m._rnr_camera_begin)throw Error('Graphics build mismatch. Reload the site or rebuild the local game with python scripts/web.py build.');
   m._rnr_camera_reset();
   let active=false;
@@ -92,7 +100,7 @@ export function createRaceViews(m){
         if(!p)throw Error('Could not render this race view.');
         const w=new Int32Array(m.HEAPU8.buffer,p,221);
         cameras.push(copy(w[12],w[3]*w[4]*4));
-        if(views)views.push(scene(m,w,extras,effectMap,take));
+        if(views)views.push(scene(m,w,extras,effectMap,take,dealer));
       }
       return {cameras,views};
     }

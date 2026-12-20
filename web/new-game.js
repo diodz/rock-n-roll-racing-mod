@@ -1,5 +1,6 @@
 import {money,partList} from './career.js';
 import {rallyModel} from './motorsport.js';
+import {hatchDraws} from './coachwork.js';
 
 // Read-only projection of Session in rnr_session.c. The heap has a fixed
 // size. Build JS objects only for rendering, diagnostics and old journals.
@@ -15,7 +16,7 @@ export function menuView(m) {
     winner,fourth,globePhase,paletteReady,globeLeft:m.HEAP16[(start+14)/2],
     models:bytes.subarray(16,19),paints:bytes.subarray(19,22),ranks:bytes.subarray(22,26),
     drivers:new Int8Array(bytes.buffer,start+26,4),sprites:bytes.subarray(30,114),
-    globe:bytes.subarray(114,146),earth:bytes.subarray(146)};
+    globe:bytes.subarray(114,146),earth:bytes.subarray(146),hatches:hatchDraws(m)};
 }
 function label(code,value,d,gameplay) {
   if(code===3) return 'Need '+money(value)+' more';

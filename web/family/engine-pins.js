@@ -28,7 +28,9 @@ export const fourBayBuild='d27de62d74ad622bc8f0f75df6268388bb6e46be0b55fe7603fcd
 export const rocketBuild='fbb52fd391aed385463fbc553a02f5be1bcf88665c29d15a994f0d5e1606cd64';
 // Last release with fixed 3 HP Dynamite.
 export const tiltBuild='d766d391adc17f48e210f220e9670cf18aa8fd68f98840e71c30ca33e7ae04d2';
-export const nativeBuild='e4c9c0a506c304b7b98f537f434dbf463d5adf51357661f4f7b8a50d4d1dbb5c';
+// Last release before the Pocket Rocket HD pose metadata.
+export const damageBuild='e4c9c0a506c304b7b98f537f434dbf463d5adf51357661f4f7b8a50d4d1dbb5c';
+export const nativeBuild='b4712466bdf807630b7271f45a2457b7f0e25d2dd08c517243f0ec85a40eefaf';
 export const awardsLoader='5cdcfc1748a89b319cc716d02dc4dfa91a3093e754237627125f05497fe9a1c3';
 export const skidLoader=awardsLoader;
-export const nativeLoader='cd1662ca58bb9d350ccb8326fc769ae0bbb6857d8b5c565a9529a62a26eee6d7';
+export const nativeLoader='c5835fe36d685d29c6586f53afa3fb1a4d79fbb9e0c1f4ef4c5b0258798510ee';

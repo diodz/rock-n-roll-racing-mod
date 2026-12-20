@@ -47,6 +47,8 @@ Each upgrade adds one bundle to your starting and lap refill supply, up to seven
 
 The Pocket Rocket follows the slope of a ramp. In the air its nose lifts on the way up and dips on the way down. Dealer and Fleet versions use the same poses.
 
+**Original** and **Enhanced** use sprites reduced from a 6× render. The parked car still measures 42 × 31 pixels. **Remastered** keeps the finer wheel spokes, grille, stripes and door number throughout the shops and race. Select **6×** and **Quality** for maximum detail, or leave scaling on **Automatic** to adapt to the display and device.
+
 The dashboard shows rounds remaining. A new minigun starts with six rounds. Each upgrade adds six more to your starting supply. A charge pickup adds six rounds during a race, up to 42. **Upgrades → Equipment → VK Plasma Rifle** sets the price per six-round upgrade ($14,000 by default).
 
 **Vehicles → Pocket Rocket** lets you change the equipment, charge limits, armor and available paints. The hatch uses the Marauder's base tuning with 8 more acceleration, 1 more cornering and 2 less top speed. Changing either car's base tuning or price affects both. Dealer armor starts at 5 HP and increases to 6, 8 and 10 HP.
@@ -144,6 +146,7 @@ node --test server/*.test.mjs scripts/*.test.mjs
 node scripts/fleet-check.mjs
 node scripts/vulcan-check.mjs
 node scripts/rocket-tilt.mjs
+node scripts/rocket-remaster.mjs --screenshots
 node scripts/vehicle-kit-check.mjs
 node scripts/password12.mjs
 node scripts/dealer-paints.mjs --screenshots

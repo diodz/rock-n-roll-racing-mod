@@ -1,6 +1,6 @@
 import {validOpponents} from './family/rules.js';
 import {SERIES,installSeries,trackName} from './track-data.js';
-import {installMotorsport} from './coachwork.js';
+import {installMotorsport,takeRocketMasters} from './coachwork.js';
 import {validateWeaponDamage} from './motorsport.js';
 import {createRaceViews} from './race-views.js';
 import {readGameplay,money,setCharacters} from './career.js';
@@ -268,14 +268,16 @@ async function offlineMessage({data}) {
         if(data.rules)check(setRace(rules));
         gameplay=readGameplay(m,rom);
         menuScene=createMenuScenes(showroom,rom);
-        views=createRaceViews(m);
+        views=createRaceViews(m,showroom.dealer);
         outstanding=0;
         session=sessionView(m,gameplay,fleet,vehicles);
         publishCareer();
         title=data.title instanceof Uint8Array || data.title instanceof ArrayBuffer
           ? {bytes:new Uint8Array(data.title),shared:true} : null;
         bootToTitle();
-        postMessage({type:'ready',showroom,packId,editorBytes,engine:recovery?'recovery':'native15'});
+        const rockets=takeRocketMasters();
+        postMessage({type:'ready',showroom,packId,editorBytes,rockets,engine:recovery?'recovery':'native15'},
+          rockets?[rockets.buffer]:[]);
         break;
       }
       case 'controls':
@@ -405,7 +407,7 @@ export function familyEngine(module,base,config,assetPack,independent=true) {
   gameplay=readGameplay(m,rom);
   const showroom=decodeShowroom(rom,()=>null,loadDrivers(assetPack));
   menuScene=createMenuScenes(showroom,rom);
-  views=createRaceViews(m);
+  views=createRaceViews(m,showroom.dealer);
   installExtras(config,showroom.dealer,independent);
   series=installSeries(m,config.series);
   check(setRace(config));

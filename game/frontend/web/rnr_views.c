@@ -25,6 +25,7 @@ static uint32_t pixels[PIXELS];
 /* Contiguous terrain, effects, vehicle ownership. Copy only active pixels. */
 static uint16_t maps[PIXELS * 5 / 2];
 static float commands[RNR_LIGHT_FLOATS];
+static int32_t hatch_draws[1 + 4*7];
 
 #ifdef __EMSCRIPTEN__
 _Static_assert(offsetof(RnrView, hud) == 16 * 4 && offsetof(RnrView, cars) == 29 * 4 &&
@@ -32,7 +33,26 @@ _Static_assert(offsetof(RnrView, hud) == 16 * 4 && offsetof(RnrView, cars) == 29
                "Update web/race-views.js for the new scene layout");
 #endif
 
+void rnr_hatch_reset(void) {
+    hatch_draws[0] = 0;
+}
+
+const int32_t *rnr_hatch_metadata(void) {
+    return hatch_draws;
+}
+
+/* The HUD and foreground objects can still cover these pixels. The
+   remaster uses the final ownership map or menu mask to clip each pose. */
+static void record_hatch(int car, int x, int y, int heading, int pitch, int paint, int flip) {
+    unsigned count = hatch_draws[0];
+    if (count >= 4) return;
+    const int32_t row[7] = {car,x,y,heading,pitch,paint,flip};
+    memcpy(hatch_draws + 1 + count*7, row, sizeof row);
+    hatch_draws[0]++;
+}
+
 void rnr_views_reset(void) {
+    rnr_hatch_reset();
     memset(history, 0, sizeof history);
     rnr_light_reset();
     raster.ram = NULL;
@@ -137,14 +157,19 @@ int rnr_hatch_sprite(uint8_t *screen, uint8_t *palette, unsigned bank, int x, in
     /* The shop's unflipped half-turn faces left. The generated racing
        sheet runs from nose-on through right-facing to tail-on. */
     unsigned heading = (24 + (pose*4+1)/3) & 31;
+    int drawn = 0;
     for (unsigned j = 0; j < 48; ++j) {
         if ((unsigned)y+j >= HEIGHT) continue;
         for (unsigned i = 0; i < 48; ++i) {
             if ((unsigned)x+i >= WIDTH) continue;
             unsigned k = hatch.poses[heading][j*48+(flip ? i : 47-i)];
-            if (k) screen[((unsigned)y+j)*WIDTH+(unsigned)x+i] = (uint8_t)(bank+k);
+            if (k) {
+                screen[((unsigned)y+j)*WIDTH+(unsigned)x+i] = (uint8_t)(bank+k);
+                drawn = 1;
+            }
         }
     }
+    if (drawn) record_hatch(-1,x,y,heading,0,paint,!flip);
     return 1;
 }
 
@@ -153,6 +178,7 @@ int rnr_hatch_parts(uint8_t *screen, uint8_t *palette, unsigned paint) {
     for (unsigned y = 0; y < 120; ++y)
         for (unsigned x = 0; x < 224; ++x)
             screen[(y+88)*WIDTH+16+x] = (uint8_t)(16+hatch.parts[y*224+x]);
+    record_hatch(-1,16,88,-1,0,paint,0);
     return 1;
 }
 
@@ -161,13 +187,14 @@ int rnr_hatch_parts(uint8_t *screen, uint8_t *palette, unsigned paint) {
 static void body(int id, unsigned seat, int x, int y, int heading, unsigned paint) {
     const uint32_t *p = seat == RNR_HATCH_SHEET ? NULL : sheets[seat] + heading * 48 * 48;
     const uint8_t *sloped = NULL;
-    int mirror = 0;
+    int mirror = 0, tilt = 0, drawn = 0;
+    int rocket = custom[RNR_HATCH_SHEET] && (!p || (hatch.pitched && hatch.fleet_paint[seat]));
+    if (rocket && p) paint = hatch.fleet_paint[seat]-1;
 #ifdef RNR_INDEPENDENT
-    if (custom[RNR_HATCH_SHEET] && hatch.pitched && (!p || hatch.fleet_paint[seat])) {
+    if (rocket && hatch.pitched) {
         const RnrRace *race = rnr_running_race();
-        int tilt = race ? rnr_race_pitch(&race->cars[id]) : 0;
+        tilt = race ? rnr_race_pitch(&race->cars[id]) : 0;
         if (tilt) {
-            if (p) paint = hatch.fleet_paint[seat]-1;
             mirror = heading > 8 && heading < 24;
             unsigned angle = mirror ? 24-heading : (heading+8)&31;
             sloped = hatch.slopes[tilt+4-(tilt>0)][angle];
@@ -187,10 +214,14 @@ static void body(int id, unsigned seat, int x, int y, int heading, unsigned pain
             } else color = p ? p[index] : hatch.colors[paint][hatch.poses[heading][index]];
             if (!color || raster.depth[k] > 10) continue;
             raster.output[k] = color;
+            drawn = 1;
             raster.depth[k] = 10;
             rnr_overlay_cell(&raster,k,id+1,UINT16_MAX);
         }
     }
+    /* The heading and pitch identify an already oriented pose. Only
+       the packed slope data above needs the internal mirror. */
+    if (rocket && drawn) record_hatch(id,x,y,heading,tilt,paint,0);
 }
 
 static void vehicle(int id, int x, int y) {
