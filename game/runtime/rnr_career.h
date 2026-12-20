@@ -35,9 +35,18 @@ typedef struct RnrCareer {
 /* Constant for one ruleset. This does not travel with a checkpoint. */
 typedef struct RnrCareerRules {
     uint32_t hero_count, starting_cash, prizes[4], prices[5], costs[4][3], charges[8], targets[6];
+    uint32_t hidden; /* Human picker only. Never renumber the roster or its AI drivers. */
 } RnrCareerRules;
 
 void rnr_career_rules(RnrCareerRules *rules, const uint8_t *gameplay, unsigned hero_count);
+int rnr_career_hide(RnrCareerRules *rules, uint32_t hidden);
+unsigned rnr_career_player_limit(const RnrCareerRules *rules);
+/* Ignore empty profile slots. */
+static inline uint32_t rnr_hero_bit(unsigned id) {
+    return id < 32 ? UINT32_C(1) << id : 0;
+}
+/* Return hero_count if no selection is possible. */
+unsigned rnr_career_choice(const RnrCareerRules *rules, uint32_t taken, unsigned start, int delta);
 void rnr_career_init(RnrCareer *c, const RnrCareerRules *rules);
 int rnr_career_valid(const RnrCareer *c, const RnrCareerRules *rules);
 uint32_t rnr_career_pack(const RnrCareerDriver *d);

@@ -1,5 +1,7 @@
 #include "rnr_driver_menu.h"
+#include "rnr_career.h"
 #include "rnr_race_host.h"
+#include "rnr_session.h"
 #include "rnr_sound.h"
 #include "rnr_roster.h"
 #include <emscripten/emscripten.h>
@@ -28,11 +30,11 @@ static unsigned player(const uint8_t *r, const RnrMenus *u) {
     return u->turn ? u->turn : r[0x33c];
 }
 
-static int taken(const uint8_t *r, const RnrMenus *u, unsigned seat, unsigned hero) {
-    if (seat && hero == r[0x29c]) return 1;
+static uint32_t taken(const uint8_t *r, const RnrMenus *u, unsigned seat) {
+    uint32_t occupied = seat ? rnr_hero_bit(r[0x29c]) : 0;
     for (unsigned i = 1; i < seat; ++i)
-        if (hero == u->bank[i-1][0]) return 1;
-    return 0;
+        occupied |= rnr_hero_bit(u->bank[i-1][0]);
+    return occupied;
 }
 
 void rnr_driver_latch(const uint16_t held[4]) {
@@ -58,7 +60,8 @@ int rnr_driver_valid(const RnrDriverMenu *saved, const uint8_t *r,
     if ((saved->state != CHOOSING && saved->state != DEPARTING) ||
         saved->reserved[0] || saved->reserved[1] || saved->slide > 31 ||
         saved->player > 3 || saved->player != player(r,u) ||
-        saved->hero >= count || taken(r,u,saved->player,saved->hero) ||
+        saved->hero >= count || saved->player >= rnr_session_player_limit() ||
+        ((taken(r,u,saved->player) | rnr_session_rules()->hidden) & rnr_hero_bit(saved->hero)) ||
         !selection(r) || (saved->state == CHOOSING && r[0x35f] != 15)) return 0;
     return 1;
 }
@@ -73,8 +76,9 @@ void rnr_driver_transition(const JSV10_2Machine *m, const RnrMods *mods,
     if (menu.state == DEPARTING && !selection(r)) rnr_driver_reset();
     if (!entering || r[0x35f] != 15 || !selection(r)) return;
     unsigned seat = player(r,&mods->menus), hero = r[0x13b8];
-    if (seat > 3 || hero >= rnr_roster_size(mods)) return;
-    while (taken(r,&mods->menus,seat,hero)) hero = (hero+1) % rnr_roster_size(mods);
+    if (seat >= rnr_session_player_limit() || hero >= rnr_roster_size(mods)) return;
+    hero = rnr_career_choice(rnr_session_rules(),taken(r,&mods->menus,seat),hero,1);
+    if (hero >= rnr_roster_size(mods)) return;
     menu = (RnrDriverMenu){.player=seat,.hero=hero,.held=seat ? b : a,.state=CHOOSING};
 }
 
@@ -98,8 +102,10 @@ int rnr_driver_input(JSV10_2Machine *m, const RnrMods *mods, uint16_t *a, uint16
     }
     if (edge & (LEFT|RIGHT)) {
         unsigned count = rnr_roster_size(mods), step = edge & LEFT ? count-1 : 1;
-        do menu.hero = (menu.hero + step) % count;
-        while (taken(m->wram,&mods->menus,menu.player,menu.hero));
+        unsigned next = rnr_career_choice(rnr_session_rules(),taken(m->wram,&mods->menus,menu.player),
+                                          menu.hero+step,edge & LEFT ? -1 : 1);
+        if (next >= count || next == menu.hero) return DRIVER_IDLE;
+        menu.hero = next;
         menu.slide = (edge & LEFT ? 16 : 0) | 15;
         return DRIVER_MOVED;
     }

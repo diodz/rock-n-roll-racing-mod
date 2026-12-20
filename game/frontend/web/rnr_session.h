@@ -7,6 +7,8 @@
 int rnr_session_init(RockNRollRacingRecomp *instance, int restart);
 struct RnrCareerRules;
 const struct RnrCareerRules *rnr_session_rules(void);
+unsigned rnr_session_player_limit(void);
+unsigned rnr_session_count_rows(void);
 unsigned rnr_session_retired(void);
 size_t rnr_session_size(void);
 size_t rnr_ring_stride(void);

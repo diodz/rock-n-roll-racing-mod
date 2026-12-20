@@ -1,6 +1,7 @@
 #include "rnr_opening.h"
 #include "rnr_flow.h"
 #include "rnr_race_host.h"
+#include "rnr_session.h"
 #include <emscripten/emscripten.h>
 #include <string.h>
 
@@ -38,6 +39,8 @@ int rnr_opening_valid(const RnrOpening *v, const JSCPU *cpu, const uint8_t *r) {
         (v->held & ~(UP|DOWN|CONFIRM)) || r[0x13b6] > 30 || r[0x336] > 2 ||
         r[0x31b] + r[0x31c] > 1 || r[0xbff] > 2 ||
         r[0x13b8] > (v->page == OPEN_COUNT ? 1 : 2)) return 0;
+    if ((r[0x31b] || r[0x31c]) && (r[0xbff] > rnr_session_player_limit() ||
+        (v->page == OPEN_COUNT && r[0x13b8] >= rnr_session_player_limit()))) return 0;
     if (v->leaving) {
         if (v->delay || r[0x355] || r[0x35f] >= 15 || r[0xf0e] > 1) return 0;
     } else if (r[0x355] != 12 || r[0x35f] != 15 || r[0xf0e] != 1 ||
@@ -141,6 +144,7 @@ int rnr_opening_input(JSV10_2Machine *m, uint16_t *a, uint16_t *b) {
     }
     if (menu.page == OPEN_TITLE) return QUIET;
     unsigned rows = menu.page == OPEN_COUNT ? 2 : 3;
+    if (menu.page == OPEN_COUNT && rnr_session_count_rows() == 1) rows = 1;
     if (pressed & (UP|DOWN))
         r[0x13b8] = (r[0x13b8] + (pressed & UP ? rows-1 : 1)) % rows;
     if ((pressed & (UP|DOWN)) || r[0x296]) {

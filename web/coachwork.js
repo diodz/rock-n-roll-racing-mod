@@ -456,3 +456,19 @@ export function installMotorsport(m,{fleet,tour,vehicles},dealer){
     }
   }finally{m._free(p);}
 }
+
+// The native renderer reuses this memory on its very next camera.
+// Copy only paint entries here and let each caller copy its own backdrop.
+export function modelDraws(m){
+  const p=m._rnr_model_draws?.();
+  if(!p)return;
+  const rows=new Int32Array(m.HEAPU8.buffer,p,53);
+  if(!rows[0])return;
+  const draws=[];
+  for(let j=1;j<=rows[0]*13;j+=13){
+    const [model,x,y,heading,pitch,paint,flags,pose]=rows.subarray(j,j+8);
+    const colors=new Uint32Array(rows.buffer,p+(j+8)*4,5).slice();
+    draws.push({model,x,y,heading,pitch,paint,flags,pose,colors});
+  }
+  return {draws,background:m._rnr_model_background()};
+}

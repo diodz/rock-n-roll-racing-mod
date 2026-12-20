@@ -322,6 +322,63 @@ test('computer seats belong to the host and survive presets, files and shared re
   assert.deepEqual(readChoice(fixture.bytes),current);
 });
 
+test('driver visibility travels with named presets, exports and applied rules',synthetic,t=>{
+  storage(t);
+  const model=createEditorModel(fixture.bytes);
+  const drivers=[{name:'NOVA',planet:'EARTH',role:0,bonus:[1,16,0,0],
+    portrait:Buffer.alloc(2080,2).toString('base64'),voice:''}];
+  const stock=toRules(model,model.presets.Family,{...original(),hiddenDrivers:[6]});
+  const custom=toRules(model,model.presets.Family,{...original(),drivers,hiddenDrivers:[6,15]});
+  const onlyNova=toRules(model,model.presets.Family,{...original(),drivers,hiddenDrivers:Array.from({length:15},(_,i)=>i)});
+  for(const [name,rules] of [['No Olaf',stock],['No Olaf or Nova',custom],['Only Nova',onlyNova]]){
+    savePreset(name,rules);
+    const saved=listPresets().find(entry=>entry.name===name);
+    assert.deepEqual(saved.rules,rules);
+    const next=presetRules(model,saved.rules,0);
+    setApplied(next);
+    assert.deepEqual(readApplied(fixture.bytes),rules);
+    const text=serializePreset(model,next);
+    assert.deepEqual(JSON.parse(text).hiddenDrivers,rules.hiddenDrivers);
+    assert.deepEqual(parsePreset(text,custom),rules);
+  }
+  const previous=serializePreset(model,toRules(model,model.presets.Family));
+  assert.ok(!Object.hasOwn(JSON.parse(previous),'hiddenDrivers'));
+  assert.equal(parsePreset(previous,custom).hiddenDrivers,undefined);
+  const legacy=exportPreset(model.presets.Family);
+  assert.equal(parsePreset(JSON.stringify(legacy),custom).hiddenDrivers,undefined);
+  for(const hiddenDrivers of [[6,6],[15],[23],['6'],null]){
+    assert.throws(()=>parsePreset(JSON.stringify({...legacy,hiddenDrivers}),custom));
+  }
+});
+
+test('shared visibility replaces local choices without inheriting hidden slots from a different roster',synthetic,async()=>{
+  const model=createEditorModel(fixture.bytes);
+  const drivers=[{name:'NOVA',planet:'EARTH',role:0,bonus:[1,16,0,0],
+    portrait:Buffer.alloc(2080,2).toString('base64'),voice:''}];
+  const local={...original(),drivers,hiddenDrivers:[15],speed:75,opponents:[1,0,0,0]};
+  const family=familySettings(model,{...local,hiddenDrivers:[6,15]});
+  assert.deepEqual(family.hiddenDrivers,[6,15]);
+  assert.equal(family.speed,100);
+  assert.equal(family.opponents,undefined);
+  const refresh=async data=>(await refreshChoice(fixture.bytes,{rules:local,revision:'a'.repeat(43)},
+    async()=>({revision:'b'.repeat(43),...data}))).rules;
+  const next=await refresh({rules:family});
+  assert.deepEqual(next.hiddenDrivers,[6,15]);
+  assert.equal(next.speed,75);
+  assert.deepEqual(next.opponents,local.opponents);
+  const cleared=await refresh({rules:familySettings(model,original())});
+  assert.equal(cleared.hiddenDrivers,undefined);
+  assert.equal(cleared.drivers,undefined);
+  const builtins=await refresh({rules:familySettings(model,{...original(),hiddenDrivers:[6]})});
+  assert.deepEqual(builtins.hiddenDrivers,[6]);
+  assert.equal(builtins.drivers,undefined);
+  const seed=serializePreset(model,family);
+  assert.deepEqual((await refresh({rules:null,team:seed})).hiddenDrivers,[6,15]);
+  assert.deepEqual((await refresh({rules:null,team:null})).hiddenDrivers,[15]);
+  assert.equal(familyRules(model,local,0,{drivers}).hiddenDrivers,undefined);
+  assert.deepEqual(local.hiddenDrivers,[15]);
+});
+
 test('shared drivers require an explicit choice and Original restores a stock game',synthetic,t=>{
   const {data}=storage(t);
   const model=createEditorModel(fixture.bytes);

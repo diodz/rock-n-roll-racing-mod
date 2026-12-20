@@ -2,6 +2,9 @@
 // boundary. Never import file names, arbitrary images, or URLs from peers.
 const limits=[4,24,16,3];
 export const maxDrivers=8;
+// Stable IDs in menus, presets and careers. Custom drivers follow these slots.
+export const builtInDrivers=['Snake Sanders','Cyberhawk','Ivanzypher','Katarina Lyons','Jake Badlands','Tarquinn','Olaf',
+  'Viper Mackay','Grinder X19','Ragewortt','Roadkill Kelly','Butcher Icebone','J.B. Slash','Rip','Shred'];
 export const talentNames=['None','Pit Crew','Reserve'];
 // One point on Select Hero in the same order as the four driver bytes.
 // Binary fractions preserve every existing preset value exactly.

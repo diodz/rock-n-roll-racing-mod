@@ -326,6 +326,7 @@ int rnr_shop_art(uint32_t *rgba, const uint8_t *store, RnrShopView *view) {
     memcpy(screen, shop.scene, sizeof screen);
     memcpy(palette, shop.palette, sizeof palette);
     if (view->four) four_bays(screen);
+    rnr_model_menu_begin(screen);
     for (unsigned i = 0; i < (view->four ? 4 : 3); ++i) {
         unsigned paint = view->paints[i], model = view->models[i];
         if (paint > 9 || !rnr_model_valid(model)) return 0;
@@ -343,9 +344,11 @@ int rnr_shop_art(uint32_t *rgba, const uint8_t *store, RnrShopView *view) {
             memcpy(ramp+12,RNR_TABLE(store,0x590d+32*(paint>=6 ? 0 : paint)+12),20);
         }
         DisplayCar car = display_car(view, i);
+        rnr_model_menu_car(model,car.x+8,car.y+8,car.pose,car.flip,paint,bank);
         unsigned offset = 0x50000 + (45*model + car.pose)*0x480;
         rnr_shop_tile(screen, RNR_TABLE(store, offset), 6, 0, car.x+8, car.y+8, 48, bank, car.flip);
     }
+    rnr_model_menu_end(screen);
     int custom = rnr_model_paints(model) != RNR_STOCK_PAINTS;
     if (view->text_id != RNR_SHOP_SUCCESS && (!custom || view->cursor < 2)) {
         unsigned y = RNR_BUS_DATA(store, 0x926f + view->cursor);
@@ -365,6 +368,7 @@ int rnr_shop_art(uint32_t *rgba, const uint8_t *store, RnrShopView *view) {
         rnr_shop_label(screen, 96, 104, 0, rnr_shop_text(store, 0x8a));
         rnr_shop_label(screen, 192, 104, 0, rnr_shop_text(store, 0x8b + view->player));
     }
+    rnr_model_menu_finish(screen,palette,view->brightness);
     rnr_shop_rgba(rgba, screen, palette, view->brightness);
     return 1;
 }

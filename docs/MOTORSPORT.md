@@ -49,6 +49,12 @@ The Pocket Rocket follows the slope of a ramp. In the air its nose lifts on the 
 
 **Original** and **Enhanced** use sprites reduced from a 6× render. The parked car still measures 42 × 31 pixels. **Remastered** keeps the finer wheel spokes, grille, stripes and door number throughout the shops and race. Select **6×** and **Quality** for maximum detail, or leave scaling on **Automatic** to adapt to the display and device.
 
+### Remastered cars
+
+The Battle Trak, Havac, Dirt Devil, Marauder and Air Blade now have their own 6× artwork in the dealership, garage, parts shop and races. The Fleet interceptor, truck and buggy use the same rendering technique in races. The Fleet rally hatch shares the Pocket Rocket artwork. Each driver can choose a graphics mode independently of the race rules.
+
+All eight new bodies turn through 32 directions and tilt through nine angles for ramps and jumps. Wheels, treads, lights, fans and spoilers move with the chassis. Changing graphics mode preserves the paint, equipment and handling. A replacement frame in a local graphics pack takes precedence over the corresponding built-in model.
+
 The dashboard shows rounds remaining. A new minigun starts with six rounds. Each upgrade adds six more to your starting supply. A charge pickup adds six rounds during a race, up to 42. **Upgrades → Equipment → VK Plasma Rifle** sets the price per six-round upgrade ($14,000 by default).
 
 **Vehicles → Pocket Rocket** lets you change the equipment, charge limits, armor and available paints. The hatch uses the Marauder's base tuning with 8 more acceleration, 1 more cornering and 2 less top speed. Changing either car's base tuning or price affects both. Dealer armor starts at 5 HP and increases to 6, 8 and 10 HP.
@@ -147,6 +153,8 @@ node scripts/fleet-check.mjs
 node scripts/vulcan-check.mjs
 node scripts/rocket-tilt.mjs
 node scripts/rocket-remaster.mjs --screenshots
+node --test scripts/bodywork.test.mjs
+node scripts/model-remaster.mjs --screenshots
 node scripts/vehicle-kit-check.mjs
 node scripts/password12.mjs
 node scripts/dealer-paints.mjs --screenshots

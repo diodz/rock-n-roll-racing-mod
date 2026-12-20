@@ -30,7 +30,9 @@ export const rocketBuild='fbb52fd391aed385463fbc553a02f5be1bcf88665c29d15a994f0d
 export const tiltBuild='d766d391adc17f48e210f220e9670cf18aa8fd68f98840e71c30ca33e7ae04d2';
 // Last release before the Pocket Rocket HD pose metadata.
 export const damageBuild='e4c9c0a506c304b7b98f537f434dbf463d5adf51357661f4f7b8a50d4d1dbb5c';
-export const nativeBuild='b4712466bdf807630b7271f45a2457b7f0e25d2dd08c517243f0ec85a40eefaf';
+// First HD Pocket Rocket release, before the rest of the vehicle models.
+export const rocketHdBuild='b4712466bdf807630b7271f45a2457b7f0e25d2dd08c517243f0ec85a40eefaf';
+export const nativeBuild='0dd3b9d9e6e7269586d8b0ab6ea60761a116400ff6d81a631074364d01415db7';
 export const awardsLoader='5cdcfc1748a89b319cc716d02dc4dfa91a3093e754237627125f05497fe9a1c3';
 export const skidLoader=awardsLoader;
-export const nativeLoader='c5835fe36d685d29c6586f53afa3fb1a4d79fbb9e0c1f4ef4c5b0258798510ee';
+export const nativeLoader='0b48a964aaf13b704c84505e151ba9cef70c3771f0a9f2b74723352f8b014e4c';

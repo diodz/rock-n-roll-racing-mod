@@ -2,6 +2,7 @@
 export const shell = [
   'creator.js', 'creator.css', 'characters.js', 'courses.js', 'course-catalog.js', 'courses.css',
   'track-data.js', 'track-editor.js', 'track-editor.css', 'track-board.js', 'track-board.css',
+  'bodywork.js', 'fan-models.js', 'road-models.js', 'fleet-models.js',
   'world-fx.js', 'world-fx.css', 'motorsport.js', 'minigun.js', 'dynamite.js', 'coachwork.js', 'standings.js', 'family/fleet-editor.js',
   'family/index.html', 'family/style.css', 'family/app.js', 'family/storage.js', 'family/engine-pins.js',
   'family/editor.js', 'family/editor.css', 'family/editor-model.js', 'family/editor-art.js', 'family/editor-presets.js',
@@ -100,7 +101,7 @@ export function validTeam(bytes) {
       !Array.isArray(file.values) && Array.isArray(file.drivers) &&
       file.drivers.length >= 1 && file.drivers.length <= 8 &&
       file.drivers.every(driver => typeof driver?.name === 'string' && driver.name.length > 0) &&
-      Object.keys(file).every(key => ['version','values','drivers','race'].includes(key));
+      Object.keys(file).every(key => ['version','values','drivers','hiddenDrivers','race'].includes(key));
   } catch {
     return false;
   }

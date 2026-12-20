@@ -8,6 +8,7 @@ import {createGpuLighting,createLighting} from './race-light.js';
 import {surfaceArt,surfaces} from './surface-art.js';
 import {crashArt} from './crash-art.js';
 import {rocketMaster,rocketScale} from './coachwork.js';
+import {modelMaster} from './bodywork.js';
 
 // Resolve only the winning opaque source. A vehicle cannot paint over a
 // higher-priority sprite, bridge or dashboard.
@@ -18,6 +19,8 @@ uniform highp usampler2D effectMap;
 uniform sampler2D effects;
 uniform sampler2D terrain;
 uniform sampler2D racers;
+uniform sampler2D road;
+uniform ivec4 drawOrder;
 uniform sampler2D panels;
 uniform sampler2D menu;
 uniform sampler2D backdrop;
@@ -45,6 +48,8 @@ vec4 compose(vec4 c,vec2 p){
   bool compact=(layers&32)!=0;
   int owner=65535-word;
   if(compact&&owner<=4)word=65535;
+  int car=word==65535?(compact?owner:int(texelFetch(owners,ivec2(p),0).r))-1:-1;
+  bool replaced=car>=0 && car<4 && positions[car].w>1.5;
   if(word!=65535){
     int id=word&1023;
     vec2 local=mod(p+scroll,8.);
@@ -57,8 +62,15 @@ vec4 compose(vec4 c,vec2 p){
       vec4 light=texture(lighting,p/sourceSize);
       c.rgb=c.rgb*(1.-light.a)+light.rgb;
     }
+  }else if(replaced){
+    // Erase the old silhouette with the actual road underneath that car.
+    c=texelFetch(road,ivec2(p-positions[car].xy)+ivec2(0,48*car),0);
+    c.a=1.;
+    if((layers&8)!=0){
+      vec4 light=texture(lighting,p/sourceSize);
+      c.rgb=c.rgb*tint*(1.-light.a)+light.rgb;
+    }
   }else{
-    int car=(compact?owner:int(texelFetch(owners,ivec2(p),0).r))-1;
     if(car>=0 && car<4 && positions[car].w>.5){
       vec2 q=clamp((p-positions[car].xy)/48.,0.,.99999);
       if(positions[car].z>.5)q.x=1.-q.x;
@@ -77,6 +89,35 @@ vec4 compose(vec4 c,vec2 p){
         vec2 pos=vec2(addr&127,(addr>>7)&127);
         c=over(c,texture(effects,(pos+clamp(sub,0.,.99999))/128.));
       }
+    }
+  }
+  // A Chile landscape, a shadow and a weapon can all have no tile or
+  // owner. The backdrop's alpha records which pixels a car can cover.
+  if((layers&64)!=0){
+    bool behind=false;
+    for(int i=3;i>=0;i--){
+      int id=drawOrder[i];
+      if(id<0)continue;
+      if(positions[id].w<1.5){
+        if(id==car)break;
+        // A narrower foreground replacement can reveal another car
+        // that the original sprite covered, including a Pocket Rocket.
+        if(!behind || positions[id].w<.5)continue;
+      }
+      if(id==car)behind=true;
+      vec2 q=(p-positions[id].xy)/48.;
+      if(q.x<0. || q.y<0. || q.x>=1. || q.y>=1.)continue;
+      if(word==65535 && car<0 &&
+          texelFetch(road,ivec2(p-positions[id].xy)+ivec2(0,48*id),0).a<.5)break;
+      if(positions[id].z>.5)q.x=1.-q.x;
+      vec4 art=texture(racers,vec2((float(id)+q.x)*.25,q.y));
+      if(art.a==0.)continue;
+      if((layers&8)!=0){
+        float highlight=clamp((positions[id].y+26.-p.y)*.004,-.052,.07);
+        art.rgb*=mix(vec3(1.),tint,.4)+vec3(highlight);
+      }
+      c=over(c,art);
+      break;
     }
   }
   if(p.y<84.)c=over(c,texture(panels,p/vec2(sourceSize.x,84.)));
@@ -102,27 +143,27 @@ function applyPaint(image,mask,paint){
 // low-resolution screen, then reduce only once for that display setting.
 // Frames arrive as new structured clones, even while a car is driving
 // straight. Avoid cache lookups and texture uploads until a pose changes.
-function sameRocket(a,b){
+function sameBody(a,b){
   if(a===b)return true;
-  if(!a||!b||a.heading!==b.heading||a.pitch!==b.pitch||a.paint!==b.paint)return false;
+  if(!a||!b||a.model!==b.model||a.custom!==b.custom||a.heading!==b.heading||a.pitch!==b.pitch||a.paint!==b.paint)return false;
   for(let i=0;i<a.colors.length;i++)if(a.colors[i]!==b.colors[i])return false;
   return true;
 }
 // Keep the large upgrades portrait separate so it cannot evict race poses.
-function rocketArtwork(){
+function carArtwork(){
   const sprites=new Map();
-  let portrait;
-  return (hatch,scale)=>{
-    const {heading,pitch,colors}=hatch;
+  const portraits=new Map();
+  return (body,scale)=>{
+    const {heading,pitch,colors,model,custom}=body;
     const big=heading===-1;
-    const key=scale+'/'+heading+'/'+pitch+'/'+colors.join(',');
-    if(big && portrait?.key===key)return portrait.canvas;
-    if(!big && sprites.has(key)){
-      const image=sprites.get(key);
-      sprites.delete(key);sprites.set(key,image);
+    const key=[model,custom,scale,heading,pitch,custom==null?colors.join(','):''].join('/');
+    const cache=big?portraits:sprites;
+    if(cache.has(key)){
+      const image=cache.get(key);
+      cache.delete(key);cache.set(key,image);
       return image;
     }
-    const {pixels,width,height}=rocketMaster(hatch);
+    const {pixels,width,height}=model===undefined?rocketMaster(body):modelMaster(body);
     const src=surface(width,height);
     src.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer),width,height),0,0);
     let image=src.canvas;
@@ -133,21 +174,19 @@ function rocketArtwork(){
       target.drawImage(image,0,0,target.canvas.width,target.canvas.height);
       image=target.canvas;
     }
-    if(big)portrait={key,canvas:image};
-    else{
-      sprites.set(key,image);
-      if(sprites.size>48)sprites.delete(sprites.keys().next().value);
-    }
+    cache.set(key,image);
+    if(cache.size>(big?2:48))cache.delete(cache.keys().next().value);
     return image;
   };
 }
-function menuArt(ctx,pack,scale,frame,rocket){
+function menuArt(ctx,pack,scale,frame,renderCar){
   const {pit,scene}=frame;
   if(pit){
     function draw(kind){
       return (c,id,x,y,w,h,paint)=>{
         const name=(kind==='hero'?'hero-':'car-')+id;
-        const image=pack.get(name,scale);
+        const image=pack.get(name,scale) || (kind==='car'&&id<5&&pit.art.bodywork &&
+          renderCar(pit.art.bodywork(id,paint),scale));
         if(!image)return pit.art[kind](c,id,x,y,w,h,paint,scale);
         const ratio=Math.min(w/image.width,h/image.height);
         const dx=image.width*ratio,dy=image.height*ratio;
@@ -158,17 +197,27 @@ function menuArt(ctx,pack,scale,frame,rocket){
     return true;
   }
   ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+  // The lifted car crosses neighboring bays during delivery. Restore
+  // all the turntables before painting any of the moving cars.
+  for(const {x,y,width,height,under} of scene.art){
+    if(!under)continue;
+    const base=surface(width,height);
+    base.putImageData(new ImageData(new Uint8ClampedArray(under.buffer),width,height),0,0);
+    ctx.drawImage(base.canvas,x*scale,y*scale,width*scale,height*scale);
+  }
   let used=drawLabels(ctx,scene,scale,pack);
   for(const art of scene.art){
     const {id,x,y,width,height,mask,paint}=art;
-    const image=art.hatch?rocket(art.hatch,scale):pack.get(id,scale);
+    const override=pack.get(id,scale);
+    const body=art.hatch||(!override&&art.bodywork);
+    const image=body?renderCar(body,scale):override;
     if(!image||!mask||image.width!==width*scale||image.height!==height*scale)continue;
     const clip=surface(width,height),alpha=clip.createImageData(width,height);
     for(let i=0;i<mask.length;i++)alpha.data[i*4+3]=mask[i]?255:0;
     clip.putImageData(alpha,0,0);
     const part=surface(image.width,image.height);
-    if(art.flip&&!art.hatch){part.translate(image.width,0);part.scale(-1,1);}
-    part.drawImage(applyPaint(image,pack.get(id,scale,'masks'),paint),0,0);
+    if(art.flip&&!body){part.translate(image.width,0);part.scale(-1,1);}
+    part.drawImage(body?image:applyPaint(image,pack.get(id,scale,'masks'),paint),0,0);
     part.resetTransform();
     if(art.brightness<1){
       part.globalCompositeOperation='source-atop';
@@ -189,15 +238,17 @@ function sameArt(last,scene,scale,pack){
     const a=last.art[i],b=scene.art[i];
     if(a.id!==b.id || a.x!==b.x || a.y!==b.y || a.paint!==b.paint || a.flip!==b.flip || a.brightness!==b.brightness ||
         last.images[i]!==pack.get(b.id,scale) || last.masks[i]!==pack.get(b.id,scale,'masks'))return false;
-    if(!sameRocket(a.hatch,b.hatch))return false;
-    if(last.images[i]||a.hatch)for(let p=0;p<a.mask.length;p++)if(a.mask[p]!==b.mask[p])return false;
+    if(!sameBody(a.hatch,b.hatch)||!sameBody(a.bodywork,b.bodywork))return false;
+    if(a.under){
+      for(let p=0;p<a.under.length;p++)if(a.under[p]!==b.under[p])return false;
+    }else if(last.images[i]||a.hatch)for(let p=0;p<a.mask.length;p++)if(a.mask[p]!==b.mask[p])return false;
   }
   return true;
 }
 
 export function remaster(base,portraitOptions){
   const faces=createPortraits(surface,portraitOptions);
-  const rocket=rocketArtwork();
+  const renderCar=carArtwork();
   const pack={
     get count(){return base.count;},
     entry:id=>base.entry(id),
@@ -210,10 +261,11 @@ export function remaster(base,portraitOptions){
     gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
     const scroll=uniform('scroll'),layers=uniform('layers'),positions=uniform('positions[0]');
     const carData=new Float32Array(16);
+    const drawOrder=uniform('drawOrder'),order=new Int32Array(4);
     const tint=uniform('tint');
     let lighting,lightTexture,canvasLighting;
     const slots=new Map();
-    for(const [i,name] of ['cells','owners','terrain','racers','panels','menu','backdrop','reference','lighting','effectMap','effects'].entries()){
+    for(const [i,name] of ['cells','owners','terrain','racers','panels','menu','backdrop','reference','lighting','effectMap','effects','road'].entries()){
       const unit=i+1;
       const tex=texture(gl,unit);
       if(name==='lighting')lightTexture=tex;
@@ -328,21 +380,27 @@ export function remaster(base,portraitOptions){
         gl.texImage2D(target,0,gl.RGBA,size*4,size,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
       }
       carData.fill(0);
-      for(const {car,x,y,flip,frame,paint,hatch} of view.cars){
-        if(hatch){
-          if(!sameRocket(lastCar[car]?.hatch,hatch)){
-            upload(car*size,0,rocket(hatch,scale));
-            lastCar[car]={hatch};
+      order.fill(-1);
+      let index=0,replace=false;
+      for(const {car,x,y,flip,frame,paint,hatch,bodywork} of view.cars){
+        order[index++]=car;
+        const id=frame<0?null:'frame-'+String(frame).padStart(3,'0');
+        const override=id&&pack.get(id,scale);
+        const body=hatch||(!override&&view.road&&bodywork);
+        if(body){
+          if(!sameBody(lastCar[car]?.body,body)){
+            upload(car*size,0,renderCar(body,scale));
+            lastCar[car]={body};
           }
           // Heading, pitch and paint are already baked in. Never apply the
           // underlying chassis's flip to the custom body a second time.
-          carData.set([x,y,0,1],car*4);
+          carData.set([x,y,0,hatch?1:2],car*4);
+          if(!hatch)replace=true;
           continue;
         }
         carData.set([x,y,Number(flip),0],car*4);
         if(frame<0)continue;
-        const id='frame-'+String(frame).padStart(3,'0');
-        const pic=pack.get(id,scale)||(frame>=225&&frame<=229?wreck(frame,size):null);
+        const pic=override||(frame>=225&&frame<=229?wreck(frame,size):null);
         if(!pic)continue;
         const mask=pack.get(id,scale,'masks'),old=lastCar[car];
         if(old?.pic!==pic||old.mask!==mask||old.paint!==paint){
@@ -352,6 +410,13 @@ export function remaster(base,portraitOptions){
         carData.set([x,y,Number(flip),1],car*4);
       }
       gl.uniform4fv(positions,carData);
+      if(replace){
+        gl.uniform4iv(drawOrder,order);
+        use('road');
+        gl.texImage2D(target,0,gl.RGBA,48,192,0,gl.RGBA,gl.UNSIGNED_BYTE,
+          new Uint8Array(view.road.buffer,view.road.byteOffset,view.road.byteLength));
+      }
+      return replace;
     }
     return (source,frame,opt,scale)=>{
       const {view,scene,pit}=frame??{};
@@ -362,7 +427,8 @@ export function remaster(base,portraitOptions){
         gl.uniform2f(scroll,left&7,top&7);
         plane('cells',view,view.tiles);
         if(!view.packed)plane('owners',view,view.owners);
-        vehicles(view,scale);terrain(view,scale);lastScale=scale;
+        if(vehicles(view,scale))bits|=64;
+        terrain(view,scale);lastScale=scale;
         if(illuminate(view,opt))bits|=8;
         if(effectArt(view,scale))bits|=16;
         if(panels?.canvas.width!==width*scale||panels.canvas.height!==84*scale)
@@ -381,7 +447,7 @@ export function remaster(base,portraitOptions){
         if(pit||scene.count||scene.art.length){
           if(pit||!sameArt(lastMenu,scene,scale,pack)){
             if(menu?.canvas.width!==256*scale)menu=surface(256*scale,224*scale);
-            const used=menuArt(menu,pack,scale,frame,rocket);
+            const used=menuArt(menu,pack,scale,frame,renderCar);
             if(used)image('menu',menu.canvas);
             lastMenu=pit?undefined:{used,scale,art:scene.art,count:scene.count,total:pack.count,
               images:scene.art.map(a=>pack.get(a.id,scale)),masks:scene.art.map(a=>pack.get(a.id,scale,'masks'))};

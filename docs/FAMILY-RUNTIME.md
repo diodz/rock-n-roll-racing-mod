@@ -387,6 +387,8 @@ Shared Family settings from before equipment version 3 gain the sixth dealer row
 
 For a lineup with the Pocket Rocket, the local worker draws 17 angles at nine inclinations and mirrors them to cover all 32 headings. It derives the standard sprites from 288 × 288 masters and transfers the packed 4-bit artwork to the local display once (6.05 MiB). The Remastered renderer shares up to 48 painted race poses across cameras. The native compositor supplies the visible pixels, heading, tilt and paint for each car. The artwork stays out of peer traffic, journals and rollback snapshots. Engines without pose metadata retain the standard sprites.
 
+The other five dealer models and the three remaining Fleet bodies use [local meshes](../web/bodywork.js). The display renders 288 × 288 poses on demand and keeps up to 80 indexed poses for reuse across paints. The 48 painted slots are shared with the Pocket Rocket. Two separate slots hold the larger parts and pit images. A Remastered camera adds four 48 × 48 road patches (36 KiB total) to its recycled transfer buffer. Their RGB channels restore the track under each original silhouette and their alpha carries foreground priority. The display composites in native car order. Menu scenes carry the visible turntable or parts background with a cutout for controls and equipment.
+
 Equipment type 8 is the Vulcan. Each purchased tier supplies six rounds, including on lap refill. The live counter stores individual rounds. The two other equipped items determine which unused counter in the original eight-item wallet stores the Vulcan tier. All three equipment codes must be installed before looking up a counter. A hit deals half a health point by default. The race saves that fraction, the firing cadence, the bot burst counter and the gun sound position along with normal rollback state.
 
 Run these checks after building both browser engines.
@@ -395,6 +397,8 @@ Run these checks after building both browser engines.
 | --- | --- |
 | `node scripts/vulcan-check.mjs` | Buy and upgrade in Career, fire and refill during a lap, restore mid-burst and verify Versus |
 | `node scripts/rocket-remaster.mjs --screenshots` | Verify Pocket Rocket detail, paint and occlusion in both browser builds. Save comparisons in `.cache/rocket-remaster/` |
+| `node --test scripts/bodywork.test.mjs` | Check all 2,304 new driving poses, dealer portraits and paint changes |
+| `node scripts/model-remaster.mjs --screenshots` | Exercise all five dealer and three Fleet models in both browser builds. Save comparisons in `.cache/model-remaster/` |
 | `node scripts/password12.mjs` | All 720 item orders, plus an extra car password that Original must reject |
 | `node scripts/family-simulation-test.mjs --vulcan --mesh --full-race --objects --verify-audio` | Four independent players, delayed inputs, seat changes, corrected sound, podium and journal replay |
 

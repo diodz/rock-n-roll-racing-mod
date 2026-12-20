@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import create from '../.local/family/rnr.js';
 import {loadCompatibilityModule} from './fixtures/family-module.mjs';
-import {atCount,catchUp,prepare} from '../web/family/game.js';
+import {atCount,catchUp,createTitle,prepare} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
 import {InputLog} from '../web/family/storage.js';
 import {menuView} from '../web/new-game.js';
@@ -28,7 +28,7 @@ function driver(i){
     portrait:face.toString('base64'),hd:Buffer.alloc(8192,0x12).toString('base64'),voice:''};
 }
 
-async function check(picks,voices){
+async function check(picks,voices,visible,late=false){
   const seats=picks.length,local=seats===1,full=seats===4;
   const rules=original();
   if(full){
@@ -37,10 +37,12 @@ async function check(picks,voices){
     // worker test covers the standard career layout.
     rules.tour={mode:1,target:3};
   }
+  const roster=Array.from({length:15+(rules.drivers?.length??0)},(_,i)=>i);
+  if(visible)rules.hiddenDrivers=roster.filter(id=>!visible.includes(id));
   const m=await create({wasmBinary});
-  const game=prepare(m,library,rules);
+  const game=prepare(m,library,rules,visible?createTitle(m,library):null);
   const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
-  const history=new InputLog();
+  let history=new InputLog();
   let frame;
   globalThis.postMessage=(message,transfer)=>{
     frame=structuredClone(message,{transfer});
@@ -118,12 +120,51 @@ async function check(picks,voices){
     tick(idle,idle,false);
     assert.equal(m._rnr_instructions(),instructions,'Compatibility CPU advanced during navigation');
   }
+  function joinLate(){
+    // Late seats share a garage with independent cursors. Their input
+    // changes the session without advancing a frame or producing audio.
+    const tap=(p3,p4)=>{
+      const edges=[0,0,p3,p4];
+      game.advance(idle,edges,true,history.ticks,true);
+      history.append(idle,edges);
+    };
+    const menus=()=>game.career.menus.map(({page,choice})=>[page,choice]);
+    assert.deepEqual(menus(),[['hero',16],['hero',16]]);
+    tap(left,left);
+    assert.deepEqual(menus(),[['hero',18],['hero',18]]);
+    tap(confirm,confirm);
+    assert.deepEqual(menus(),[['cars',0],['hero',18]],'P4 took P3’s driver');
+    tap(0,right);
+    assert.deepEqual(menus(),[['cars',0],['hero',16]]);
+    tap(0,confirm);
+    assert.deepEqual(menus(),[['cars',0],['cars',1]]);
+    for(let i=0;i<3;i++)tap(confirm,confirm); // buy, confirm price, ready
+    assert.equal(game.career.menus,null);
+  }
   try{
-    if(!local)atCount(game,seats);
-    let selected=0,last,age=0;
+    if(!local)atCount(game,late?2:seats);
+    let selected=0,last,age=0,checkedLimit=false;
     for(let t=local?1045:0;t<6500;t++){
       const {mode,turn,phase,choice,driving}=game.status;
+      if(late && mode===6 && game.status.seats===2){
+        assert.equal(selected,2);
+        assert.ok(m._rnr_play_drivers(4));
+        // Resizing the controller set is outside the input journal.
+        game.save(17);
+        history=new InputLog();
+      }
+      if(late && game.career.menus){
+        joinLate();
+        selected+=2;
+      }
       if(full?driving:mode===6)break;
+      if(visible?.length===1 && game.countScreen() && !checkedLimit){
+        assert.equal(m._rnr_play_select(2),0,'Started 2P with one available driver');
+        assert.equal(m._rnr_play_drivers(3),0);
+        tick(idle,pad(0,0x400));
+        assert.equal(game.status.choice,1);
+        checkedLimit=true;
+      }
       if(m._rnr_menu_active()){
         assert.equal(turn,selected,'Skipped or repeated a seat');
         const first=game.status.hero;
@@ -134,17 +175,23 @@ async function check(picks,voices){
         tick(idle,pad(turn,right|left),false);
         tick(idle,idle,false);
         portrait(turn,first);
-        if(full && !turn){
+        if(visible)assert.equal(first,visible.find(id=>!picks.slice(0,turn).includes(id)));
+        if((full || visible) && !turn){
           // Distinct complete taps on consecutive frames, without any
           // held sample or extra idle frame between presses.
-          const count=15+rules.drivers.length, instructions=m._rnr_instructions();
-          for(let i=1;i<=count;i++){
+          const cycle=visible??roster, instructions=m._rnr_instructions();
+          for(const id of [...cycle.slice(1),cycle[0]]){
             tick(idle,pad(turn,right),false);
-            assert.ok(menuView(m).globeLeft>81,'Right tap did not slide the globe');
-            portrait(turn,i%count);
+            assert.equal(menuView(m).globeLeft>81,cycle.length>1,'Incorrect globe motion');
+            portrait(turn,id);
           }
           tick(idle,idle,false);
           assert.equal(m._rnr_instructions(),instructions);
+        }
+        if(visible?.length===turn+1){
+          tick(idle,pad(turn,left),false);
+          portrait(turn,first);
+          assert.equal(menuView(m).globeLeft,81,'Only remaining driver should not move');
         }
         if(first!==picks[turn])navigate(turn,local?right:left);
         portrait(turn,picks[turn]);
@@ -176,6 +223,7 @@ async function check(picks,voices){
       if(seats===2 && selected<seats && (mode===0 || mode===24))pads[selected]=confirm;
       tick(pads,pads);
     }
+    assert.equal(checkedLimit,visible?.length===1);
     assert.equal(selected,seats);
     assert.equal(m._rnr_menu_active(),0);
     assert.equal(game.status.mode,full?2:6,'Expected dealership or starting grid');
@@ -190,7 +238,8 @@ async function check(picks,voices){
       assert.equal(await catchUp(game,history.rows,0),history.ticks);
       assert.equal(game.hash(),expected,'Replaying menu inputs changed the grid');
     }
-    console.log('PASS',seats+'P',picks.join('/'),full?'grid and cold replay':'dealership');
+    console.log('PASS',seats+'P',picks.join('/'),late?'late joins and replay':
+      full?'grid and cold replay':'dealership',visible?'filtered roster':'unfiltered roster');
   }finally{
     game.dispose();
     delete globalThis.postMessage;
@@ -201,6 +250,10 @@ await check([1],[0x0f]);
 await check([14,13],[0x1a,0x19]);
 await check([0,1,2],[0x11,0x0f,0x0e]);
 await check([22,21,20,19],[47,46,45,44]);
+// Hide only Olaf, then test the 1P limit and a sparse custom-only roster.
+await check([1],[0x0f],[0,1,2,3,4,5,7,8,9,10,11,12,13,14]);
+await check([14],[0x1a],[14]);
+for(const late of [false,true])await check([22,20,18,16],[47,45,43,41],[16,18,20,22],late);
 
 // A Phase 10 save can end halfway through a selection, even in the
 // middle of one compressed idle run. Preserve that card until it exits.

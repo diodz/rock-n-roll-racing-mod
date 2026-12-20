@@ -108,8 +108,10 @@ static void equipment(RnrRaster *r, int x, unsigned id, unsigned count) {
         if (id == RNR_DYNAMITE) rnr_dynamite_draw(r->output,r->width,x,8,15);
         else rnr_vulcan_draw(r->output,r->width,x,8,15);
         for (int j=8; j<24; ++j)
-            for (int i=x; i<x+16; ++i)
+            for (int i=x; i<x+16; ++i) {
+                r->depth[j*r->width+i]=11;
                 rnr_overlay_cell(r,j*r->width+i,0,UINT16_MAX);
+            }
         if (count >= 10) rnr_hud_tile(r,x+16,16,0x2010+count/10);
         rnr_hud_tile(r,x+(count >= 10 ? 24 : 16),16,0x2010+count%10);
         return;

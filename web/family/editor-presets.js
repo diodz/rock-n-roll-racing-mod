@@ -154,12 +154,12 @@ export function parsePreset(text,baseRules=original()) {
   try { file = JSON.parse(text.replace(/^\uFEFF/,'')); }
   catch { throw Error('Choose a valid gameplay JSON file under 64 KB or 192 KB with custom drivers.'); }
   if(size>65536 && !file?.drivers?.length)throw Error('Choose a gameplay JSON file under 64 KB.');
-  const {settings} = fromPreset(file);
-  if (Object.keys(file).some(key => !['version','values','race','drivers'].includes(key)))
+  const {settings,drivers,hiddenDrivers} = fromPreset(file);
+  if (Object.keys(file).some(key => !['version','values','race','drivers','hiddenDrivers'].includes(key)))
     throw Error('Choose a preset exported by the gameplay editor.');
-  const roster=Object.hasOwn(file,'drivers')?{drivers:file.drivers}:{};
+  const roster={...(drivers?{drivers}:{}),...(hiddenDrivers?{hiddenDrivers}:{})};
   if (!Object.hasOwn(file,'race')) {
-    const {drivers,...race}=baseRules;
+    const {drivers,hiddenDrivers,...race}=baseRules;
     return validateRules({...race,settings,...roster});
   }
   const race = file.race;
@@ -172,10 +172,10 @@ export function parsePreset(text,baseRules=original()) {
 export function serializePreset(model,rules) {
   // Use the same optional roster as the local editor. Always include race
   // defaults so an online import can explicitly clear old overrides.
-  const {drivers,settings,v,...race} = validateRules(rules);
+  const {drivers,hiddenDrivers,settings,v,...race} = validateRules(rules);
   const preset = exportPreset(valuesFor(model,rules));
   // Dense cups can have hundreds of features. Keep the exported file
   // within the same size budget as its importer.
-  const data={...preset,race,drivers};
+  const data={...preset,race,drivers,hiddenDrivers};
   return JSON.stringify(data,null,race.series?0:2);
 }

@@ -31,6 +31,14 @@ int rnr_hatch_parts(uint8_t *screen, uint8_t *palette, unsigned paint);
    car (-1 for menus), x, y, heading (-1 for parts), pitch, paint, flip. */
 void rnr_hatch_reset(void);
 const int32_t *rnr_hatch_metadata(void);
+/* Remastered bodywork can expose road and turntable pixels normally
+   hidden by the 48px OBJ. Retain them separately from the original view. */
+void rnr_model_menu_begin(const uint8_t *screen);
+void rnr_model_menu_car(int model,int x,int y,int pose,int flip,int paint,int bank);
+void rnr_model_menu_end(const uint8_t *screen);
+void rnr_model_menu_finish(const uint8_t *screen,const uint8_t *palette,unsigned light);
+const int32_t *rnr_model_metadata(void);
+const uint32_t *rnr_model_backdrop(void);
 void rnr_views_reset(void);
 void rnr_views_prepare(const uint8_t *ram, const uint8_t *video, const uint16_t *colors,
                        const int poses[4], int seats, int wide, int hd, int light, int frame,

@@ -1,10 +1,10 @@
 // The family site has a separate origin and database from the desktop launcher.
 // Career files never include session credentials or native state. The creator
 // may have a separate encrypted local checkpoint cache for faster resuming.
-import {digest,validateRules} from './rules.js';
+import {digest,validateRules,selectableCount} from './rules.js';
 import {CHILE} from '../track-data.js';
 import {flexibleKit,minigun,dynamite,rallyModel,defaultWeaponDamage} from '../motorsport.js';
-import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild} from './engine-pins.js';
+import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild} from './engine-pins.js';
 export {flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild};
 import {clearCheckpoints} from './checkpoint.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256,SOURCE_SHA256,packLibrary} from '../library.js';
@@ -86,7 +86,9 @@ function metadata({id,name,seats,updated,rules,hash,build,ticks,legacyTicks,menu
      /[\x00-\x1f\x7f]/.test(name) || !validSeats(seats) || !epochTime(updated) ||
      !runCount(ticks) || !Number.isInteger(hash) || hash<0 || hash>0xffffffff ||
      typeof build!=='string' || !/^[\da-f]{64}$/i.test(build)) throw Error('Invalid career details.');
-  return {id,name:name.trim(),seats,updated,rules:validateRules(rules),hash,build,ticks,
+  const clean=validateRules(rules);
+  if(seats>selectableCount(clean))throw Error('Not enough selectable drivers for this career.');
+  return {id,name:name.trim(),seats,updated,rules:clean,hash,build,ticks,
     ...replayPrefixes(build,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow)};
 }
 
@@ -300,7 +302,7 @@ export const openingBuild='5daaca1553d6e160b0dd478afcbfe6e144c9ed30c2cbf0ae541f7
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,nativeBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,nativeBuild];
 
 // Old input journals need their original blast strength for every replay.
 // Bind it to the room and subsequent saves, never to new games or presets.
@@ -380,6 +382,7 @@ export function canResume(save,build){
   // Newer releases can replay verified predecessors. Unknown builds
   // can only open saves of their own exact version.
   const source=releases.indexOf(save.build);
+  if(save.rules.hiddenDrivers?.length && source>=0 && source<=releases.indexOf(rocketHdBuild))return false;
   if(save.rules.weaponDamage && source>=0 && source<=releases.indexOf(tiltBuild)){
     const damage=save.rules.weaponDamage;
     if(!fixedDynamite(save.build,save.rules) || !Array.isArray(damage) ||

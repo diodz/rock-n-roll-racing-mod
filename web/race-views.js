@@ -1,9 +1,10 @@
-import {hatchDraws} from './coachwork.js';
+import {hatchDraws,modelDraws} from './coachwork.js';
+import {assigned} from './motorsport.js';
 
 // rnr_views.h publishes a read-only scene. The same native scratch memory
 // is reused for the next camera, so copy just the active display rectangle
 // and transfer its HD maps as a single buffer. Never transfer the heap.
-function scene(m,w,extras,effectMap,take,dealer){
+function scene(m,w,extras,effectMap,take,dealer,fleet){
   const [car,left,top,width,height,x,y,planet,track,carCount,spriteCount,lights,
     ,maps,visible,light,laps,place,hp,maxHp,l,middle,r,a,b,c,seats,grid,player]=w;
   const view={car,left,top,width,height,x,y,planet,track,cars:[],sprites:[],
@@ -29,7 +30,21 @@ function scene(m,w,extras,effectMap,take,dealer){
     // encode the winning car in a reserved tile word and omit that table.
     const packed=!visible;
     const owners=n*(effectMap?4:2),visibility=owners+n,commands=packed?n*2:visibility+1024;
-    const data=take(commands+lights*4);
+    const models=modelDraws(m),roadOffset=commands+lights*4;
+    const data=take(roadOffset+(models?4*48*48*4:0));
+    if(models){
+      for(const {model,heading,pitch,paint,pose,colors} of models.draws){
+        const shown=view.cars.find(c=>c.car===pose);
+        if(!shown||shown.hatch)continue;
+        if(model<5)shown.bodywork={model,heading,pitch,paint,colors};
+        else{
+          const design=assigned(fleet,model-5);
+          if(design?.body<3)shown.bodywork={model:5+design.body,heading,pitch,paint,colors,custom:design.color};
+        }
+      }
+      view.road=new Uint32Array(data,roadOffset,4*48*48);
+      view.road.set(new Uint32Array(m.HEAPU8.buffer,models.background,view.road.length));
+    }
     const bytes=new Uint8Array(data);
     if(packed){
       bytes.set(m.HEAPU8.subarray(maps,maps+n*2));
@@ -57,7 +72,7 @@ function scene(m,w,extras,effectMap,take,dealer){
   return view;
 }
 
-export function createRaceViews(m,dealer){
+export function createRaceViews(m,dealer,fleet){
   if(!m._rnr_camera_begin)throw Error('Graphics build mismatch. Reload the site or rebuild the local game with python scripts/web.py build.');
   m._rnr_camera_reset();
   let active=false;
@@ -100,7 +115,7 @@ export function createRaceViews(m,dealer){
         if(!p)throw Error('Could not render this race view.');
         const w=new Int32Array(m.HEAPU8.buffer,p,221);
         cameras.push(copy(w[12],w[3]*w[4]*4));
-        if(views)views.push(scene(m,w,extras,effectMap,take,dealer));
+        if(views)views.push(scene(m,w,extras,effectMap,take,dealer,fleet));
       }
       return {cameras,views};
     }

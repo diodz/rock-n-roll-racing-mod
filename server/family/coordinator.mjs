@@ -1,7 +1,7 @@
 import {digest, iceConfig, secret, verifyDevice} from './credentials.mjs';
 import {autoGame, headers, validTeam} from './assets.mjs';
 import {SharedError} from './shared-settings.mjs';
-import {validOpponents} from '../../web/family/rules.js';
+import {validOpponents,validateHiddenDrivers,selectableCount} from '../../web/family/rules.js';
 import {validateWeaponDamage} from '../../web/motorsport.js';
 
 const linkTTL = 15 * 60_000, grace = 90_000, sessionTTL = 8 * 3600_000;
@@ -26,11 +26,17 @@ const valid = (condition, reason = 'This action is unavailable.') => {
   if (!condition) throw Error(reason);
 };
 const maskOK = (room, mask) => Number.isInteger(mask) && mask >= 0 && mask < 1 << room.seats;
-function validateRules(rules){
+function validateRules(rules,seats){
   valid(rules && typeof rules === 'object' && !Array.isArray(rules) &&
     (!Object.hasOwn(rules.rules??{},'opponents') || validOpponents(rules.rules.opponents)) &&
     JSON.stringify(rules).length <= (rules.rules?.drivers ? 190_000 : 20_480), 'Invalid room settings.');
   if(Object.hasOwn(rules.rules??{},'weaponDamage'))validateWeaponDamage(rules.rules.weaponDamage);
+  if(Object.hasOwn(rules.rules??{},'hiddenDrivers')){
+    const {drivers,hiddenDrivers}=rules.rules;
+    valid(drivers===undefined || Array.isArray(drivers),'Invalid driver roster.');
+    validateHiddenDrivers(hiddenDrivers,drivers?.length??0);
+    valid(seats<=selectableCount(rules.rules),'Make a driver available for every player.');
+  }
 }
 
 // Login and identity responses preview the lineup. Portraits and voice clips
@@ -431,7 +437,7 @@ export class FamilyCoordinator {
     if (type === 'create') {
       valid(!room && this.registry.has(id), 'Only an approved device can host a new room.');
       valid(Number.isInteger(seats) && seats >= 2 && seats <= 4 && maskOK({seats}, mask));
-      validateRules(rules);
+      validateRules(rules,seats);
       const created = {id:secret().slice(0,16), epoch:1, seats, leader:id, rules, started:false, links:{},
         peers:[{id, name, mask, online:true, until:null, routes:session.routes}]};
       this.rooms.set(created.id, created);
@@ -494,7 +500,7 @@ export class FamilyCoordinator {
       'Connect all drivers first.');
       room.started = true;
     } else if (type === 'update') {
-      validateRules(rules);
+      validateRules(rules,room.seats);
       room.rules = rules;
       room.started = false;
       room.epoch++;

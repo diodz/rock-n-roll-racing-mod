@@ -11,6 +11,43 @@
 enum { OK = 0x8000, BACK = 0x80, RIGHT = 0x100, LEFT = 0x200 };
 #define PRESS(index, key) CHECK(rnr_career_navigate(&c, &rules, index, key))
 
+static int driver_choices(void) {
+    RnrCareer c;
+    RnrCareerRules rules;
+    uint8_t ram[0x1000] = {0};
+    rnr_career_rules(&rules,NULL,15);
+    CHECK(!rules.hidden && rnr_career_player_limit(&rules) == 4);
+    CHECK(rnr_career_hide(&rules,rnr_hero_bit(6)));
+    CHECK(rnr_career_choice(&rules,0,6,1) == 7);
+    CHECK(rnr_career_choice(&rules,0,6,-1) == 5);
+    CHECK(rnr_career_choice(&rules,rnr_hero_bit(7),6,1) == 8);
+    CHECK(!rnr_career_hide(&rules,0x7fff) && !rnr_career_hide(&rules,0x8000));
+    CHECK(rules.hidden == rnr_hero_bit(6));
+    CHECK(rnr_career_hide(&rules,0) && rnr_career_choice(&rules,0,6,1) == 6);
+    rnr_career_rules(&rules,NULL,23);
+    CHECK(rnr_career_hide(&rules,0x3fffff) && rnr_career_player_limit(&rules) == 1);
+    CHECK(rnr_career_choice(&rules,0,0,1) == 22 && rnr_career_choice(&rules,0,0,-1) == 22);
+    CHECK(rnr_career_choice(&rules,rnr_hero_bit(22),0,1) == 23);
+    CHECK(!rnr_career_hide(&rules,UINT32_MAX));
+    /* Late arrivals must also skip hidden cards and the first two players. */
+    CHECK(rnr_career_hide(&rules,0x7fff | rnr_hero_bit(17)));
+    rnr_career_init(&c,&rules);
+    ram[0x29c] = 15;
+    ram[0x29d] = 16;
+    rnr_career_begin(&c,&rules,4,ram);
+    CHECK(c.menus[0].choice == 18 && c.menus[1].choice == 18);
+    PRESS(0,LEFT);
+    CHECK(c.menus[0].choice == 22);
+    PRESS(0,OK);
+    PRESS(1,LEFT);
+    CHECK(c.menus[1].choice == 21);
+    PRESS(1,RIGHT);
+    CHECK(c.menus[1].choice == 18 && rnr_career_valid(&c,&rules));
+    c.menus[1].choice = 17;
+    CHECK(!rnr_career_valid(&c,&rules) && !rnr_career_navigate(&c,&rules,1,OK));
+    return 0;
+}
+
 static int garage(void) {
     RnrCareer c;
     RnrCareerRules rules;
@@ -251,7 +288,8 @@ static int tours(void) {
 }
 
 int main(void) {
-    if (garage() || bank_and_rules() || tours()) return 1;
+    if (driver_choices() || garage() || bank_and_rules() || tours()) return 1;
+    puts("PASS selectable driver masks, wrapping, capacity and late arrivals");
     puts("PASS four-seat career, garage, menu banks and settlement");
     puts("PASS points cup, win chase, podium streaks and standings validation");
     return 0;

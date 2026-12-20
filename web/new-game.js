@@ -1,6 +1,6 @@
 import {money,partList} from './career.js';
 import {rallyModel} from './motorsport.js';
-import {hatchDraws} from './coachwork.js';
+import {hatchDraws,modelDraws} from './coachwork.js';
 
 // Read-only projection of Session in rnr_session.c. The heap has a fixed
 // size. Build JS objects only for rendering, diagnostics and old journals.
@@ -8,6 +8,21 @@ const pages=['hero','cars','garage','parts','ready'];
 const messages=['','Already in your garage','Fully upgraded','','Replace car and lose parts?'];
 // Borrowed until the next projection. No live machine addresses cross
 // into the browser's art matcher. See MenuView in rnr_session.c.
+function menuModels(m){
+  const models=modelDraws(m);
+  if(!models)return;
+  const base=new Uint32Array(m.HEAPU8.buffer,models.background,256*224);
+  for(const item of models.draws){
+    const {x,y,heading}=item, width=heading<0?224:48,height=heading<0?120:48;
+    const under=new Uint32Array(width*height);
+    const left=Math.max(x,0),right=Math.min(256,x+width);
+    if(left<right)for(let j=Math.max(0,y);j<Math.min(224,y+height);j++){
+      under.set(base.subarray(j*256+left,j*256+right),(j-y)*width+left-x);
+    }
+    Object.assign(item,{width,height,under});
+  }
+  return models.draws;
+}
 export function menuView(m) {
   const start=m._rnr_menu_view(), bytes=m.HEAPU8.subarray(start,start+178);
   const [mode,player,hero,model,paint,planet,brightness,selector,title,labels,
@@ -16,7 +31,7 @@ export function menuView(m) {
     winner,fourth,globePhase,paletteReady,globeLeft:m.HEAP16[(start+14)/2],
     models:bytes.subarray(16,19),paints:bytes.subarray(19,22),ranks:bytes.subarray(22,26),
     drivers:new Int8Array(bytes.buffer,start+26,4),sprites:bytes.subarray(30,114),
-    globe:bytes.subarray(114,146),earth:bytes.subarray(146),hatches:hatchDraws(m)};
+    globe:bytes.subarray(114,146),earth:bytes.subarray(146),hatches:hatchDraws(m),bodywork:menuModels(m)};
 }
 function label(code,value,d,gameplay) {
   if(code===3) return 'Need '+money(value)+' more';

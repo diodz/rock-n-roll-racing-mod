@@ -179,6 +179,9 @@ export function createShowroom({drivers,models,paints,dealer}) {
   const hatch={images:[]},portraits=new Map();
   let lastScale;
   return {
+    bodywork(model,paint=4){
+      return {model,heading:-1,pitch:0,paint,colors:(dealer[paint]??dealer[4]).slice(1,6)};
+    },
     hero(ctx,index,x,y,w,h) {
       const hero = drivers[index];
       hero.image ??= picture(hero.tiles,null,hero.colors);
@@ -439,7 +442,7 @@ export function createMenuScenes({drivers,models,paints,dealer:ramps},rom) {
         background='scene-1a';
         sprites??=menuSprites(rom);
         match(art,rgba,'tiles-1c',sprites.merchant,objects[40],objects[41]);
-        for(let i=0;i<3;i++) dealer(r,rgba,art,i);
+        if(!r.bodywork)for(let i=0;i<3;i++) dealer(r,rgba,art,i);
         break;
       case 10:
         background='scene-3b';
@@ -453,7 +456,7 @@ export function createMenuScenes({drivers,models,paints,dealer:ramps},rom) {
       case 4:
         if(model<5) {
           background='scene-'+(0x2b+model).toString(16);
-          visible(art,rgba,model,paint,16,88);
+          if(!r.bodywork)visible(art,rgba,model,paint,16,88);
         }
         if(model<=5) {
           sprites??=menuSprites(rom);
@@ -476,6 +479,13 @@ export function createMenuScenes({drivers,models,paints,dealer:ramps},rom) {
         // The Hall of Heroes loads the winner in the first sprite slot.
         if(planet===6 && r.winner>=15)portrait(r.winner,0);
         break;
+    }
+    for(const {model,x,y,heading,pitch,paint,flags,pose,colors,width,height,under} of r.bodywork??[]){
+      const parts=heading<0;
+      const id=parts?'car-'+model:'frame-'+String(model*45+pose).padStart(3,'0');
+      art.push({id,x,y,width,height,paint,flip:!!(flags&1),brightness:(flags>>1)/15,
+        mask:Uint8Array.from(under,c=>c?1:0),under,
+        bodywork:{model,heading,pitch,paint,colors:parts?ramps[paint].slice(1,6):colors}});
     }
     for(const draw of r.hatches??[])if(draw.car<0)rocket(art,rgba,draw,r.brightness);
     previousFaces=faces;

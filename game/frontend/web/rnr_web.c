@@ -442,6 +442,12 @@ static int count_gold;
 EMSCRIPTEN_KEEPALIVE const int32_t *rnr_hatch_draws(void) {
     return rnr_hatch_metadata();
 }
+EMSCRIPTEN_KEEPALIVE const int32_t *rnr_model_draws(void) {
+    return rnr_model_metadata();
+}
+EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_model_background(void) {
+    return rnr_model_backdrop();
+}
 EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_menu_pixels(unsigned choice, int locked) {
     static uint32_t rgba[RNR_MENU_WIDTH * RNR_MENU_HEIGHT];
     return draw_menu(rgba,choice,locked,&count_gold);

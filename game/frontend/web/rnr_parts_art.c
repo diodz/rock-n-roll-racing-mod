@@ -218,6 +218,10 @@ int rnr_parts_view(uint32_t *rgba, const uint8_t *store, const uint8_t *r, const
         }
     }
     if (r[0xdf5] == RNR_HATCH && !rnr_hatch_parts(screen,palette,paint)) return 0;
+    if (r[0xdf5] != RNR_HATCH) {
+        rnr_model_menu_car(r[0xdf5],16,88,-1,0,paint,0);
+        rnr_model_menu_end(screen);
+    }
     /* The parts sheet has four 32px merchant quadrants and an EXIT
        sign. They sit behind the cursor, outside the HD equipment masks. */
     for (unsigned i=0; i<4; ++i)
@@ -248,6 +252,7 @@ int rnr_parts_view(uint32_t *rgba, const uint8_t *store, const uint8_t *r, const
         rnr_shop_tile(screen,art.icons[1],16,shop->cursor ? 0x88 : 0xc8,x,y,32,240,0);
     }
     description(screen,store,r,index,shop);
+    rnr_model_menu_finish(screen,palette,r[0x35f]&15);
     rnr_shop_rgba(rgba,screen,palette,r[0x35f]&15);
     for (unsigned i = 18; i < 21; ++i) {
         const uint8_t *obj = sprites+4*i;

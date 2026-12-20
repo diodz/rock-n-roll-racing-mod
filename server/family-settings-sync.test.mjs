@@ -181,13 +181,15 @@ test('normal local Family upgrade retains device approval, roster and settings a
     assert.equal(initial.rules,null);
     const driver={name:'DRIVER',planet:'EARTH',role:0,bonus:[0,16,8,1],
       portrait:Buffer.alloc(2080).toString('base64'),voice:''};
-    const rules={...original(),settings:fields.map(([,min])=>min),drivers:[driver],vehicles:familyVehicles()};
+    const rules={...original(),settings:fields.map(([,min])=>min),drivers:[driver],hiddenDrivers:[6,15],vehicles:familyVehicles()};
+    await settings({revision:initial.revision,rules:{...rules,hiddenDrivers:[16]}},400);
     rules.weaponDamage=[1,3,0,2,2,1,0,0,1.5,5];
     await settings({revision:initial.revision,rules:{...rules,weaponDamage:rules.weaponDamage.with(9,12.5)}},400);
     rules.vehicles[1].armor=[2,5,8,10];
     rules.vehicles[3].capacity=[3,1,4];
     await settings({revision:initial.revision,rules:{...rules,opponents:[0,1,5,9]}},400);
     const first=await host('familySave',{revision:initial.revision,rules});
+    assert.deepEqual(first.rules.hiddenDrivers,[6,15]);
     assert.deepEqual(await settings(),first);
     await settings({revision:initial.revision,rules:original()},409);
     family.closeFamily();
@@ -196,6 +198,7 @@ test('normal local Family upgrade retains device approval, roster and settings a
     const resumed=await signIn(family,key);
     assert.deepEqual(await resumed('familyRead'),first);
     rules.settings[0]=72;
+    delete rules.hiddenDrivers;
     const second=await settings({revision:first.revision,rules});
     assert.notEqual(second.revision,first.revision);
     assert.deepEqual(second.rules,rules);

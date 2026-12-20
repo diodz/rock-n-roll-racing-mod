@@ -2,7 +2,7 @@
 // bounded extension with their own validation and native pack entry.
 import {validateFleet,validateTour,meetSummary,stats as carStats,validateVehicles,stockGear,dealerNames,gearNames,gearButtons,dealerPaints,
   defaultWeaponDamage,validateWeaponDamage,weaponIds} from '../motorsport.js';
-import {validateDrivers,driverBytes,talentNames} from '../characters.js';
+import {validateDrivers,driverBytes,talentNames,builtInDrivers,maxDrivers} from '../characters.js';
 import {extraCourses} from '../course-catalog.js';
 import {SERIES,validateSeries,trackName,venueName,worlds} from '../track-data.js';
 export const original=()=>({v:1,speed:100,circuit:0,settings:null,laps:[]});
@@ -43,14 +43,37 @@ export const validOpponents=codes=>Array.isArray(codes)&&codes.length===4&&
 const extraTracks=new Map(extraCourses.map(({id,name})=>[id,name]));
 export const circuits=new Map([[0,'Original order'],...[1,2,3,4].map(n=>[n,'Circuit '+n]),...extraTracks]);
 export const validTrack=id=>integer(id,1,36)||extraTracks.has(id);
+export function validateHiddenDrivers(hidden,customCount=0){
+  const count=builtInDrivers.length+customCount;
+  if(!integer(customCount,0,maxDrivers) || !Array.isArray(hidden) || hidden.length>count ||
+     Array.from(hidden).some((id,i)=>!integer(id,0,count-1) || (i && id<=hidden[i-1])))
+    throw Error('Check the list of hidden drivers.');
+  if(hidden.length===count)throw Error('Keep at least one driver available for selection.');
+  return hidden.slice();
+}
+export function selectableCount(rules){
+  return builtInDrivers.length+(rules.drivers?.length??0)-(rules.hiddenDrivers?.length??0);
+}
 export function validateRules(r) {
+  return normalizeRules(r);
+}
+// Before joining, guests receive the names but no portraits or voice samples.
+// Validate custom IDs against those names without relaxing full rule validation.
+export function validatePreview(r,names){
+  if(!Array.isArray(names) || names.length>maxDrivers || Object.hasOwn(r??{},'drivers') ||
+      names.some(name=>typeof name!=='string' || !name || name.length>15))
+    throw Error('Invalid driver preview.');
+  return normalizeRules(r,names.length);
+}
+function normalizeRules(r,previewCount=0) {
   const jets=r && Object.hasOwn(r,'jetSkips');
   const ai=r && Object.hasOwn(r,'opponents');
   const damage=r && Object.hasOwn(r,'weaponDamage');
+  const hidden=r && Object.hasOwn(r,'hiddenDrivers');
   if(!r || r.v!==1 || (!circuits.has(r.circuit) && r.circuit!==SERIES) ||
     Object.hasOwn(r,'series')!==(r.circuit===SERIES) || ![75,100,110].includes(r.speed) ||
     (jets && !integer(r.jetSkips,2,6)) ||
-     !Array.isArray(r.laps) || r.laps.length>36+extraTracks.size || Object.keys(r).length!==5+Number(jets)+Number(ai)+Number(damage)+Number(Object.hasOwn(r,'drivers'))+Number(r.circuit===SERIES)+Number(Object.hasOwn(r,'fleet'))+Number(Object.hasOwn(r,'tour'))+Number(Object.hasOwn(r,'vehicles')))
+     !Array.isArray(r.laps) || r.laps.length>36+extraTracks.size || Object.keys(r).length!==5+Number(jets)+Number(ai)+Number(damage)+Number(hidden)+Number(Object.hasOwn(r,'drivers'))+Number(r.circuit===SERIES)+Number(Object.hasOwn(r,'fleet'))+Number(Object.hasOwn(r,'tour'))+Number(Object.hasOwn(r,'vehicles')))
     throw Error('Unsupported race settings.');
   if(ai && !validOpponents(r.opponents))
     throw Error('Check the four computer driver profiles.');
@@ -70,6 +93,7 @@ export function validateRules(r) {
     return [...row];
   });
   const drivers=Object.hasOwn(r,'drivers')?validateDrivers(r.drivers):[];
+  const hiddenDrivers=hidden?validateHiddenDrivers(r.hiddenDrivers,drivers.length||previewCount):[];
   const series=r.circuit===SERIES?validateSeries(r.series):null;
   const fleet=Object.hasOwn(r,'fleet')?validateFleet(r.fleet):null;
   const vehicles=Object.hasOwn(r,'vehicles')?validateVehicles(r.vehicles):null;
@@ -78,7 +102,8 @@ export function validateRules(r) {
   const result={v:1,speed:r.speed,circuit:r.circuit,settings:s?.slice()??null,laps,
     ...(jets?{jetSkips:r.jetSkips}:{}),...(drivers.length?{drivers}:{}),...(series?{series}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{}),
     ...(ai && r.opponents.some(Boolean)?{opponents:r.opponents.slice()}:{}),...(vehicles?{vehicles}:{}),
-    ...(weaponDamage?.some((hp,i)=>hp!==defaultWeaponDamage[i])?{weaponDamage}:{})};
+    ...(weaponDamage?.some((hp,i)=>hp!==defaultWeaponDamage[i])?{weaponDamage}:{}),
+    ...(hiddenDrivers.length?{hiddenDrivers}:{})};
   // Preview excludes driver media. It must validate under the smaller
   // rules-only limit before a guest can claim the invitation.
   if((series||fleet||vehicles) && JSON.stringify({...result,drivers:undefined}).length>19800 ||
@@ -89,17 +114,25 @@ export function validateRules(r) {
 export function fromPreset(preset){
   if(preset?.version!==1 || !preset.values || Object.keys(preset.values).length!==fields.length)
     throw Error('Select a gameplay preset exported by this editor.');
-  return validateRules({...original(),...(Object.hasOwn(preset,'drivers')?{drivers:preset.drivers}:{}),settings:fields.map(([name,,,unit])=>{
+  return validateRules({...original(),...(Object.hasOwn(preset,'drivers')?{drivers:preset.drivers}:{}),
+    ...(Object.hasOwn(preset,'hiddenDrivers')?{hiddenDrivers:preset.hiddenDrivers}:{}),settings:fields.map(([name,,,unit])=>{
     const value=preset.values[name];
     if(!Number.isInteger(value)) throw Error('Check '+name+'.');
     return value/unit;
   })});
 }
 export function describe(rules,previewNames,previewAbilities){
-  const {settings:s,circuit,speed,laps,jetSkips,drivers,series,fleet,tour,opponents,vehicles,weaponDamage}=validateRules(rules);
+  const {settings:s,circuit,speed,laps,jetSkips,drivers,series,fleet,tour,opponents,vehicles,weaponDamage,hiddenDrivers}=
+    previewNames && !rules.drivers?validatePreview(rules,previewNames):validateRules(rules);
   const names=drivers?.map(d=>d.name)??previewNames;
-  const edited=s || opponents || fleet || vehicles || weaponDamage || tour || jetSkips || speed!==100 || circuit || laps.length || names?.length;
+  const edited=s || opponents || fleet || vehicles || weaponDamage || hiddenDrivers || tour || jetSkips || speed!==100 || circuit || laps.length || names?.length;
   const lines=[edited?'Edited rules':'Original rules',speed+'% speed',series?.name??circuits.get(circuit)];
+  if(hiddenDrivers){
+    const roster=builtInDrivers.concat(names??[]);
+    const available=roster.filter((_,i)=>!hiddenDrivers.includes(i));
+    lines.push(available.length<=hiddenDrivers.length?'Selectable drivers · '+available.join(', '):
+      'Hidden from selection · '+hiddenDrivers.map(i=>roster[i]).join(', '));
+  }
   if(jetSkips)lines.push('Jet-assisted shortcuts · skip up to '+jetSkips+' checkpoints');
   if(opponents)lines.push('Computer-controlled seats only',...opponentSummary(opponents));
   if(weaponDamage)for(const id of weaponIds){

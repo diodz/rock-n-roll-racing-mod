@@ -1,13 +1,13 @@
 // Family hosts edit a private draft. Only validated rules reach the game or
 // invitation. Stock previews come from this browser's own copy.
-import {heroes as roster,money} from '../career.js';
+import {money} from '../career.js';
 import {libraryView} from '../library.js';
 import {createCreator,bonusHint} from '../creator.js';
-import {fieldUnit} from '../characters.js';
+import {builtInDrivers as heroes,fieldUnit} from '../characters.js';
 import {openTrackEditor,cupLabel,createCupMenu} from '../track-editor.js';
 import {SERIES} from '../track-data.js';
 import {coursePreview} from '../courses.js';
-import {circuits,original,shortcutOptions,validTrack,validateRules,
+import {circuits,original,shortcutOptions,validTrack,validateRules,selectableCount,
   opponentStyles,opponentSkills,opponentSummary} from './rules.js';
 import {createEditorModel,familySettings,useFamily,presetRules,toRules,valuesFor} from './editor-model.js';
 import {listPresets,savePreset,deletePreset,savedLabel,parsePreset,familySnapshot,serializePreset,maxPresetBytes} from './editor-presets.js';
@@ -17,7 +17,6 @@ import {fleetEditor} from './fleet-editor.js';
 import {tourNames,stockVehicles,dealerPaints,slots,gearNames,gearButtons,weaponIds,defaultWeaponDamage,
   dealerNames as models,rallyModel,pocketRocket,minigun,dynamite,roundsPerCharge,baseModel,baseItem} from '../motorsport.js';
 
-const heroes=roster.slice(0,15);
 const pages={Race:'frames',Economy:'economy',Vehicles:'vehicles',Fleet:'fleet',Weapons:'weapons',Upgrades:'upgrades',
   Drivers:'characters',Difficulty:'tuning',Presets:'bookmark'};
 const paths={
@@ -99,6 +98,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   let weaponDamage=initialDamage.slice();
   let parked;
   let custom=structuredClone(applied.drivers??[]);
+  let hiddenDrivers=applied.hiddenDrivers?.slice()??[];
   let family,reading,navigation=0,selectedPreset=revision?'Family':undefined;
   let saving=false,stale=false,published=false;
   let car=2,driver=0,group='Engine',page='Race',live=true;
@@ -123,6 +123,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       ...(explicitVehicles || !same(vehicles,stock)?{vehicles}:{}),
       ...(!same(weaponDamage,defaultWeaponDamage)?{weaponDamage}:{}),
       ...(opponents.some(Boolean)?{opponents}:{}),
+      ...(hiddenDrivers.length?{hiddenDrivers}:{}),
       ...(circuit===SERIES?{series}:{}),...(custom.length?{drivers:custom}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{})};
   }
   const current=()=>toRules(model,values,draftRace());
@@ -135,7 +136,8 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     return keys.every(k=>k==='difficulty'||values[k]===balance[k]) &&
       same(next.vehicles??stock,(family?.rules??applied).vehicles??stock) &&
       same(next.weaponDamage??defaultWeaponDamage,(family?.rules??applied).weaponDamage??defaultWeaponDamage) &&
-      (family?.keepDrivers || same(next.drivers,(family?.rules??applied).drivers));
+      (family?.keepDrivers || (same(next.drivers,(family?.rules??applied).drivers) &&
+        same(next.hiddenDrivers,(family?.rules??applied).hiddenDrivers)));
   }
   function changes(){
     let total=keys.filter(k=>initial[k]!==values[k]).length+Number(speed!==applied.speed)+Number(circuit!==applied.circuit);
@@ -145,6 +147,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const edited=models.filter((_,i)=>!same(vehicles[i],originalVehicles[i])).length;
     total+=edited||Number(explicitVehicles!==!!applied.vehicles);
     total+=weaponIds.filter(id=>weaponDamage[id]!==initialDamage[id]).length;
+    total+=Number(!same(hiddenDrivers,applied.hiddenDrivers??[]));
     try{total+=Number(!same(circuit===SERIES?[]:readLaps(lapText),applied.laps));}catch{total++;}
     return total+Number(!same(fleet,applied.fleet))+Number(!same(tour,applied.tour))+Number(circuit===SERIES && !same(series,applied.series))+Number(!same(custom,applied.drivers??[]));
   }
@@ -158,6 +161,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     parked=undefined;
     if(!vehicles[car])car=2;
     custom=structuredClone(next.drivers??[]);
+    hiddenDrivers=next.hiddenDrivers?.slice()??[];
     series=next.series;fleet=structuredClone(next.fleet);tour=next.tour;
     speed=next.speed;jetSkips=next.jetSkips??0;circuit=next.circuit;lapText=formatLaps(next.laps);render();
   }
@@ -343,6 +347,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       const pick=button('',()=>{
         choose(i);render();
         content.querySelector('[data-index="'+i+'"]').focus({preventScroll:true});
+        content.querySelector('.ed-profile .ed-availability')?.scrollIntoView({block:'nearest'});
       },'ed-pick');
       pick.dataset.index=i;pick.setAttribute('aria-pressed',String(i===selected));
       pick.setAttribute('aria-label',name);pick.title=name;
@@ -536,15 +541,59 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     if(fleet?.seats.some(Boolean))content.append(hint('Seats with a Fleet design use that design’s equipment and performance. Select Dealer car in Fleet to race this setup.'));
   }
   function drivers(){
-    content.append(createCreator({drivers:custom,planets,changed:refresh}));
-    const help=hint('New Game → Select Hero · Move left from the first driver to reach your custom drivers.');
-    content.append(help);
-    updates.push(()=>{help.hidden=!custom.length;});
+    const count=el('strong','ed-roster-count');
+    count.setAttribute('aria-live','polite');
+    const customOnly=button('Custom only',()=>{hiddenDrivers=heroes.map((_,i)=>i);refresh();},'ed-reset');
+    const showAll=button('Show all',()=>{hiddenDrivers=[];refresh();},'ed-reset');
+    const help=hint('');
+    content.append(block('ed-roster',block('ed-row',count,block('ed-actions',customOnly,showAll)),help));
+
+    function availability(id){
+      const input=el('input'),label=el('label','ed-availability');
+      input.type='checkbox';input.dataset.driver=id;
+      input.checked=!hiddenDrivers.includes(id);
+      input.onchange=()=>{
+        hiddenDrivers=hiddenDrivers.filter(n=>n!==id);
+        if(!input.checked)hiddenDrivers.push(id);
+        hiddenDrivers.sort((a,b)=>a-b);
+        refresh();
+      };
+      label.append(input,'Available for selection');
+      return label;
+    }
+    function mark(pick,id){
+      const hidden=hiddenDrivers.includes(id);
+      pick.classList.toggle('ed-hidden-driver',hidden);
+      if(hidden)pick.setAttribute('aria-description','Hidden from Select Hero');
+      else pick.removeAttribute('aria-description');
+    }
+    const creator=createCreator({drivers:custom,planets,changed:refresh,
+      mark:(pick,i)=>mark(pick,heroes.length+i),
+      availability:i=>availability(heroes.length+i),
+      removed:i=>{
+        // Custom IDs follow their position in the saved roster.
+        const id=heroes.length+i;
+        hiddenDrivers=hiddenDrivers.filter(n=>n!==id).map(n=>n>id?n-1:n);
+      }});
+    content.append(creator);
     picker(heroes,driver,art.driver,i=>driver=i,'ed-drivers');
+    updates.push(()=>{
+      const available=selectableCount({drivers:custom,hiddenDrivers});
+      const limit=available===0?'Choose at least one driver.':available===1?'Solo play only.':
+        available<4?'Up to '+available+' players.':'';
+      count.textContent=available+' of '+(heroes.length+custom.length)+' drivers available';
+      help.textContent=(limit?limit+' ':'')+'Choose who appears in Select Hero. Computer roles stay the same.';
+      customOnly.disabled=!custom.length;
+      showAll.disabled=!hiddenDrivers.length;
+      for(const input of content.querySelectorAll('.ed-availability input'))
+        input.checked=!hiddenDrivers.includes(+input.dataset.driver);
+      content.querySelectorAll('.ed-drivers .ed-pick').forEach((pick,i)=>mark(pick,i));
+      creator.querySelectorAll('.cc-picks button').forEach((pick,i)=>mark(pick,heroes.length+i));
+    });
     const key='driver.'+driver+'.';
     const role=driver<7?'Driver':driver<13?planets[driver-7]+' boss':'Rival';
     const left=block('ed-stack ed-profile',block('ed-art ed-portrait',art.driver(driver)),
-      block('ed-profile-name',title(heroes[driver]),hint(role)));
+      block('ed-profile-name',title(heroes[driver]),hint(role),availability(driver)));
     const right=block('ed-stack',heading('Driver bonuses',k=>k.startsWith(key)),
       ...['topSpeed','acceleration','cornering','jump'].map(s=>field(key+s,labels[s],{slider:true})),
       hint(bonusHint),hint('Top speed caps at 48. Cornering helps you hold a turn. Jump reduces bounce and speed loss on hard landings.'));
@@ -649,11 +698,13 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     if(!family||saving||stale)return;
     const shared=familySettings(model,current());
     const names=shared.drivers?.map(d=>d.name).join(', ')||'Built-in drivers only';
+    const hidden=shared.hiddenDrivers?.map(id=>heroes[id]??shared.drivers[id-heroes.length].name);
     const audience=localServer?'this laptop’s local games':'all approved devices';
     const replacement=family.rules.drivers && !shared.drivers ?
       'This removes all custom drivers from Family.\n\n':'';
     if(!confirm('Save Family settings for '+audience+'?\n\n'+replacement+
-      names+'\n'+cash(values.startingCash)+' per driver\n\nThis shares the driver roster, portraits, voices, dealer vehicles, weapon damage and other gameplay tuning. Race setup and computer driver settings stay local. Existing careers keep their rules.'))return;
+      names+(hidden?'\nHidden from Select Hero · '+hidden.join(', '):'')+
+      '\n'+cash(values.startingCash)+' per driver\n\nThis shares the driver roster, portraits, voices, dealer vehicles, weapon damage and other gameplay tuning. Race setup and computer driver settings stay local. Existing careers keep their rules.'))return;
     saving=true;published=false;refresh();nav.inert=content.inert=true;
     status.textContent='Saving Family settings…';
     try{
@@ -718,11 +769,12 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       list.append(row);
       return row;
     }
+    const selection=r=>r.hiddenDrivers?' · '+selectableCount(r)+' available in Select Hero':'';
     entry('Original',()=>keepComputers(original()),'Restore the 15 built-in drivers and reset race options. Keep computer driver settings.');
     if(family){
       const names=family.rules.drivers?.map(d=>d.name).join(', ');
       const row=entry('Family',familyDraft,
-        cash(family.values.startingCash)+' to start · '+(names || (family.keepDrivers?'Keep current drivers':'Built-in drivers only')));
+        cash(family.values.startingCash)+' to start · '+(names || (family.keepDrivers?'Keep current drivers':'Built-in drivers only'))+selection(family.rules));
       row.classList.add('ed-family');
       const share=button('Save Family settings',publish,'ed-share');
       validOnly.push(share);
@@ -743,7 +795,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       const s=valuesFor(model,r);
       entry(savedLabel(name,saved),()=>keepComputers(r),cash(s.startingCash)+' to start · '+r.speed+'% speed'+
         (r.jetSkips?' · Jet-assisted ('+r.jetSkips+')':'')+
-        (r.drivers?' · '+r.drivers.map(d=>d.name).join(', '):''),personal);
+        (r.drivers?' · '+r.drivers.map(d=>d.name).join(', '):'')+selection(r),personal);
     }
     content.append(block('ed-row',title('Presets'),tools),form,list,
       hint('Presets keep your current computer driver settings. Choose “Use these rules” to play with your draft.'));

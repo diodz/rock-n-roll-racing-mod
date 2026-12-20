@@ -11,6 +11,7 @@
 #include "rnr_resource.h"
 #include "rnr_results_art.h"
 #include "rnr_roster.h"
+#include "rnr_session.h"
 #include <stddef.h>
 #include <string.h>
 
@@ -29,7 +30,8 @@ int rnr_versus_valid(const uint8_t *r, unsigned count) {
     if (!rnr_versus_active(r)) return 0;
     memcpy(&v,r+RNR_VS_OFFSET,sizeof v);
     if (v.page < HERO || v.page > RESULTS || modes[v.page] != r[0x355] ||
-        v.next > TITLE || v.player >= r[HUMANS] || r[HUMANS] > 2 || r[PORT] >= r[HUMANS] ||
+        v.next > TITLE || v.player >= r[HUMANS] || r[HUMANS] > 2 ||
+        r[HUMANS] > rnr_session_player_limit() || r[PORT] >= r[HUMANS] ||
         v.reserved || v.focus >= r[HUMANS] || v.slide > 31 || v.mandatory > 1 ||
         v.message > RNR_SHOP_SUCCESS || v.timer > 90 || v.prompt > 2 ||
         v.voice.enabled > 1 || v.voice.phase >= 4096 || v.voice.duck > 1024 ||
@@ -58,7 +60,8 @@ int rnr_versus_valid(const uint8_t *r, unsigned count) {
     switch (v.page) {
     case HERO:
         return (!v.next || v.next == (v.player+1 < r[HUMANS] ? HERO : DEALER)) &&
-               r[CURSOR] < count && (!v.player || r[CURSOR] != r[0x29c]);
+               r[CURSOR] < count && !(rnr_session_rules()->hidden & rnr_hero_bit(r[CURSOR])) &&
+               (!v.player || r[CURSOR] != r[0x29c]);
     case PLANET: return (!v.next || v.next == HUB) && r[CURSOR] < RNR_PLANETS;
     case DEALER:
         if (!rnr_claw_valid(r,v.animation,v.next && v.message == RNR_SHOP_SUCCESS) ||
@@ -149,7 +152,8 @@ static void enter(JSV10_2Machine *m, const RnrMods *mods, RnrVersus *v, unsigned
     memset(r+SPRITES,0,84);
     switch (page) {
     case HERO:
-        r[0x2b0] = r[CURSOR] = v->player && !r[0x29c];
+        r[0x2b0] = r[CURSOR] = rnr_career_choice(rnr_session_rules(),
+                                v->player ? rnr_hero_bit(r[0x29c]) : 0,0,1);
         break;
     case DEALER:
         r[CURSOR] = v->mandatory;
@@ -249,9 +253,14 @@ static int choose(JSV10_2Machine *m, const RnrMods *mods, RnrVersus *v, unsigned
     }
     if (!(edge & (LEFT|RIGHT))) return QUIET;
     unsigned count = v->page == PLANET ? RNR_PLANETS : rnr_roster_size(mods);
-    do r[CURSOR] = (r[CURSOR] + (edge & LEFT ? count-1 : 1)) % count;
-    while (v->page == HERO && player && r[CURSOR] == r[0x29c]);
-    if (v->page == HERO) r[0x2b0] = r[CURSOR];
+    unsigned next = (r[CURSOR] + (edge & LEFT ? count-1 : 1)) % count;
+    if (v->page == HERO) {
+        next = rnr_career_choice(rnr_session_rules(),player ? rnr_hero_bit(r[0x29c]) : 0,
+                                 next,edge & LEFT ? -1 : 1);
+        if (next >= count || next == r[CURSOR]) return QUIET;
+        r[0x2b0] = next;
+    }
+    r[CURSOR] = next;
     v->slide = (edge & LEFT ? 16 : 0) | 15;
     return MOVE;
 }

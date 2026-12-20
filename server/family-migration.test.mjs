@@ -4,16 +4,23 @@ import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBu
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild} from '../web/family/engine-pins.js';
+import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild} from '../web/family/engine-pins.js';
 import {careerRules} from '../web/family/storage.js';
 import {chileSeries,SERIES} from '../web/track-data.js';
 import {familyVehicles,designs} from '../web/motorsport.js';
 
 const rules=original();
-test('HD Pocket Rocket replays the previous engine with default and custom damage unchanged',()=>{
+test('existing careers keep every driver and only compatible builds accept restricted selection',()=>{
+  const restricted={...rules,hiddenDrivers:[6,7]};
+  assert.ok(canResume({build:rocketHdBuild,rules},nativeBuild));
+  assert.ok(canResume({build:nativeBuild,rules:restricted},nativeBuild));
+  assert.equal(canResume({build:rocketHdBuild,rules:restricted},nativeBuild),false);
+  assert.equal(canResume({build:nativeBuild,rules:restricted},rocketHdBuild),false);
+});
+test('HD vehicles replay both damage and Pocket Rocket builds with their original weapon tuning',()=>{
   const vehicles=familyVehicles();
-  for(const tuning of [{},{weaponDamage:[2,2,0,3,1,1,0,0,0.5,2.5]}]){
-    const save={build:damageBuild,rules:{...rules,vehicles,...tuning}};
+  for(const build of [damageBuild,rocketHdBuild])for(const tuning of [{},{weaponDamage:[2,2,0,3,1,1,0,0,0.5,2.5]}]){
+    const save={build,rules:{...rules,vehicles,...tuning}};
     assert.equal(canResume(save,nativeBuild),true);
     assert.deepEqual(careerRules(save),save.rules);
     assert.deepEqual(replayEngine(nativeBuild,save.build,false),{role:'primary',careerBuild:nativeBuild});

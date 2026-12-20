@@ -128,7 +128,9 @@ function render() {
   if(saveKey!=='v1') el('mode').textContent+=' · Modded';
   if(recovery) el('mode').textContent+=' · Older save';
   el('extraKeys').hidden=loaded && players.count<=2;
-  el('helptext').textContent='Choose New Game and the player count. Set each driver to Local or Online. Press G or Start when ready. P1 chooses difficulty. At Select Hero, use Left or Right to browse all '+heroes.length+' racers, including bosses. Press D or Xbox A to confirm. Then buy a car and select Start Race.';
+  const available=heroes.length-(localRules?.hiddenDrivers?.length??0);
+  const pick=available===1?'Your preset has one selectable driver.':'Use Left or Right to browse '+available+' available racers.';
+  el('helptext').textContent='Choose New Game and the player count. Set each driver to Local or Online. Press G or Start when ready. P1 chooses difficulty. '+pick+' Press D or Xbox A to confirm. Then buy a car and select Start Race.';
   if(paused || !loaded) el('fps').textContent='';
   const quiet=muted || (ctx && ctx.state!=='running' && !soundClock.sleeping);
   el('volume').setAttribute('aria-label',quiet?'Enable audio':'Mute audio');
@@ -475,9 +477,10 @@ async function load(skipRules=false) {
         if(bytes){setCharacters(bytes);pack=bytes.buffer;}
         // As with desktop packs, changing the active build never overwrites
         // a stock quicksave. Speed, shortcuts and circuit live inside that save.
-        if(pack||localRules.tour||localRules.fleet||localRules.vehicles||localRules.opponents||localRules.weaponDamage)
+        if(pack||localRules.tour||localRules.fleet||localRules.vehicles||localRules.opponents||localRules.weaponDamage||localRules.hiddenDrivers)
           customKey='rules:'+await fingerprint({...original(),settings:localRules.settings,laps:localRules.laps,
             ...(localRules.drivers?{drivers:localRules.drivers}:{}),
+            ...(localRules.hiddenDrivers?{hiddenDrivers:localRules.hiddenDrivers}:{}),
             ...(localRules.opponents?{opponents:localRules.opponents}:{}),
             ...(localRules.vehicles?{vehicles:localRules.vehicles}:{}),
             ...(localRules.weaponDamage?{weaponDamage:localRules.weaponDamage}:{}),

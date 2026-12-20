@@ -4,7 +4,7 @@ import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {original,validateRules,fromPreset,describe,details,rulePack,fingerprint} from '../web/family/rules.js';
+import {original,validateRules,validatePreview,selectableCount,fromPreset,describe,details,rulePack,fingerprint} from '../web/family/rules.js';
 import {exampleSeries,chileSeries,validateSeries,seriesBytes,SERIES} from '../web/track-data.js';
 import {designs,fleetBytes,limits} from '../web/motorsport.js';
 import {maxPresetBytes,parsePreset,serializePreset} from '../web/family/editor-presets.js';
@@ -45,6 +45,31 @@ function fullRoster(){
   const drivers=Array.from({length:8},(_,i)=>({...driver,name:'RIVER '+i,role:i+1}));
   return {drivers,driver,sample};
 }
+
+test('driver availability preserves stock IDs, custom media and invitation identity',async()=>{
+  const stock=original(),hideOlaf={...stock,hiddenDrivers:[6]};
+  assert.equal(selectableCount(hideOlaf),14);
+  assert.equal(rulePack(hideOlaf),null);
+  assert.ok(describe(hideOlaf).includes('Hidden from selection · Olaf'));
+  assert.deepEqual(validateRules({...stock,hiddenDrivers:[]}),stock);
+  assert.equal(await fingerprint({...stock,hiddenDrivers:[]}),await fingerprint(stock));
+  assert.notEqual(await fingerprint(hideOlaf),await fingerprint(stock));
+  const {drivers}=fullRoster(),names=drivers.map(d=>d.name);
+  const basic={...stock,hiddenDrivers:[...Array(15).keys(),15,22]},full={...basic,drivers};
+  assert.equal(selectableCount(full),6);
+  assert.deepEqual(rulePack(full),rulePack({...stock,drivers}));
+  assert.deepEqual(validatePreview(basic,names),basic);
+  assert.deepEqual(describe(basic,names),describe(full));
+  assert.throws(()=>validateRules(basic),/hidden drivers/);
+  assert.throws(()=>validatePreview(basic,names.slice(1)),/hidden drivers/);
+  const offer=manifest('b'.repeat(64),full,await fingerprint(full));
+  assert.deepEqual(await verify(offer),full);
+  offer.rules.hiddenDrivers.pop();
+  await assert.rejects(verify(offer));
+  for(const hiddenDrivers of [null,false,6,['6'],[1.1],[-1],[0,0],[6,2],[15],new Array(1),[...Array(15).keys()]]){
+    assert.throws(()=>validateRules({...stock,hiddenDrivers}),/driver/);
+  }
+});
 
 test('eight portraits and recordings fit the room and authenticate every byte',async()=>{
   const {drivers,driver,sample}=fullRoster();

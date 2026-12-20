@@ -46,6 +46,14 @@ _Static_assert(sizeof(RnrCareer) == 69 * 4 && sizeof(SessionSlot) == 88 * 4,
 static RockNRollRacingRecomp *game;
 static RnrCareerRules rules;
 const RnrCareerRules *rnr_session_rules(void) { return &rules; }
+unsigned rnr_session_player_limit(void) {
+    return rnr_career_player_limit(&rules);
+}
+/* Password entry identifies an existing driver and skips the picker. */
+unsigned rnr_session_count_rows(void) {
+    const uint8_t *r = rnr_recomp_ram(game);
+    return r && (r[0x31b] || r[0x31c]) ? rnr_session_player_limit() : 2;
+}
 static Session s;
 unsigned rnr_session_retired(void) { return s.retired; }
 static uint16_t held[4], tapped[4];
@@ -73,6 +81,7 @@ static void counters(uint32_t *out) {
 
 int rnr_session_init(RockNRollRacingRecomp *instance, int restart) {
     unsigned seats = restart ? s.seats : 2, locked = restart && s.locked;
+    uint32_t hidden = restart ? rules.hidden : 0;
 #ifdef RNR_INDEPENDENT
     if (!restart) rnr_grid_damage(NULL,0);
 #endif
@@ -83,6 +92,7 @@ int rnr_session_init(RockNRollRacingRecomp *instance, int restart) {
     s.locked = locked;
     rnr_tour_start(restart ? tour->mode : 0, restart ? tour->target : 0);
     rnr_career_rules(&rules, rnr_recomp_gameplay(game), rnr_recomp_roster(game));
+    if (!rnr_career_hide(&rules,hidden)) return 0;
     rnr_career_init(&s.career, &rules);
     memset(rnr_recomp_menu(game), 0, sizeof(RnrMenus));
     counters(s.events);
@@ -90,6 +100,17 @@ int rnr_session_init(RockNRollRacingRecomp *instance, int restart) {
 }
 
 EMSCRIPTEN_KEEPALIVE const Session *rnr_play_view(void) { return &s; }
+
+#ifdef RNR_INDEPENDENT
+/* Set after installing driver assets, before entering a game. A hidden ID
+   still names the same driver in the AI roster, announcements and results. */
+EMSCRIPTEN_KEEPALIVE int rnr_hidden_drivers(unsigned mask) {
+    if (!game) return 0;
+    if (rules.hidden == mask) return 1;
+    if (s.choice || s.setup || rnr_recomp_ram(game)[0xbff] || rnr_running()) return 0;
+    return rnr_career_hide(&rules,mask);
+}
+#endif
 
 /* Only the worker reads these projections. They are overwritten on demand,
    never serialized, and cannot advance a race or consume input. */
@@ -290,13 +311,18 @@ EMSCRIPTEN_KEEPALIVE void rnr_play_setup_done(int proceed) {
     s.confirm_frames = proceed ? 3 : 0;
 }
 
+static unsigned limited_seats(void) {
+    unsigned limit = rnr_session_player_limit();
+    return s.seats < limit ? s.seats : limit;
+}
+
 EMSCRIPTEN_KEEPALIVE void rnr_play_lock(int locked) {
     s.locked = !!locked;
-    if (s.locked && s.choice) s.choice = s.seats;
+    if (s.locked && s.choice) s.choice = limited_seats();
 }
 
 EMSCRIPTEN_KEEPALIVE int rnr_play_select(unsigned n) {
-    if (n < 2 || n > 4 || !rnr_play_count_screen() || !rnr_recomp_drivers(game,n,0,0)) return 0;
+    if (n < 2 || n > rnr_session_player_limit() || !rnr_play_count_screen() || !rnr_recomp_drivers(game,n,0,0)) return 0;
     s.seats = s.choice = n;
     s.setup = 0;
     s.locked = 1;
@@ -313,9 +339,10 @@ static int resize(void) {
 }
 
 EMSCRIPTEN_KEEPALIVE int rnr_play_drivers(unsigned n) {
-    if (n < 2 || n > 4 || !rnr_recomp_drivers(game,n,0,0)) return 0;
+    /* Solo play still needs the two physical controller ports. */
+    if (n < 2 || (n > 2 && n > rnr_session_player_limit()) || !rnr_recomp_drivers(game,n,0,0)) return 0;
     s.seats = n;
-    if (s.choice) s.choice = n;
+    if (s.choice) s.choice = limited_seats();
     unsigned count = s.career.native_count;
     if (count && !s.career.phase) rnr_recomp_menu(game)[0] = count < n ? count : n;
     if (!resize()) return 0;
@@ -427,12 +454,15 @@ static int track(unsigned turn) {
     return sync_profiles() ? CHANGED : -1;
 }
 
-static unsigned default_count(void) { return s.seats > 2 || s.locked ? s.seats : 1; }
+static unsigned default_count(void) {
+    return s.seats > 2 || s.locked ? limited_seats() : 1;
+}
 
 static void choose_count(uint8_t *r) {
+    unsigned limit = rnr_session_player_limit();
     if (!s.choice || s.locked) s.choice = default_count();
-    if (!s.locked && !s.confirm_frames && (tapped[0] & 0xf00)) {
-        s.choice = 1 + (s.choice - 1 + ((tapped[0] & 0xa00) ? 3 : 1)) % 4;
+    if (limit > 1 && !s.locked && !s.confirm_frames && (tapped[0] & 0xf00)) {
+        s.choice = 1 + (s.choice - 1 + ((tapped[0] & 0xa00) ? limit-1 : 1)) % limit;
         r[0x296] = 1;
         r[0x13b6] = 0;
     }
@@ -616,6 +646,9 @@ static uint32_t hash_words(uint32_t hash, const void *value, size_t size) {
 /* Tour slots alone have a v3 trailer. Original sessions retain their v2
    size and exact checksums, including historical journal checkpoints. */
 static uint32_t session_check(uint32_t hash, const Session *value, const RnrTour *v) {
+    /* Keep stock journals byte-identical, and reject a saved selector from
+       another preset even when both profiles contain the same driver media. */
+    if (rules.hidden) hash = hash_words(hash,&rules.hidden,sizeof rules.hidden);
     hash = hash_words(hash, value, sizeof(*value));
     return tour->mode ? hash_words(hash, v, sizeof(*v)) : hash;
 }
@@ -732,7 +765,8 @@ int rnr_session_read(const void *data, size_t size) {
 #endif
     if (slot->version != version || slot->check != check ||
         (tour->mode && !rnr_tour_valid(saved, rules.hero_count, v->career.champion)) ||
-        v->choice > 4 || v->seats < 2 || v->seats > 4 || v->setup > 1 ||
+        v->choice > rnr_session_player_limit() || v->seats < 2 ||
+        (v->seats > 2 && v->seats > rnr_session_player_limit()) || v->setup > 1 ||
         v->locked > 1 || v->confirm_frames > 3 || v->awaiting_neutral > 15 ||
         v->has_pre_grid > 1 || v->reserved || (v->retired & ~12u) ||
         !rnr_career_valid(&v->career, &rules) || (v->retired >> v->career.entrants)) return 0;

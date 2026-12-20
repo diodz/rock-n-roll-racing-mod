@@ -388,7 +388,7 @@ function voiceTools(d,changed){
   refresh();return row('voice',row('buttons',voice,preview,clear,duration),adjust,error);
 }
 
-export function createCreator({drivers,planets,changed}){
+export function createCreator({drivers,planets,changed,availability,removed,mark}){
   const root=row('creator'),picks=row('picks'),body=row('body');
   const title=node('h3','','Character creator'),count=node('span','cc-hint');
   const add=button('Add driver',()=>{
@@ -408,8 +408,13 @@ export function createCreator({drivers,planets,changed}){
     picks.replaceChildren();body.replaceChildren();
     drivers.forEach((d,i)=>{
       const icon=canvas(),name=node('span');
-      const b=button('',()=>{render(selected===i?-1:i);picks.children[i].focus({preventScroll:true});});
+      const b=button('',()=>{
+        render(selected===i?-1:i);
+        picks.children[i].focus({preventScroll:true});
+        body.querySelector('input[type=checkbox]')?.scrollIntoView({block:'nearest'});
+      });
       b.setAttribute('aria-pressed',String(i===selected));b.append(icon,name);picks.append(b);
+      mark?.(b,i);
       const caption=()=>{
         name.textContent=d.name||'Driver '+(i+1);
         b.title=name.textContent+' · '+roles[d.role]+(d.ability?' · '+talentNames[d.ability]:'');
@@ -464,10 +469,10 @@ export function createCreator({drivers,planets,changed}){
       }
       const remove=button('Remove driver',()=>{
         if(!confirm('Remove '+(d.name||'this driver')+' from this roster?'))return;
-        drivers.splice(i,1);render();changed();add.focus({preventScroll:true});
+        drivers.splice(i,1);removed?.(i);render();changed();add.focus({preventScroll:true});
       },'cc-remove');
       const done=button('Done',()=>{render();picks.children[i].focus({preventScroll:true});});
-      body.append(row('profile',photo,row('details',form,planetHint,hint,row('ability',label('Driver ability',ability),effect),
+      body.append(row('profile',photo,row('details',form,...(availability?[availability(i)]:[]),planetHint,hint,row('ability',label('Driver ability',ability),effect),
           bonuses,node('span','cc-hint',bonusHint))),
         voiceTools(d,changed),
         row('actions',node('span','cc-hint','Shared with invited players and included in exported presets.'),remove,done));

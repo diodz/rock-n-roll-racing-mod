@@ -409,6 +409,26 @@ try {
   await setup(phone);
   await open(phone);
   await shot(phone,'phone-race');
+  // A hidden driver stays editable after the new rules survive a page reload.
+  const withoutOlaf={...original(),hiddenDrivers:[6]};
+  const available=phone.locator('.ed-profile').getByRole('checkbox',{name:'Available for selection',exact:true});
+  await click(phone,'Drivers');
+  await button(phone,'Olaf').tap();
+  assert.ok(await available.isChecked());
+  await available.tap();
+  assert.ok(!await available.isChecked());
+  assert.equal(await phone.locator('.ed-roster-count').textContent(),'14 of 15 drivers available');
+  await apply(phone,withoutOlaf);
+  await phone.reload();await ready(phone,withoutOlaf);await open(phone);
+  await click(phone,'Drivers');
+  await button(phone,'Olaf').tap();
+  assert.ok(!await available.isChecked());
+  await shot(phone,'phone-olaf-hidden');
+  await available.tap();
+  assert.ok(await available.isChecked());
+  assert.equal(await phone.locator('.ed-roster-count').textContent(),'15 of 15 drivers available');
+  await apply(phone,original());await open(phone);
+  console.log('PASS mobile driver visibility, apply, reload and restore Olaf');
   // A saved Skyline Cup used to displace Chile Central on the next visit.
   const circuit=input(phone,'Circuit');
   const selectedCup=()=>circuit.locator('option:checked').textContent();

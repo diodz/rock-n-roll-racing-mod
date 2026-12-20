@@ -17,7 +17,7 @@ void rnr_career_rules(RnrCareerRules *rules, const uint8_t *gameplay, unsigned h
     static const RnrCareerRules stock = {
         15, 20000, {10000,7000,4000,0}, {110000,130000,18000,18000,70000},
         {{40000,70000,110000},{30000,50000,70000},{24000,48000,64000},{20000,40000,60000}},
-        {20000,14000,20000,20000,20000,24000,24000,6000}, {10,16,25,28,28,28}
+        {20000,14000,20000,20000,20000,24000,24000,6000}, {10,16,25,28,28,28}, 0
     };
     *rules = stock;
     if (hero_count >= 15 && hero_count <= CAREER_HERO_LIMIT) rules->hero_count = hero_count;
@@ -31,6 +31,19 @@ void rnr_career_rules(RnrCareerRules *rules, const uint8_t *gameplay, unsigned h
     for (unsigned i = 0; i < 5; ++i) rules->prices[i] = 1000u * gameplay[5+i];
     for (unsigned i = 0; i < 8; ++i) rules->charges[i] = 1000u * gameplay[22+i];
     for (unsigned i = 0; i < 6; ++i) rules->targets[i] = gameplay[121+i];
+}
+
+int rnr_career_hide(RnrCareerRules *rules, uint32_t hidden) {
+    if (rules->hero_count < 15 || rules->hero_count > CAREER_HERO_LIMIT ||
+        hidden >= (UINT32_C(1) << rules->hero_count) - 1) return 0;
+    rules->hidden = hidden;
+    return 1;
+}
+
+unsigned rnr_career_player_limit(const RnrCareerRules *rules) {
+    unsigned visible = rules->hero_count;
+    for (uint32_t mask = rules->hidden; mask; mask &= mask-1) --visible;
+    return visible < 4 ? visible : 4;
 }
 
 void rnr_career_init(RnrCareer *c, const RnrCareerRules *rules) {
@@ -81,7 +94,7 @@ static int valid_cursor(const RnrCareer *c, const RnrCareerRules *rules, unsigne
     if (m->native) return m->page == RNR_PAGE_READY && index + 2 < c->native_count;
     if (m->confirm && m->page != RNR_PAGE_CARS && m->page != RNR_PAGE_PARTS) return 0;
     switch (m->page) {
-    case RNR_PAGE_HERO: return m->choice < rules->hero_count;
+    case RNR_PAGE_HERO: return m->choice < rules->hero_count && !(rules->hidden & rnr_hero_bit(m->choice));
     case RNR_PAGE_CARS: return d->hero >= 0 && m->choice < inventory(c,d,items);
     case RNR_PAGE_GARAGE: return d->model >= 0 && m->choice < 3;
     case RNR_PAGE_PARTS: return d->model >= 0 && m->choice <= parts_for(d,items);
@@ -115,20 +128,22 @@ int rnr_career_valid(const RnrCareer *c, const RnrCareerRules *rules) {
 
 /* Only committed picks reserve heroes. Keep an absent driver's selection
    reserved as well, so they can rejoin without losing their car. */
-static int taken(const RnrCareer *c, unsigned index, unsigned id) {
-    return id == c->original_heroes[0] || id == c->original_heroes[1] ||
-           (int32_t)id == c->drivers[1-index].hero;
+static uint32_t taken(const RnrCareer *c, unsigned index) {
+    return rnr_hero_bit(c->original_heroes[0]) | rnr_hero_bit(c->original_heroes[1]) |
+           rnr_hero_bit((unsigned)c->drivers[1-index].hero);
 }
 
 static unsigned next_choice(unsigned choice, unsigned n, int delta) {
     return (choice + (delta < 0 ? n - 1 : 1u)) % n;
 }
 
-static unsigned available(const RnrCareer *c, const RnrCareerRules *rules, unsigned index,
-                          unsigned choice, int delta) {
-    unsigned n = rules->hero_count, id = choice % n;
-    while (taken(c,index,id)) id = next_choice(id,n,delta);
-    return id;
+unsigned rnr_career_choice(const RnrCareerRules *rules, uint32_t occupied, unsigned start, int delta) {
+    unsigned n = rules->hero_count, id = start % n;
+    for (unsigned i = 0; i < n; ++i) {
+        if (!((occupied | rules->hidden) & rnr_hero_bit(id))) return id;
+        id = next_choice(id,n,delta);
+    }
+    return n;
 }
 
 static void go(RnrCareerMenu *m, unsigned page, unsigned choice) {
@@ -171,7 +186,7 @@ void rnr_career_resize(RnrCareer *c, const RnrCareerRules *rules, unsigned seats
     }
     for (unsigned i = 0; i < c->menu_count; ++i) {
         RnrCareerMenu *m = &c->menus[i];
-        if (m->page == RNR_PAGE_HERO) m->choice = available(c,rules,i,m->choice,1);
+        if (m->page == RNR_PAGE_HERO) m->choice = rnr_career_choice(rules,taken(c,i),m->choice,1);
     }
     close_if_ready(c);
 }
@@ -253,12 +268,12 @@ int rnr_career_navigate(RnrCareer *c, const RnrCareerRules *rules, unsigned inde
         unsigned n = page == RNR_PAGE_CARS ? stock : page == RNR_PAGE_GARAGE ? 3 :
                      page == RNR_PAGE_PARTS ? count+1 : rules->hero_count;
         unsigned next = next_choice(choice,n,delta);
-        go(m,page,page == RNR_PAGE_HERO ? available(c,rules,index,next,delta) : next);
+        go(m,page,page == RNR_PAGE_HERO ? rnr_career_choice(rules,taken(c,index),next,delta) : next);
         return 1;
     }
     if (!(pressed & 0x8000)) return 0;
     if (page == RNR_PAGE_HERO) {
-        if (taken(c,index,choice)) return 0;
+        if (taken(c,index) & rnr_hero_bit(choice)) return 0;
         d->hero = (int32_t)choice;
         go(m,RNR_PAGE_CARS,index);
     } else if (page == RNR_PAGE_GARAGE) {

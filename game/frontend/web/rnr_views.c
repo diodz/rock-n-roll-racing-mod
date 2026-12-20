@@ -27,6 +27,63 @@ static uint16_t maps[PIXELS * 5 / 2];
 static float commands[RNR_LIGHT_FLOATS];
 static int32_t hatch_draws[1 + 4*7];
 
+/* Four 13-word records plus a count. Each carries the actual paint ramp
+   so an opponent and a human can use different shades at the same ID.
+   All data is borrowed for one camera or menu, outside rollback state. */
+static int32_t models[1+4*13];
+static uint32_t backdrop[WIDTH*HEIGHT];
+static uint8_t before[WIDTH*HEIGHT], after[WIDTH*HEIGHT];
+
+const int32_t *rnr_model_metadata(void) { return models; }
+const uint32_t *rnr_model_backdrop(void) { return backdrop; }
+
+void rnr_model_menu_begin(const uint8_t *screen) {
+    memcpy(before,screen,sizeof before);
+}
+
+void rnr_model_menu_car(int model,int x,int y,int pose,int flip,int paint,int bank) {
+    if (models[0]>=4) return;
+    int heading = (24 + (pose*4+1)/3) & 31;
+    if (!flip) heading = (16-heading)&31;
+    const int32_t row[13] = {model,x,y,pose<0?-1:heading,0,paint,!!flip,pose,bank};
+    memcpy(models+1+13*models[0]++,row,sizeof row);
+}
+
+void rnr_model_menu_end(const uint8_t *screen) {
+    memcpy(after,screen,sizeof after);
+}
+
+static uint32_t menu_color(const uint8_t *palette,unsigned i,unsigned light) {
+    unsigned value=palette[2*i] | palette[2*i+1]<<8;
+    uint32_t rgba=0xff000000u;
+    for (int shift=0;shift<24;shift+=8,value>>=5) {
+        unsigned c=(value&31)*light/15;
+        rgba |= ((c<<3)|(c>>2))<<shift;
+    }
+    return rgba;
+}
+
+void rnr_model_menu_finish(const uint8_t *screen,const uint8_t *palette,unsigned light) {
+    for (int i=0;i<models[0];i++) {
+        int32_t *row=models+1+13*i;
+        int parts=row[3]<0, bank=row[8];
+        if (!parts) for (int j=0;j<5;j++)
+            row[8+j]=(int32_t)menu_color(palette,bank+1+j,15);
+        row[6]=(row[6]&1) | ((int)light<<1);
+        for (int j=0;j<(parts?120:48);j++) {
+            int y=row[2]+j;
+            if ((unsigned)y>=HEIGHT) continue;
+            for (int k=0;k<(parts?224:48);k++) {
+                int x=row[1]+k;
+                if ((unsigned)x>=WIDTH) continue;
+                int p=y*WIDTH+x;
+                /* An equipment socket, cursor, crane or label wins. */
+                backdrop[p]=screen[p]!=after[p]?0:parts?0xff000000u:menu_color(palette,before[p],light);
+            }
+        }
+    }
+}
+
 #ifdef __EMSCRIPTEN__
 _Static_assert(offsetof(RnrView, hud) == 16 * 4 && offsetof(RnrView, cars) == 29 * 4 &&
                offsetof(RnrView, sprites) == 77 * 4 && sizeof(RnrView) == 221 * 4,
@@ -35,6 +92,7 @@ _Static_assert(offsetof(RnrView, hud) == 16 * 4 && offsetof(RnrView, cars) == 29
 
 void rnr_hatch_reset(void) {
     hatch_draws[0] = 0;
+    models[0] = 0;
 }
 
 const int32_t *rnr_hatch_metadata(void) {
@@ -224,6 +282,35 @@ static void body(int id, unsigned seat, int x, int y, int heading, unsigned pain
     if (rocket && drawn) record_hatch(id,x,y,heading,tilt,paint,0);
 }
 
+/* Preserve each rectangle before drawing any car, including the car
+   behind this one. This makes overlapping new outlines independent. */
+static void road_backdrop(int id,int x,int y) {
+    const uint8_t *r=raster.ram;
+    x+=(int8_t)r[0xb50+id];
+    y-=r[0xa45+id];
+    int start=x<0?-x:0, end=x+48>view.width?view.width-x:48;
+    if (start>=end) return;
+    for (int j=y<0?-y:0;j<48 && y+j<HEIGHT;j++)
+        memcpy(backdrop+(id*48+j)*48+start,pixels+(y+j)*view.width+x+start,
+               (end-start)*sizeof *pixels);
+}
+
+/* Reuse the opaque backdrop's alpha for the final layer priority.
+   A shadow or a Chile landmark has no terrain ID, just like a missile
+   or the HUD. Only the latter should clip a new, wider silhouette. */
+static void road_priority(void) {
+    for (int i=0;i<models[0];i++) {
+        const int32_t *row=models+1+13*i;
+        int x=row[1], y=row[2], id=row[7];
+        int start=x<0?-x:0, end=x+48>view.width?view.width-x:48;
+        for (int j=y<0?-y:0;j<48 && y+j<HEIGHT;j++) {
+            int k=(y+j)*view.width+x, dst=(id*48+j)*48;
+            for (int u=start;u<end;u++)
+                if (raster.depth[k+u]>=10) backdrop[dst+u] &= 0x00ffffffu;
+        }
+    }
+}
+
 static void vehicle(int id, int x, int y) {
     static const int bases[] = {0, 6, 0x60, 0x66};
     const uint8_t *r = raster.ram;
@@ -246,6 +333,18 @@ static void vehicle(int id, int x, int y) {
     rally = car[3] == RNR_HATCH && car[7] < 10 && custom[RNR_HATCH_SHEET];
 #endif
     int fleet = id < seats && seat < 4 && custom[seat];
+    if (raster.tiles && car[8] && poses[id]>=0 && poses[id]<225 &&
+        ((fleet && !(hatch.pitched && custom[RNR_HATCH_SHEET] && hatch.fleet_paint[seat])) ||
+         (!fleet && !rally && car[3]<5))) {
+        int tilt=0;
+#ifdef RNR_INDEPENDENT
+        const RnrRace *race=rnr_running_race();
+        if (race) tilt=rnr_race_pitch(&race->cars[id]);
+#endif
+        int32_t row[13]={fleet?5+(int)seat:car[3],x,y,car[4],tilt,car[7],flip,id};
+        memcpy(row+8,raster.palette+129+16*id,5*sizeof *row);
+        memcpy(models+1+13*models[0]++,row,sizeof row);
+    }
     if ((fleet || rally) && car[8] && r[0xb37+id] < 45 && (poses[id] < 225 || rally)) {
         shown[6] = -1;
         body(id, fleet ? seat : RNR_HATCH_SHEET, x, y, car[4], car[7]);
@@ -422,6 +521,11 @@ const RnrView *rnr_view_draw(int car, int look, int max_hp, int pickup) {
     rnr_terrain(&raster, view.left, view.top);
     if (chile) rnr_chile_draw(&raster, chile, view.left, view.top);
 
+    if (raster.tiles) {
+        memset(backdrop,0,4*48*48*sizeof *backdrop);
+        for (int i=0;i<4;i++) if (!r[0xc86+i] && r[0xedf+i])
+            road_backdrop(i,x+2*floor_px(fixed(r + 0xdc + 3*i)-cx),y+floor_px(fixed(r + 0xee + 3*i)-cy));
+    }
     /* Respect the original OAM order, including overlaps and bridges. */
     for (int slot = 18; slot >= 0; slot -= 6) {
         for (int i = 0; i < 4; ++i) {
@@ -454,6 +558,7 @@ const RnrView *rnr_view_draw(int car, int look, int max_hp, int pickup) {
         rnr_sprite(&raster, sx, sy, size, tile, attr, 0, 1);
     }
     rnr_hud(&raster, car, seats, x, y, max_hp, pickup, view.hud);
+    if (raster.tiles) road_priority();
     view.light_count = rnr_light_prepare(commands, car, frame, lights, view.planet, view.track,
                                          view.left, view.top, view.car_count, view.cars);
     return &view;

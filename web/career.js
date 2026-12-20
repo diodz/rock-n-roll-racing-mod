@@ -1,10 +1,9 @@
-import {bonusUnits,maxDrivers,talentNames} from './characters.js';
+import {bonusUnits,maxDrivers,talentNames,builtInDrivers} from './characters.js';
 import {dealerNames,gearNames,stockGear,rallyModel,pocketRocket,minigun,baseItem,roundsPerCharge} from './motorsport.js';
 
 // Names, labels and prices for the current presentation.
 // Preserve the seven original IDs in saves. Rivals follow in podium order.
-export const heroes=['Snake Sanders','Cyberhawk','Ivanzypher','Katarina Lyons','Jake Badlands','Tarquinn','Olaf',
-  'Viper Mackay','Grinder X19','Ragewortt','Roadkill Kelly','Butcher Icebone','J.B. Slash','Rip','Shred'];
+export const heroes=builtInDrivers.slice();
 const bonusNames=['Speed','Accel','Jump','Turn'];
 const units=Object.values(bonusUnits);
 const originalAbilities=[[1,0],[1,2],[2,0],[2,3],[1,3],[0,3],[1,0,2,3]];

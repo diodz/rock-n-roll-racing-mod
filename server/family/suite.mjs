@@ -254,7 +254,10 @@ export async function securitySuite({url, request, connect, bootstrap, sockets, 
   assert.deepEqual(changed(sibling),[]);
   await assert.rejects(save(admin,seed.revision,original()), /settings changed/);
   assert.equal(await admin.rpc('team'),team);
+  const limited={rules:{...original(),hiddenDrivers:[...Array(13).keys()]}};
+  await assert.rejects(sibling.rpc('create',{seats:3,mask:1,rules:limited}),/driver available/);
   await sibling.rpc('create',{seats:4, mask:0});
+  await assert.rejects(sibling.rpc('update',{rules:limited}),/driver available/);
   await assert.rejects(sibling.rpc('start'));
   await sibling.rpc('assign',{mask:3});
   await assert.rejects(sibling.rpc('invite',{mask:3}));

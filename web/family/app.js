@@ -6,9 +6,9 @@ import {Session,manifest,verify} from './session.js';
 import {Diagnostics} from './diagnostics.js';
 import {readGame,importGame,downloadGame,removeGame,persistentStorage,careers,saveCareer,readCareer,
         deleteCareer,exportCareer,importCareer,canResume,careerRules,nativeBuild} from './storage.js';
-import {original,validateRules,describe,details,refreshFamilyDrivers} from './rules.js';
+import {original,validateRules,validatePreview,selectableCount,describe,details,refreshFamilyDrivers} from './rules.js';
 import {parsePreset,readChoice,refreshChoice,setApplied} from './editor-presets.js';
-import {driverMedia} from '../characters.js';
+import {driverMedia,builtInDrivers} from '../characters.js';
 import * as input from '../input.js';
 import {frameLoop,idleAudio} from '../lifecycle.js';
 import {presenter,preferences,racePreferences} from '../display.js';
@@ -442,7 +442,7 @@ async function enter(){
     welcome('Invitation required','Open a private race invitation, or ask a family host to approve this device.');return;
   }
   // A custom roster arrives only on claim. Its preview has no photo or audio.
-  if(net.preview)rules=net.preview.names?validateRules(net.preview.rules.rules):await verify(net.preview.rules);
+  if(net.preview)rules=net.preview.names?validatePreview(net.preview.rules.rules,net.preview.names):await verify(net.preview.rules);
   if(net.room)rules=await verify(net.room.rules);
   // A race invitation unlocks a preview only. Claim the seats before
   // requesting any private data, even if this browser has hosted before.
@@ -517,11 +517,14 @@ function failure(message){
 }
 function playStatus(){
   if(local && stage.dataset.racing==='true'){status('P1 · Solo race');return;}
-  const names=rules.drivers?.map(d=>d.name);
+  const names=rules.drivers?.filter((_,i)=>!rules.hiddenDrivers?.includes(builtInDrivers.length+i)).map(d=>d.name);
   const seats=local?'Choose New Game':seatList(session.me.mask)+' · '+net.room.seats+' drivers';
-  if(names && stage.dataset.mode==='24' && stage.dataset.hero==='0'){
+  const firstStock=builtInDrivers.findIndex((_,i)=>!rules.hiddenDrivers?.includes(i));
+  if(names?.length && stage.dataset.mode==='24' && firstStock>=0 && Number(stage.dataset.hero)===firstStock){
     status((local?'':seatList(session.me.mask)+' · ')+'← for '+names.reverse().join(', '));
-  }else status(seats+(local && names?' · '+names.join(', '):''));
+  }else if(names?.length && stage.dataset.mode==='24' && firstStock<0){
+    status((local?'':seatList(session.me.mask)+' · ')+'Select Hero · '+names.join(', '));
+  }else status(seats+(local && names?.length?' · '+names.join(', '):''));
 }
 function localPlay(){
   show('lobby',false);show('welcome',false);local=true;
@@ -617,10 +620,11 @@ $('join').onclick=safe(async()=>{
   try{
     const preview=net.preview,room=await net.claim();
     const full=await verify(room.rules);
+    const {drivers,...basic}=full;
     if(preview.rules.rulesId!==room.rules.rulesId ||
-        JSON.stringify(preview.names)!==JSON.stringify(full.drivers?.map(d=>d.name)) ||
-        JSON.stringify(preview.abilities)!==JSON.stringify(full.drivers?.some(d=>d.ability)?full.drivers.map(d=>d.ability||0):undefined) ||
-        JSON.stringify(rules)!==JSON.stringify(validateRules({...full,drivers:[]})))
+        JSON.stringify(preview.names)!==JSON.stringify(drivers?.map(d=>d.name)) ||
+        JSON.stringify(preview.abilities)!==JSON.stringify(drivers?.some(d=>d.ability)?drivers.map(d=>d.ability||0):undefined) ||
+        JSON.stringify(rules)!==JSON.stringify(basic))
       throw Error('The invitation changed. Ask for a new link.');
     await enter();
   }finally{$('join').disabled=false;}
@@ -647,6 +651,12 @@ function persist(data){
   return saveQueue;
 }
 async function create(n,save){
+  // Shared rules may have changed while the host was on the player screen.
+  if(n>selectableCount(rules)){
+    localPlay();
+    error('Choose fewer players or enable more drivers in Rules → Drivers.');
+    return;
+  }
   post('hold');local=false;clearInput();
   if(save && !canResume(save,session.loaded.build))throw Error('This career needs the original engine version.');
   creator={id:save?.id||crypto.randomUUID(),name:save?.name||'Family race',seats:n,rules};

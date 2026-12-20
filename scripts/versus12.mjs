@@ -87,19 +87,22 @@ function rejectInvalidGarage(){
     core[ram+offset]=saved;
   }
 }
-function setup(count){
-  game.restore(16);
+function enter(count,tryTwo=count===2){
   tap(start);
   wait(()=>m._rnr_opening_active()===2,'Missing main menu');
   tap(up);
   tap(ok);
-  if(count===2)tap(down);
+  if(tryTwo)tap(down);
   tap(ok);
   wait(()=>m._rnr_opening_active()===4,'Missing difficulty');
   tap(up);
   tap(ok);
   visit(24);
   assert.deepEqual([r[0x31c],r[0xbff],r[0x336]],[1,count,2]);
+}
+function setup(count){
+  game.restore(16);
+  enter(count);
   tap(left,1);
   assert.equal(cursor(),0,'P2 moved P1’s choice');
   tap(left);
@@ -131,6 +134,46 @@ function setup(count){
   const ids=visit(10).filter(a=>a.id.startsWith('hero-')).map(a=>a.id);
   assert.deepEqual(ids,['hero-0',count===2?'hero-14':'hero-7']);
   rejectInvalidGarage();
+}
+function filtered(){
+  game.restore(16);
+  const unfiltered=game.hash();
+  // Only Tarquinn, Viper and Shred remain. Olaf is between the first two.
+  assert.equal(m._rnr_hidden_drivers(0x7fff ^ (1<<5 | 1<<7 | 1<<14)),1);
+  const hash=game.hash();
+  assert.notEqual(hash,unfiltered,'Different selection rules produced the same session hash');
+  assert.throws(()=>game.restore(16),/Invalid or incompatible/);
+  assert.equal(game.hash(),hash,'Accepted a title checkpoint from another preset');
+  game.save(19);
+  enter(2);
+  assert.equal(cursor(),5);
+  tap(right);
+  assert.equal(cursor(),7);
+  tap(left);
+  assert.equal(cursor(),5);
+  tap(ok);
+  visit(24,1);
+  assert.equal(cursor(),7);
+  tap(left,1);
+  assert.equal(cursor(),14,'P2 did not wrap past hidden and taken drivers');
+  tap(ok,1);
+  visit(6);
+  assert.deepEqual([...r.slice(0x29c,0x29e)],[5,14]);
+
+  game.restore(19);
+  assert.equal(m._rnr_hidden_drivers(0x7fff ^ (1<<5)),1);
+  enter(1,true);
+  for(const key of [left,right]){
+    tap(key);
+    assert.equal(cursor(),5);
+  }
+  rewind(6);
+  tap(ok);
+  visit(6);
+  tap(ok);
+  const ids=visit(10).filter(a=>a.id.startsWith('hero-')).map(a=>a.id);
+  assert.deepEqual(ids,['hero-5','hero-7'],'Hiding Viper for humans changed the AI opponent');
+  console.log('PASS filtered Versus 2P, solo-only selection, checkpoint isolation and AI opponent');
 }
 function garage(port){
   tap(right,port);
@@ -247,6 +290,7 @@ try{
     assert.equal(r[0x31c],0);
     console.log('PASS native Versus',count+'P, all garage visits, full races 1–2, scoring, replay and exit');
   }
+  filtered();
 }finally{
   delete globalThis.postMessage;
   game.dispose();

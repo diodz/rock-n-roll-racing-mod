@@ -72,6 +72,7 @@ static int vehicle(uint8_t *screen, uint8_t *palette, const uint8_t *store,
     rnr_paint_ramp(ramp,store,paint,player);
     memcpy(ramp+12,RNR_TABLE(store,0x590d+32*model+12),20);
     unsigned offset = 0x50000 + (45*model + pose)*0x480;
+    rnr_model_menu_car(model,obj[0]+8,obj[1]+8,pose,obj[3]&64,paint,bank);
     rnr_shop_tile(screen,RNR_TABLE(store,offset),6,0,obj[0]+8,obj[1]+8,48,bank,obj[3]&64);
     return 1;
 }
@@ -131,9 +132,11 @@ int rnr_garage_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets
     if (rnr_resource(store,0x5d+r[0x299],palette+256,32) != 32) return 0;
     rnr_shop_tile(screen,hub.globe,8,0,sprites[0],sprites[1],64,128,0);
     if (!rnr_garage_portrait(screen,palette,store,assets,r[0x29c+slot],sprites+8) ||
-        !rnr_garage_portrait(screen,palette,store,assets,rival,sprites+4) ||
-        !vehicle(screen,palette,store,sprites+12,r[0x2a0+slot],r[0x2a2+slot],frame,1) ||
+        !rnr_garage_portrait(screen,palette,store,assets,rival,sprites+4)) return 0;
+    rnr_model_menu_begin(screen);
+    if (!vehicle(screen,palette,store,sprites+12,r[0x2a0+slot],r[0x2a2+slot],frame,1) ||
         !vehicle(screen,palette,store,sprites+28,r[0xdf4],r[0xe2f],frame,r[0x31c] && r[0xbff]==2)) return 0;
+    rnr_model_menu_end(screen);
 
     /* Each gauge slides two adjacent sprites beneath the raised metal
        frame. Only the rightmost 4 pixels per installed charge are exposed. */
@@ -169,6 +172,7 @@ int rnr_garage_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets
         palette[2*borders[i]+1] = (uint8_t)(color>>8);
     }
     labels(screen,store,r,player,slot,cursor);
+    rnr_model_menu_finish(screen,palette,r[0x35f]&15);
     rnr_shop_rgba(rgba,screen,palette,r[0x35f]&15);
     for (unsigned i=4; i<7; ++i) {
         const uint8_t *obj = sprites+4*i;

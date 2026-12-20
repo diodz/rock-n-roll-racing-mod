@@ -1,6 +1,7 @@
 #include "rnr_opening_art.h"
 #include "rnr_menu_pixels.h"
 #include "rnr_resource.h"
+#include "rnr_session.h"
 #include "rnr_shop_art.h"
 #include <string.h>
 
@@ -90,8 +91,9 @@ int rnr_opening_art(uint32_t *rgba, const uint8_t *store, unsigned page, unsigne
         return 1;
     }
     logo(screen,8);
+    unsigned limit = page == COUNT ? rnr_session_count_rows() : 0;
     if (page == COUNT) {
-        for (unsigned i = 0; i < 2; ++i) {
+        for (unsigned i = 0; i < 2 && i < limit; ++i) {
             rnr_shop_tile(screen,art.sheet,16,452+4*i,64,112+40*i,32,128,0);
             for (unsigned j = 0; j < 4; ++j)
                 rnr_shop_tile(screen,art.sheet,16,4*j,96+32*j,112+40*i,32,128,0);
@@ -107,7 +109,7 @@ int rnr_opening_art(uint32_t *rgba, const uint8_t *store, unsigned page, unsigne
     if (page == COUNT && choice >= 1 && choice <= 4) {
         uint32_t rows[72*WIDTH];
         memcpy(rows,rgba+112*WIDTH,sizeof rows);
-        *gold = rnr_count_rows(rgba,rows,choice,locked);
+        *gold = rnr_count_rows(rgba,rows,choice,locked,limit);
     }
     return 1;
 }

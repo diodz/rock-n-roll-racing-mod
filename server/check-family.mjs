@@ -174,6 +174,7 @@ async function player(href,mobile=false,historical=false){
     const preview=(await login.json()).preview;
     assert.equal(preview.names[7],'RIVER');
     assert.equal(preview.abilities[7],2);
+    assert.deepEqual(preview.rules.rules.hiddenDrivers,[6,15]);
     assert.ok(!JSON.stringify(preview).includes('portrait') && !preview.rules.rules.drivers);
   }
   if(autoGame){
@@ -345,6 +346,8 @@ try{
         await a.getByRole('button',{name:'Add driver',exact:true}).click();
         await a.getByLabel('Driver name',{exact:true}).fill(i===7?'River':'Test '+(i+1));
         await a.getByLabel('Computer role',{exact:true}).selectOption(String(i+1));
+        // Keep this boss on the grid while excluding it from player picks.
+        if(i===0)await a.locator('.cc-creator').getByLabel('Available for selection').uncheck();
         if(i===7)await a.getByLabel('Driver ability',{exact:true}).selectOption('2');
         // Feed the hand-drawn helmet back through the photo workflow for a
         // full-size roster. This exercises >64 KiB room and backup transfers.
@@ -355,6 +358,8 @@ try{
         await a.locator('.cc-portrait canvas[width="128"]').waitFor();
       }
       await shot(a,'creator');
+      await a.locator('.ed-drivers [data-index="6"]').click();
+      await a.locator('.ed-profile').getByLabel('Available for selection').uncheck();
     }
     await a.getByText('Use these rules').click();
     await wait(a,'#sound',35000);
@@ -382,7 +387,10 @@ try{
     const summary=await b.locator('#preview').innerText();
     assert.match(summary,/Dirt Devil · Rogue Missile, Lightning Nitro, Locust Jump Jets/);
     assert.match(summary,/All nine dealer colors/);
-    if(custom)assert.match(summary,/RIVER · Reserve/);
+    if(custom){
+      assert.match(summary,/RIVER · Reserve/);
+      assert.match(summary,/Hidden from selection · Olaf, TEST 1/);
+    }
     if(championship){
       if(custom){
         assert.match(summary,/P1 · Kestrel/);

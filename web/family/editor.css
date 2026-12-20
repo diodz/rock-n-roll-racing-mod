@@ -132,6 +132,25 @@ body:has(#panel.editing[open]){overflow:hidden}
 .ed-drivers .ed-pick{gap:0;grid-template-rows:auto}
 .ed-drivers .ed-thumb{padding:0;height:auto;aspect-ratio:1}
 .ed-drivers .ed-pick span{display:none}
+.ed-roster{display:grid;gap:5px}
+.ed-roster-count{color:var(--mint)}
+#panel .ed-roster button{min-height:38px;padding:6px 11px}
+.ed-hidden-driver{position:relative}
+.ed-hidden-driver canvas{filter:grayscale(1);opacity:.5}
+.ed-hidden-driver::after{
+  content:"";position:absolute;right:3px;top:3px;width:15px;height:15px;border-radius:50%;
+  background:linear-gradient(#191e39,#191e39) center/9px 3px no-repeat #ffd19d;box-shadow:0 0 0 1px #10142a
+}
+.cc-picks .ed-hidden-driver::after{left:30px;right:auto;top:2px}
+.ed-profile-name{min-width:0}
+#panel #body label.ed-availability{
+  display:flex;justify-content:flex-start;gap:9px;min-height:44px;cursor:pointer;
+  color:var(--mint);font-weight:700;line-height:1.2;scroll-margin-bottom:10px
+}
+#panel #body .ed-availability input[type=checkbox]{
+  flex:none;width:21px;height:21px;min-height:21px;padding:0;margin:0;accent-color:var(--mint);cursor:pointer
+}
+#panel #body label.ed-availability:has(input:not(:checked)){color:#ffd19d}
 .ed-portrait canvas{width:auto;max-width:100%;aspect-ratio:1}
 .ed-equipment{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}
 .ed-piece,.ed-level,.ed-world{padding:11px 0;border-bottom:1px solid #303753;min-width:0}
@@ -227,6 +246,9 @@ body:has(#panel.editing[open]){overflow:hidden}
   .ed-trash{grid-area:1/2}
 }
 @media(max-width:480px){
+  .ed-roster .ed-row{gap:6px}
+  .ed-roster-count{font-size:15px}
+  #panel .ed-roster button{padding-inline:7px}
   .ed-cars{grid-template-columns:repeat(3,minmax(0,1fr))}
   #panel .ed-cars .ed-pick{font-size:13px}
   .ed-cars .ed-thumb{height:48px;padding:2px}
@@ -240,6 +262,9 @@ body:has(#panel.editing[open]){overflow:hidden}
   .ed-active{font-size:14px}
   #body .ed-choice{flex-wrap:wrap}
   #body .ed-choice select{max-width:100%;width:auto}
+}
+@media(max-width:375px){
+  .ed-roster-count{flex-basis:100%}
 }
 @media(max-width:360px){
   .ed-weapon{grid-template-columns:32px minmax(0,1fr) auto;gap:6px}
