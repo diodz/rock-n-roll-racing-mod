@@ -59,7 +59,9 @@ test('packed Family map retains every visible tile, flip, owner, camera pixel an
       assert.equal(packed,true);
       assert.equal(words.length,view.width*view.height);
       for(let k=0;k<words.length;k++){
-        assert.equal(words[k],tiles[k]===65535 ? 65535-owners[k] : tiles[k]&0xc3ff);
+        const fx=effects[k];
+        assert.equal(words[k],tiles[k]!==65535 ? tiles[k]&0xc3ff :
+          (fx&0x3fff)<96*128 ? fx+1024 : 65535-owners[k]);
       }
       saved+=effects.byteLength+owners.byteLength+visible.byteLength;
       if(light){
@@ -72,6 +74,43 @@ test('packed Family map retains every visible tile, flip, owner, camera pixel an
     assert.equal(before-after,saved);
     t.diagnostic(`mask ${mask}, HD ${hd}, flags ${light}: ${before} → ${after} bytes (${saved} saved)`);
   }
+});
+
+test('live shots use the same winning source pixels in packed and full cameras',async t=>{
+  const {m,game}=await startGrid(t);
+  const views=createRaceViews(m);
+  let frames=0,addresses=0;
+  for(let tick=0;tick<600 && frames<6;tick++){
+    const [a,b,c,d]=raceInput(tick+72);
+    assert.ok(m._rnr_drivers(4,c,d) && m._rnr_step(a,b) && m._rnr_read_audio());
+    if(tick%5)continue;
+    const wide=frames%2===0;
+    const render=effectMap=>{
+      views.reset();
+      return views.render(15,{wide,hd:true,effectMap,light:0},[]);
+    };
+    const full=render(true);
+    if(!full?.views.some(v=>v.sprites.length))continue;
+    const hash=game.hash(),packed=render(false);
+    assert.equal(hash,game.hash());
+    assert.deepEqual(packed.cameras,full.cameras);
+    let count=0;
+    for(const [i,view] of packed.views.entries()){
+      const other=full.views[i];
+      assert.deepEqual(view.hud,other.hud);
+      assert(view.packed && !view.effects && !view.owners);
+      for(let k=0;k<view.tiles.length;k++){
+        const word=view.tiles[k],addr=word&16383;
+        const decoded=addr>=1024 && addr<13312?word-1024:65535;
+        const expected=other.effects[k];
+        assert.equal(decoded,(expected&16383)<12288?expected:65535);
+        if(decoded!==65535)count++;
+      }
+    }
+    if(count){frames++;addresses+=count;}
+  }
+  assert.equal(frames,6);
+  t.diagnostic(addresses+' effect pixels across both camera widths');
 });
 
 test('battery saver halves race pictures and preserves every PCM block and game state',async t=>{

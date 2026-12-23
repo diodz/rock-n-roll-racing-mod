@@ -1,4 +1,4 @@
-// The packed Family map only retains the tile number and orientation. Resolve
+// Packed terrain cells retain the tile number and orientation. Resolve
 // semantics once per planet, independent of priority, palette and camera.
 const decks=[
   {count:859,end:401,road:[12,13,14,15,18,22,25,81,82,83,84,85,95,96,97,102,302],
@@ -206,10 +206,6 @@ vec3 plate(vec3 c,vec2 q,int id) {
   if(dist<.8)return planet==0?vec3(.23,.012,.033):c*.30;
   if(dist<1.8)return bevel>0.?mix(c,rim,.64):c*.54;
   if(dist<2.7)return mix(c,rim,.16);
-  // Countersunk fasteners on either side of the plate joint.
-  vec2 bolt=vec2(d.x-6.,(min(q.y,8.-q.y)-2.95)*1.75);
-  float r=dot(bolt,bolt);
-  if(r<1.6)return r<.62?mix(rim,vec3(.92),bolt.y<0.?.58:.16):c*.24;
   return c;
 }
 
@@ -317,7 +313,7 @@ vec3 trackColor(vec3 c,vec2 p,vec2 local,int id) {
   ivec2 dir=abs(s.x-.5)>abs(s.y-.5)?ivec2(s.x<.5?-1:1,0):ivec2(0,s.y<.5?-1:1);
   ivec2 b=clamp(a+dir,ivec2(0),ivec2(sourceSize)-1);
   int nearWord=int(texelFetch(cells,b,0).r);
-  if(nearWord<65531){
+  if(nearWord<65531 && ((layers&32)==0 || (nearWord&16383)<1024)){
     float shade=l-dot(pixel(b).rgb,vec3(.26,.52,.22));
     float rim=clamp(shade,-.25,.25);
     float border=max(abs(s.x-.5),abs(s.y-.5));

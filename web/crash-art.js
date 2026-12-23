@@ -39,11 +39,22 @@ function brush(ctx) {
     draw(light,-10,-5,-3,-10,4,-9,7,-5,-1,-6,-5,-2,-9,2);
     draw(gold,12,7,14,5,13,9,9,11);
     draw(wine,3,18,10,14,9,17,4,20);
+    // Broken ridges on the sunward lip of each lobe. Half steps land
+    // on single 6x pixels and stay attached to the expanding flame.
+    for(let i=0;i<r;i++){
+      const t=i/r;
+      ctx.fillStyle=t<.5?'#fff1a1':'#ffcb55';
+      ctx.fillRect(x-r*.55+i*.5,y+Math.round(r*(t*t-1.8*t-.28))*.5,1,.5);
+      ctx.fillStyle=t<.6?'#af2330':'#f24b19';
+      ctx.fillRect(x+r*.28+i*.5,y+Math.round(r*(1.33-t*t))*.5,1,1);
+    }
   }
   function sparks(...segments){
     for(const [x,y,a,b] of segments){
       stroke(orange,x,y,a,b,2);
       stroke(gold,x,y,Math.round((x+a)/2),Math.round((y+b)/2));
+      ctx.fillStyle='#ffef95';
+      ctx.fillRect(x+.5,y+.5,1.5,1.5);
     }
   }
   return {stroke,facet,plume,sparks};

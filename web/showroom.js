@@ -269,6 +269,47 @@ export function maskResultLabels(art,standings,prize,family) {
 
 // Identify only native compositions we can verify. The player banners,
 // fading palettes and moving part icons are already in the finished frame.
+// Text can include custom driver names, equipment, money, codes and error
+// messages. Read only exact foreground masks from the displayed menu. A
+// cursor, an unknown glyph or a fade must never be guessed from game state.
+const labelsByMode={
+  4:[[104,16,240,72]],6:[[104,16,240,72]],
+  8:[[32,16,224,80],[64,112,192,168]],
+  10:[[88,8,168,136],[24,200,168,208]],
+  22:[[96,24,168,104],[32,152,224,192]],
+  24:[[88,112,248,184]]
+};
+function alphabet(font){
+  const lookup=new Map();
+  for(let n=1;n<64;n++){
+    let key='';
+    for(let j=16*n;j<16*n+16;j+=2)key+=String.fromCharCode(font[j]&~font[j+1]);
+    lookup.set(key,String.fromCharCode(32+n));
+  }
+  return lookup;
+}
+function readLabels(pixels,areas,lookup){
+  const rows=[];
+  for(const [left,top,right,bottom] of areas)for(let y=top;y<bottom;y+=8){
+    let run;
+    for(let x=left;x<right;x+=8){
+      let key='',seen=false;
+      for(let j=0;j<8;j++){
+        let ink=0;
+        const p=(y+j)*256+x;
+        for(let i=0;i<8;i++)if(pixels[p+i]===0xffffffff)ink|=128>>i;
+        if(ink)seen=true;
+        key+=String.fromCharCode(ink);
+      }
+      const ch=seen&&lookup.get(key);
+      if(!ch){run=null;continue;}
+      if(!run){run={x,y,text:''};rows.push(run);}
+      run.text+=ch;
+    }
+  }
+  return rows;
+}
+
 // A packed replacement may touch only pixels still owned by its source.
 export function createMenuScenes({drivers,models,paints,dealer:ramps},rom) {
   const cache=new Map();
@@ -276,6 +317,9 @@ export function createMenuScenes({drivers,models,paints,dealer:ramps},rom) {
   let displayedHero;
   let previousFaces=[];
   let sprites;
+  let reference,revision=0;
+  const alphabets=new Map();
+  let lastText;
   function visible(art,rgba,id,paint,x,y) {
     if(x<0 || y<0 || x>=256 || y>=224) return false;
     const src=paint==null?drivers[id]:models[id];
@@ -489,7 +533,46 @@ export function createMenuScenes({drivers,models,paints,dealer:ramps},rom) {
     }
     for(const draw of r.hatches??[])if(draw.car<0)rocket(art,rgba,draw,r.brightness);
     previousFaces=faces;
-    return {mode,player,hero,model,paint,planet,background,scrollX:0,scrollY:0,art};
+    const scene={mode,player,hero,model,paint,planet,background,scrollX:0,scrollY:0,art};
+    if(labelsByMode[mode] || mode===12 && !r.title){
+      scene.brightness=r.brightness;
+      scene.selector=r.selector;
+      if(mode===12 && !r.labels && r.brightness===15){
+        // The fixed pair and expanded count screens use different row
+        // origins. Hidden drivers can reduce the number of legal seats.
+        scene.pair=rgba[121*256+101]===0xff00e7ef;
+        const y=scene.pair?121:103,step=scene.pair?40:31;
+        let rows=0;
+        while(rows<(scene.pair?2:4) && (rgba[(y+step*rows)*256+101]&0xffffff))rows++;
+        if(rows)scene.rowLimit=rows;
+      }
+      if([4,6,10].includes(mode))scene.sprites=objects?.slice(0,84);
+      // Never retain a view of the worker's recycled framebuffer. Ignore
+      // globe animation above the driver panel when caching its trim.
+      const start=mode===24?104*256:0;
+      if(!reference || reference.length!==rgba.length)reference=new Uint32Array(rgba.length);
+      for(let k=start;k<rgba.length;k++)if(reference[k]!==rgba[k]){
+        reference.set(rgba.subarray(start),start);
+        revision++;
+        break;
+      }
+      scene.revision=revision;
+      if(labelsByMode[mode] && r.brightness===15 && rom?.length===0x100000){
+        const bank=mode===24?0x30:0x31;
+        if(!alphabets.has(bank))alphabets.set(bank,alphabet(unpack(rom,bank)));
+        if(lastText?.revision!==revision || lastText.mode!==mode)
+          lastText={mode,revision,rows:readLabels(rgba,labelsByMode[mode],alphabets.get(bank))};
+        scene.rows=lastText.rows;
+        // The decorative cars on these pages are static sprites. Use
+        // the same paint ramps and poses as the spinning garage displays.
+        if(mode===8 || mode===22)scene.displays=(mode===8?
+          [[0,0,0,115],[3,5,192,115]]:
+          [[0,0,8,9],[1,4,8,75],[3,5,192,9],[4,3,192,75]]
+        ).map(([model,paint,x,y])=>({x,y,model,paint,heading:x<128?28:20,pitch:0,
+          colors:ramps[paint].slice(1,6)}));
+      }
+    }
+    return scene;
   };
 }
 

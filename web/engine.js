@@ -408,8 +408,7 @@ if(typeof self!=='undefined') self.onmessage=offlineMessage;
 // worker may restore native state. Remote messages supply controller bits.
 export function familyEngine(module,base,config,assetPack,independent=true) {
   m=module;
-  // Family supports driver art and lighting, but never loads the private
-  // replacement sprite sheets that need a per-pixel effect atlas address.
+  // Family packs visible effect addresses into the terrain transfer.
   graphics={wide:true,hd:true,effectMap:false,family:true};
   const rom=assets(base);
   gameplay=readGameplay(m,rom);

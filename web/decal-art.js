@@ -1,4 +1,4 @@
-// Original track signs, drawn on a 48 × 24 grid. Each adjacent pair is
+// Track signs use a 48 × 24 grid, with half steps for 6× detail. Each pair is
 // designed together so a symbol or reflection can cross the tile boundary.
 const ink='#0d1222', white='#fffef0';
 const reflection=['#5ce0ff','#ff9d54','#abed71','#ffd064','#bd9cff','#ff6669'];
@@ -33,6 +33,14 @@ function spill(box,glint) {
   box(9,13,4,1,white);
   box(12,14,6,1,glint);
   box(19,16,3,1,'#b994db');
+  // Thin oil-film bands trace the pool rather than the adjacent road.
+  for(let i=0;i<18;i++){
+    const x=13+i,y=11+Math.round(4*Math.cos(i*.31))*.5;
+    box(x,y,1,.5,i<9?'#7772ac':'#80a4d0');
+    box(x,y+.5,1,.5,i<9?'#51477e':'#4d5481');
+  }
+  box(33,13.5,3,.5,'#62dae8');
+  box(29,14,4,.5,'#8172b9');
 }
 
 function hazard(box,glint) {
@@ -54,8 +62,14 @@ function hazard(box,glint) {
     }
     box(x+6,y+2,1,4,white);
     box(x+6,y+6,1,4,glint);
+    for(let j=0;j<13-y;j++){
+      box(x+6.5,y+3+j,.5,1,'#b5ecff');
+      box(x+7+Math.floor(j/3)*.5,y+3+j,.5,1,'#152579');
+    }
   }
   box(7,16,34,1,'#a8cded');
+  for(const x of [5,15,25,35])box(x,15.5,7,.5,'#64bfef');
+  box(7,16.5,34,.5,'#4471c2');
 }
 
 function cash(box) {
@@ -71,6 +85,9 @@ function cash(box) {
     box(x+1,y+1,13,2,gold);
     box(x+3,y,9,2,shine);
     box(x+4,y,6,1,white);
+    for(let i=2;i<14;i+=2)box(x+i,y+3,.5,2,'#be4610');
+    box(x+1,y+5,13,.5,'#f98c16');
+    box(x+3,y+1,9,.5,'#ffde48');
   }
   const widths=[5,7,8,9,10,10,11,11,11,11,11,11,11,10,10,9,8,7,5];
   for(let y=0;y<widths.length;y++){
@@ -81,6 +98,8 @@ function cash(box) {
     if(y>=3 && y<=15) {
       box(27-w,y+2,2*w-6,1,y<13?gold:'#efa31d');
       box(25-w,y+2,1,1,white);
+      box(21+w,y+2,.5,1,'#ffef66');
+      box(26-w,y+2,.5,1,'#ec8913');
     }
   }
   box(23,5,2,13,rim);
@@ -90,6 +109,9 @@ function cash(box) {
   box(26,11,3,4,rim);
   box(20,14,7,2,rim);
   box(27,7,1,1,rim);
+  box(23.5,5,.5,13,'#aa4813');
+  box(21,8,5,.5,shine);
+  box(20,16,7,.5,shine);
   box(17,4,4,1,white);
   box(18,3,1,3,white);
 }
@@ -114,6 +136,12 @@ function supply(box,glint,repair) {
     box(x+1,7,5,2,white);
     box(x+1,9,5,1,glint);
     box(x+1,18,5,1,accent);
+    for(let i=0;i<3;i++){
+      box(x+1+i*2,13,.5,3,glint);
+      box(x+1+i*2,15.5,1,.5,accent);
+    }
+    box(x,9.5,8,.5,'#314059');
+    box(x+1,19,6,.5,'#374865');
   }
   box(15,2,18,20,ink);
   box(13,4,22,16,ink);
@@ -128,6 +156,9 @@ function supply(box,glint,repair) {
     box(17,9,14,4,accent);
     box(21,5,6,1,light);
     box(17,9,5,1,light);
+    box(26.5,5.5,.5,10.5,dark);
+    box(17,12.5,4,.5,dark);
+    box(27,12.5,4,.5,dark);
   } else {
     box(16,5,16,12,dark);
     box(17,4,14,14,accent);
@@ -135,6 +166,8 @@ function supply(box,glint,repair) {
     for(let i=0;i<6;i++) {
       box(23-i,5+i,6+(i===5?5:0),1,white);
       box(22,11+i,7-i,1,white);
+      box(22.5-i,5.5+i,.5,.5,'#b5f9ff');
+      box(28.5-i,12+i,.5,.5,'#b5f9ff');
     }
   }
 }

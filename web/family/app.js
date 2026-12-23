@@ -185,7 +185,8 @@ function paint(d){
       filters[i].position();
     }
     filters[i].paint(quality,
-      {view:d.views?.[i],pixels:d.cameras?.[i],scene:d.scene,frame:d.frame,finishLight:d.finishLight});
+      {view:d.views?.[i],pixels:d.cameras?.[i],scene:d.scene,frame:d.frame,finishLight:d.finishLight,
+       menuPixels:d.scene&&d.pixels?new Uint32Array(d.pixels):undefined});
   });
   diagnostics.frame(d.tick,!!d.cameras);
   if(d.cameras && prefs.performance==='auto' && !powerSaver){

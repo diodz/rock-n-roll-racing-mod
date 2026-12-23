@@ -20,6 +20,7 @@ async function exercise({local,shots}){
   const {createRaceViews}=await import('/race-views.js');
   const {pipeline,preferences}=await import('/display.js');
   const {remaster}=await import('/remaster.js');
+  const {materials:kind,materialTable}=await import('/track-materials.js');
   const {firstSeries,exampleSeries,chileSeries,installSeries,SERIES}=await import('/track-data.js');
   const read=async path=>new Uint8Array(await (await fetch(path)).arrayBuffer());
   const m=await create({wasmBinary:await read('/rnr.wasm')});
@@ -109,6 +110,8 @@ async function exercise({local,shots}){
     const hd=render(true);
     if(shot)shot.drawImage(canvas,canvas.width,0);
     const {width,height}=canvas,first=new Uint32Array(view.tiles.length);
+    const steel=planet===0 || planet===3 || planet===5;
+    const kinds=materialTable(planet);
     let changed=0,detail=0,outside=0,restored=0;
     const bodies=new Map(view.cars.filter(c=>c.bodywork).map(c=>[c.car,c]));
     const sentinel=local?65535:65531;
@@ -135,6 +138,11 @@ async function exercise({local,shots}){
         outside++;
         continue;
       }
+      // Bright dots on dark metal read like pickups or route markers at
+      // phone scale. Check plain road, excluding the ice and finish stripe.
+      if(steel && kinds[view.tiles[n]&1023]===kind.road && !Number.isInteger(x) &&
+          (hd[k]&0x808080)===0x808080 && (base[k]&0x808080)===0)
+        throw Error(name+' added a white marker on dark road at '+Math.floor(x)+','+y);
       changed++;
       if(first[n]===0)first[n]=hd[k];
       else if(first[n]!==1 && first[n]!==hd[k]){detail++;first[n]=1;}

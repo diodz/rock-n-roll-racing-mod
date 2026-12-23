@@ -247,7 +247,8 @@ try{
     };
     const gpu=read();
     const {owners,tiles,effects,visible,...scene}=first.view;
-    const packed=tiles.map((v,k)=>v===65535?65535-owners[k]:v&0xc3ff);
+    const packed=tiles.map((v,k)=>v!==65535?v&0xc3ff:
+      (effects[k]&0x3fff)<96*128?effects[k]+1024:65535-owners[k]);
     p.paint(opt,{pixels:first.pixels,view:{...scene,packed:true,tiles:packed}});
     const sameFamily=read().every((b,i)=>b===gpu[i]);
     const deferred=!matches(first) && !layer.hidden;

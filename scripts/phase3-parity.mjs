@@ -6,7 +6,7 @@ import {loadCompatibilityModule} from './fixtures/family-module.mjs';
 import {boot} from '../web/family/game.js';
 import {packLibrary} from '../web/library.js';
 import {gridInput,raceInput} from '../web/family/benchmark.js';
-import {createRaceViews} from '../web/race-views.js';
+import {createRaceViews,finishLine} from '../web/race-views.js';
 import {createRaceViews as reference} from './race-views-reference.mjs';
 
 const read=path=>readFileSync(new URL('../.local/'+path,import.meta.url));
@@ -47,6 +47,13 @@ function baseline(mask,{wide,hd},extras){
     cameras.push(old.driver(ram,video,colors,m._rnr_look_ahead(i),i,{
       count:4,pickup:m._rnr_event(6+i),poses,view,wide,hd,maxHp:armor[ram[0xdfe+i]]
     }));
+    if(hd){
+      const cell=ram[0x1f42],at=0x1b00+16*cell;
+      view.finishLine=finishLine(cell,ram[at]&31,ram[at+3]);
+      if(m._rnr_race_active?.() && ram[0xbeb])view.hud.rank=ram[0xc4d+i];
+      const pickup=m._rnr_event(6+i);
+      if(pickup)view.hud.pickup=pickup;
+    }
     if(view)views.push(view);
     if(hd)extras.push(view.tiles.buffer,view.owners.buffer,view.effects.buffer);
   }

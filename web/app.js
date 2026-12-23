@@ -236,7 +236,8 @@ function paintFrame(data) {
     const n=data.cameras?.length||players.count;
     for(let i=0;i<n;i++){
       resize(screens[i],data.wide);
-      framesBySeat[i]={view:data.views?.[i],pixels:data.cameras?.[i],scene:data.scene,frame:data.frame,finishLight:data.finishLight};
+      framesBySeat[i]={view:data.views?.[i],pixels:data.cameras?.[i],scene:data.scene,frame:data.frame,finishLight:data.finishLight,
+        menuPixels:data.scene&&data.pixels?new Uint32Array(data.pixels):undefined};
     }
     if(!cameras){
       displays[0].putImageData(new ImageData(new Uint8ClampedArray(data.pixels),256,224),0,0);

@@ -38,6 +38,34 @@ function roadCells(ram,view,buffer,offset){
   view.roadCells=cells;
 }
 
+// Family has one 16-bit map. Normal terrain uses 0..1023 plus two flip
+// bits. Reserve 1024..13311 for the two effect sheets, with the same
+// flips. Neither can collide with the five high vehicle/sentinel words.
+function packMap(m,maps,n,data){
+  const words=new Uint16Array(data,0,n),src=new Uint16Array(m.HEAPU8.buffer,maps,n*2);
+  const owners=new Uint8Array(m.HEAPU8.buffer,maps+4*n,n);
+  for(let k=0;k<n;k++){
+    if(src[k]!==65535)words[k]=src[k]&0xc3ff;
+    else {
+      const addr=src[n+k];
+      words[k]=(addr&0x3fff)<96*128?addr+1024:65535-owners[k];
+    }
+  }
+}
+
+// Request native pixel ownership only on ticks with sprite effects.
+// Custom weapons use their own pixel renderer and need no extra map.
+function hasEffects(m){
+  const base=m._rnr_race_ram?.() || m._rnr_career_ram?.();
+  if(!base)return true;
+  for(let k=0;k<48;k+=2){
+    if(!m.HEAPU8[base+0xf11+k])continue;
+    const tile=m.HEAPU8[base+0x11b1+k];
+    if(tile<249 || tile>253)return true;
+  }
+  return false;
+}
+
 // rnr_views.h publishes a read-only scene. The same native scratch memory
 // is reused for the next camera, so copy just the active display rectangle
 // and transfer its HD maps as a single buffer. Never transfer the heap.
@@ -54,9 +82,20 @@ function scene(m,w,extras,effectMap,take,dealer,fleet){
     view.sprites.push({slot:w[j],x:w[j+1],y:w[j+2],size:w[j+3],tile:w[j+4],attr:w[j+5]});
   }
   if(maps){
+    const pickup=m._rnr_event?.(6+car);
+    if(pickup)view.hud.pickup=pickup;
     const base=m._rnr_race_ram?.() || m._rnr_career_ram?.();
     const ram=base && new DataView(m.HEAPU8.buffer,base,0x20000);
     if(ram){
+      if(m._rnr_race_active?.() && ram.getUint8(0xbeb))view.hud.rank=ram.getUint8(0xc4d+car);
+      // A tether can cross the camera after its tip leaves the sprite list.
+      for(let k=0;k<48;k+=2){
+        if(ram.getUint8(0xf11+k) && ram.getUint8(0x11b1+k)===249 &&
+           !view.sprites.some(s=>s.slot===k/2)){
+          view.offscreenHook=true;
+          break;
+        }
+      }
       const cell=ram.getUint8(0x1f42),at=0x1b00+16*cell;
       view.finishLine=finishLine(cell,ram.getUint8(at)&31,ram.getUint8(at+3));
     }
@@ -71,7 +110,7 @@ function scene(m,w,extras,effectMap,take,dealer,fleet){
     // visibility and light commands after the maps in the same transfer.
     // Old workers always provided a visibility table. New Family scenes
     // encode the winning car in a reserved tile word and omit that table.
-    const packed=!visible;
+    const packed=!visible || !effectMap;
     const owners=n*(effectMap?4:2),visibility=owners+n,commands=packed?n*2:visibility+1024;
     const models=modelDraws(m),roadOffset=commands+lights*4;
     const data=take(roadOffset+(models?4*48*48*4+patchCells*2:0));
@@ -91,17 +130,12 @@ function scene(m,w,extras,effectMap,take,dealer,fleet){
     }
     const bytes=new Uint8Array(data);
     if(packed){
-      bytes.set(m.HEAPU8.subarray(maps,maps+n*2));
+      if(visible)packMap(m,maps,n,data);
+      else bytes.set(m.HEAPU8.subarray(maps,maps+n*2));
       view.packed=true;
-    }else if(effectMap){
+    }else{
       bytes.set(m.HEAPU8.subarray(maps,maps+n*5));
       view.effects=new Uint16Array(data,n*2,n);
-    }else{
-      // Previous Family builds used the full layout too.
-      bytes.set(m.HEAPU8.subarray(maps,maps+n*2));
-      bytes.set(m.HEAPU8.subarray(maps+n*4,maps+n*5),owners);
-    }
-    if(!packed){
       bytes.set(m.HEAPU8.subarray(visible,visible+1024),visibility);
       view.owners=new Uint8Array(data,owners,n);
       view.visible=new Uint8Array(data,visibility,1024);
@@ -149,7 +183,7 @@ export function createRaceViews(m,dealer,fleet){
       active=false;
     },
     render(mask,{wide,hd,light=1,effectMap=true},extras){
-      const count=m._rnr_camera_begin(+wide,hd?(effectMap?1:2):0,light);
+      const count=m._rnr_camera_begin(+wide,hd?(effectMap||hasEffects(m)?1:2):0,light);
       if(!count)return;
       active=true;
       const cameras=[],views=wide||hd?[]:undefined;

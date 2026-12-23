@@ -46,10 +46,11 @@ The verified library has **6,080 graphics references**. These include shared til
 
 | Area | Built in now | Remaining work |
 | --- | --- | --- |
-| Vehicles | 6× models for the dealer and Fleet cars, including turning, ramps and jumps, plus five shared crash accent frames | Review paint variants, damage and crash effects alongside the new scenery. |
+| Vehicles | 6× models for the dealer and Fleet cars, including turning, ramps and jumps | Keep future models aligned with existing footprints. |
 | Drivers | Placement and visibility checks for the 15 selectable portraits | Redraw the portraits and their other appearances. |
 | Tracks | Material coverage for all 5,688 terrain tiles, 896 hand-detailed scenery and barrier tiles, 24 surface accents and 60 planet-specific decal halves | Review any new tiles added to the library and check changes to custom palettes in motion. |
-| Dashboard and menus | Original equipment symbols with HD counts, per-driver pickup messages, lap, health and finish displays, six title and difficulty choices, player counts and higher-resolution extra-player pit menus | Finish all background illustrations, fonts, banners, transitions and cinematics. |
+| Weapons and damage | Projectiles, boost flames, debris, smoke, five crash stages, timed blasts and grapple cables | New weapons need their own art and visibility checks. |
+| Dashboard and menus | HD race signals, placement, armor, charges, pickups, menu labels, vehicle displays, garage and parts artwork | The opening sequence, podium and cinematics remain separate. |
 
 The game accepts replacements for race and shared crash frames, terrain, decals, driver portraits, showroom cars, shop parts, the merchant, six menu labels, HUD symbols and mapped race effects. It also checks title, difficulty flow, hero and planet selection, dealership, showroom, garage, options, password and podium scenes where artwork matches. Floating text, fades and higher-priority objects retain their native pixels. The graphics editor labels unmapped sheets and cinematics **Editor preview only**. Some appearances in the game use a different sheet from the one being edited.
 
@@ -59,11 +60,23 @@ The built-in 128 × 128 custom portrait appears immediately. An [optional privat
 
 ## Phase 2 · Remastered tracks
 
-The [material table](../web/track-materials.js) assigns every planet tile a surface. Road seams, fasteners, tire marks, dirt and ice follow the course as the camera moves. Ramps have grip strips, arrows have reflectors and the finish line has a new diamond pattern. On **Medium** or **High** effects, the race frame drives reflections on the chemical pools, water, lava and slippery patches. **Reduced motion** and **Performance** keep those highlights still.
+The [material table](../web/track-materials.js) assigns every planet tile a surface. Road seams, tire marks, dirt and ice follow the course as the camera moves. Ramps have grip strips, arrows have reflectors and the finish line has a new diamond pattern. On **Medium** or **High** effects, the race frame drives reflections on the chemical pools, water, lava and slippery patches. **Reduced motion** and **Performance** keep those highlights still.
 
 The [hand-drawn accents](../web/landmark-art.js) follow each tile's orientation. They include Chem VI sentries, Drakonis ribs, Bogmire pipes, New Mojave armor, NHO spires and Inferno vents. The graphics editor includes these static accents in the 6× preview, enlarged neighborhood, export and paint canvas. Check the road materials, lighting and motion in a race. A private terrain master takes precedence over the built-in detail for that tile.
 
 The renderer shares one active planet's 6× sheet across cameras and scales from it at 4× and 2×. Each HD camera with replacement vehicles carries four 7 × 7 grids of tile references (392 bytes total) alongside the original road patches. These let the display redraw the road and checkers uncovered by a narrower car. Bridges, pickups and foreground sprites retain their drawing priority. Edited courses and bonus cups inherit their base planet's materials. Separate Chile scenery without tile IDs keeps its own artwork.
+
+## Phase 3 · Race effects and pickups
+
+[Race effects](../web/race-effects.js) draws missiles, plasma, bouncing shots, debris, smoke, explosions and nitro flames from 6× masters. The five [wreck frames](../web/crash-art.js) use broken flame edges and sparks. The original animation selects the pose and timing. Vulcan rounds, dynamite, impact sparks and grappling cables follow the visible weapon pixels, even when a cable tip moves outside the camera. Oil, mines and the three pickups use paired [ground tiles](../web/decal-art.js) with planet-specific highlights.
+
+The Family renderer packs visible effect addresses and flips into unused values of the same 16-bit camera map. Custom weapon details use a reusable local buffer. The laptop renderer retains its separate effect map and honors private replacement sheets. The graphics editor shows built-in detail for the projectile and explosion sheets when no replacement is installed.
+
+## Phase 5 · Menus, garage and dashboard
+
+The menu keeps its existing controls, entry order and layouts. The [lettering](../web/menu-art.js) follows the visible text, including driver names, bonuses, paint choices, prices, passwords and purchase warnings. Unknown glyphs and fading panels retain their source pixels. The [garage and shops](../web/garage-art.js) share a brushed metal finish, vehicle displays and 27 equipment and upgrade images. The delivery crane, paint marker, action borders and level indicators follow the game. Options and password screens use the same vehicle models as the dealer. Phase 4 portrait artwork is unchanged.
+
+The [dashboard](../web/hd-hud.js) keeps the equipment symbols and live map visible. It adds placement while racing, armor hearts, ammo brackets, countdown lights, pickup notices and race warnings. Each camera follows its own driver. The native picture determines which signals are visible after a pause or rollback.
 
 ## Local storage and checks
 
@@ -85,6 +98,13 @@ node scripts/graphics-replay-test.mjs
 node --test scripts/track-materials.test.mjs
 node scripts/terrain-remaster.mjs --screenshots
 node scripts/terrain-remaster.mjs --webkit
+node --test scripts/race-effects.test.mjs scripts/dashboard.test.mjs server/hd-hud.test.mjs
+node scripts/effects-remaster.mjs --screenshots
+node scripts/effects-remaster.mjs --webkit
+node scripts/menu-remaster.mjs --screenshots
+node scripts/menu-remaster.mjs --webkit
+node scripts/garage-remaster.mjs --screenshots
+node scripts/garage-remaster.mjs --webkit
 python scripts/web.py family
 node scripts/phase3-parity.mjs --tracks --timing
 node server/check-display.mjs

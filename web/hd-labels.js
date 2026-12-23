@@ -7,7 +7,7 @@ const labels={
 };
 
 // Twelve by sixteen design grid. Interior counters use the even-odd rule.
-const paths={
+export const paths={
   A:'M0 16V4L4 0H10L12 3V16H8V12H4V16ZM4 8H8V4H5L4 5Z',
   D:'M0 0H8L12 4V12L8 16H0ZM4 4V12H7L8 11V5L7 4Z',
   E:'M0 0H12V4H4V6H10V10H4V12H12V16H0Z',
@@ -29,7 +29,34 @@ const paths={
   1:'M1 4L5 0H8V12H11L12 16H0L1 12H4V6L1 8Z',
   2:'M0 3L3 0H9L12 3V7L5 12H12V16H0V11L8 5V4H4V6H0Z',
   3:'M0 3L3 0H9L12 3V6L10 8L12 10V13L9 16H3L0 13V11H4V12H8V10H4V6H8V4H4V5H0Z',
-  4:'M6 0H10V9H12V12H10V16H6V12H0V8ZM6 5L3 9H6Z'
+  4:'M6 0H10V9H12V12H10V16H6V12H0V8ZM6 5L3 9H6Z',
+  B:'M0 0H9L12 3V6L10 8L12 10V13L9 16H0ZM4 3V6H8V3ZM4 10V13H8V10Z',
+  C:'M4 0H10L12 2V6H8V4H5L4 5V11L5 12H8V10H12V14L10 16H4L0 12V4Z',
+  F:'M0 0H12V4H4V7H10V11H4V16H0Z',
+  H:'M0 0H4V6H8V0H12V16H8V10H4V16H0Z',
+  J:'M4 0H12V12L8 16H3L0 13V9H4V12H7L8 11V4H4Z',
+  Q:'M3 0H9L12 3V12L11 13L13 16H10L9 15L8 16H3L0 13V3ZM4 4V12H6L5 9H8V4Z',
+  U:'M0 0H4V11L5 12H7L8 11V0H12V12L8 16H4L0 12Z',
+  X:'M0 0H4L6 4L8 0H12L8 8L12 16H8L6 12L4 16H0L4 8Z',
+  Z:'M0 0H12V4L5 12H12V16H0V12L7 4H0Z',
+  0:'M3 0H9L12 3V13L9 16H3L0 13V3ZM3.5 3.5V12.5H8.5V3.5Z',
+  5:'M0 0H12V4H4V6H9L12 9V13L9 16H0V12H8V10H0Z',
+  6:'M4 0H12V4H5L4 5V6H9L12 9V13L9 16H3L0 13V4ZM4 9.5V12.5H8V9.5Z',
+  7:'M0 0H12V4L7 16H2L7 4H0Z',
+  8:'M3 0H9L12 3V6L10 8L12 10V13L9 16H3L0 13V10L2 8L0 6V3ZM4 3V6H8V3ZM4 10V13H8V10Z',
+  9:'M3 0H9L12 3V12L8 16H1V12H7L8 11V10H3L0 7V3ZM4 3.5V6.5H8V3.5Z',
+  '+':'M4 2H8V6H12V10H8V14H4V10H0V6H4Z',
+  '-':'M1 6H11V10H1Z',
+  '=':'M1 3H11V6H1ZM1 10H11V13H1Z',
+  '>':'M2 1L11 7V9L2 15V11L7 8L2 5Z',
+  '<':'M10 1L1 7V9L10 15V11L5 8L10 5Z',
+  '/':'M8 0H12L4 16H0Z',
+  ':':'M4 3H8V7H4ZM4 10H8V14H4Z',
+  ',':'M4 11H9V14L6 17H3L5 14H4Z',
+  '!':'M4 0H9L8 10H5ZM4 12H9V16H4Z',
+  '?':'M0 3L3 0H9L12 3V7L8 10V11H4V8L8 5V4H4V5H0ZM4 13H8V16H4Z',
+  '$':'M5 0H7V2H12V5H4V6L12 9V12L10 14H7V16H5V14H0V11H8V10L0 7V4L2 2H5Z',
+  "'":'M4 0H9V4L6 7H3L5 4H4Z'
 };
 const glyphs=new Map();
 const advance=ch=>ch==='I'?8:ch==='.'?7:ch===' '?6:15;
@@ -78,12 +105,14 @@ export function drawLabels(ctx,scene,scale,pack) {
     lettering(ctx,labels[id],x,y,width,height);
     used=true;
   }
-  if(scene.count) {
-    const {choice,locked}=scene.count;
-    for(let i=1;i<=4;i++) {
-      const light=i===choice ? 1 : locked ? .5 : .75, y=96+31*(i-1);
-      lettering(ctx,String(i),64,y,32,28,light);
-      lettering(ctx,'PLAYER',96,y+5,128,20,light);
+  if(scene.count || scene.pair) {
+    const {choice,locked}=scene.count??{};
+    const limit=scene.rowLimit??(scene.count?4:2);
+    for(let i=1;i<=limit;i++) {
+      const light=!choice||i===choice ? 1 : locked ? .5 : .75;
+      const y=scene.count?96+31*(i-1):112+40*(i-1);
+      lettering(ctx,String(i),64,y,32,scene.count?28:32,light);
+      lettering(ctx,'PLAYER',96,y+(scene.count?5:0),128,scene.count?20:32,light);
     }
     used=true;
   }

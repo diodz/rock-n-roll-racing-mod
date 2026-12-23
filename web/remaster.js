@@ -2,6 +2,9 @@ import {texture} from './display.js';
 import {createPortraits} from './portraits.js';
 import {drawHud} from './hd-hud.js';
 import {drawLabels} from './hd-labels.js';
+import {drawGarage} from './garage-art.js';
+import {drawMenu} from './menu-art.js';
+import {effectSheet,markSpecial} from './race-effects.js';
 import {decalArt} from './decal-art.js';
 import {drawHDPit} from './pit.js';
 import {createGpuLighting,createLighting} from './race-light.js';
@@ -59,10 +62,14 @@ vec2 tilePoint(vec2 p,int word){
 }
 vec4 compose(vec4 c,vec2 p){
   int word=int(texelFetch(cells,ivec2(p),0).r);
-  // Family needs only the terrain ID and flips. The top five reserved
-  // words encode the four car numbers and the non-vehicle sentinel.
+  // Family shares the flip bits between terrain and sprite addresses.
   bool compact=(layers&32)!=0;
   int owner=65535-word;
+  int fx=65535;
+  if(compact && owner>4 && (word&16383)>=1024){
+    fx=word-1024;
+    owner=0;
+  }
   if(compact&&owner<=4)word=65535;
   int car=word==65535?(compact?owner:int(texelFetch(owners,ivec2(p),0).r))-1:-1;
   bool replaced=car>=0 && car<4 && positions[car].w>1.5;
@@ -94,7 +101,8 @@ vec4 compose(vec4 c,vec2 p){
       c.rgb*=mix(vec3(1.),tint,.4)+vec3(highlight);
     }
     if(car<0 && (layers&16)!=0){
-      int addr=int(texelFetch(effectMap,ivec2(p),0).r);
+      int addr=fx;
+      if(addr==65535 && (layers&512)!=0)addr=int(texelFetch(effectMap,ivec2(p),0).r);
       if(addr!=65535){
         vec2 sub=fract(p);
         if((addr&16384)!=0)sub.x=1.-sub.x;
@@ -253,7 +261,9 @@ function menuArt(ctx,pack,scale,frame,renderCar){
     base.putImageData(new ImageData(new Uint8ClampedArray(under.buffer),width,height),0,0);
     ctx.drawImage(base.canvas,x*scale,y*scale,width*scale,height*scale);
   }
-  let used=drawLabels(ctx,scene,scale,pack);
+  const garage=drawGarage(ctx,scene,scale,pack,frame);
+  const lettering=drawMenu(ctx,scene,scale,pack,frame,renderCar);
+  let used=drawLabels(ctx,scene,scale,pack) || garage || lettering;
   for(const art of scene.art){
     const {id,x,y,width,height,mask,paint}=art;
     const override=pack.get(id,scale);
@@ -279,7 +289,9 @@ function menuArt(ctx,pack,scale,frame,renderCar){
   return used;
 }
 function sameArt(last,scene,scale,pack){
-  if(!last || last.scale!==scale || last.art.length!==scene.art.length)return false;
+  if(!last || last.scale!==scale || last.art.length!==scene.art.length ||
+     last.mode!==scene.mode || last.revision!==scene.revision || last.brightness!==scene.brightness ||
+     last.selector!==scene.selector)return false;
   if(last.count?.choice!==scene.count?.choice||last.count?.locked!==scene.count?.locked||
      last.total!==pack.count)return false;
   for(let i=0;i<last.art.length;i++){
@@ -292,6 +304,20 @@ function sameArt(last,scene,scale,pack){
     }else if(last.images[i]||a.hatch)for(let p=0;p<a.mask.length;p++)if(a.mask[p]!==b.mask[p])return false;
   }
   return true;
+}
+
+// Build one shared sheet at a time during idle menu frames. Direct race
+// loads and browsers without idle callbacks can still build on demand.
+let warming=false;
+function warmEffects(){
+  if(warming || !globalThis.requestIdleCallback)return;
+  warming=true;
+  const ids=['tiles-80','tiles-82','special'];
+  function next(){
+    effectSheet(ids.shift(),6);
+    if(ids.length)requestIdleCallback(next);
+  }
+  requestIdleCallback(next);
 }
 
 export function remaster(base,portraitOptions){
@@ -377,18 +403,27 @@ export function remaster(base,portraitOptions){
       gl.texSubImage2D(target,0,0,0,width,height,gl.RED_INTEGER,type,data);
     }
     let lastScale,lastPlanet,lastCar=[],lastMenu,lastBg,panels,menu,lastEffects=[];
-    function effectArt(view,scale){
-      if(!view.effects)return false;
-      const parts=['tiles-80','tiles-82','tiles-68'].map(id=>pack.get(id,scale));
-      if(!parts.some(Boolean))return false;
+    let specialMap;
+    function effectArt(view,scale,pixels){
+      if(!view.offscreenHook && !view.sprites?.length && (view.packed || !view.effects || !pack.count))return 0;
+      let map=view.effects;
+      if(pixels && (view.offscreenHook || view.sprites?.some(s=>s.tile>=249 && s.tile<=253))){
+        const n=view.width*view.height;
+        if(specialMap?.length!==n)specialMap=new Uint16Array(n);
+        if(map)specialMap.set(map);
+        else specialMap.fill(65535);
+        if(markSpecial(view,new Uint32Array(pixels),specialMap))map=specialMap;
+      }
+      const parts=['tiles-80','tiles-82','tiles-68'].map(id=>pack.get(id,scale)||effectSheet(id,scale));
+      parts.push(effectSheet('special',scale));
       if(parts.some((part,i)=>part!==lastEffects[i])){
         lastEffects=parts;
         use('effects');
         gl.texImage2D(target,0,gl.RGBA,128*scale,128*scale,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
-        parts.forEach((part,i)=>{if(part)upload(0,[0,64,96][i]*scale,part);});
+        parts.forEach((part,i)=>{if(part)upload(0,[0,64,96,112][i]*scale,part);});
       }
-      plane('effectMap',view,view.effects);
-      return true;
+      if(map)plane('effectMap',view,map);
+      return 16|(map?512:0);
     }
     let remaining=[],tileCount=0,kinds;
     function terrain(view,scale,frame,opt){
@@ -513,11 +548,12 @@ export function remaster(base,portraitOptions){
         }
         terrain(view,scale,frame.frame,opt);lastScale=scale;
         if(illuminate(view,opt))bits|=8;
-        if(effectArt(view,scale))bits|=16;
+        bits|=effectArt(view,scale,frame.pixels);
         if(panels?.canvas.width!==width*scale||panels.canvas.height!==84*scale)
           panels=surface(width*scale,84*scale);
-        if(drawHud(panels,view,scale,opt,pack.get('tiles-79',scale)))image('panels',panels.canvas);
+        if(drawHud(panels,view,scale,opt,pack.get('tiles-79',scale),frame.pixels))image('panels',panels.canvas);
       }else if(scene||pit){
+        warmEffects();
         const id=scene?.background;
         if(id && pack.entry(id)){
           const bg=pack.get(id,scale),ref=pack.get(id,1,'original');
@@ -527,12 +563,13 @@ export function remaster(base,portraitOptions){
             if(bg!==lastBg){image('backdrop',bg);image('reference',ref);lastBg=bg;}
           }
         }
-        if(pit||scene.count||scene.art.length){
+        if(pit||scene.count||scene.art.length||scene.revision){
           if(pit||!sameArt(lastMenu,scene,scale,pack)){
             if(menu?.canvas.width!==256*scale)menu=surface(256*scale,224*scale);
             const used=menuArt(menu,pack,scale,frame,renderCar);
             if(used)image('menu',menu.canvas);
             lastMenu=pit?undefined:{used,scale,art:scene.art,count:scene.count,total:pack.count,
+              mode:scene.mode,revision:scene.revision,brightness:scene.brightness,selector:scene.selector,
               images:scene.art.map(a=>pack.get(a.id,scale)),masks:scene.art.map(a=>pack.get(a.id,scale,'masks'))};
             if(used)bits|=4;
           }else if(lastMenu.used)bits|=4;

@@ -1,5 +1,6 @@
 import {pipeline,preferences} from '/display.js';
 import {decalArt} from '/decal-art.js';
+import {effectSheet} from '/race-effects.js';
 import {vehicleDetail} from '/vehicle-detail.js';
 import {terrainDetail,trackPreview} from './track-art.js';
 import {crashArt} from '/crash-art.js';
@@ -18,7 +19,8 @@ const terrain=a=>a.category==='terrain'||a.category==='decals';
 const dims=(a,n)=>a.width*n+' × '+a.height*n;
 const status=a=>!entries[a.id]?'missing':entries[a.id].reviewed?'reviewed':'draft';
 function layered(a,base){
-  const detail=a.category==='terrain'?terrainDetail(a.details.planet,a.details.tile):crashArt(a.id);
+  const detail=a.category==='terrain'?terrainDetail(a.details.planet,a.details.tile):
+    crashArt(a.id) || effectSheet(a.id);
   if(!detail)return;
   const canvas=el('canvas');
   canvas.width=detail.width;canvas.height=detail.height;
