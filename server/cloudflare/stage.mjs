@@ -14,7 +14,7 @@ const files = [
   'family/editor.js', 'family/editor.css', 'family/editor-model.js', 'family/editor-art.js', 'family/editor-presets.js',
   'family/rules.js', 'creator.js', 'creator.css', 'local-editor.css',
   'graphics-pack.js','hd-hud.js','hd-labels.js','remaster.js','portraits.js','decal-art.js','race-light.js',
-  'crash-art.js','surface-art.js',
+  'crash-art.js','surface-art.js','landmark-art.js','track-materials.js',
   'build/THIRD-PARTY-NOTICES.txt',
   'build/SDL-LICENSE.txt', 'build/SNES9X-LICENSE.txt',
   'assets/BARLOW-CONDENSED-LICENSE.txt', 'assets/BARLOW-LICENSE.txt',

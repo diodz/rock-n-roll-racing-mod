@@ -223,10 +223,31 @@ try {
     await page.click('#map');
     await page.waitForSelector('#seams:visible');
     assert.match(await page.locator('#identity').innerText(),/Inferno/);
+    assert.match(await page.locator('#export').getAttribute('data-asset'),/^terrain-5-\d+$/);
+    // A built-in landmark is exported as a composed PNG. The seam grid
+    // repeats the tile visually, but the export and paint source stay 48×48.
+    await page.fill('#find','terrain-5-681');
+    const link=page.locator('#export[data-asset="terrain-5-681"][href^="data:image/png"]');
+    await link.waitFor();
+    const tile=await link.getAttribute('data-asset');
+    const png=await link.getAttribute('href');
+    assert.equal(png,await page.locator('#after').evaluate(c=>c.toDataURL()));
+    await page.click('#repeat');
+    await page.waitForSelector('#after[width="144"]');
+    assert.equal(await link.getAttribute('href'),png);
+    await page.click('#editPixels');
+    await canvas.waitFor();
+    assert.equal(await frame(),png);
+    await page.keyboard.press('Escape');
+    await canvas.waitFor({state:'detached'});
+    assert(await page.evaluate(async()=>{
+      const {landmarkArt}=await import('/landmark-art.js');
+      const {terrainDetail}=await import('/track-art.js');
+      return landmarkArt(5).get(681).toDataURL()===terrainDetail(5,681).toDataURL();
+    }),'The editor must leave the cached overlay transparent.');
+    console.log('PASS: landmark preview, export, tiled view, paint source and reusable overlay.');
     // A conspicuous synthetic color in a real terrain slot must become
     // visible in the enlarged neighborhood.
-    const tile=(await page.locator('#export').getAttribute('href')).split('/')[2];
-    assert.match(tile,/^terrain-5-\d+$/);
     const png64=await page.evaluate(()=>{
       const canvas=document.createElement('canvas');
       canvas.width=canvas.height=48;

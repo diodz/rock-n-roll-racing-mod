@@ -24,7 +24,9 @@ Remastered keeps the original equipment icons beside the HD counts unless you su
 
 **Widescreen racing** adds 43 logical pixels on each side of the original 256 × 224 view. Each racer gets the same 342 × 224 area displayed at 16:9. The original camera center, vertical track area and vehicle positions stay in game units. Menus return to 4:3. Two to four local seats share the laptop. Each online seat receives only its own race picture.
 
-The host composites HD art before encoding. On a phone, **Controls → Graphics** applies a display filter to the received video. Guests cannot change the field of view or access the library. The stream uses 24 kHz mono audio and variable JPEG video up to about 30 frames per second. Adaptive guests can receive 256 × 224, 384 × 336 or 512 × 448 classic frames and 256 × 168, 480 × 270 or 640 × 360 wide frames. Display aspect is independent of encoding size. Older guests receive a letterboxed classic frame in widescreen races.
+On the **Family website**, each browser runs the race and draws its own view, including Remastered terrain. Quality and reduced motion are local display choices. They have no effect on the shared race.
+
+With **laptop streaming**, the host composites HD art before encoding. On a phone, **Controls → Graphics** applies a display filter to the received video. Guests cannot change the field of view or access the library. The stream uses 24 kHz mono audio and variable JPEG video up to about 30 frames per second. Adaptive guests can receive 256 × 224, 384 × 336 or 512 × 448 classic frames and 256 × 168, 480 × 270 or 640 × 360 wide frames. Display aspect is independent of encoding size. Older guests receive a letterboxed classic frame in widescreen races.
 
 ## Draw and test a master
 
@@ -44,9 +46,9 @@ The verified library has **6,080 graphics references**. These include shared til
 
 | Area | Built in now | Remaining work |
 | --- | --- | --- |
-| Vehicles | A separately viewable and exportable side-view study, plus five shared crash accent frames | Draw and review all 225 drivable poses, five showroom cars and the paint masks as coherent sets. The single study stays out of races. |
+| Vehicles | 6× models for the dealer and Fleet cars, including turning, ramps and jumps, plus five shared crash accent frames | Review paint variants, damage and crash effects alongside the new scenery. |
 | Drivers | Placement and visibility checks for the 15 selectable portraits | Redraw the portraits and their other appearances. |
-| Tracks | Five paired decals with planet-specific accents, plus 24 terrain detail layers used across the six planets | Finish the remaining terrain and scenery, inspect palette variants and check every course in motion. The catalog has 5,688 terrain tiles and 60 planet-specific decal halves. |
+| Tracks | Material coverage for all 5,688 terrain tiles, 896 hand-detailed scenery and barrier tiles, 24 surface accents and 60 planet-specific decal halves | Review any new tiles added to the library and check changes to custom palettes in motion. |
 | Dashboard and menus | Original equipment symbols with HD counts, per-driver pickup messages, lap, health and finish displays, six title and difficulty choices, player counts and higher-resolution extra-player pit menus | Finish all background illustrations, fonts, banners, transitions and cinematics. |
 
 The game accepts replacements for race and shared crash frames, terrain, decals, driver portraits, showroom cars, shop parts, the merchant, six menu labels, HUD symbols and mapped race effects. It also checks title, difficulty flow, hero and planet selection, dealership, showroom, garage, options, password and podium scenes where artwork matches. Floating text, fades and higher-priority objects retain their native pixels. The graphics editor labels unmapped sheets and cinematics **Editor preview only**. Some appearances in the game use a different sheet from the one being edited.
@@ -55,7 +57,13 @@ Remastered uses the same custom driver artwork in Select Hero, matchups, the mov
 
 The built-in 128 × 128 custom portrait appears immediately. An [optional private 384 × 384 illustration](FAMILY-HOSTING.md#optional-6-driver-portraits) supplies full detail at 6× and is resampled directly at smaller sizes. Original mode keeps the game's 64 × 64 portraits.
 
-A useful order for the art pass is to finish the 45 frames of one vehicle first. Review straight, mirrored, turning and jumping poses on all six planets. Compare 2×, 4× and 6× edges, especially around wheels, then validate the dealer animation and a phone stream. Repeat for the other four vehicles before reviewing all portraits, terrain families, menus and transitions. Keep a single light direction, restrained pixel highlights and the original paint colors.
+## Phase 2 · Remastered tracks
+
+The [material table](../web/track-materials.js) assigns every planet tile a surface. Road seams, fasteners, tire marks, dirt and ice follow the course as the camera moves. Ramps have grip strips, arrows have reflectors and the finish line has a new diamond pattern. On **Medium** or **High** effects, the race frame drives reflections on the chemical pools, water, lava and slippery patches. **Reduced motion** and **Performance** keep those highlights still.
+
+The [hand-drawn accents](../web/landmark-art.js) follow each tile's orientation. They include Chem VI sentries, Drakonis ribs, Bogmire pipes, New Mojave armor, NHO spires and Inferno vents. The graphics editor includes these static accents in the 6× preview, enlarged neighborhood, export and paint canvas. Check the road materials, lighting and motion in a race. A private terrain master takes precedence over the built-in detail for that tile.
+
+The renderer shares one active planet's 6× sheet across cameras and scales from it at 4× and 2×. Each HD camera with replacement vehicles carries four 7 × 7 grids of tile references (392 bytes total) alongside the original road patches. These let the display redraw the road and checkers uncovered by a narrower car. Bridges, pickups and foreground sprites retain their drawing priority. Edited courses and bonus cups inherit their base planet's materials. Separate Chile scenery without tile IDs keeps its own artwork.
 
 ## Local storage and checks
 
@@ -74,6 +82,9 @@ python -B -m unittest discover -s scripts/assetlib -t scripts
 python -B scripts/assets.py verify
 npm.cmd --prefix server test
 node scripts/graphics-replay-test.mjs
+node --test scripts/track-materials.test.mjs
+node scripts/terrain-remaster.mjs --screenshots
+node scripts/terrain-remaster.mjs --webkit
 python scripts/web.py family
 node scripts/phase3-parity.mjs --tracks --timing
 node server/check-display.mjs
@@ -89,6 +100,8 @@ node server/check-multiplayer.mjs
 node server/check-mobile.mjs
 node server/check-mobile.mjs --iphone
 ```
+
+The terrain check compares the material layer off and on with identical cars, static artwork and lighting. It covers the starting grid and a moving view on all 36 originals, track 37, eight custom rounds and a mid-ramp view. It checks priority, camera alignment, motion settings, replay stability and game state hashes. The optional screenshots stay in `.cache/terrain-remaster/`.
 
 To check local split-screen speed, run `node server/check-remaster.mjs --timing` with Chrome installed and hardware acceleration available. After a warm-up, it drives three cars and then four for ten seconds each with Remastered widescreen graphics. It checks that every camera moves and counts game updates, first-camera GPU submissions and generated audio samples separately. It also verifies that GPU lighting runs without continually repainting the hidden first-camera canvas. GPU submissions do not measure monitor refresh or network delivery. The Phase 3 timing test above isolates the cost of preparing cameras, excluding simulation, audio, message delivery and GPU presentation. Run it without competing builds or benchmarks. The game targets about 60 updates and 32,040 stereo sample frames per second.
 

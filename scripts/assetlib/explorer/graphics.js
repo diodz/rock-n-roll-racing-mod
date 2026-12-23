@@ -1,7 +1,7 @@
 import {pipeline,preferences} from '/display.js';
 import {decalArt} from '/decal-art.js';
 import {vehicleDetail} from '/vehicle-detail.js';
-import {surfaceArt} from '/surface-art.js';
+import {terrainDetail,trackPreview} from './track-art.js';
 import {crashArt} from '/crash-art.js';
 
 const categories={frames:'Race frames',characters:'Drivers',vehicles:'Showroom',terrain:'Terrain',
@@ -18,12 +18,15 @@ const terrain=a=>a.category==='terrain'||a.category==='decals';
 const dims=(a,n)=>a.width*n+' × '+a.height*n;
 const status=a=>!entries[a.id]?'missing':entries[a.id].reviewed?'reviewed':'draft';
 function layered(a,base){
-  const detail=a.category==='terrain'?surfaceArt(a.details.planet,a.details.tile):crashArt(a.id);
+  const detail=a.category==='terrain'?terrainDetail(a.details.planet,a.details.tile):crashArt(a.id);
   if(!detail)return;
-  const ctx=detail.getContext('2d');
-  ctx.globalAlpha=1;ctx.globalCompositeOperation='destination-over';ctx.imageSmoothingEnabled=false;
-  ctx.drawImage(base,0,0,detail.width,detail.height);
-  return detail;
+  const canvas=el('canvas');
+  canvas.width=detail.width;canvas.height=detail.height;
+  const ctx=canvas.getContext('2d');
+  ctx.imageSmoothingEnabled=false;
+  ctx.drawImage(base,0,0,canvas.width,canvas.height);
+  ctx.drawImage(detail,0,0);
+  return canvas;
 }
 function picture(a,type){
   const url=path(a,type)+(type==='original'||type==='paint'?'':'?v='+revision);
@@ -72,6 +75,11 @@ async function preview(a,flip=false){
     else if(detail){
       show('after',detail,times);
       $('previewLabel').textContent='HD detail';
+      if(a.category==='terrain'){
+        $('export').textContent='Export HD terrain';
+        $('export').download=a.id+'-6.png';
+        $('export').href=detail.toDataURL();
+      }
     }
     else if(a.category==='decals'){
       show('after',decalArt(a.details.tile,a.details.planet),times);
@@ -150,6 +158,7 @@ function choose(){
   $('baseSize').textContent=dims(a,1);$('newSize').textContent=dims(a,6);
   $('previewLabel').textContent=e?e.reviewed?'Reviewed':'Draft':'Enhanced preview';
   $('info').textContent='6× PNG · '+dims(a,6)+' px'+(e?' · Saved locally':'');
+  $('export').dataset.asset=a.id;
   $('export').href=path(a,e?'6':'template')+'?download=1';
   $('export').textContent=e?'Export master':'Export template';
   if(!e && a.category==='decals'){
@@ -179,9 +188,10 @@ function choose(){
   }));
   $('repeat').hidden=!terrain(a);$('repeat').setAttribute('aria-pressed',repeat);
   $('trackTools').hidden=!terrain(a);
-  if(terrain(a))import('./track-art.js').then(m=>{
-    track??=m.trackPreview(pick);if(a===active)track(a,entries);
-  }).catch(e=>notify(e.message,true));
+  if(terrain(a)){
+    track??=trackPreview(pick);
+    track(a,entries);
+  }
   preview(a);
 }
 async function change(op,data=''){

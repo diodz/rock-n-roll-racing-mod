@@ -1,6 +1,43 @@
 import {hatchDraws,modelDraws} from './coachwork.js';
 import {assigned} from './motorsport.js';
 
+// Project the start cell's center, height and facing into the 4:1 course
+// view. A tile can appear both at the edge and inside the stripe on Chem VI.
+export function finishLine(cell,type,height){
+  if(cell>=64 || (type!==21 && type!==22) || height>4)return;
+  const col=cell&7,row=cell>>3,sign=type===21?1:-1;
+  return {x:1536+192*(col-row)-16*sign,y:88+48*(col+row)-8*height+4*sign,sign};
+}
+
+// A replacement silhouette can expose the deck hidden under an original
+// car. A 48px patch spans at most seven rows and columns. Resolve the same
+// two strip references as rnr_terrain, only for the upper road plane.
+const patchCells=7*7*4;
+function roadCells(ram,view,buffer,offset){
+  const word=at=>at<0x1ffff?ram.getUint16(at,true):0;
+  const cells=new Uint16Array(buffer,offset,patchCells);
+  cells.fill(0);
+  for(const car of view.cars){
+    if(!car.bodywork)continue;
+    const x0=(view.left+car.x)>>3,y0=(view.top+car.y)>>3;
+    for(let j=0;j<7;j++){
+      const y=y0+j;
+      if(y<0 || y>=114)continue;
+      for(let i=0;i<7;i++){
+        const x=x0+i;
+        if(x<0 || x>=384)continue;
+        const cell=192*y+2*(x>>2),tile=0x189c0+2*(x&3);
+        const front=word(tile+word(0x15dc0+word(0x3500+cell)));
+        // Preserve the native backdrop at overpasses. A raised background
+        // can cover any part of an ordinary road tile.
+        if(!(front&0x2000) && (word(tile+word(0x15dc0+word(0x10000+cell)))&0x2000))continue;
+        cells[car.car*49+j*7+i]=front;
+      }
+    }
+  }
+  view.roadCells=cells;
+}
+
 // rnr_views.h publishes a read-only scene. The same native scratch memory
 // is reused for the next camera, so copy just the active display rectangle
 // and transfer its HD maps as a single buffer. Never transfer the heap.
@@ -17,6 +54,12 @@ function scene(m,w,extras,effectMap,take,dealer,fleet){
     view.sprites.push({slot:w[j],x:w[j+1],y:w[j+2],size:w[j+3],tile:w[j+4],attr:w[j+5]});
   }
   if(maps){
+    const base=m._rnr_race_ram?.() || m._rnr_career_ram?.();
+    const ram=base && new DataView(m.HEAPU8.buffer,base,0x20000);
+    if(ram){
+      const cell=ram.getUint8(0x1f42),at=0x1b00+16*cell;
+      view.finishLine=finishLine(cell,ram.getUint8(at)&31,ram.getUint8(at+3));
+    }
     if(dealer){
       for(const {car,heading,pitch,paint} of hatchDraws(m)??[]){
         const shown=view.cars.find(c=>c.car===car && c.frame===-1);
@@ -31,7 +74,7 @@ function scene(m,w,extras,effectMap,take,dealer,fleet){
     const packed=!visible;
     const owners=n*(effectMap?4:2),visibility=owners+n,commands=packed?n*2:visibility+1024;
     const models=modelDraws(m),roadOffset=commands+lights*4;
-    const data=take(roadOffset+(models?4*48*48*4:0));
+    const data=take(roadOffset+(models?4*48*48*4+patchCells*2:0));
     if(models){
       for(const {model,heading,pitch,paint,pose,colors} of models.draws){
         const shown=view.cars.find(c=>c.car===pose);
@@ -44,6 +87,7 @@ function scene(m,w,extras,effectMap,take,dealer,fleet){
       }
       view.road=new Uint32Array(data,roadOffset,4*48*48);
       view.road.set(new Uint32Array(m.HEAPU8.buffer,models.background,view.road.length));
+      if(ram)roadCells(ram,view,data,roadOffset+view.road.byteLength);
     }
     const bytes=new Uint8Array(data);
     if(packed){

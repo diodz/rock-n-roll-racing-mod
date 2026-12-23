@@ -6,6 +6,8 @@ import {decalArt} from './decal-art.js';
 import {drawHDPit} from './pit.js';
 import {createGpuLighting,createLighting} from './race-light.js';
 import {surfaceArt,surfaces} from './surface-art.js';
+import {landmarkPixels} from './landmark-art.js';
+import {materials,materialTable,trackShader,wearSheet} from './track-materials.js';
 import {crashArt} from './crash-art.js';
 import {rocketMaster,rocketScale} from './coachwork.js';
 import {modelMaster} from './bodywork.js';
@@ -20,6 +22,7 @@ uniform sampler2D effects;
 uniform sampler2D terrain;
 uniform sampler2D racers;
 uniform sampler2D road;
+uniform highp usampler2D roadCells;
 uniform ivec4 drawOrder;
 uniform sampler2D panels;
 uniform sampler2D menu;
@@ -30,7 +33,14 @@ uniform vec3 tint;
 uniform vec2 scroll;
 uniform vec4 positions[4];
 uniform int layers;
+${trackShader}
 vec4 over(vec4 c,vec4 art){return vec4(mix(c.rgb,art.rgb,art.a),c.a);}
+vec2 tilePoint(vec2 p,int word){
+  vec2 q=mod(p+mod(scroll,8.),8.);
+  if((word&16384)!=0)q.x=8.-q.x;
+  if((word&32768)!=0)q.y=8.-q.y;
+  return q;
+}
 vec4 compose(vec4 c,vec2 p){
   if((layers&1)==0){
     if((layers&2)!=0){
@@ -52,10 +62,9 @@ vec4 compose(vec4 c,vec2 p){
   bool replaced=car>=0 && car<4 && positions[car].w>1.5;
   if(word!=65535){
     int id=word&1023;
-    vec2 local=mod(p+scroll,8.);
-    if((word&16384)!=0)local.x=8.-local.x;
-    if((word&32768)!=0)local.y=8.-local.y;
+    vec2 local=tilePoint(p,word);
     vec2 tile=vec2(id&31,id>>5);
+    if((layers&128)!=0 && id<1014)c.rgb=trackColor(c.rgb,p,local,id);
     c=over(c,texture(terrain,(tile+clamp(local/8.,0.,.99999))/32.));
     if((layers&8)!=0){
       c.rgb*=tint;
@@ -66,10 +75,6 @@ vec4 compose(vec4 c,vec2 p){
     // Erase the old silhouette with the actual road underneath that car.
     c=texelFetch(road,ivec2(p-positions[car].xy)+ivec2(0,48*car),0);
     c.a=1.;
-    if((layers&8)!=0){
-      vec4 light=texture(lighting,p/sourceSize);
-      c.rgb=c.rgb*tint*(1.-light.a)+light.rgb;
-    }
   }else{
     if(car>=0 && car<4 && positions[car].w>.5){
       vec2 q=clamp((p-positions[car].xy)/48.,0.,.99999);
@@ -95,6 +100,7 @@ vec4 compose(vec4 c,vec2 p){
   // owner. The backdrop's alpha records which pixels a car can cover.
   if((layers&64)!=0){
     bool behind=false;
+    vec4 body=vec4(0.);
     for(int i=3;i>=0;i--){
       int id=drawOrder[i];
       if(id<0)continue;
@@ -116,9 +122,26 @@ vec4 compose(vec4 c,vec2 p){
         float highlight=clamp((positions[id].y+26.-p.y)*.004,-.052,.07);
         art.rgb*=mix(vec3(1.),tint,.4)+vec3(highlight);
       }
-      c=over(c,art);
+      body=art;
       break;
     }
+    if(replaced && body.a<1.){
+      // Only plain road and the finish stripe are solid single surfaces.
+      // Keep actual backdrop RGB for decals, cables and mixed layers.
+      if(body.a==0. && (layers&128)!=0 && (layers&256)!=0){
+        vec2 offset=mod(positions[car].xy+scroll,8.);
+        ivec2 index=ivec2((p-positions[car].xy+offset)/8.)+ivec2(0,car*7);
+        int under=int(texelFetch(roadCells,index,0).r);
+        int id=under&1023;
+        int kind=int(texelFetch(tileKinds,ivec2(id&31,id>>5),0).r);
+        if(kind==${materials.road} || kind==${materials.finish})c.rgb=trackColor(c.rgb,p,tilePoint(p,under),id);
+      }
+      if((layers&8)!=0){
+        vec4 light=texture(lighting,p/sourceSize);
+        c.rgb=c.rgb*tint*(1.-light.a)+light.rgb;
+      }
+    }
+    c=over(c,body);
   }
   if(p.y<84.)c=over(c,texture(panels,p/vec2(sourceSize.x,84.)));
   return c;
@@ -128,6 +151,21 @@ function surface(w,h){
   canvas.width=w;canvas.height=h;
   const ctx=canvas.getContext('2d');
   ctx.imageSmoothingEnabled=false;return ctx;
+}
+// Build a planet's hand-drawn accents once for all local cameras. Keep just
+// the current sheet and shrink from 6x when the adaptive display changes.
+let terrainMaster;
+function terrainArt(planet){
+  if(terrainMaster?.planet===planet)return terrainMaster.canvas;
+  const ctx=surface(32*48,32*48);
+  for(const [id,pixels] of landmarkPixels(planet)){
+    const image=new ImageData(new Uint8ClampedArray(pixels.buffer),48,48);
+    ctx.putImageData(image,(id&31)*48,(id>>5)*48);
+  }
+  for(const id of surfaces[planet]??[])ctx.drawImage(surfaceArt(planet,id),(id&31)*48,(id>>5)*48);
+  for(let id=1014;id<1024;id++)ctx.drawImage(decalArt(id,planet),(id&31)*48,(id>>5)*48);
+  terrainMaster={planet,canvas:ctx.canvas};
+  return ctx.canvas;
 }
 const paints=['#4252c6','#bd5200','#464749','#efef00','#d51711','#008400','#fa8100','#bebebe','#8f228c','#fafcff'];
 function applyPaint(image,mask,paint){
@@ -262,16 +300,19 @@ export function remaster(base,portraitOptions){
     const scroll=uniform('scroll'),layers=uniform('layers'),positions=uniform('positions[0]');
     const carData=new Float32Array(16);
     const drawOrder=uniform('drawOrder'),order=new Int32Array(4);
-    const tint=uniform('tint');
+    const tint=uniform('tint'),planet=uniform('planet'),clock=uniform('liquidClock');
+    const stripe=uniform('stripe');
     let lighting,lightTexture,canvasLighting;
     const slots=new Map();
-    for(const [i,name] of ['cells','owners','terrain','racers','panels','menu','backdrop','reference','lighting','effectMap','effects','road'].entries()){
+    for(const [i,name] of ['cells','owners','terrain','racers','panels','menu','backdrop','reference','lighting','effectMap','effects','road','tileKinds','wear','roadCells'].entries()){
       const unit=i+1;
       const tex=texture(gl,unit);
       if(name==='lighting')lightTexture=tex;
       slots.set(name,unit);gl.uniform1i(uniform(name),unit);
       // All samplers must be complete even if their branches aren't active.
-      if(i<2||name==='effectMap')gl.texImage2D(target,0,i===1?gl.R8UI:gl.R16UI,1,1,0,gl.RED_INTEGER,i===1?gl.UNSIGNED_BYTE:gl.UNSIGNED_SHORT,null);
+      if(name==='tileKinds')gl.texImage2D(target,0,gl.R8UI,32,32,0,gl.RED_INTEGER,gl.UNSIGNED_BYTE,null);
+      else if(name==='roadCells')gl.texImage2D(target,0,gl.R16UI,7,28,0,gl.RED_INTEGER,gl.UNSIGNED_SHORT,null);
+      else if(i<2||name==='effectMap')gl.texImage2D(target,0,i===1?gl.R8UI:gl.R16UI,1,1,0,gl.RED_INTEGER,i===1?gl.UNSIGNED_BYTE:gl.UNSIGNED_SHORT,null);
       else gl.texImage2D(target,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
     }
     function use(name){gl.activeTexture(gl.TEXTURE0+slots.get(name));}
@@ -331,36 +372,53 @@ export function remaster(base,portraitOptions){
       plane('effectMap',view,view.effects);
       return true;
     }
-    let remaining=[],tileCount=0;
-    function terrain(view,scale){
+    let remaining=[],tileCount=0,kinds;
+    function terrain(view,scale,frame,opt){
       const size=8*scale;
-      use('terrain');
+      const line=view.finishLine;
+      gl.uniform3f(stripe,line?.x??0,line?.y??0,line?.sign??0);
+      const moving=!opt.reducedMotion && opt.performance!=='speed' &&
+        (opt.effects==='medium'||opt.effects==='high');
+      gl.uniform1f(clock,moving?(frame>>2)&31:0);
+      if(view.planet!==lastPlanet){
+        gl.uniform1i(planet,view.planet);
+        image('wear',wearSheet(view.planet));
+      }
+      let dirty=false;
       if(scale!==lastScale||view.planet!==lastPlanet||tileCount!==pack.count){
         lastPlanet=view.planet;tileCount=pack.count;
-        gl.texImage2D(target,0,gl.RGBA,32*size,32*size,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+        const master=terrainArt(view.planet);
+        if(scale===6)image('terrain',master);
+        else{
+          const sheet=surface(32*size,32*size);
+          sheet.imageSmoothingEnabled=true;
+          sheet.drawImage(master,0,0,32*size,32*size);
+          image('terrain',sheet.canvas);
+        }
+        kinds=materialTable(view.planet);
+        dirty=true;
         remaining=[];
-        const scratch=surface(size,size);
-        for(let n=0;n<1024;n++){
+        if(tileCount)for(let n=0;n<1024;n++){
           const id='terrain-'+view.planet+'-'+n;
           if(pack.entry(id))remaining.push([n,id]);
-          if(n>=1014||surfaces[view.planet]?.includes(n)){
-            scratch.clearRect(0,0,size,size);
-            const art=n>=1014?decalArt(n,view.planet):surfaceArt(view.planet,n);
-            scratch.drawImage(art,0,0,size,size);
-            upload((n%32)*size,(n>>5)*size,scratch.canvas);
-          }
         }
       }
-      if(!remaining.length)return;
       // Prefer visible terrain, leave the rest of the planet demand-loaded.
       const visible=view.visible;
-      remaining=remaining.filter(([n,id])=>{
+      if(remaining.length)remaining=remaining.filter(([n,id])=>{
         if(visible && !visible[n])return true;
         const pic=pack.get(id,scale);
         if(!pic)return true;
+        use('terrain');
         upload((n%32)*size,(n>>5)*size,pic);
+        kinds[n]=0;
+        dirty=true;
         return false;
       });
+      if(dirty){
+        use('tileKinds');
+        gl.texSubImage2D(target,0,0,0,32,32,gl.RED_INTEGER,gl.UNSIGNED_BYTE,kinds);
+      }
     }
     const crashes=new Map();
     function wreck(frame,size){
@@ -422,13 +480,20 @@ export function remaster(base,portraitOptions){
       const {view,scene,pit}=frame??{};
       let bits=0;
       if(view?.tiles && (view.owners || view.packed)){
-        bits=view.packed?33:1;
+        bits=128|(view.packed?33:1);
         const {width,left,top}=view;
-        gl.uniform2f(scroll,left&7,top&7);
+        gl.uniform2f(scroll,left,top);
         plane('cells',view,view.tiles);
         if(!view.packed)plane('owners',view,view.owners);
-        if(vehicles(view,scale))bits|=64;
-        terrain(view,scale);lastScale=scale;
+        if(vehicles(view,scale)){
+          bits|=64;
+          if(view.roadCells){
+            use('roadCells');
+            gl.texSubImage2D(target,0,0,0,7,28,gl.RED_INTEGER,gl.UNSIGNED_SHORT,view.roadCells);
+            bits|=256;
+          }
+        }
+        terrain(view,scale,frame.frame,opt);lastScale=scale;
         if(illuminate(view,opt))bits|=8;
         if(effectArt(view,scale))bits|=16;
         if(panels?.canvas.width!==width*scale||panels.canvas.height!==84*scale)

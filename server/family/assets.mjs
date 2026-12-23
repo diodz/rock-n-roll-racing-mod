@@ -12,7 +12,7 @@ export const shell = [
   'audio.js', 'engine.js', 'library.js', 'input.js', 'lifecycle.js', 'display.js', 'career.js',
   'new-game.js', 'pit.js', 'race-views.js', 'showroom.js',
   'graphics-pack.js', 'hd-hud.js', 'hd-labels.js', 'remaster.js', 'portraits.js', 'decal-art.js',
-  'race-light.js', 'crash-art.js', 'surface-art.js', 'vehicle-detail.js',
+  'race-light.js', 'crash-art.js', 'surface-art.js', 'landmark-art.js', 'track-materials.js', 'vehicle-detail.js',
   'assets/regular.woff2', 'assets/bold.woff2', 'assets/title.woff2', 'assets/canyon.png',
   'assets/BARLOW-CONDENSED-LICENSE.txt', 'assets/BARLOW-LICENSE.txt',
   'build/THIRD-PARTY-NOTICES.txt', 'build/SDL-LICENSE.txt', 'build/SNES9X-LICENSE.txt'

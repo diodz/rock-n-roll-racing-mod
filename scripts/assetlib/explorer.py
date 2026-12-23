@@ -24,6 +24,7 @@ STATIC['/decal-art.js'] = ROOT/'web/decal-art.js'
 STATIC['/vehicle-detail.js'] = ROOT/'web/vehicle-detail.js'
 STATIC['/crash-art.js'] = ROOT/'web/crash-art.js'
 STATIC['/surface-art.js'] = ROOT/'web/surface-art.js'
+STATIC['/landmark-art.js'] = ROOT/'web/landmark-art.js'
 for name in ('creator.js','creator.css','characters.js'):
     STATIC['/'+name] = ROOT/'web'/name
 for name in ('common.js','editor.css','editor.js','graphics.js','graphics.css','track-art.js',
