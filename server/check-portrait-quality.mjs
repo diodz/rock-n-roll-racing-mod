@@ -6,8 +6,9 @@ import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {asset,sourceFile} from './family/assets.mjs';
 
-const {chromium}=createRequire(import.meta.url)('playwright');
-const browser=await chromium.launch(process.env.CHROME_CHANNEL?
+const {chromium,webkit}=createRequire(import.meta.url)('playwright');
+const browser=process.argv.includes('--webkit')?await webkit.launch({executablePath:process.env.RNR_WEBKIT}):
+  await chromium.launch(process.env.CHROME_CHANNEL?
   {channel:process.env.CHROME_CHANNEL,args:['--enable-gpu']}:{args:['--enable-unsafe-swiftshader']});
 try{
   const errors=[];
@@ -27,6 +28,10 @@ try{
   };
   async function open(options){
     const page=await browser.newPage(options);
+    // Desktop WebKit on Windows reports zero touch points even with hasTouch.
+    if(options?.hasTouch && browser.browserType()===webkit)await page.addInitScript(()=>{
+      if(!navigator.maxTouchPoints)Object.defineProperty(navigator,'maxTouchPoints',{value:5});
+    });
     page.on('pageerror',error=>errors.push(error.message));
     await page.route('**/*',serve);
     await page.goto('http://127.0.0.1/');
@@ -43,7 +48,8 @@ try{
     async function png(size){
       const c=surface(size,size);
       c.fillStyle='#00f';c.fillRect(0,0,size,size);
-      return new Response(await new Promise(resolve=>c.canvas.toBlob(resolve)));
+      const blob=await new Promise(resolve=>c.canvas.toBlob(resolve));
+      return new Response(await blob.arrayBuffer(),{headers:{'Content-Type':'image/png'}});
     }
     const a={face:new Uint8Array(2080),hd:new Uint8Array(8192).fill(17),colors:[[],[255,0,0]]};
     const b={...a,face:a.face.slice(),colors:[[],[0,255,0]]};
@@ -100,17 +106,16 @@ try{
       return [scale,row[0],row[1],row.at(-4),row.at(-3)];
     }
     const hero=picture();
-    // Slow frames first cap the presenter's automatic resolution. The
-    // Family controller also limits effects, then drops the race to raw.
+    // Slow frames cap race resolution and effects without dropping HD cars.
     for(let i=0;i<41;i++){now+=50;paint(race);}
     const slower=[layer.height/224,hd(),light()];
     for(let i=0;i<4;i++){now+=1100;paint(race);}
-    const slowest=[layer.hidden,hd(),light()];
+    const slowest=[layer.hidden,hd(),light(),layer.height/224];
     menu.scene.mode=18;
     now+=16;paint(menu);
     const podium=picture();
     paint(race);
-    const stillLimited=layer.hidden && !hd();
+    const stillLimited=!layer.hidden && hd() && !light() && layer.height===448;
     prefs.performance='speed';paint(menu);
     const speed=picture();
     prefs.mode='original';paint(menu);
@@ -118,11 +123,13 @@ try{
     return {hero,slower,slowest,podium,stillLimited,speed,original,error:gl.getError()};
   });
   const stripes=[6,255,0,0,255];
-  assert.deepEqual(result,{hero:stripes,slower:[2,true,0],slowest:[true,false,0],
+  assert.deepEqual(result,{hero:stripes,slower:[2,true,0],slowest:[false,true,0,2],
     podium:stripes,stillLimited:true,speed:[2,255,0,0,255],original:true,error:0});
   assert.deepEqual(errors,[]);
   console.log('PASS: slow races retain their limits while menu portraits retain HD, explicit Speed and Original.');
-  const phone=await open({viewport:{width:844,height:390},deviceScaleFactor:3,hasTouch:true,isMobile:true});
+  await page.close();
+  const options={viewport:{width:844,height:390},deviceScaleFactor:3,hasTouch:true,isMobile:true};
+  const phone=await open(options);
   const mobile=await phone.evaluate(async()=>{
     const {paint,prefs,light}=await import('/family/app.js');
     const {racePreferences}=await import('/display.js');
@@ -154,6 +161,89 @@ try{
     reduced:19,enhanced:2,error:0});
   assert.deepEqual(errors,[]);
   console.log('PASS: phone Automatic draws a 2× race, keeps 6× menus and respects manual settings.');
+  await phone.close();
+  const slowPhone=await open(options);
+  // A real 6× portrait with alternating single-pixel stripes. The indexed
+  // fallback is solid red so a larger canvas alone cannot pass this test.
+  const png=await slowPhone.evaluate(()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=384;
+    const c=canvas.getContext('2d');
+    c.fillStyle='#00f';c.fillRect(0,0,384,384);
+    c.fillStyle='#0f0';
+    for(let x=1;x<384;x+=2)c.fillRect(x,0,1,384);
+    return canvas.toDataURL().split(',')[1];
+  });
+  await slowPhone.route('http://127.0.0.1/family/portraits/*',r=>r.fulfill({
+    contentType:'image/png',body:Buffer.from(png,'base64')}));
+  const detail=await slowPhone.evaluate(async()=>{
+    const {paint,plugin,hd,light}=await import('/family/app.js');
+    document.body.classList.add('playing');
+    await plugin.setPortraits([{face:new Uint8Array(2080),hd:new Uint8Array(8192).fill(17),colors:[[],[255,0,0]]}]);
+    const pixels=new ArrayBuffer(256*224*4);
+    const face={id:'hero-15',x:16,y:16,width:64,height:64,mask:new Uint8Array(64*64).fill(1)};
+    const hero={pixels,scene:{mode:24,art:[face]}};
+    const bodywork={model:3,heading:9,pitch:0,paint:4,
+      colors:[0xffb2d6ff,0xff6165fd,0xff162ad9,0xff0b109b,0xff05045c]};
+    const x=120,y=112,car={x,y,bodywork};
+    const shop={pixels,scene:{mode:6,art:[{...car,id:'frame-144',width:48,height:48,
+      mask:new Uint8Array(48*48).fill(1),brightness:1}]}};
+    const tiles=new Uint16Array(342*224).fill(65535);
+    for(let j=y;j<y+48;j++)tiles.fill(65534,j*342+x,j*342+x+48);
+    const race={wide:true,cameras:[new ArrayBuffer(342*224*4)],views:[{
+      width:342,height:224,planet:0,top:0,left:0,packed:true,tiles,
+      road:new Uint32Array(4*48*48).fill(0xff000000),cars:[{...car,car:0,frame:144}]}]};
+    let now=1;
+    performance.now=()=>now;
+    function run(frame,count){
+      for(let i=0;i<count;i++){now+=1000/30;paint(frame);}
+    }
+    run(hero,42);
+    const layer=document.querySelector('#screens .presentation'),gl=layer.getContext('webgl2');
+    function sample(x,y,size){
+      const scale=layer.height/224,side=size*scale;
+      const data=new Uint8Array(side*side*4);
+      gl.readPixels(x*scale,layer.height-(y+size)*scale,side,side,gl.RGBA,gl.UNSIGNED_BYTE,data);
+      return data;
+    }
+    function portrait(){
+      if(layer.hidden)return 'raw';
+      return Array.from(sample(20,20,1)).filter((_,i)=>i%4===1).slice(0,6);
+    }
+    // The input frames are black. Require both real car colors and detail
+    // *within* source pixels so a nearest-neighbor fallback cannot pass.
+    function vehicle(){
+      if(layer.hidden)return 'raw';
+      const scale=layer.height/224,side=48*scale,px=new Uint32Array(sample(x,y,48).buffer);
+      let fine=0;
+      for(let j=0;j<side;j+=scale)for(let i=0;i<side;i+=scale){
+        const k=j*side+i;
+        if(px[k]!==px[k+scale-1]||px[k]!==px[k+side*(scale-1)])fine++;
+      }
+      return [scale,new Set(px).size>=8,fine>60];
+    }
+    function racing(){
+      const program=gl.getParameter(gl.CURRENT_PROGRAM);
+      const bits=gl.getUniform(program,gl.getUniformLocation(program,'layers'));
+      return [vehicle(),hd(),light(),!!(bits&64),!!(bits&128)];
+    }
+    const selection=portrait();
+    run(shop,42);
+    const showroom=vehicle();
+    run(race,66);
+    const slower=racing();
+    run(race,70);
+    const slowest=racing();
+    run(shop,1);
+    const returned=vehicle();
+    run(hero,1);
+    return {selection,showroom,slower,slowest,returned,portrait:portrait(),error:gl.getError()};
+  });
+  const master=[0,255,0,255,0,255],shopCar=[6,true,true],raceCar=[2,true,true];
+  assert.deepEqual(detail,{selection:master,showroom:shopCar,slower:[raceCar,true,0,true,true],
+    slowest:[raceCar,true,0,true,false],returned:shopCar,portrait:master,error:0});
+  assert.deepEqual(errors,[]);
+  console.log('PASS: 30 Hz phone keeps master portraits, showroom and race car detail through both limits and back.');
 }finally{
   await browser.close();
 }

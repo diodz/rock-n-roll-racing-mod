@@ -12,9 +12,29 @@ import {crashArt} from './crash-art.js';
 import {rocketMaster,rocketScale} from './coachwork.js';
 import {modelMaster} from './bodywork.js';
 
+const shared=`
+uniform vec2 scroll;
+uniform int layers;
+vec4 over(vec4 c,vec4 art){return vec4(mix(c.rgb,art.rgb,art.a),c.a);}
+`;
+const menuCode=shared+`
+uniform sampler2D menu;
+uniform sampler2D backdrop;
+uniform sampler2D reference;
+vec4 compose(vec4 c,vec2 p){
+  if((layers&2)!=0){
+    vec2 q=mod(p+scroll,vec2(textureSize(reference,0)));
+    vec4 original=texelFetch(reference,ivec2(q),0);
+    if(original.a>.99 && delta(pixel(ivec2(p)),original)<.014)
+      c=over(c,texture(backdrop,q/vec2(textureSize(reference,0))));
+  }
+  if((layers&4)!=0)c=over(c,texture(menu,p/sourceSize));
+  return c;
+}`;
+
 // Resolve only the winning opaque source. A vehicle cannot paint over a
 // higher-priority sprite, bridge or dashboard.
-const code=`
+const raceCode=detailed=>shared+`
 uniform highp usampler2D cells;
 uniform highp usampler2D owners;
 uniform highp usampler2D effectMap;
@@ -22,19 +42,15 @@ uniform sampler2D effects;
 uniform sampler2D terrain;
 uniform sampler2D racers;
 uniform sampler2D road;
-uniform highp usampler2D roadCells;
 uniform ivec4 drawOrder;
 uniform sampler2D panels;
-uniform sampler2D menu;
-uniform sampler2D backdrop;
-uniform sampler2D reference;
 uniform sampler2D lighting;
 uniform vec3 tint;
-uniform vec2 scroll;
 uniform vec4 positions[4];
-uniform int layers;
-${trackShader}
-vec4 over(vec4 c,vec4 art){return vec4(mix(c.rgb,art.rgb,art.a),c.a);}
+${detailed?'#define TRACK_MATERIALS\n'+trackShader:''}
+#ifdef TRACK_MATERIALS
+uniform highp usampler2D roadCells;
+#endif
 vec2 tilePoint(vec2 p,int word){
   vec2 q=mod(p+mod(scroll,8.),8.);
   if((word&16384)!=0)q.x=8.-q.x;
@@ -42,16 +58,6 @@ vec2 tilePoint(vec2 p,int word){
   return q;
 }
 vec4 compose(vec4 c,vec2 p){
-  if((layers&1)==0){
-    if((layers&2)!=0){
-      vec2 q=mod(p+scroll,vec2(textureSize(reference,0)));
-      vec4 original=texelFetch(reference,ivec2(q),0);
-      if(original.a>.99 && delta(pixel(ivec2(p)),original)<.014)
-        c=over(c,texture(backdrop,q/vec2(textureSize(reference,0))));
-    }
-    if((layers&4)!=0)c=over(c,texture(menu,p/sourceSize));
-    return c;
-  }
   int word=int(texelFetch(cells,ivec2(p),0).r);
   // Family needs only the terrain ID and flips. The top five reserved
   // words encode the four car numbers and the non-vehicle sentinel.
@@ -64,7 +70,9 @@ vec4 compose(vec4 c,vec2 p){
     int id=word&1023;
     vec2 local=tilePoint(p,word);
     vec2 tile=vec2(id&31,id>>5);
+#ifdef TRACK_MATERIALS
     if((layers&128)!=0 && id<1014)c.rgb=trackColor(c.rgb,p,local,id);
+#endif
     c=over(c,texture(terrain,(tile+clamp(local/8.,0.,.99999))/32.));
     if((layers&8)!=0){
       c.rgb*=tint;
@@ -126,6 +134,7 @@ vec4 compose(vec4 c,vec2 p){
       break;
     }
     if(replaced && body.a<1.){
+#ifdef TRACK_MATERIALS
       // Only plain road and the finish stripe are solid single surfaces.
       // Keep actual backdrop RGB for decals, cables and mixed layers.
       if(body.a==0. && (layers&128)!=0 && (layers&256)!=0){
@@ -136,6 +145,7 @@ vec4 compose(vec4 c,vec2 p){
         int kind=int(texelFetch(tileKinds,ivec2(id&31,id>>5),0).r);
         if(kind==${materials.road} || kind==${materials.finish})c.rgb=trackColor(c.rgb,p,tilePoint(p,under),id);
       }
+#endif
       if((layers&8)!=0){
         vec4 light=texture(lighting,p/sourceSize);
         c.rgb=c.rgb*tint*(1.-light.a)+light.rgb;
@@ -294,7 +304,11 @@ export function remaster(base,portraitOptions){
       return (!kind && faces.get(id,scale)) || base.get(id,scale,kind);
     }
   };
-  return {code,setPortraits:faces.set,init(gl,uniform,mainProgram){
+  return {code:raceCode(true),setPortraits:faces.set,init,
+    menu:{code:menuCode,init:(gl,u,p)=>init(gl,u,p,'menu')},
+    fallback:{code:raceCode(false),init:(gl,u,p)=>init(gl,u,p,'simple')}};
+  function init(gl,uniform,mainProgram,pass='race'){
+    const detailed=pass==='race';
     const target=gl.TEXTURE_2D;
     gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
     const scroll=uniform('scroll'),layers=uniform('layers'),positions=uniform('positions[0]');
@@ -304,11 +318,15 @@ export function remaster(base,portraitOptions){
     const stripe=uniform('stripe');
     let lighting,lightTexture,canvasLighting;
     const slots=new Map();
-    for(const [i,name] of ['cells','owners','terrain','racers','panels','menu','backdrop','reference','lighting','effectMap','effects','road','tileKinds','wear','roadCells'].entries()){
+    // The two passes share a context. Reserve distinct units so switching
+    // screens preserves cached textures without re-uploading the sheets.
+    for(const [i,name] of ['cells','owners','terrain','racers','panels','lighting','effectMap','effects','road','tileKinds','wear','roadCells','menu','backdrop','reference'].entries()){
+      const location=uniform(name);
+      if(location===null)continue;
       const unit=i+1;
       const tex=texture(gl,unit);
       if(name==='lighting')lightTexture=tex;
-      slots.set(name,unit);gl.uniform1i(uniform(name),unit);
+      slots.set(name,unit);gl.uniform1i(location,unit);
       // All samplers must be complete even if their branches aren't active.
       if(name==='tileKinds')gl.texImage2D(target,0,gl.R8UI,32,32,0,gl.RED_INTEGER,gl.UNSIGNED_BYTE,null);
       else if(name==='roadCells')gl.texImage2D(target,0,gl.R16UI,7,28,0,gl.RED_INTEGER,gl.UNSIGNED_SHORT,null);
@@ -380,7 +398,7 @@ export function remaster(base,portraitOptions){
       const moving=!opt.reducedMotion && opt.performance!=='speed' &&
         (opt.effects==='medium'||opt.effects==='high');
       gl.uniform1f(clock,moving?(frame>>2)&31:0);
-      if(view.planet!==lastPlanet){
+      if(detailed && view.planet!==lastPlanet){
         gl.uniform1i(planet,view.planet);
         image('wear',wearSheet(view.planet));
       }
@@ -415,7 +433,7 @@ export function remaster(base,portraitOptions){
         dirty=true;
         return false;
       });
-      if(dirty){
+      if(detailed && dirty){
         use('tileKinds');
         gl.texSubImage2D(target,0,0,0,32,32,gl.RED_INTEGER,gl.UNSIGNED_BYTE,kinds);
       }
@@ -480,14 +498,14 @@ export function remaster(base,portraitOptions){
       const {view,scene,pit}=frame??{};
       let bits=0;
       if(view?.tiles && (view.owners || view.packed)){
-        bits=128|(view.packed?33:1);
+        bits=(detailed && !opt.simpleTerrain?128:0)|(view.packed?33:1);
         const {width,left,top}=view;
         gl.uniform2f(scroll,left,top);
         plane('cells',view,view.tiles);
         if(!view.packed)plane('owners',view,view.owners);
         if(vehicles(view,scale)){
           bits|=64;
-          if(view.roadCells){
+          if(view.roadCells && (bits&128)){
             use('roadCells');
             gl.texSubImage2D(target,0,0,0,7,28,gl.RED_INTEGER,gl.UNSIGNED_SHORT,view.roadCells);
             bits|=256;
@@ -522,5 +540,5 @@ export function remaster(base,portraitOptions){
       }
       gl.uniform1i(layers,bits);
     };
-  }};
+  }
 }

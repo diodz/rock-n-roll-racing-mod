@@ -45,7 +45,7 @@ On phones, automatic graphics use 2× resolution and lighter effects during race
 
 On a phone, keep one local driver and assign the other seats online. Rotate to landscape and tap **Fullscreen**. Touch controls overlay the picture in landscape. In portrait they move below the single-player view. Press a button on a paired controller to let the browser detect it. The overlay hides automatically and **Touch** toggles it manually. Keep each tab visible. Switching away pauses the game. See [phone controls](CONTROLS19.md) for reconnecting a controller, steering with two fingers and iPhone fullscreen.
 
-**Settings** lets each browser choose its own picture and device name. Automatic performance reduces filtering and can temporarily show the original pixels when drawing falls behind. The status bar shows simulation speed in Hz and drawing speed in fps.
+**Settings** lets each browser choose its own picture and device name. With **Remastered** graphics and **Automatic** performance, slow races drop lighting first and then simplify track surfaces. Cars and the dashboard keep their remastered artwork. Driver selection and the car shop keep their screen resolution even if the browser draws at 30 fps. The status bar shows simulation speed in Hz and drawing speed in fps.
 
 **Settings → Battery saver** halves race pictures to around 30 fps and reduces lighting. The game still processes controls and sound at the normal speed. The switch is off by default and affects only this browser. For a [battery check](MOBILE19.md), open **Performance** in solo play or **Network** after joining a room.
 

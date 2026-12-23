@@ -81,7 +81,7 @@ let hostChoice,rules,prefs=preferences(JSON.parse(localStorage.getItem('family-g
   {mode:'remastered',wide:true,performance:'auto'});
 let shown=0,measureStart=0,slow=0,fast=0,limited=0;
 let powerSaver=localStorage.getItem('family-power-saver')==='1';
-const hd=()=>prefs.mode==='remastered' && limited<2;
+const hd=()=>prefs.mode==='remastered';
 const light=()=>!powerSaver && !limited && hd()?lightFlags(racePreferences(prefs)):0;
 const updateDisplay=()=>post('display',{mask:local?15:session.me?.mask??1,hd:hd(),light:light(),powerSaver});
 function post(type,fields={}){
@@ -156,10 +156,11 @@ function forwardSound({epoch,packet}){
 }
 const venueEffects=worldEffects(stage);
 function paint(d){
-  // The worker always sends wide-mode menu scenes, even when we turn off
-  // HD race maps. Keep those portraits at the player's chosen quality.
-  const quality=!d.cameras?prefs:limited>=2?{...prefs,mode:'original'}:
-    limited||powerSaver?{...prefs,performance:'speed',effects:'off',reducedMotion:true}:racePreferences(prefs);
+  // Keep requesting the ownership maps needed for remastered cars. Shed
+  // lighting first, then procedural surfaces if drawing is still slow.
+  const quality=!d.cameras?prefs:limited>=2 && !hd()?{...prefs,mode:'original'}:
+    limited||powerSaver?{...prefs,performance:'speed',effects:'off',reducedMotion:true,
+      simpleTerrain:limited>=2}:racePreferences(prefs);
   venueEffects(d,quality);
   const count=d.cameras?.length||1,w=d.wide?342:256;
   const grid=$('screens');
@@ -198,7 +199,7 @@ function paint(d){
       if(limited!==prior)updateDisplay();
       shown=0;measureStart=now;
     }
-  }else{measureStart=shown=0;}
+  }else{measureStart=shown=slow=fast=0;}
 }
 const touch=input.touchController($('touch'),sample);
 const coarse=matchMedia('(pointer: coarse), (any-pointer: coarse)');
@@ -492,6 +493,7 @@ function stopWorker(){
 }
 function launch(){
   stopWorker();
+  measureStart=shown=limited=slow=fast=0;
   currentRules=structuredClone(rules);
   plugin.setPortraits((rules.drivers||[]).map(d=>{
     if(!d.hd)return {};
@@ -969,7 +971,7 @@ $('options').onclick=()=>{
     body.append(row,make('p','With auto gas on, hold A to coast and release to accelerate. With it off, hold A to accelerate. Click the left stick (L3) to switch. This device remembers each choice.'));
   }
   function display(){
-    limited=0;slow=fast=0;
+    measureStart=shown=limited=slow=fast=0;
     localStorage.setItem('family-graphics',JSON.stringify(prefs));
     updateDisplay();
   }

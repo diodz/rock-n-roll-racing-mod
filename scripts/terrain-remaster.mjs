@@ -72,7 +72,7 @@ async function exercise({local,shots}){
   // has uploaded its state. Cars, decals, UI and camera stay identical.
   const materials=128;
   let enabled;
-  const draw=pipeline(canvas,{code:plugin.code,init(gl,uniform,program){
+  const draw=pipeline(canvas,{...plugin,init(gl,uniform,program){
     const update=plugin.init(gl,uniform,program),layers=uniform('layers');
     return (...args)=>{
       update(...args);
@@ -166,6 +166,31 @@ async function exercise({local,shots}){
       // A motionless camera and immutable race pixels make any changes
       // attributable to the material clock alone. No lighting commands.
       const still=(a,b)=>a.every((v,i)=>v===b[i]);
+      // A driver may reject the full fragment shader on a phone. The
+      // fallback must be pixel-identical to just disabling materials,
+      // including the cars, HUD and artwork under the old silhouettes.
+      const backup=document.createElement('canvas');
+      const fallback=pipeline(backup,{...plugin,code:'#error simulated track shader rejection'});
+      const context=backup.getContext('webgl2');
+      function samplerCount(g){
+        const p=g.getParameter(g.CURRENT_PROGRAM);
+        let count=0;
+        for(let i=0;i<g.getProgramParameter(p,g.ACTIVE_UNIFORMS);i++){
+          const {type,size}=g.getActiveUniform(p,i);
+          if(type===g.SAMPLER_2D || type===g.UNSIGNED_INT_SAMPLER_2D)count+=size;
+        }
+        return count;
+      }
+      check(samplerCount(gl)<=13,'Race shader still includes menu textures');
+      for(let i=0;i<2;i++){
+        check(fallback(source,prefs,scale,{scene:{art:[]}}),'Menu lost WebGL');
+        check(samplerCount(context)===4,'Menu still depends on the track shader');
+        check(fallback(source,prefs,scale,{pixels,view}),'Fallback lost WebGL');
+        check(samplerCount(context)<=10,'Fallback still requires procedural textures');
+        const result=new Uint8Array(base.byteLength);
+        context.readPixels(0,0,width,height,context.RGBA,context.UNSIGNED_BYTE,result);
+        check(!context.getError() && still(base,new Uint32Array(result.buffer)),'Fallback lost remastered artwork');
+      }
       for(const settings of [{},{effects:'off'},{reducedMotion:true},{performance:'speed'}]){
         const opt={...prefs,effects:'medium',...settings};
         const a=render(true,0,opt),b=render(true,43,opt);

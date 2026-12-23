@@ -16,7 +16,7 @@ Hold **Left Shift** during play or hold **Hold for original** in Graphics to com
 
 Remastered keeps the original equipment icons beside the HD counts unless you supply a replacement HUD sheet. When you collect cash, armor or charges, a message appears below the icons in your own view for about a second. A new pickup replaces the previous message. The stock one- and two-player views keep their original messages and counts.
 
-**Resolution** selects automatic, 2×, 4× or 6×. Automatic follows the size of each player's on-screen view. **Performance** caps rendering at 2× and simplifies the effects. **Quality** permits the requested resolution. With **Automatic** performance, slow frames lower the resolution cap and sustained faster frames raise it again. Try 2× first on a slower computer or with four local cameras.
+**Resolution** selects automatic, 2×, 4× or 6×. Automatic follows the size of each player's on-screen view. **Performance** caps rendering at 2× and simplifies the effects. **Quality** permits the requested resolution. With **Automatic** performance, slow race frames lower the resolution cap and sustained faster frames raise it again. Remastered menus keep their display resolution even at 30 fps. Try 2× first on a slower computer or with four local cameras.
 
 **Effects** ranges from off through planet lighting and contact shadows to brake lights, boost glow, dust, damage smoke and impact sparks. **Reduced motion** disables the added particle trails. **Reduced flashes** suppresses the added impact glow and dims sparks. The original game's own flashes and animation remain. These controls affect Remastered.
 
@@ -53,7 +53,7 @@ The verified library has **6,080 graphics references**. These include shared til
 
 The game accepts replacements for race and shared crash frames, terrain, decals, driver portraits, showroom cars, shop parts, the merchant, six menu labels, HUD symbols and mapped race effects. It also checks title, difficulty flow, hero and planet selection, dealership, showroom, garage, options, password and podium scenes where artwork matches. Floating text, fades and higher-priority objects retain their native pixels. The graphics editor labels unmapped sheets and cinematics **Editor preview only**. Some appearances in the game use a different sheet from the one being edited.
 
-Remastered uses the same custom driver artwork in Select Hero, matchups, the moving podium and the Hall of Heroes. Portraits follow the game's brightness during fades. Only visible portrait pixels are replaced, keeping foreground text and standings readable. Race slowdowns and menu rendering have separate automatic resolution limits. An explicit performance or resolution setting still applies to both.
+Remastered uses the same custom driver artwork in Select Hero, matchups, the moving podium and the Hall of Heroes. Portraits follow the game's brightness during fades. Only visible portrait pixels are replaced, keeping foreground text and standings readable. The car shop and portraits use a separate graphics program, so they work even when a device cannot compile the full track effects. In that case races keep the remastered cars, dashboard and static track artwork.
 
 The built-in 128 × 128 custom portrait appears immediately. An [optional private 384 × 384 illustration](FAMILY-HOSTING.md#optional-6-driver-portraits) supplies full detail at 6× and is resampled directly at smaller sizes. Original mode keeps the game's 64 × 64 portraits.
 
@@ -93,6 +93,7 @@ node --test scripts/race-transfer.test.mjs
 node server/check-graphics.mjs
 node server/check-remaster.mjs
 node server/check-portrait-quality.mjs
+node server/check-portrait-quality.mjs --webkit
 node --test scripts/portrait-scenes.test.mjs
 node server/check-setup.mjs
 node server/check-stream.mjs
@@ -101,7 +102,7 @@ node server/check-mobile.mjs
 node server/check-mobile.mjs --iphone
 ```
 
-The terrain check compares the material layer off and on with identical cars, static artwork and lighting. It covers the starting grid and a moving view on all 36 originals, track 37, eight custom rounds and a mid-ramp view. It checks priority, camera alignment, motion settings, replay stability and game state hashes. The optional screenshots stay in `.cache/terrain-remaster/`.
+The terrain check compares the material layer off and on with identical cars, static artwork and lighting. It covers the starting grid and a moving view on all 36 originals, track 37, eight custom rounds and a mid-ramp view. It checks priority, camera alignment, motion settings, replay stability and game state hashes. It also simulates a phone rejecting the track shader and compares the fallback pixel by pixel with the same race with materials disabled. The optional screenshots stay in `.cache/terrain-remaster/`.
 
 To check local split-screen speed, run `node server/check-remaster.mjs --timing` with Chrome installed and hardware acceleration available. After a warm-up, it drives three cars and then four for ten seconds each with Remastered widescreen graphics. It checks that every camera moves and counts game updates, first-camera GPU submissions and generated audio samples separately. It also verifies that GPU lighting runs without continually repainting the hidden first-camera canvas. GPU submissions do not measure monitor refresh or network delivery. The Phase 3 timing test above isolates the cost of preparing cameras, excluding simulation, audio, message delivery and GPU presentation. Run it without competing builds or benchmarks. The game targets about 60 updates and 32,040 stereo sample frames per second.
 

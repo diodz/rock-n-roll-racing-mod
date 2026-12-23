@@ -51,18 +51,27 @@ function shader(gl,type,code){
   const s=gl.createShader(type);
   gl.shaderSource(s,code);
   gl.compileShader(s);
-  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){
+    const message=gl.getShaderInfoLog(s);
+    gl.deleteShader(s);
+    throw Error(message);
+  }
   return s;
 }
 export function program(gl,vs,fs){
   const p=gl.createProgram();
-  for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
-    const s=shader(gl,type,src);
-    gl.attachShader(p,s);gl.deleteShader(s);
+  try{
+    for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
+      const s=shader(gl,type,src);
+      gl.attachShader(p,s);gl.deleteShader(s);
+    }
+    gl.linkProgram(p);
+    if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+    return p;
+  }catch(error){
+    gl.deleteProgram(p);
+    throw error;
   }
-  gl.linkProgram(p);
-  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
-  return p;
 }
 export function texture(gl,unit){
   const tex=gl.createTexture();
@@ -78,6 +87,29 @@ export function pipeline(canvas,plugin){
   const gl=canvas.getContext('webgl2',{alpha:true,antialias:false,depth:false,stencil:false,
     premultipliedAlpha:false,preserveDrawingBuffer:true});
   if(!gl)throw Error('WebGL 2 unavailable');
+  if(plugin?.menu){
+    // Compile only the pass in use. A phone that rejects the track shader
+    // can still show full-resolution menus and the lighter race program.
+    const {menu,fallback,...race}=plugin;
+    let drawMenu,drawRace;
+    return (source,opt,scale,frame)=>{
+      if(gl.isContextLost())return false;
+      const view=frame?.view;
+      if(!view?.tiles || !(view.owners || view.packed)){
+        drawMenu??=pipeline(canvas,menu);
+        return drawMenu(source,opt,scale,frame);
+      }
+      if(!drawRace){
+        try{drawRace=pipeline(canvas,race);}
+        catch(error){
+          if(!fallback || gl.isContextLost())throw error;
+          console.warn('Using simpler track surfaces',error.message);
+          drawRace=pipeline(canvas,fallback);
+        }
+      }
+      return drawRace(source,opt,scale,frame);
+    };
+  }
   const extra=plugin?.code || 'vec4 compose(vec4 c,vec2 p){return c;}';
   const p=program(gl,vertex,fragment.replace('CUSTOM_SHADER',extra));
   gl.useProgram(p);
@@ -286,7 +318,11 @@ export function presenter(source,{plugin,guest=false,onFailure=()=>{},onRestore=
       const useHD=opt.mode==='remastered' && !!plugin;
       if(!render || hd!==useHD)create(useHD);
       if(!showing)position();
-      const limit=adaptiveScale(frame?.pixels?race:menu);
+      // Menu cadence can be capped by the phone or by the scene itself.
+      // It is not a measure of the cost of a cached HD portrait or car.
+      const hdMenu=useHD && !frame?.pixels;
+      if(hdMenu)active=undefined;
+      const limit=hdMenu?6:adaptiveScale(frame?.pixels?race:menu);
       const cap=opt.performance==='speed'?2:opt.performance==='quality'?6:limit;
       const scale=Math.min(cap,opt.scale||fit,Math.max(1,Math.floor(3072/source.width)));
       if(!render(source,opt,scale,frame)){hide();return;}
