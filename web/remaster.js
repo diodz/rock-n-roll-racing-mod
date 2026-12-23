@@ -341,7 +341,7 @@ export function remaster(base,portraitOptions){
     const carData=new Float32Array(16);
     const drawOrder=uniform('drawOrder'),order=new Int32Array(4);
     const tint=uniform('tint'),planet=uniform('planet'),clock=uniform('liquidClock');
-    const stripe=uniform('stripe');
+    const stripe=uniform('stripe'),air=uniform('airClock');
     let lighting,lightTexture,canvasLighting;
     const slots=new Map();
     // The two passes share a context. Reserve distinct units so switching
@@ -368,7 +368,7 @@ export function remaster(base,portraitOptions){
       if(!canvasLighting){
         try{
           lighting??=createGpuLighting(gl,slots.get('lighting'),lightTexture);
-          const fx=lighting(view,opt,mainProgram);
+          const fx=lighting(view,opt,mainProgram,visibleSpecial);
           if(fx?.tint)gl.uniform3fv(tint,fx.tint);
           return !!fx;
         }catch(error){
@@ -378,7 +378,7 @@ export function remaster(base,portraitOptions){
           canvasLighting=createLighting();
         }
       }
-      const fx=canvasLighting(view,opt);
+      const fx=canvasLighting(view,opt,visibleSpecial);
       if(fx && !fx.unchanged){
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
         try{image('lighting',fx.canvas);}
@@ -403,8 +403,9 @@ export function remaster(base,portraitOptions){
       gl.texSubImage2D(target,0,0,0,width,height,gl.RED_INTEGER,type,data);
     }
     let lastScale,lastPlanet,lastCar=[],lastMenu,lastBg,panels,menu,lastEffects=[];
-    let specialMap;
+    let specialMap,visibleSpecial;
     function effectArt(view,scale,pixels){
+      visibleSpecial=undefined;
       if(!view.offscreenHook && !view.sprites?.length && (view.packed || !view.effects || !pack.count))return 0;
       let map=view.effects;
       if(pixels && (view.offscreenHook || view.sprites?.some(s=>s.tile>=249 && s.tile<=253))){
@@ -412,7 +413,7 @@ export function remaster(base,portraitOptions){
         if(specialMap?.length!==n)specialMap=new Uint16Array(n);
         if(map)specialMap.set(map);
         else specialMap.fill(65535);
-        if(markSpecial(view,new Uint32Array(pixels),specialMap))map=specialMap;
+        if(markSpecial(view,new Uint32Array(pixels),specialMap))map=visibleSpecial=specialMap;
       }
       const parts=['tiles-80','tiles-82','tiles-68'].map(id=>pack.get(id,scale)||effectSheet(id,scale));
       parts.push(effectSheet('special',scale));
@@ -433,6 +434,8 @@ export function remaster(base,portraitOptions){
       const moving=!opt.reducedMotion && opt.performance!=='speed' &&
         (opt.effects==='medium'||opt.effects==='high');
       gl.uniform1f(clock,moving?(frame>>2)&31:0);
+      // Time is the simulation frame, even for split views and replay.
+      if(detailed)gl.uniform2f(air,moving?frame&2047:0,moving?(opt.effects==='high'?2:1):0);
       if(detailed && view.planet!==lastPlanet){
         gl.uniform1i(planet,view.planet);
         image('wear',wearSheet(view.planet));
@@ -547,8 +550,8 @@ export function remaster(base,portraitOptions){
           }
         }
         terrain(view,scale,frame.frame,opt);lastScale=scale;
-        if(illuminate(view,opt))bits|=8;
         bits|=effectArt(view,scale,frame.pixels);
+        if(illuminate(view,opt))bits|=8;
         if(panels?.canvas.width!==width*scale||panels.canvas.height!==84*scale)
           panels=surface(width*scale,84*scale);
         if(drawHud(panels,view,scale,opt,pack.get('tiles-79',scale),frame.pixels))image('panels',panels.canvas);

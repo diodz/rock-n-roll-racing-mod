@@ -20,7 +20,7 @@ try{
     if(item.file==='family/app.js'){
       const source=await readFile(path,'utf8');
       return route.fulfill({contentType:'text/javascript',body:source+
-        '\nexport {paint,plugin,prefs,hd,light};'});
+        '\nexport {paint,plugin,prefs,hd,light,net};'});
     }
     if(item.file==='family/net.js')return route.fulfill({contentType:'text/javascript',
       body:'export class FamilyNet {connect(){return new Promise(()=>{});}}'});
@@ -162,6 +162,57 @@ try{
   assert.deepEqual(errors,[]);
   console.log('PASS: phone Automatic draws a 2× race, keeps 6× menus and respects manual settings.');
   await phone.close();
+  const settings=await open({...options,reducedMotion:'reduce'});
+  settings.setDefaultTimeout(4500);
+  const field=name=>settings.getByRole(['Graphics','Performance','Effects'].includes(name)?'combobox':'checkbox',
+    {name,exact:true,includeHidden:true});
+  const flags=()=>settings.evaluate(async()=>(await import('/family/app.js')).light());
+  await settings.locator('#options').click();
+  assert.equal(await field('Reduced motion').isChecked(),true);
+  await field('Reduced motion').uncheck();
+  await field('Effects').selectOption('high');
+  assert.equal(await flags(),3); // Automatic on phones
+  await field('Performance').selectOption('quality');
+  assert.equal(await flags(),5);
+  await field('Reduced motion').check();
+  await field('Reduced flashes').check();
+  assert.equal(await flags(),29);
+  await field('Performance').selectOption('speed');
+  assert.equal(await flags(),27);
+  await field('Battery saver').check();
+  await field('Performance').selectOption('quality');
+  assert.equal(await flags(),0);
+  await field('Battery saver').uncheck();
+  assert.equal(await flags(),29);
+  await field('Graphics').selectOption('original');
+  assert.equal(await field('Effects').isVisible(),false);
+  assert.equal(await flags(),0);
+  await field('Graphics').selectOption('remastered');
+  await field('Reduced motion').uncheck();
+  await settings.reload();
+  // In a landscape guest race the Settings button lives under Network.
+  await settings.evaluate(async()=>{
+    const {net}=await import('/family/app.js');
+    net.device={id:'guest'};
+    net.room={leader:'host',peers:[{id:'guest',mask:2}]};
+    document.body.classList.add('playing');
+    document.getElementById('network').hidden=false;
+  });
+  assert.equal(await settings.locator('#options').isVisible(),false);
+  await settings.locator('#network').click();
+  await settings.getByRole('button',{name:'Settings',exact:true}).click();
+  assert.equal(await field('Effects').inputValue(),'high');
+  assert.equal(await field('Reduced motion').isChecked(),false);
+  assert.equal(await field('Reduced flashes').isChecked(),true);
+  assert.equal(await flags(),21);
+  await field('Effects').selectOption('off');
+  for(const value of ['auto','speed','quality']){
+    await field('Performance').selectOption(value);
+    assert.equal(await flags(),0);
+  }
+  assert.deepEqual(errors,[]);
+  console.log('PASS: Family graphics and accessibility preferences persist through caps, reload and guest play.');
+  await settings.close();
   const slowPhone=await open(options);
   // A real 6× portrait with alternating single-pixel stripes. The indexed
   // fallback is solid red so a larger canvas alone cannot pass this test.

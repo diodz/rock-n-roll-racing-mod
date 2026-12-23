@@ -18,7 +18,7 @@ Remastered keeps the original equipment icons beside the HD counts unless you su
 
 **Resolution** selects automatic, 2×, 4× or 6×. Automatic follows the size of each player's on-screen view. **Performance** caps rendering at 2× and simplifies the effects. **Quality** permits the requested resolution. With **Automatic** performance, slow race frames lower the resolution cap and sustained faster frames raise it again. Remastered menus keep their display resolution even at 30 fps. Try 2× first on a slower computer or with four local cameras.
 
-**Effects** ranges from off through planet lighting and contact shadows to brake lights, boost glow, dust, damage smoke and impact sparks. **Reduced motion** disables the added particle trails. **Reduced flashes** suppresses the added impact glow and dims sparks. The original game's own flashes and animation remain. These controls affect Remastered.
+In Remastered mode, **Effects** controls [lighting and scenery](#phase-6--lighting-shadows-and-scenery). **Reduced motion** stops the added scenery animation and particle trails. **Reduced flashes** suppresses the added weapon and impact light and dims sparks. The original game's own flashes and animation remain.
 
 ## Race with family
 
@@ -78,6 +78,23 @@ The menu keeps its existing controls, entry order and layouts. The [lettering](.
 
 The [dashboard](../web/hd-hud.js) keeps the equipment symbols and live map visible. It adds placement while racing, armor hearts, ammo brackets, countdown lights, pickup notices and race warnings. Each camera follows its own driver. The native picture determines which signals are visible after a pause or rollback.
 
+## Phase 6 · Lighting, shadows and scenery
+
+On the Family website, open **Settings**, choose **Remastered** graphics and set **Performance** to **Quality** to see all four effects levels. Each browser remembers its own preferences. On a landscape phone, Settings is also available through the Network or Performance panel.
+
+| Effects | Race picture |
+| --- | --- |
+| Off | Keeps the HD artwork without extra lighting. |
+| Low | Adds the planet tint and one soft shadow per visible car. |
+| Medium | Projects both axles, turns headlights with the car and lights the terrain around visible weapons. Adds moving scenery, brake lights, boost glow, smoke, dust and sparks. |
+| High | Extends the headlight beams, lights rapid-fire rounds and increases scenery and particle detail. |
+
+Automatic on phones and Speed cap Family races at 2× and Low. Battery saver turns off extra effects. These limits preserve the saved choice so it returns when the limit is removed. Menu and portrait resolution stay independent of race effects.
+
+[Shadows](../web/race-light.js) use height above the road. They stay under the tires on ramps and bridges, spread during a jump and disappear over a hole. A fully obscured car or projectile casts no light. The dashboard, foreground sprites and car paint remain clear of weapon glow.
+
+The [scenery shader](../web/track-materials.js) animates amber vapor on Chem VI, violet rock faces on Drakonis, water reflections on Bogmire, sand on New Mojave, ice on NHO and cooling lava on Inferno. These effects stay on scenery tiles and follow world coordinates and race time. Pausing freezes them and replaying a frame restores the same pattern.
+
 ## Local storage and checks
 
 The host stores immutable PNGs, the manifest and previous versions in `.local/graphics/`. Back up the whole directory. Superseded files may remain on disk. Only active hashes are available through the host's origin-checked local POST requests. Private packs stay out of Git and the guest page. Artwork has its own manifest and does not change the gameplay save key. Gameplay and original asset packs still have their own save slots.
@@ -86,7 +103,7 @@ The WebAssembly renderer prepares terrain and vehicle poses from live video memo
 
 Phase 6C sends the race pixels directly to WebGL. The presenter keeps the latest frame available for Original mode, comparison, pause, raw streams and recovery from context loss. Menus still use the 2D canvas so browser text and standings appear in the filtered picture.
 
-WebAssembly supplies a tint, accessibility flags and up to 112 lighting commands per camera. Each command contains six floats. WebGL draws the shadows, glows and particles in order into a reusable texture with one instanced draw. It reuses the result on an unchanged frame. If the lighting program or render target fails, Canvas 2D supplies that layer and the HD compositor keeps running. Both paths composite premultiplied colors. Minor differences in antialiasing are expected around shadow edges.
+WebAssembly supplies a tint, accessibility flags and up to 112 lighting commands per camera. Each command contains six floats. The presenter uses the camera's existing visibility maps and a scratch buffer of up to 152 commands for the projected lights and shadows. WebGL draws the shadows, glows and particles in order into a reusable texture with one instanced draw. It reuses the result on an unchanged frame. If the lighting program or render target fails, Canvas 2D supplies that layer and the HD compositor keeps running. Both paths composite premultiplied colors. Minor differences in antialiasing are expected around shadow edges.
 
 Run these checks from the repository root with the private build and extracted library present. Browser checks need Playwright and its browser binaries as described in [online testing](NETPLAY.md#repeatable-checks).
 
@@ -109,6 +126,9 @@ python scripts/web.py family
 node scripts/phase3-parity.mjs --tracks --timing
 node server/check-display.mjs
 node server/check-lighting.mjs
+node scripts/light-remaster.mjs --screenshots
+node scripts/light-remaster.mjs --webkit
+node scripts/rocket-tilt.mjs
 node --test scripts/race-transfer.test.mjs
 node server/check-graphics.mjs
 node server/check-remaster.mjs

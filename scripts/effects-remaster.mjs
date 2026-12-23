@@ -21,6 +21,7 @@ async function exercise({local,shots}){
   const {pipeline,preferences}=await import('/display.js');
   const {remaster}=await import('/remaster.js');
   const {markSpecial}=await import('/race-effects.js');
+  const {modelMaster}=await import('/bodywork.js');
   const read=async path=>new Uint8Array(await (await fetch(path)).arrayBuffer());
   const m=await create({wasmBinary:await read('/rnr.wasm')});
   const library=await read('/library');
@@ -114,6 +115,67 @@ async function exercise({local,shots}){
     }
     check(m._rnr_state_hash()===before,name+' modified race state');
   }
+  const lights=[];
+  async function inspectLight(cameras,name,tile,radius){
+    const before=m._rnr_state_hash(),scale=6,frame=m._rnr_frame();
+    // A new light list after the unlit capture has no accumulated sparks
+    // or hits. Reduced flashes isolates just the weapon's pool of light.
+    const {views:[view],cameras:[pixels]}=cameras.render(1,{wide:false,hd:true,effectMap:local,light:5},[]);
+    check(view.light?.length>4 && view.light[3]===5,name+' missing high lighting');
+    for(let i=4;i<view.light.length;i+=6)
+      check(view.light[i]!==3 && view.light[i]!==4,name+' extra hit flash in reference');
+    const list=view.light.slice(),sprite=view.sprites.find(s=>s.tile===tile);
+    check(sprite,name+' missing lit sprite');
+    const half=tile>=250?8:sprite.size/2,cx=sprite.x+half,cy=sprite.y+half;
+    const bodies=view.cars.filter(c=>c.bodywork).map(c=>({...c,art:modelMaster(c.bodywork)}));
+    check(bodies.length && view.road,name+' missing foreground bodywork');
+    const map=view.effects?.slice()??view.tiles.map(word=>
+      (word&16383)>=1024 && (word&16383)<13312?word-1024:65535);
+    markSpecial(view,new Uint32Array(pixels),map);
+    source.width=view.width;source.height=view.height;
+    function paint(reducedFlash,art=true){
+      enabled=art;
+      check(draw(source,{...prefs,effects:'high',reducedFlash},scale,{view,pixels,frame}),'Lost WebGL');
+      const {width,height}=canvas,rgba=new Uint8Array(width*height*4);
+      gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+      check(gl.getError()===gl.NO_ERROR,name+' lighting error');
+      return new Uint32Array(rgba.buffer);
+    }
+    const base=paint(true),lit=paint(false);
+    if(shots)await window.saveFrame(name+'-lit',canvas.toDataURL().split(',')[1]);
+    const native=paint(false,false),{width,height}=canvas;
+    let spill=0,peak=0,art=0,leaks=0;
+    // Exact 6x grid. The original car mask can expose road around a new
+    // silhouette, so test the opaque subpixels of the replacement itself.
+    for(let i=0;i<lit.length;i++){
+      if(base[i]===lit[i] && native[i]===lit[i])continue;
+      const u=i%width,v=height-1-Math.floor(i/width);
+      const x=Math.floor(u/scale),y=Math.floor(v/scale),n=y*view.width+x;
+      if(native[i]!==lit[i] && map[n]!==65535 && (tile<250 || (map[n]&16383)>=112*128))art++;
+      if(lit[i]===base[i])continue;
+      const owner=local?view.owners[n]-1:65534-view.tiles[n];
+      const floor=local?view.tiles[n]!==65535:(view.tiles[n]&16383)<1024;
+      const occupied=bodies.some(car=>{
+        const a=u-car.x*scale,b=v-car.y*scale;
+        return a>=0 && a<car.art.width && b>=0 && b<car.art.height && car.art.pixels[b*car.art.width+a]>>>24;
+      });
+      const distance=Math.hypot((u+.5)/scale-cx,((v+.5)/scale-cy)/.64);
+      if(map[n]!==65535 || occupied || distance>radius+1 ||
+          (!floor && !bodies.some(c=>c.car===owner)))leaks++;
+      if(floor){
+        const channel=name==='plasma'?8:0;
+        const gain=((lit[i]>>>channel)&255)-((base[i]>>>channel)&255);
+        if(gain>2)spill++;
+        peak=Math.max(peak,gain);
+      }
+    }
+    check(spill>scale*scale && peak>4 && art>20 && leaks===0,
+      name+' weapon light '+JSON.stringify({spill,peak,art,leaks}));
+    check(paint(true).every((p,i)=>p===base[i]),name+' stale light after reducing flashes');
+    check(view.light.every((p,i)=>p===list[i]) && m._rnr_state_hash()===before,name+' lighting changed state');
+    lights.push({name,spill});
+  }
+  const radii={rogue:16,plasma:19,impact:30,shockwave:54};
   for(const [id,frames] of [
     [3,[[2,'rogue',70,6],[5,'smoke',100,4],[11,'impact',200,4],[20,'debris',128,6]]],
     [1,[[5,'plasma',96,4]]],
@@ -150,11 +212,13 @@ async function exercise({local,shots}){
     for(const [sample,name,tile,scale,seat] of frames){
       while(tick<sample){step();tick++;}
       await inspect(cameras,name,tile,scale,!seat && id!==4 && id!==5,seat);
+      if(radii[name])await inspectLight(cameras,name,tile,radii[name]);
     }
     game.dispose();
   }
   check(rows.length===(grapplingHook===undefined?11:14),'Unexpected race frame count');
-  return rows;
+  check(lights.length===4,'Missing weapon light captures');
+  return {rows,lights};
 }
 
 async function run(browser,local){
@@ -178,11 +242,12 @@ async function run(browser,local){
     return route.fulfill({path:fileURLToPath(new URL(path,root))});
   });
   await page.goto(origin);
-  const rows=await page.evaluate(exercise,{local,shots});
+  const {rows,lights}=await page.evaluate(exercise,{local,shots});
   await page.close();
   assert.deepEqual(errors,[]);
   console.log('PASS',build,rows.length,'race frames. Changes/detail:',
     rows.map(({name,changed,detail})=>name+' '+changed+'/'+detail).join(', '));
+  console.log('PASS',build,'lit terrain pixels',lights.map(({name,spill})=>name+' '+spill).join(', '));
 }
 const browser=process.argv.includes('--webkit')?
   await webkit.launch({executablePath:process.env.RNR_WEBKIT}):

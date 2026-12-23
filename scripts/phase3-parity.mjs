@@ -35,7 +35,7 @@ for(let f=1;f<=5100;f++){
 }
 assert.equal(m._rnr_render_count(),4);
 
-function baseline(mask,{wide,hd},extras){
+function baseline(mask,{wide,hd,light=1},extras){
   const mem=m._rnr_career_ram(),v=m._rnr_vram();
   const ram=m.HEAPU8.subarray(mem,mem+0x20000),video=m.HEAPU8.subarray(v,v+0x10000);
   const colors=new Uint16Array(m.HEAPU8.buffer,m._rnr_colors(),256);
@@ -48,6 +48,10 @@ function baseline(mask,{wide,hd},extras){
       count:4,pickup:m._rnr_event(6+i),poses,view,wide,hd,maxHp:armor[ram[0xdfe+i]]
     }));
     if(hd){
+      if(light)for(const c of view.cars){
+        const i=c.car;
+        c.clearance=ram[0xc82+i] || ram[0xc35+i]===23 ? -1 : Math.max(0,ram[0xa45+i]-ram[0xa4b+i]);
+      }
       const cell=ram[0x1f42],at=0x1b00+16*cell;
       view.finishLine=finishLine(cell,ram[at]&31,ram[at+3]);
       if(m._rnr_race_active?.() && ram[0xbeb])view.hud.rank=ram[0xc4d+i];

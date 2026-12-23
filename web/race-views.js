@@ -145,6 +145,13 @@ function scene(m,w,extras,effectMap,take,dealer,fleet){
     if(lights){
       bytes.set(m.HEAPU8.subarray(light,light+lights*4),commands);
       view.light=new Float32Array(data,commands,lights);
+      // jump is absolute elevation, including the deck of a bridge. A
+      // falling car or a jet crossing open space has no receiver below it.
+      if(ram)for(const shown of view.cars){
+        const id=shown.car;
+        shown.clearance=ram.getUint8(0xc82+id) || ram.getUint8(0xc35+id)===23 ?
+          -1 : Math.max(0,shown.jump-ram.getUint8(0xa4b+id));
+      }
     }
   }
   return view;

@@ -78,11 +78,14 @@ const seatList=mask=>seats(mask).map(i=>'P'+(i+1)).join(' + ')||'Spectator';
 const query=new URLSearchParams(location.search);
 let worker,loaded=false,local=false,gameBytes,pending,initial=true,creator,loading=false,leaving=false;
 let hostChoice,rules,prefs=preferences(JSON.parse(localStorage.getItem('family-graphics')||'null')||
-  {mode:'remastered',wide:true,performance:'auto'});
+  {mode:'remastered',wide:true,performance:'auto',reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
 let shown=0,measureStart=0,slow=0,fast=0,limited=0;
 let powerSaver=localStorage.getItem('family-power-saver')==='1';
 const hd=()=>prefs.mode==='remastered';
-const light=()=>!powerSaver && !limited && hd()?lightFlags(racePreferences(prefs)):0;
+// Apply race limits to the renderer and worker without changing saved choices.
+const raceQuality=()=>prefs.performance==='speed' && prefs.effects!=='off'?
+  {...prefs,effects:'low'}:racePreferences(prefs);
+const light=()=>!powerSaver && !limited && hd()?lightFlags(raceQuality()):0;
 const updateDisplay=()=>post('display',{mask:local?15:session.me?.mask??1,hd:hd(),light:light(),powerSaver});
 function post(type,fields={}){
   if(type==='hold'||type==='align')routeSound(false);
@@ -160,7 +163,7 @@ function paint(d){
   // lighting first, then procedural surfaces if drawing is still slow.
   const quality=!d.cameras?prefs:limited>=2 && !hd()?{...prefs,mode:'original'}:
     limited||powerSaver?{...prefs,performance:'speed',effects:'off',reducedMotion:true,
-      simpleTerrain:limited>=2}:racePreferences(prefs);
+      simpleTerrain:limited>=2}:raceQuality();
   venueEffects(d,quality);
   const count=d.cameras?.length||1,w=d.wide?342:256;
   const grid=$('screens');
@@ -927,6 +930,7 @@ function comparePanel(){
 $('network').onclick=()=>{
   dialog(net.room?'Race network':'Race performance');
   // The Settings header is hidden to make space for landscape racing.
+  if(!$('options').getClientRects().length)body.append(button('Settings',()=>$('options').click()));
   body.append(stats,button('Download report',()=>diagnostics.export()),saverControl());
   batteryPanel();
   comparePanel();
@@ -971,17 +975,34 @@ $('options').onclick=()=>{
     mine.forEach((seat,i)=>row.append(input.gasButton(i,seat+1,updateGasTouch)));
     body.append(row,make('p','With auto gas on, hold A to coast and release to accelerate. With it off, hold A to accelerate. Click the left stick (L3) to switch. This device remembers each choice.'));
   }
+  const effects=make('section'),hint=make('p');
+  function effectOptions(){
+    effects.hidden=!hd();
+    const cap=prefs.performance==='speed'?'Speed':racePreferences(prefs).scale!==prefs.scale?'Automatic on phones':'';
+    hint.textContent=cap?cap+' limits races to 2× and effects to Low. Choose Quality for full effects.':
+      'Medium adds headlights and moving scenery. High adds more detail.';
+  }
   function display(){
     measureStart=shown=limited=slow=fast=0;
     localStorage.setItem('family-graphics',JSON.stringify(prefs));
+    effectOptions();
     updateDisplay();
   }
+  effects.append(select('Effects',[['off','Off'],['low','Low'],['medium','Medium'],['high','High']],prefs.effects,
+    v=>{prefs.effects=v;display();}));
+  for(const [key,name] of [['reducedMotion','Reduced motion'],['reducedFlash','Reduced flashes']]){
+    const field=make('input');field.type='checkbox';field.checked=prefs[key];
+    field.onchange=()=>{prefs[key]=field.checked;display();};
+    effects.append(label(name,field));
+  }
+  effects.append(hint);
+  effectOptions();
   body.append(select('Graphics',[['original','Original'],['enhanced','Enhanced'],['remastered','Remastered']],prefs.mode,
     v=>{prefs.mode=v;display();}),
     select('Performance',[['auto','Automatic'],['speed','Speed · 2×'],['quality','Quality · up to 6×']],prefs.performance,
-      v=>{prefs.performance=v;if(v==='speed')prefs.effects='off';else prefs.effects='medium';display();}),
-    saverControl(),
-    make('p','Battery saver draws up to 30 race frames per second with fewer effects. Controls, simulation and audio stay at full speed.'),
+      v=>{prefs.performance=v;display();}),
+    effects,saverControl(),
+    make('p','Battery saver turns off extra effects and draws up to 30 race frames per second. Controls, simulation and audio stay at full speed.'),
     make('p','All racers see the same width of track. Plug in a controller and press A, or use the arrow keys and D. On phones, touch controls hide when a controller connects.'));
   if(!net.room){
     const name=make('input');name.value=net.name||'Driver';name.maxLength=40;

@@ -82,8 +82,8 @@ try{
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
       expect(gl.getError()===gl.NO_ERROR,'readback');
       // Do not dilute errors by averaging over untouched transparent pixels.
-      // Only ellipse edges vary with Canvas antialiasing. Keep a separate
-      // tight error ceiling for the other pixels, including single sparks.
+      // Allow one extra rounding level under overlapping soft gradients.
+      // Keep the original checks for native ellipses and single sparks.
       const edge=i=>{
         const x=(i/4%w+.5)/scale,y=(Math.floor(i/4/w)+.5)/scale;
         const p=view.light;
@@ -107,10 +107,11 @@ try{
         }
         peak=Math.max(peak,delta);
         if(delta>4){
-          expect(edge(i),'interior error '+delta+' at '+(i/4%w)+','+Math.floor(i/4/w));
+          expect(view.cars?delta<=5:edge(i),'interior error '+delta+' at '+(i/4%w)+','+Math.floor(i/4/w));
           over4++;
         }
       }
+      if(view.cars)expect(over4<=.001*active,'accumulated gradient rounding');
       results.push({name,scale,active,mean:sum/(4*Math.max(1,active)),peak,over4});
     }
     check('high');
@@ -159,6 +160,22 @@ try{
       init();
       check('restored');
     }
+    view.planet=2;
+    view.cars=Array.from({length:4},(_,i)=>({
+      car:i,x:19+i*53,y:4+i*40,hp:4,heading:i*7,clearance:i*5
+    }));
+    view.effects=new Uint16Array(view.width*view.height).fill(65535);
+    view.sprites=Array.from({length:24},(_,i)=>{
+      const x=4+29*(i%8),y=110+31*Math.floor(i/8);
+      view.effects[(y+8)*view.width+x+8]=8*128+88;
+      return {tile:74,size:16,attr:1,x,y};
+    });
+    check('four cars and 24 bolts');
+    check('frozen lights');
+    view.cars[1].heading=22;
+    check('turn in place');
+    check('soft shadows',{effects:'low'},1);
+    check('steady lamps',{...high,reducedMotion:true,reducedFlash:true},1);
     view.light=undefined;
     check('missing commands');
     return results;

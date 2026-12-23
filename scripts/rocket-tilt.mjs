@@ -8,6 +8,7 @@ import {original} from '../web/family/rules.js';
 import {designs,familyVehicles} from '../web/motorsport.js';
 import {firstSeries,SERIES} from '../web/track-data.js';
 import {createRaceViews} from '../web/race-views.js';
+import {createLightCommands} from '../web/race-light.js';
 import {hatchbackPose} from '../web/coachwork.js';
 import {libraryView} from '../web/library.js';
 import {dealerPalettes} from '../web/showroom.js';
@@ -45,11 +46,23 @@ async function boot(local){
   return game;
 }
 
-function inspect(draw,local,id,pitch,name){
-  const {views:[view],cameras:[pixels]}=draw.render(1<<id,{wide:true,hd:true,effectMap:local},[]);
+const lighting=createLightCommands();
+function inspect(draw,local,id,pitch,name,grounded){
+  const {views:[view],cameras:[pixels]}=draw.render(1<<id,{wide:true,hd:true,effectMap:local,light:3},[]);
   const hd=new Uint32Array(pixels);
   const basic=new Uint32Array(draw.render(1<<id,{wide:true,hd:false},[]).cameras[0]);
   const car=view.cars.find(c=>c.car===id);
+  const commands=lighting(view,{effects:'low'});
+  const visibleShadows=view.cars.filter(c=>c.clearance>=0 &&
+    (view.packed?view.tiles.includes(65534-c.car):view.owners.includes(c.car+1)));
+  assert.equal(commands.length,4+visibleShadows.length*6,name+' one shadow per visible car');
+  if(grounded)assert.equal(car.clearance,0,name+' elevated road contact');
+  if(name==='restored')assert.ok(car.clearance>0,name+' airborne car');
+  if(car.clearance>=0){
+    const at=4+6*visibleShadows.indexOf(car);
+    assert.equal(commands[at],14,name+' soft shadow');
+    assert.ok(Math.abs(commands[at+2]-car.y-33-1.12*car.clearance)<.001,name+' projection');
+  }
   assert.equal(car.model,id?3:5);
   assert.equal(car.frame,-1,'Stock art would cover the hatch');
   const paint=id?5:4;
@@ -105,7 +118,7 @@ async function test(local){
           assert.equal(!!r[0xc7e+id],airborne);
           if(!jets && !poses.length)assert.ok(r[0xa4b+id]>0,'Expected grounded ramp');
           const name=(jets?'jets':'ramp')+'-p'+(id+1)+'-'+poses.length;
-          inspect(draw,local,id,pitch,name);
+          inspect(draw,local,id,pitch,name,!airborne);
           poses.push(pitch);
         }
         if(jets && t===15)game.save(18);

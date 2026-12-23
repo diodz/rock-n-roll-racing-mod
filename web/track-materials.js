@@ -163,6 +163,7 @@ uniform sampler2D wear;
 uniform int planet;
 uniform vec3 stripe;
 uniform float liquidClock;
+uniform vec2 airClock;
 
 vec3 plate(vec3 c,vec2 q,int id) {
   // Follow the deck's two 4:1 edges in local, unmirrored coordinates.
@@ -251,6 +252,55 @@ vec3 liquid(vec3 c,vec2 world){
   return c;
 }
 
+// Smooth periodic lobes. Each time coefficient is a whole number of
+// cycles per 2048 race frames so a wrap, replay or seat change is seamless.
+float swell(float phase){
+  float v=abs(2.*fract(phase)-1.);
+  return v*v*(3.-2.*v);
+}
+
+// Scenery only. Shape the light in world space and keep the existing
+// pixel detail underneath it. No scrolling noise texture or frame history.
+vec3 atmosphere(vec3 c,vec2 world){
+  float t=airClock.x/2048.;
+  float gain=airClock.y>1.?.98:.65;
+  vec2 p=world/vec2(128.,32.);
+  vec3 light;
+  if(planet==0){
+    // Chem VI: thin amber vapor curling over the chemical bath.
+    float drift=swell(p.x+.23*p.y+t*3.);
+    float plume=swell(p.y-.33*drift+t*5.);
+    light=vec3(.11,.073,.023)*drift*plume*plume;
+  }else if(planet==1){
+    // Drakonis: violet light travels along the facets of the basalt.
+    float glow=swell(p.x-.35*p.y-t*4.);
+    float seam=abs(fract(p.x*2.+abs(fract(p.y)-.5))-.5);
+    light=vec3(.061,.029,.108)*glow*(.36+.64*max(0.,1.-seam*9.));
+  }else if(planet==2){
+    // Bogmire: crossing blue caustics, confined to the water.
+    if(c.b<=c.r)return c;
+    float eddy=swell(p.x*2.-.65*p.y+t*3.);
+    float crest=swell(p.y*2.+.31*eddy-t*7.);
+    light=vec3(.014,.105,.14)*crest*crest*eddy;
+  }else if(planet==3){
+    // New Mojave: long windswept sand ripples, sunlit on one side.
+    float gust=swell(p.x-.27*p.y-t*8.);
+    float ridge=swell(p.y*2.+.43*p.x+.21*gust-t*3.);
+    light=vec3(.114,.093,.047)*gust*(ridge*ridge-.24);
+  }else if(planet==4){
+    // NHO: broad blue shadows and the cyan sheen of wind-polished ice.
+    float frost=swell(p.x+.63*p.y+t*2.);
+    float sheen=swell(2.*p.x-.29*p.y-.35*frost-t*5.);
+    light=vec3(-.108,-.049,.008)*frost+vec3(.025,.062,.041)*sheen;
+  }else{
+    // Inferno: darker cooling crust drifts over a slowly heaving core.
+    float heat=swell(p.x+.34*p.y+t*4.);
+    float flow=swell(1.5*p.y-.34*heat-t*3.);
+    light=vec3(.14,.048,.006)*flow*heat-vec3(.061,.009,.0)*(1.-flow);
+  }
+  return c+gain*light;
+}
+
 vec3 trackColor(vec3 c,vec2 p,vec2 local,int id) {
   int kind=int(texelFetch(tileKinds,ivec2(id&31,id>>5),0).r);
   if(kind==0)return c;
@@ -270,7 +320,7 @@ vec3 trackColor(vec3 c,vec2 p,vec2 local,int id) {
     if(planet==0 || planet==2 || planet==5){
       if(planet==2?c.b>c.r+.04:c.r>c.b+.11)c=liquid(c,world);
     }
-    return c;
+    return airClock.y>0.?atmosphere(c,world):c;
   }
   if(kind==${road}){
     if(planet==1){
