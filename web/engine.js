@@ -4,7 +4,7 @@ import {installMotorsport,takeRocketMasters} from './coachwork.js';
 import {validateWeaponDamage} from './motorsport.js';
 import {createRaceViews} from './race-views.js';
 import {readGameplay,money,setCharacters} from './career.js';
-import {sessionView,menuView,restoreLegacy} from './new-game.js';
+import {sessionView,menuView,prizeView,restoreLegacy} from './new-game.js';
 import {decodeShowroom,createMenuScenes,createHomeGlobes,maskResultLabels} from './showroom.js';
 import {LIBRARY_SIZE,libraryView} from './library.js';
 
@@ -114,7 +114,7 @@ function paint(audio, force=false) {
   // outstanding there is nothing left to send to the main thread.
   if(!audio && outstanding>=2 && !force)return;
   const {choice,locked}=session;
-  let pixels, cameras, metadata, scene, prize, finishLight=1;
+  let pixels, cameras, metadata, scene, prize, spin, finishLight=1;
   const extras=[];
   if (outstanding < 2 || force) {
     const enhanced=graphics.wide || graphics.hd;
@@ -129,6 +129,9 @@ function paint(audio, force=false) {
     } else if(race){
       cameras=race.cameras;
       metadata=race.views;
+    } else if((spin=prizeView(m))){
+      views.reset();
+      pixels=new Uint32Array(views.take(frameBytes)).fill(0xff000000).buffer;
     } else {
       views.reset();
       const counting=choice && m._rnr_play_count_screen();
@@ -159,7 +162,7 @@ function paint(audio, force=false) {
   const standings=pixels && finishLight && tourView?.[2] && (tourView[3] || tourView[25]===2)?tourView.slice():null;
   if(standings?.[3])scene=undefined;
   else if(scene && (standings || prize))maskResultLabels(scene.art,standings,prize,graphics.family);
-  postMessage({type:'frame',pixels,cameras,venue,busy,standings,audio,frame:m._rnr_frame(),prize,tick:stamp,
+  postMessage({type:'frame',pixels,cameras,venue,busy,standings,audio,frame:m._rnr_frame(),prize,spin,tick:stamp,
     wide:!!cameras && graphics.wide,views:metadata,scene,finishLight},
     [pixels,...(cameras||[]),...extras,audio].filter(Boolean));
 }

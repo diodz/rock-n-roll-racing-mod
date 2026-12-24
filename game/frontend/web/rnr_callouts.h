@@ -32,6 +32,8 @@ void rnr_speech_write(uint8_t *ram, const RnrRaceSpeech *s);
 
 void rnr_callouts_bind(const JSV10_2Machine *m, const RnrMods *mods);
 void rnr_callouts_init(RnrCallouts *v, const JSV10_2Machine *m, const RnrMods *mods);
+void rnr_callouts_wheel(RnrCallouts *v, const JSV10_2Machine *m, const RnrMods *mods,
+                        unsigned player, int awarded);
 void rnr_callouts_podium(RnrCallouts *v, unsigned car, unsigned rank);
 void rnr_callouts_awards(RnrCallouts *v, const uint8_t places[4], unsigned frame, int historical);
 void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrGrid *g,

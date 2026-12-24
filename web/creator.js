@@ -151,7 +151,7 @@ function predict(filter,a,b){
   if(filter===3)return 2*a+(-13*a>>6)-b+(3*b>>4);
   return 0;
 }
-function encodeVoice(samples){
+export function encodeVoice(samples){
   const out=new Uint8Array(9*Math.ceil(samples.length/16));
   let a=0,b=0;
   for(let p=0,j=0;p<samples.length;p+=16,j+=9){

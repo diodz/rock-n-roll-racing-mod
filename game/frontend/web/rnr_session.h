@@ -6,6 +6,8 @@
 /* One running game per WebAssembly module, with local or timeline inputs. */
 int rnr_session_init(RockNRollRacingRecomp *instance, int restart);
 struct RnrCareerRules;
+struct RnrCareer;
+struct RnrCareer *rnr_session_career(void);
 const struct RnrCareerRules *rnr_session_rules(void);
 unsigned rnr_session_player_limit(void);
 unsigned rnr_session_count_rows(void);

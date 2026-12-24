@@ -16,6 +16,7 @@ import {drawTitleNumber} from './hd-labels.js';
 import {SERIES,exampleSeries,chileSeries} from './track-data.js';
 import {openTrackEditor,cupLabel,createCupMenu} from './track-editor.js';
 import {drawStandings} from './standings.js';
+import {drawPrizeWheel} from './prize-wheel.js';
 import {openEditor} from './family/editor.js';
 import {decodeChoice,encodeChoice,refreshChoice} from './family/editor-presets.js';
 import {original,rulePack,fingerprint,shortcutOptions,opponentSummary} from './family/rules.js';
@@ -237,13 +238,16 @@ function paintFrame(data) {
     const n=data.cameras?.length||players.count;
     for(let i=0;i<n;i++){
       resize(screens[i],data.wide);
-      framesBySeat[i]={view:data.views?.[i],pixels:data.cameras?.[i],scene:data.scene,frame:data.frame,finishLight:data.finishLight,
+      framesBySeat[i]={view:data.views?.[i],pixels:data.cameras?.[i],scene:data.scene,spin:data.spin,frame:data.frame,finishLight:data.finishLight,
         menuPixels:data.scene&&data.pixels?new Uint32Array(data.pixels):undefined};
     }
     if(!cameras){
-      displays[0].putImageData(new ImageData(new Uint8ClampedArray(data.pixels),256,224),0,0);
-      drawTitleNumber(displays[0],data);
-      drawStandings(displays[0],data.standings);
+      if(data.spin)drawPrizeWheel(displays[0],data.spin,graphics.prefs);
+      else {
+        displays[0].putImageData(new ImageData(new Uint8ClampedArray(data.pixels),256,224),0,0);
+        drawTitleNumber(displays[0],data);
+        drawStandings(displays[0],data.standings);
+      }
       if(data.prize && !data.standings?.[3]) {
         const ctx=displays[0];
         ctx.save();

@@ -328,6 +328,7 @@ static int dealer(JSV10_2Machine *m, const RnrMods *mods, unsigned edge) {
         /* Install once, before the first frame of the sale. Only an EXIT
            is sent to the transition code, never another BUY. */
         pay(r,price);
+        rnr_wheel_trade(r,menu.player);
         r[0x2a0+slot] = r[0xdf5] = model;
         r[0x2a2+slot] = r[0xe30] = menu.paint;
         for (unsigned i=0; i<4; ++i) r[0xdf6+4*i+slot] = 0;

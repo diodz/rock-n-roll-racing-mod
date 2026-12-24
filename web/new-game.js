@@ -1,5 +1,5 @@
 import {money,partList} from './career.js';
-import {rallyModel} from './motorsport.js';
+import {gearButtons,rallyModel,stockGear} from './motorsport.js';
 import {hatchDraws,modelDraws} from './coachwork.js';
 
 // Read-only projection of Session in rnr_session.c. The heap has a fixed
@@ -23,6 +23,18 @@ function menuModels(m){
   }
   return models.draws;
 }
+// Mirrors RnrSpin. Copy the small record so queued frames never point into
+// a later simulation tick or a restored game's heap.
+export function prizeView(m) {
+  const p=m._rnr_prize_view?.();
+  if(!p)return;
+  const v=m.HEAPU8.subarray(p,p+20);
+  const data=new DataView(v.buffer,p,20);
+  return {cash:data.getUint32(0,true),frame:data.getUint16(4,true),phase:v[6],
+    player:v[7]+1,leader:v[8]+1,winner:v[10],prizes:Array.from(v.subarray(11,11+v[9])),
+    travel:!!v[16],gap:v[17]*100,nitroButton:gearButtons[v[18]],guns:!!(v[19]&1),jets:!!(v[19]&2)};
+}
+
 export function menuView(m) {
   const start=m._rnr_menu_view(), bytes=m.HEAPU8.subarray(start,start+178);
   const [mode,player,hero,model,paint,planet,brightness,selector,title,labels,
@@ -53,6 +65,8 @@ export function sessionView(m,gameplay,fleet,vehicles) {
       d.equipment=vehicles[d.model].equipment;
       d.capacity=vehicles[d.model].capacity;
     }
+    const nitro=m._rnr_prize_button?.(i+2);
+    if(nitro && d.model>=0)d.equipment=(d.equipment??stockGear[d.model]??stockGear[3]).map((id,j)=>j===nitro-1?6:id);
     if((w[p+2]|0)>=0) d.paint=w[p+2];
     return d;
   }

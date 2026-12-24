@@ -31,6 +31,26 @@ The same values apply to all cars, including computer drivers. Half points carry
 
 Invited players can review changes before joining. Older Family careers with Dynamite keep the original 3 HP blast so their race replays stay in sync.
 
+## Comeback Spin
+
+Start a new game with **three or four human drivers**. One player gets a spin per world. After awards, the game checks whether the last human trails the first human by **800 points or more**. If nobody has spun by the time the group leaves the world, the last human spins after launch. Changing places, repeating the world or choosing early travel cannot give the group a second spin there.
+
+Career uses the current world's points to decide who spins. A tie goes to the better finisher in the latest race. Points Cup and Win Chase use the tour standings and stop awarding spins when the championship ends. Computer drivers never spin or lose money.
+
+Only the driver shown in the center can press **B** to spin. After five seconds the wheel starts automatically. Everyone sees the same result. Press **B** again to continue or let the prize screen close on its own.
+
+With Larry enabled, you hear the driver's recorded name when the wheel opens and the original “Whoa!” when the prize lands.
+
+| Prize | Effect |
+| --- | --- |
+| $75K | Collect $75,000. |
+| Player cash | Take the entire wallet of the human championship leader, including their latest race payout. Career uses cumulative points across worlds for this prize. |
+| Max kit | Fill equipped guns and Jump Jets to the car's upgrade limits. |
+| 3 Nitro | Replace the Grappling Hook or oil with three Nitro charges on the same button. The swap lasts until the driver buys another car. The hook takes priority if both qualify. |
+| Armor | Raise armor to its highest level. |
+
+The wheel shows three to five equally sized sectors. It skips upgrades that cannot help, empty wallets and self-steals. Nitro requires room for three charges and a car without Nitro. If fewer than three prizes qualify, the wheel adds $50,000 and, if needed, $35,000. Family careers saved before this feature keep their original race sequence.
+
 ## Grappling Hook
 
 Open **Rules → Vehicles**, choose a car and set **X**, **B** or **Y** to **Grappling Hook**. For a custom car, use **Fleet** instead. Choose **Use these rules** before starting a race. The default cars keep their usual equipment.
@@ -162,6 +182,8 @@ Build both browser targets first. Use the [family testing setup](FAMILY-RUNTIME.
 ```powershell
 node --test server/*.test.mjs scripts/*.test.mjs
 node scripts/fleet-check.mjs
+node scripts/prize-wheel-check.mjs
+node scripts/prize-wheel-check.mjs --local
 node scripts/vulcan-check.mjs
 node scripts/rocket-tilt.mjs
 node scripts/rocket-remaster.mjs --screenshots

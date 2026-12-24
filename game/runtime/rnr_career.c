@@ -240,6 +240,10 @@ int rnr_career_complete(RnrCareer *c, const RnrCareerRules *rules, const uint8_t
 
 /* Return true when the caller should publish a new view to the browser. */
 int rnr_career_navigate(RnrCareer *c, const RnrCareerRules *rules, unsigned index, uint16_t pressed) {
+    return rnr_career_navigate_kit(c,rules,index,pressed,0);
+}
+
+int rnr_career_navigate_kit(RnrCareer *c, const RnrCareerRules *rules, unsigned index, uint16_t pressed, unsigned nitro) {
     static const uint8_t equipment[5][3] = {{3,5,6},{4,5,6},{1,2,7},{1,2,7},{3,0,6}};
     if (index >= c->menu_count || c->menu_count > 2 || !(pressed & 0x8f80) ||
         c->menus[index].native || !valid_cursor(c,rules,index)) return 0;
@@ -310,6 +314,7 @@ int rnr_career_navigate(RnrCareer *c, const RnrCareerRules *rules, unsigned inde
 #ifdef RNR_LIBRARY
                 type = rnr_dealer_gear(index+2,d->model,part-4,type);
 #endif
+                if (nitro == part-3) type = 6;
                 price = rules->charges[rnr_charge_price_id(type)];
             }
         }

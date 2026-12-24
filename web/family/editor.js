@@ -321,6 +321,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
         'First to the target wins. Computer teams can win too.'),
         hint('Earn $5,000 for every consecutive podium after the first. Everyone advances together.'));
     }else preview.append(hint('Choose Points Cup or Win Chase for a shorter competition. Assign custom vehicles in Fleet.'));
+    preview.append(hint('With 3 or 4 players, the last human gets one Comeback Spin per world at 800 points behind or when leaving the world.'));
     content.append(block('ed-split',options,preview),
       hint('New careers use these rules on every device. Saved careers keep their original settings.'));
   }

@@ -17,6 +17,12 @@ function(rnr_browser target main)
 endfunction()
 
 option(RNR_PRIVATE_LAPTOP "Enable the private embedded laptop target" OFF)
+# Share one short, optional spoken lead-in between all drivers and both builds.
+set(comeback_clip "${CMAKE_CURRENT_SOURCE_DIR}/../../content/comeback-spin.brr")
+if(EXISTS "${comeback_clip}")
+  set_property(SOURCE rnr_callouts.c APPEND PROPERTY OBJECT_DEPENDS "${comeback_clip}")
+  set_property(SOURCE rnr_callouts.c APPEND PROPERTY COMPILE_DEFINITIONS RNR_COMEBACK_CLIP=1)
+endif()
 if(RNR_PRIVATE_LAPTOP OR NOT RNR_NATIVE_ONLY)
   rnr_browser(rnr rnr_web.c)
   set_property(SOURCE rnr_web.c APPEND PROPERTY OBJECT_DEPENDS
@@ -86,7 +92,7 @@ else()
           rnr_options.c rnr_password.c rnr_versus.c rnr_versus_art.c rnr_sound.c
           rnr_driver_menu.c rnr_driver_art.c
           rnr_shop.c rnr_shop_art.c rnr_garage_art.c rnr_parts_art.c
-          rnr_podium.c rnr_results_art.c ../../runtime/rnr_results.c
+          rnr_podium.c rnr_results_art.c rnr_prizes.c rnr_wheel.c ../../runtime/rnr_results.c
           rnr_review.c rnr_review_art.c
           ../../runtime/rnr_race.c ../../runtime/rnr_events10.c ../../runtime/rnr_motion10.c
           ../../runtime/rnr_hook.c)

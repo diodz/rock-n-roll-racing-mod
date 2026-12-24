@@ -10,7 +10,7 @@ import {parseArgs} from 'node:util';
 import {isMainThread,parentPort,Worker,workerData} from 'node:worker_threads';
 import {once} from 'node:events';
 import {RollbackTimeline} from '../web/family/timeline.js';
-import {InputLog,careerRules} from '../web/family/storage.js';
+import {InputLog,careerRules,replayEngine,nativeBuild,twoDivisionBuild,singleDivisionBuild} from '../web/family/storage.js';
 import {boot,prepare,atCount,catchUp} from '../web/family/game.js';
 import {packLibrary} from '../web/library.js';
 import {SERIES,exampleSeries} from '../web/track-data.js';
@@ -144,9 +144,16 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
   const independent=!physicsNative && (!baseline || !!m._rnr_native_only?.());
   // A historical Dynamite replay must use the old 3 HP blast on the
   // configurable engine, while the old binary has it built in.
-  const referenceBuild=baseline && dynamite &&
+  const referenceBuild=baseline &&
     createHash('sha256').update(readFileSync(resolve(baseline,'rnr.wasm'))).digest('hex');
-  const replayRules=module=>referenceBuild && module._rnr_weapon_damage
+  if(referenceBuild && measure){
+    // The wheel seed enters the saved state even before the gap qualifies.
+    // Use the same career rules as the worker restoring this recording.
+    const {careerBuild}=replayEngine(nativeBuild,referenceBuild,false);
+    m._rnr_legacy_divisions?.(+(careerBuild===twoDivisionBuild));
+    m._rnr_legacy_prizes?.(+(careerBuild===twoDivisionBuild || careerBuild===singleDivisionBuild));
+  }
+  const replayRules=module=>referenceBuild && dynamite && module._rnr_weapon_damage
     ? careerRules({build:referenceBuild,rules}) : rules;
   const game=prepare(m,library,replayRules(m),null,independent);
   atCount(game,seats);

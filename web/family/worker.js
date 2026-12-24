@@ -3,7 +3,7 @@ import {boot,captureTitle,createTitle,prepare,atCount,catchUp} from './game.js';
 import {qualify} from './benchmark.js';
 import {RollbackTimeline} from './timeline.js';
 import {InputLog,validateRows,canResume,usesLegacyHash,replayPrefixes,replayEngine,
-  flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild,twoDivisionBuild} from './storage.js';
+  flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild,twoDivisionBuild,singleDivisionBuild} from './storage.js';
 import {digest,fingerprint,validateRules} from './rules.js';
 import {cacheTitle,readTitle,cacheCheckpoint,restoreCheckpoint} from './checkpoint.js';
 import {raceMusic} from './music-player.js';
@@ -221,6 +221,13 @@ async function selectEngine(role,token,id){
   game.setSound(playback,listening);
   game.display(15,false,lighting,saver);
 }
+// A reused primary engine needs both switches reset before restoring a
+// room, a neutral player-count snapshot or the local title.
+function careerMode(source){
+  if(build!==nativeBuild)return;
+  game.module._rnr_legacy_divisions(+(source===twoDivisionBuild));
+  game.module._rnr_legacy_prizes(+(source===twoDivisionBuild || source===singleDivisionBuild));
+}
 async function align(d){
   stop();
   owner=false;timeline=null;
@@ -235,11 +242,7 @@ async function align(d){
     throw Error('This career needs a verified save from a compatible engine.');
   await selectEngine(target.role,token,d.session);
   if(token!==generation)return;
-  // The primary module is reused across rooms. Set its career mode even
-  // when resuming an anchor or the neutral player-count snapshot (slot 17).
-  // Unlike a physics cutoff this choice must stay active during live play.
-  if(build===nativeBuild && target.role==='primary')
-    game.module._rnr_legacy_divisions(+(target.careerBuild===twoDivisionBuild));
+  if(target.role==='primary')careerMode(target.careerBuild);
   const incoming=new InputLog(log);
   // Never accelerate migrations from a checkpoint. Recreate the full
   // journal and check the source engine's hash on every peer first.
@@ -318,7 +321,7 @@ async function local(d,token){
   owner=false;timeline=null;localSleep=d.sleep;lighting=d.light;
   await selectEngine('primary',token);
   if(token!==generation)return;
-  if(build===nativeBuild)game.module._rnr_legacy_divisions(0);
+  careerMode(build);
   game.restore(16);game.display(15,d.hd,lighting);clear();
   if(localSleep)mode='sleep';
   else start('local');

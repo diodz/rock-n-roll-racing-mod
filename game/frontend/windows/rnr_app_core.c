@@ -517,7 +517,8 @@ int rnr_recomp_set_race(RockNRollRacingRecomp *instance, int circuit,
 int rnr_recomp_drivers(RockNRollRacingRecomp *instance, int seats,
                        uint16_t p3, uint16_t p4) {
 #ifdef RNR_INDEPENDENT
-    if (instance && (rnr_results_active() || rnr_review_active() || rnr_launch_active())) {
+    if (instance && (rnr_results_active() || rnr_review_active() || rnr_launch_active() ||
+                     rnr_wheel_active(instance->machine.wram))) {
         /* The compatibility race drops Start on extra controllers.
            Keep it for native results and division reviews. */
         if (seats < 2 || seats > 4) return 0;

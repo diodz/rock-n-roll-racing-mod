@@ -55,6 +55,7 @@ void rnr_career_resize(RnrCareer *c, const RnrCareerRules *rules, unsigned seats
 int rnr_career_podium(const uint8_t *ram);
 int rnr_career_complete(RnrCareer *c, const RnrCareerRules *rules, const uint8_t *ram, unsigned retired);
 int rnr_career_navigate(RnrCareer *c, const RnrCareerRules *rules, unsigned index, uint16_t pressed);
+int rnr_career_navigate_kit(RnrCareer *c, const RnrCareerRules *rules, unsigned index, uint16_t pressed, unsigned nitro);
 void rnr_career_credit(const RnrCareer *c, uint8_t *menus);
 void rnr_career_finish_turn(RnrCareer *c, const uint8_t *menus, unsigned car);
 

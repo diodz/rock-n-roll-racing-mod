@@ -4,9 +4,67 @@
 // through 4/4 distribute the historical fixtures round-robin across runs.
 // Set it to skip for the short suite, or leave unset for all 26 histories.
 import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {loadFamilyModule} from './fixtures/family-module.mjs';
+import {racePads,raceRoute} from './fixtures/race-pads.mjs';
+import {atCount,catchUp,prepare} from '../web/family/game.js';
+import {original} from '../web/family/rules.js';
+import {InputLog} from '../web/family/storage.js';
+import {packLibrary} from '../web/library.js';
+import {prizeView} from '../web/new-game.js';
+
+// Reproduce the same controller history on either side of the wheel
+// release. Staggered starts give P1 two wins and P4 two fourths.
+async function prizeHistory(loader,library){
+  const m=await loadFamilyModule(false,loader);
+  const rules={...original(),laps:[[1,2],[2,2]]},history=new InputLog();
+  const game=prepare(m,library,rules);
+  try{
+    atCount(game,4);
+    let route,start,races=0;
+    for(let t=0;t<7920;t++){
+      const {turn,driving}=game.status;
+      let pads=[0,0,0,0];
+      if(driving){
+        const view=m.HEAPU8.subarray(m._rnr_race_ram());
+        if(!route){route=raceRoute(view);start=t;races++;}
+        pads=racePads(view,route);
+        for(let i=1;i<4;i++)if(t-start<[0,260,350,550][i])pads[i]=0;
+      }else{
+        route=null;
+        if(races===2?t===7860:t%20===0)pads[turn]=32768;
+      }
+      history.append(pads,pads);
+      game.advance(pads,pads,true,-1,true);
+    }
+    assert.equal(prizeView(m)?.player,4,'Expected a P4 wheel after the second race');
+    const modern=game.hash(),milestones=new Set([game.milestone()]);
+    // Restore from a device checkpoint during the spin and again after
+    // the payout. Neither path should change the winner or pay twice.
+    const idle=n=>[n,0,0,0,0,0,0,0,0],press=[1,0,0,0,32768,0,0,0,32768];
+    let ticks=await catchUp(game,[press,idle(59)],history.ticks);
+    for(const [phase,duration] of [[2,120],[3,180]]){
+      assert.equal(prizeView(m)?.phase,phase);
+      milestones.add(game.milestone());
+      const hash=game.hash();
+      game.save(18);
+      const {core,state}=game.localCopy(18);
+      await catchUp(game,[idle(duration)],ticks);
+      const next=game.hash();
+      game.localRestore(core,state);
+      assert.equal(game.hash(),hash,'Prize changed during restore');
+      ticks=await catchUp(game,[idle(duration)],ticks);
+      assert.equal(game.hash(),next,'Prize changed after resuming');
+    }
+    assert.equal(game.status.mode,10,'Missing garage after prize');
+    milestones.add(game.milestone());
+    assert.equal(milestones.size,4,'Expected autosave milestones for ready, spin, award and garage');
+    return {rules,log:history.rows,modern};
+  }finally{game.dispose();}
+}
 
 test('creator checkpoint survives reload, rejects tampering and remains local', async t => {
   const {chromium,webkit} = createRequire(import.meta.url)('playwright');
@@ -26,6 +84,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
   const page = await browser.newPage({serviceWorkers:'block'});
   const root = 'http://127.0.0.1:54881/';
   const path = file => fileURLToPath(new URL('../' + file, import.meta.url));
+  const source=path(".local/rom/Rock n' Roll Racing (USA).sfc");
   const denied = [], compatRequests=[], nativeRequests=[];
   let corruptCompat=false, suspendCompat;
   await page.context().route('**/*', async route => {
@@ -62,7 +121,7 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
   });
   async function load() {
     await page.goto(root);
-    await page.locator('input').setInputFiles(path(".local/rom/Rock n' Roll Racing (USA).sfc"));
+    await page.locator('input').setInputFiles(source);
     await page.evaluate(async candidate => {
       const {default:createRacer} = await import('/family/build/rnr.js');
       const {prepare,atCount,catchUp} = await import('/family/game.js');
@@ -238,6 +297,30 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       }finally{worker.terminate();}
     });
     assert.deepEqual(compatRequests,[],'Loaded a secondary engine just to change schedules');
+  });
+  if(candidate)await t.test('old awards and the new wheel replay independently in one worker',async()=>{
+    const fixture=await prizeHistory(new URL('../'+engineDir+'rnr.js',import.meta.url),packLibrary(readFileSync(source)));
+    await page.evaluate(async({rules,log,modern})=>{
+      const {singleDivisionBuild,twoDivisionBuild}=await import('/family/engine-pins.js');
+      const {worker,exchange}=workerSession();
+      try{
+        const {rulesId}=await exchange({type:'load',library:bytes,rules,qualified:build,hd:false},'loaded');
+        // Hashes recorded 60 ticks after accepting the second podium
+        // with the two original engines. Both were in the garage.
+        for(const [saveBuild,hash,owner=true] of [
+          [twoDivisionBuild,3926643382],[singleDivisionBuild,3273040767],[build,modern],
+          [singleDivisionBuild,3273040767,false],[build,modern,false]
+        ]){
+          const vote=await exchange({type:'align',build,rulesId,seats:4,session:crypto.randomUUID(),
+            mask:owner?15:8,owner,saveBuild,hash,log},'aligned');
+          if(vote.careerBuild!==saveBuild || vote.hash!==hash)throw Error('Wrong awards on resume');
+          if(!owner)continue;
+          const saved=await exchange({type:'checkpoint'},'checkpoint');
+          if(saved.build!==saveBuild || saved.hash!==hash || saved.ticks!==7920)
+            throw Error('Changed prize rules during recovery');
+        }
+      }finally{worker.terminate();}
+    },fixture);
   });
   if(candidate)await t.test('a canceled historical download cannot take over a new game',async()=>{
     const pending=Promise.withResolvers(), resume=Promise.withResolvers();
@@ -863,7 +946,10 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       const {digest} = await import('/family/rules.js');
       if(!legacy)game.dispose();
       boot(m,bytes);
-      if(legacy)m._rnr_legacy_divisions(1);
+      if(legacy){
+        m._rnr_legacy_divisions(1);
+        m._rnr_legacy_prizes(1);
+      }
       if(!m._rnr_independent(1) || !m._rnr_native_flow(1) || !m._rnr_native_opening(1) || !m._rnr_native_menu(1) || !m._rnr_native_shop(1) ||
          !m._rnr_native_results(1) || !m._rnr_native_review(1) || m._rnr_ring_stride()>=m._rnr_state_size()/2)
         throw Error('Missing compact race slots');

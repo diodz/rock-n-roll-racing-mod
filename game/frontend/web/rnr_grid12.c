@@ -2,6 +2,7 @@
    terrain are independent. Only the latter changes the grip modifiers. */
 #include "rnr_grid12.h"
 #include "rnr_flow.h"
+#include "rnr_prizes.h"
 #include "rnr_results.h"
 #include "rnr_inventory.h"
 #include "rnr_fleet.h"
@@ -142,6 +143,9 @@ static int drivers(JSV10_2Machine *m, const RnrMods *mods, unsigned planet, unsi
         if (player) {
             if (i < r[0xbff]) r[0xdf2+i] = r[0x2a0+i];
             if (!human(m,mods,i,planet)) return 0;
+            /* A solo continuation moves P2's car to grid slot zero. */
+            unsigned nitro = rnr_wheel_nitro(r,!i && r[0x33b] ? 1 : i);
+            if (nitro) rnr_prize_grid_nitro(r,i,nitro-1);
         } else if (!opponent(m,mods,i,rank++,demo)) return 0;
         unsigned armor = r[0xdfe + i];
         if (armor > 3) return 0;

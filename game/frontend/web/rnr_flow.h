@@ -1,6 +1,7 @@
 #ifndef RNR_FLOW_H
 #define RNR_FLOW_H
 #include "rnr_mods.h"
+#include "rnr_wheel.h"
 
 /* Scene control is stored with the full checkpoint. Rollback slots only
    need the race, because the control record stays frozen while racing. */
@@ -17,6 +18,7 @@ static inline int rnr_flow_demo(const uint8_t *r) {
 }
 int rnr_flow_enabled(void);
 int rnr_flow_single(const uint8_t *r);
+void rnr_wheel_latch(uint8_t *r, const uint16_t held[4]);
 int rnr_flow_tick(JSV10_2Machine *m, RnrMods *mods, const uint8_t profiles[4], uint16_t pads[4]);
 int rnr_flow_valid(const uint8_t *r, unsigned count);
 void rnr_flow_mix(uint8_t *r, int16_t *left, int16_t *right);

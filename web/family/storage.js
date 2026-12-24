@@ -4,8 +4,8 @@
 import {digest,validateRules,selectableCount} from './rules.js';
 import {CHILE} from '../track-data.js';
 import {flexibleKit,minigun,dynamite,grapplingHook,rallyModel,defaultWeaponDamage} from '../motorsport.js';
-import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild} from './engine-pins.js';
-export {flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild,twoDivisionBuild};
+import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,singleDivisionBuild} from './engine-pins.js';
+export {flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild,twoDivisionBuild,singleDivisionBuild};
 import {clearCheckpoints} from './checkpoint.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256,SOURCE_SHA256,packLibrary} from '../library.js';
 
@@ -302,7 +302,7 @@ export const openingBuild='5daaca1553d6e160b0dd478afcbfe6e144c9ed30c2cbf0ae541f7
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,nativeBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,singleDivisionBuild,nativeBuild];
 
 function usesEquipment(rules,id){
   return [rules?.vehicles,rules?.fleet?.cars].some(rows=>Array.isArray(rows) &&
@@ -335,11 +335,12 @@ export function replayEngine(build,source,legacyFlow){
   if(!legacyFlow && source===skidBuild)return {role:'skid',careerBuild:skidBuild};
   const role=legacyFlow || source===flowBuild ? 'compat' : source===build ? 'primary'
     : source===firstNativeBuild ? 'first' : source===previousBuild ? 'previous' : 'primary';
-  // The division schedule belongs to the whole career, including future
-  // races. Keep the last two-division journal ID on every subsequent save.
+  // Older careers keep their division schedule and podium timing on
+  // subsequent saves. Inserting a spin would consume garage inputs.
   const index=releases.indexOf(source);
   if(role==='primary' && index>=0 && index<=releases.indexOf(twoDivisionBuild))
     return {role,careerBuild:twoDivisionBuild};
+  if(role==='primary' && source===singleDivisionBuild)return {role,careerBuild:source};
   const careerBuild=[flowBuild,firstNativeBuild,previousBuild].includes(source)?source:build;
   return {role,careerBuild};
 }

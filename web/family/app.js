@@ -1,5 +1,6 @@
 import {createSoundtrack} from './soundtrack.js';
 import {drawStandings} from '../standings.js';
+import {drawPrizeWheel} from '../prize-wheel.js';
 import {worldEffects} from '../world-fx.js';
 import {FamilyNet} from './net.js';
 import {Session,manifest,verify} from './session.js';
@@ -175,7 +176,8 @@ function paint(d){
     if(i>=count){if(!s.hidden){s.hidden=true;filters[i].hide();}return;}
     s.hidden=false;
     if(s.width!==w)s.width=w;
-    if(!d.cameras){
+    if(d.spin)drawPrizeWheel(screens2d[i],d.spin,quality);
+    else if(!d.cameras){
       const c=screens2d[i];
       c.putImageData(new ImageData(new Uint8ClampedArray(d.pixels),w,224),0,0);
       drawTitleNumber(c,d);
@@ -190,7 +192,7 @@ function paint(d){
       filters[i].position();
     }
     filters[i].paint(quality,
-      {view:d.views?.[i],pixels:d.cameras?.[i],scene:d.scene,frame:d.frame,finishLight:d.finishLight,
+      {view:d.views?.[i],pixels:d.cameras?.[i],scene:d.scene,spin:d.spin,frame:d.frame,finishLight:d.finishLight,
        menuPixels:d.scene&&d.pixels?new Uint32Array(d.pixels):undefined});
   });
   diagnostics.frame(d.tick,!!d.cameras);

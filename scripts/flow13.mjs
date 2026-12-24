@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import {loadFamilyModule} from './fixtures/family-module.mjs';
 import {atCount,catchUp,prepare} from '../web/family/game.js';
 import {familyEngine} from '../web/engine.js';
+import {prizeView} from '../web/new-game.js';
 import {original,rulePack} from '../web/family/rules.js';
 import {createEditorModel,familyRules} from '../web/family/editor-model.js';
 import {InputLog} from '../web/family/storage.js';
@@ -19,6 +20,7 @@ const careerRules=process.argv.includes('--family-preset')
   :original();
 function openCareer(rules){
   m._rnr_legacy_divisions(+legacy);
+  m._rnr_legacy_prizes(+legacy);
   if(!local)return prepare(m,read('build/game.rnrlib'),rules);
   const base=m._rnr_boot(),pack=rulePack(rules);
   if(pack){
@@ -225,6 +227,17 @@ function divisions(difficulty){
         assert.deepEqual([...ram.slice(0xc39,0xc3d)],[3,2,1,0]);
         assert.deepEqual(game.career.drivers.map(d=>[d.races,d.total]),[[grids,2*grids],[grids,4*grids]]);
         choose();
+        // Official points still count on retirement. The same player
+        // falls 800 behind after race two, then stays last all world.
+        if(!legacy && i===1){
+          until(()=>prizeView(m),'Missing comeback spin');
+          assert.deepEqual([prizeView(m).player,prizeView(m).gap],[1,800]);
+          assert.deepEqual(wallets(),settled,'Retirement paid a placement prize');
+          choose();
+          until(()=>prizeView(m)?.phase===3,'No spin payout');
+          settled=wallets();
+          until(()=>!prizeView(m),'Wheel did not close');
+        }
       }
       until(()=>m._rnr_review_active(),'Automatic review missing');
       game.save(19);

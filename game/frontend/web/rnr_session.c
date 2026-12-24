@@ -55,6 +55,7 @@ unsigned rnr_session_count_rows(void) {
     return r && (r[0x31b] || r[0x31c]) ? rnr_session_player_limit() : 2;
 }
 static Session s;
+RnrCareer *rnr_session_career(void) { return &s.career; }
 unsigned rnr_session_retired(void) { return s.retired; }
 static uint16_t held[4], tapped[4];
 /* A held input preference, never a console button or a press edge. */
@@ -120,6 +121,7 @@ EMSCRIPTEN_KEEPALIVE unsigned rnr_play_status(void) {
 #ifdef RNR_INDEPENDENT
     if (rnr_driver_menu()) hero = rnr_driver_menu()->hero;
     if (rnr_review()) turn = rnr_review()->player;
+    if (rnr_wheel_active(r)) turn = rnr_prize_view()->player;
 #endif
     return turn | (unsigned)r[0x355] << 8 |
            hero << 16 | (unsigned)u[2] << 24;
@@ -132,6 +134,9 @@ EMSCRIPTEN_KEEPALIVE const uint32_t *rnr_play_milestone(void) {
     mark[2] = s.events[4]; mark[3] = s.events[5];
     mark[4] = rnr_recomp_menu(game)[3];
     mark[5] = s.career.results == 1;
+#ifdef RNR_INDEPENDENT
+    if (rnr_wheel_active(r)) mark[5] |= rnr_prize_view()->phase << 8;
+#endif
     for (unsigned i = 0; i < 8; ++i) mark[6+i] = r[0xe06+i];
     return mark;
 }
@@ -476,8 +481,16 @@ static int simulate(int replay) {
     if (c->champion >= 0 || s.setup) return 0;
     if (c->menu_count) {
         int changed = 0;
-        for (unsigned i = 2; i < s.seats; ++i)
+        for (unsigned i = 2; i < s.seats; ++i) {
+#ifdef RNR_INDEPENDENT
+            int model = c->drivers[i-2].model;
+            uint8_t *ram = rnr_recomp_ram(game);
+            changed |= rnr_career_navigate_kit(c,&rules,i-2,tapped[i],rnr_wheel_nitro(ram,i));
+            if (model != c->drivers[i-2].model) rnr_wheel_trade(ram,i);
+#else
             changed |= rnr_career_navigate(c, &rules, i-2, tapped[i]);
+#endif
+        }
         if (!changed) return 0;
         return sync_profiles() ? CHANGED : -1;
     }
@@ -499,6 +512,10 @@ static int simulate(int replay) {
         s.retired = rnr_running_race()->retired & 12u;
 #endif
     uint16_t a = pads[0], b = pads[1];
+    unsigned loan = turn;
+#ifdef RNR_INDEPENDENT
+    if (rnr_wheel_active(r)) loan = 0;
+#endif
     if (rnr_play_count_screen()) {
         choose_count(r);
         if (tour->mode && (tour->phase || tour->races))
@@ -520,10 +537,10 @@ static int simulate(int replay) {
     } else if (difficulty(r)) {
         r[0x2c0] = 0x84;
         r[0x2c1] = 3;
-    } else if (turn) {
-        if (turn > 3) return -1;
+    } else if (loan) {
+        if (loan > 3) return -1;
         a = 0;
-        b = pads[turn];
+        b = pads[loan];
     }
     if (s.seats > 2 && !rnr_recomp_drivers(game,s.seats,pads[2],pads[3]))
         return -1;
@@ -541,6 +558,7 @@ static int simulate(int replay) {
     }
     rnr_podium_latch(held);
     rnr_review_latch(held);
+    rnr_wheel_latch(r,held);
 #endif
     int flags = ADVANCED;
     if (rnr_play_count_screen()) {
@@ -556,6 +574,10 @@ static int simulate(int replay) {
         s.choice = s.confirm_frames = 0;
     }
     int status = track(turn);
+#ifdef RNR_INDEPENDENT
+    if (rnr_wheel_active(r) && rnr_prize_view()->phase == WHEEL_WON && !rnr_prize_view()->frame)
+        flags |= CHANGED;
+#endif
     return status < 0 ? -1 : flags | status;
 }
 

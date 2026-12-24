@@ -309,6 +309,16 @@ New games in both browser builds enter the [scene controller](../game/frontend/w
 
 [Grid setup](../game/frontend/web/rnr_grid12.c) combines the current profiles with the schedule, rules, equipment and opponent selection. The [map loader](../game/frontend/web/rnr_map12.c) and [sprite loader](../game/frontend/web/rnr_sprite12.c) prepare the course and car graphics from verified local data. The independent race consumes the resulting grid. At the podium the game records both the place of each car and the car occupying each place. The finish coast, in-race credits, placement prizes and division points have distinct rules. Retiring keeps any collected cash and placement points but forfeits the prize.
 
+### Comeback Spin
+
+The [wheel controller](../game/frontend/web/rnr_wheel.c) uses the finished race's random state and the frame of the driver's button press. The [prize code](../game/frontend/web/rnr_prizes.c) applies the result once, when the wheel stops. The browser [draws the wheel](../web/prize-wheel.js) from a copied view. Animation speed and reduced motion have no effect on the result.
+
+The full scene checkpoint holds the spin phase, prize list, winner, destination, used worlds and each driver's Nitro override. Ready, spinning, awarded and exit each mark a save boundary. Previous Family builds replay with their original podium timing so recorded garage inputs stay aligned. See [Comeback Spin rules](MOTORSPORT.md#comeback-spin) and run `node scripts/prize-wheel-check.mjs` against a built Family engine.
+
+The wheel uses the race announcer's voice bank and saves playback progress in the scene checkpoint. It calls the eligible driver's name when the wheel opens and plays the original “Whoa!” once on the award frame. Both cues respect the Larry setting.
+
+To include a shared “Comeback spin for” recording, put FFmpeg on the path or set `FFMPEG` to its executable. Run `node scripts/comeback-voice.mjs take.mp3 startSec endSpinSec endForSec` with the three timestamps in seconds. Mark the pause before “for” and stop before the recorded name. Reconfigure and rebuild both web engines to embed `game/content/comeback-spin.brr`. The game appends the driver's own name clip or stops after “spin” if the name is missing. Builds without the shared recording play just the available name.
+
 ## Phase 13 audio and drawing
 
 The [sound interface](../game/frontend/web/rnr_sound.c) installs shared samples, effects and the opening song directly from the library. At each grid it replaces the song bank, rotating through the five tracks. The session clock drives the [native score and mixer](../game/runtime/rnr_audio15.c) through this interface. Historical engines retain the earlier compiled sound driver and DSP.

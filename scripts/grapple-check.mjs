@@ -182,6 +182,7 @@ try{
     // The first hook release started in division B. Rebuild the old career
     // from player count before comparing its saved pull against the new one.
     m._rnr_legacy_divisions(1);
+    m._rnr_legacy_prizes(1);
     atCount(game,4);
     const {hookTicks}=replayPrefixes(cornerBuild,cutoff,0,0,0,0,0,0,false,false,undefined,rules);
     originalEnd=await replay(game,log.ticks,log.ticks);

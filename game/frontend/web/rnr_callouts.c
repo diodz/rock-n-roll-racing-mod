@@ -11,7 +11,7 @@ enum {
     WHOA=8, POWER_UP=9, SECOND=10, THIRD=11, FOURTH=12, FIRST_NAME=13, LAST_NAME=27,
     LAUNCH=28, FIRST=29, HAMMERED=30, MINES=31, LIGHTS=32, TAKES_LEAD=33, SLIPS_BACK=34,
     SPINOUT=35, LAST_LAP=36, ABOUT_TO_BLOW=37, GREEN_FLAG=38, CARNAGE=39,
-    STOCK=40, WORDS=STOCK+RNR_CUSTOM_LIMIT, NONE=255,
+    STOCK=40, COMEBACK=STOCK+RNR_CUSTOM_LIMIT, WORDS=COMEBACK+1, NONE=255,
     FIRE_PRIORITY=2, WRECK_PRIORITY=4, MINOR_TICKS=24, FIRE_DELAY=9,
     DIRECTORY=0x20b49, AUDIO_END=0x4eb2a, PITCH=1149, STEP=4096,
     GUN_SAMPLES=3200, FUSE_SAMPLES=240
@@ -21,6 +21,18 @@ enum {
    in this table. Each stream includes its final nine-byte BRR block. */
 typedef struct { const uint8_t *data; uint16_t samples; } Clip;
 static Clip bank[WORDS];
+
+#ifdef RNR_COMEBACK_CLIP
+/* One recording of "Comeback spin for ...". Truncate before "for" if
+   this driver's custom slot has no spoken name. */
+static const uint8_t comeback[] = {
+#embed "../../content/comeback-spin.brr"
+};
+/* The first pair is the BRR block count for the standalone call. The
+   longest allowed name takes another 0.81 s before the 2.7 s payout. */
+_Static_assert(sizeof comeback > 2 && (sizeof comeback-2)%9 == 0 &&
+               (sizeof comeback-2)/9 <= 1020, "Check Comeback Spin phrase length");
+#endif
 
 /* Synthesize a 100 ms report at 32 kHz. A falling thump under the crack
    and a second, brighter bolt click distinguish this from the blaster.
@@ -67,6 +79,9 @@ void rnr_callouts_bind(const JSV10_2Machine *m, const RnrMods *mods) {
     const RnrAssets *a = mods->assets;
     if (a) for (unsigned i = 0; i < RNR_CUSTOM_LIMIT; ++i)
         if (a->custom[i]) bind(STOCK+i,a->custom[i]+RNR_CUSTOM_HEADER,a->voice_size[i]);
+#ifdef RNR_COMEBACK_CLIP
+    bind(COMEBACK,comeback+2,sizeof comeback-2);
+#endif
 }
 
 void rnr_callouts_init(RnrCallouts *v, const JSV10_2Machine *m, const RnrMods *mods) {
@@ -76,7 +91,7 @@ void rnr_callouts_init(RnrCallouts *v, const JSV10_2Machine *m, const RnrMods *m
     v->word = v->follow = NONE;
     for (unsigned i = 0; i < 4; ++i) {
         unsigned id = m->wram[0x20c+i];
-        v->name[i] = ((id >= FIRST_NAME && id <= LAST_NAME) || (id >= STOCK && id < WORDS))
+        v->name[i] = ((id >= FIRST_NAME && id <= LAST_NAME) || (id >= STOCK && id < COMEBACK))
                      && bank[id].samples ? (uint8_t)id : NONE;
     }
 }
@@ -85,6 +100,26 @@ static void start(RnrCallouts *v, uint8_t id) {
     v->word = id;
     v->sample = v->phase = 0;
     memset(v->history,0,sizeof v->history);
+}
+
+/* Use the finished grid's voice IDs, even when a garage turn has
+   temporarily put P3 or P4's inventory in P2's slot. Re-arm the mixer
+   for the reaction since the name has already finished by then. */
+void rnr_callouts_wheel(RnrCallouts *v, const JSV10_2Machine *m, const RnrMods *mods,
+                        unsigned player, int awarded) {
+    rnr_callouts_init(v,m,mods);
+    if (!v->enabled || player >= 4) return;
+    if (awarded) {
+        start(v,WHOA);
+        return;
+    }
+    uint8_t name = v->name[player];
+#ifdef RNR_COMEBACK_CLIP
+    start(v,COMEBACK);
+    v->follow = name;
+#else
+    start(v,name);
+#endif
 }
 
 void rnr_callouts_podium(RnrCallouts *v, unsigned car, unsigned rank) {
@@ -386,7 +421,13 @@ static int16_t decode(const uint8_t *data, unsigned sample, int a, int b) {
 }
 
 static int voice(RnrCallouts *v) {
-    const Clip clip = bank[v->word];
+    Clip clip = bank[v->word];
+#ifdef RNR_COMEBACK_CLIP
+    if (v->word == COMEBACK && v->follow == NONE) {
+        unsigned short_samples = (comeback[0]+256u*comeback[1])*16u;
+        if (short_samples && short_samples < clip.samples) clip.samples = short_samples;
+    }
+#endif
     int16_t *s = v->history;
     unsigned off = (v->phase >> 4) & 255;
     const int16_t *g = js_v10_32_gaussian_table;

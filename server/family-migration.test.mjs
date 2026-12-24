@@ -4,13 +4,13 @@ import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBu
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild} from '../web/family/engine-pins.js';
+import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,singleDivisionBuild} from '../web/family/engine-pins.js';
 import {careerRules} from '../web/family/storage.js';
 import {chileSeries,SERIES} from '../web/track-data.js';
 import {familyVehicles,designs,grapplingHook} from '../web/motorsport.js';
 
 const rules=original();
-test('a two-division career keeps its schedule after migration and subsequent saves',()=>{
+test('older careers retain both their division schedule and original awards after migration',()=>{
   const primary=source=>replayEngine(nativeBuild,source,false);
   for(const source of [clawBuild,selectionBuild,cornerBuild,twoDivisionBuild]){
     const migrated=primary(source);
@@ -18,6 +18,10 @@ test('a two-division career keeps its schedule after migration and subsequent sa
     assert.deepEqual(primary(migrated.careerBuild),migrated);
     assert.ok(canResume({rules,build:source,ticks:0},nativeBuild));
   }
+  assert.deepEqual(primary(singleDivisionBuild),{role:'primary',careerBuild:singleDivisionBuild});
+  assert.ok(canResume({rules,build:singleDivisionBuild,ticks:120},nativeBuild));
+  assert.equal(canResume({rules,build:singleDivisionBuild,ticks:120},twoDivisionBuild),false);
+  assert.equal(canResume({rules,build:nativeBuild,ticks:120},singleDivisionBuild),false);
   assert.deepEqual(primary(nativeBuild),{role:'primary',careerBuild:nativeBuild});
   assert.equal(canResume({rules,build:nativeBuild,ticks:0},twoDivisionBuild),false);
   assert.deepEqual(replayEngine(nativeBuild,twoDivisionBuild,true),{role:'compat',careerBuild:nativeBuild});
@@ -293,7 +297,7 @@ test('12A keeps the native title and legacy loaders across upgrades and later sa
 test('the pinned preview accepts forward upgrades and never grants a downgrade',()=>{
   const unknown='a'.repeat(64);
   for(const ticks of [0,39]){
-    for(const build of [openingBuild,reviewBuild,flowBuild,firstNativeBuild,previousBuild,twoDivisionBuild,nativeBuild]){
+    for(const build of [openingBuild,reviewBuild,flowBuild,firstNativeBuild,previousBuild,twoDivisionBuild,singleDivisionBuild,nativeBuild]){
       const source={rules,build,ticks};
       assert.ok(canResume(source,nativeBuild));
       assert.equal(canResume(source,unknown),false);

@@ -4,6 +4,7 @@ import {drawHud} from './hd-hud.js';
 import {drawLabels} from './hd-labels.js';
 import {drawGarage} from './garage-art.js';
 import {drawMenu} from './menu-art.js';
+import {drawPrizeWheel} from './prize-wheel.js';
 import {effectSheet,markSpecial} from './race-effects.js';
 import {decalArt} from './decal-art.js';
 import {drawHDPit} from './pit.js';
@@ -555,6 +556,15 @@ export function remaster(base,portraitOptions){
         if(panels?.canvas.width!==width*scale||panels.canvas.height!==84*scale)
           panels=surface(width*scale,84*scale);
         if(drawHud(panels,view,scale,opt,pack.get('tiles-79',scale),frame.pixels))image('panels',panels.canvas);
+      }else if(frame?.spin){
+        if(menu?.canvas.width!==256*scale)menu=surface(256*scale,224*scale);
+        menu.save();
+        menu.setTransform(scale,0,0,scale,0,0);
+        drawPrizeWheel(menu,frame.spin,opt);
+        menu.restore();
+        image('menu',menu.canvas);
+        lastMenu=undefined;
+        bits|=4;
       }else if(scene||pit){
         warmEffects();
         const id=scene?.background;

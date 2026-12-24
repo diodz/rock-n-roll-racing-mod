@@ -27,9 +27,43 @@ typedef struct {
     RnrCallouts voice;
     /* Appended in the zero-filled checkpoint page. Older saves keep B then A. */
     uint8_t single_division;
+    RnrWheel wheel;
 } Flow;
 _Static_assert(sizeof(Flow) <= 256, "Scene control exceeds checkpoint allocation");
 static int enabled, legacy_divisions;
+
+/* The controller owns the entire wheel including its per-planet ledger.
+   A save made during an animation needs no browser state to resume. */
+static RnrWheel *wheel(uint8_t *r) {
+    return (RnrWheel *)(void *)(r+FLOW_OFFSET+offsetof(Flow,wheel));
+}
+void rnr_wheel_latch(uint8_t *r, const uint16_t held[4]) {
+    if (!rnr_wheel_active(r)) return;
+    RnrWheel *w = wheel(r);
+    if (w->spin.phase == WHEEL_READY) w->held = held[w->spin.player];
+}
+int rnr_wheel_active(const uint8_t *r) {
+    return rnr_flow_active(r) && r[0x355] == WHEEL_SCREEN;
+}
+
+extern const uint8_t *rnr_career_ram(void);
+EMSCRIPTEN_KEEPALIVE const RnrSpin *rnr_prize_view(void) {
+    const uint8_t *r = rnr_career_ram();
+    return rnr_wheel_active(r) ? (const RnrSpin *)(const void *)(r+FLOW_OFFSET+offsetof(Flow,wheel)) : NULL;
+}
+
+void rnr_wheel_trade(uint8_t *r, unsigned player) {
+    if (rnr_flow_active(r) && player < 4) wheel(r)->nitro[player] = 0;
+}
+
+unsigned rnr_wheel_nitro(const uint8_t *r, unsigned player) {
+    if (!rnr_flow_active(r) || r[FLOW_OFFSET+4] != FLOW_CAREER || player >= 4) return 0;
+    return r[FLOW_OFFSET+offsetof(Flow,wheel)+offsetof(RnrWheel,nitro)+player];
+}
+
+EMSCRIPTEN_KEEPALIVE unsigned rnr_prize_button(unsigned player) {
+    return rnr_wheel_nitro(rnr_career_ram(),player);
+}
 
 /* Input journals replay from the title and need their original schedule. */
 EMSCRIPTEN_KEEPALIVE void rnr_legacy_divisions(int value) {
@@ -41,6 +75,7 @@ int rnr_flow_single(const uint8_t *r) {
 }
 
 static void begin_schedule(uint8_t *r, Flow *f) {
+    memset(&f->wheel,0,sizeof f->wheel);
     f->single_division = !legacy_divisions && !rnr_tour_state.mode;
     /* The existing A review already offers travel or the final trophy. */
     if (f->single_division) r[0x29a] = 0;
@@ -56,6 +91,7 @@ int rnr_flow_valid(const uint8_t *r, unsigned count) {
     if (!rnr_flow_active(r)) return 1;
     Flow f;
     memcpy(&f,r+FLOW_OFFSET,sizeof f);
+    if (!rnr_wheel_valid(&f.wheel,r) || (f.wheel.spin.phase && f.scene != FLOW_CAREER)) return 0;
     if (f.scene < FLOW_INTRO || f.scene > FLOW_VERSUS || f.mandatory > 1 ||
         f.grid > 1 || f.song < 3 || f.song > 7 || r[0x35f] > 15 ||
         r[0x33c] > 1 || r[0xbff] > 2 || r[0x299] > 6 || r[0x29a] > 1 ||
@@ -218,10 +254,15 @@ static int leave_review(JSV10_2Machine *m, RnrMods *mods, const uint16_t *pads) 
         garage(m,mods,2,pads);
         return 1;
     }
-    if (v.promote && !v.tour && rnr_results_final(r[0x299],r[0x29a],r[0x336])) {
+    int final = v.promote && !v.tour && rnr_results_final(r[0x299],r[0x29a],r[0x336]);
+    /* Read standings before advancing or clearing any player's score.
+       The launch has already finished, including early garage travel. */
+    int spin = v.promote && !r[0x29a] &&
+               rnr_wheel_open(wheel(r),m,mods,pads,1,final ? WHEEL_HALL : WHEEL_GARAGE);
+    if (final) {
         unsigned best = rnr_results_leader(v.points,v.humans);
         r[0x26f] = best == 1 && mods->menus.turn ? mods->menus.bank[0][0] : r[0x29c+best];
-        hall(m,mods);
+        if (!spin) hall(m,mods);
         return 1;
     }
     if (v.promote && v.humans == 2 && (v.qualified == 1 || v.qualified == 2))
@@ -231,7 +272,7 @@ static int leave_review(JSV10_2Machine *m, RnrMods *mods, const uint16_t *pads) 
     mods->menus.bank[0][23] = 0;
     mods->points[0] = mods->points[1] = 0;
     if (r[0xbff] == 2) ++mods->division_resets;
-    garage(m,mods,0,pads);
+    if (!spin) garage(m,mods,0,pads);
     return 1;
 }
 
@@ -277,6 +318,8 @@ static int race(JSV10_2Machine *m, RnrMods *mods, Flow *f, uint16_t *pads) {
         pads[0] = demo_pad(m->rom,live->tick);
     }
     if (live->phase != RACE_PODIUM) return rnr_race_advance(m,pads);
+    if (f->scene == FLOW_CAREER)
+        rnr_wheel_finish(&f->wheel,live->humans,live->random);
     if (!rnr_race_close(m,mods)) return 0;
     /* Once the podium owns the scene it exposes both lookup directions.
        The running projection used 0xefd for car -> rank up to the fade. */
@@ -324,6 +367,21 @@ static int leave_shop(JSV10_2Machine *m, RnrMods *mods, Flow *f, const uint16_t 
 static int career(JSV10_2Machine *m, RnrMods *mods, Flow *f, uint16_t *pads) {
     uint8_t *r = m->wram;
     uint16_t a = pads[0], b = pads[1];
+    if (f->wheel.spin.phase) {
+        unsigned sound = 0;
+        int next = rnr_wheel_tick(&f->wheel,r,mods,pads,&sound);
+        if (next < 0) return 0;
+        if (f->wheel.spin.phase == WHEEL_WON && !f->wheel.spin.frame)
+            rnr_callouts_wheel(&f->voice,m,mods,f->wheel.spin.player,1);
+        if (next == WHEEL_GARAGE) {
+            /* Resume a borrowed garage port with its owner's real input. */
+            if (mods->menus.turn) pads[1] = pads[mods->menus.turn];
+            garage(m,mods,0,pads);
+        }
+        if (next == WHEEL_REVIEW) review(m,mods,0);
+        if (next == WHEEL_HALL) hall(m,mods);
+        return rnr_menu_tick(m,sound);
+    }
     if (r[0x355] == 8) {
         int action = rnr_password_input(m,a,b);
         if (action > 0) return rnr_menu_tick(m,action-1);
@@ -373,14 +431,20 @@ static int career(JSV10_2Machine *m, RnrMods *mods, Flow *f, uint16_t *pads) {
             }
             int next = rnr_results_next(r);
             if (next < 0) return 0;
-            if (next) garage(m,mods,0,pads);
-            else review(m,mods,0);
+            if (!rnr_wheel_open(&f->wheel,m,mods,pads,0,next ? WHEEL_GARAGE : WHEEL_REVIEW)) {
+                if (next) garage(m,mods,0,pads);
+                else review(m,mods,0);
+            }
         }
     } else if (rnr_review()) {
         int action = rnr_review_input(m,mods,&a,&b);
         if (action) return rnr_review_advance(m,action);
         if (!leave_review(m,mods,pads)) return 0;
     } else return 0;
+    /* Both the podium and launch can open the wheel. Already-active
+       spins and restored frames go through the branch at the top. */
+    if (f->wheel.spin.phase == WHEEL_READY)
+        rnr_callouts_wheel(&f->voice,m,mods,f->wheel.spin.player,0);
     return rnr_menu_tick(m,0);
 }
 
