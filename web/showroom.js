@@ -506,7 +506,7 @@ export function createMenuScenes({drivers,models,paints,dealer:ramps},rom) {
           sprites??=menuSprites(rom);
           for(let i=14;i<=20;i++) {
             const p=4*i;
-            if(objects[p+2]>=0xfe) continue; // Native Dynamite and Vulcan icons.
+            if(objects[p+2]>=0xfd) continue; // Native hook, Dynamite and Vulcan icons.
             const part=sprites.parts.get((objects[p+3]&15)*256+objects[p+2]);
             if(part) match(art,rgba,part.id,part.ref,objects[p],objects[p+1]);
           }

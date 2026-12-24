@@ -261,6 +261,10 @@ node scripts/family-simulation-test.mjs --three --full-race --tour --switchback 
 
 ## Phase 11D division reviews and planet travel
 
+New local and Family browser careers use one division per world. The garage shows the current world and upcoming race. The standard calendar has 8, 10, 12, 14, 14 and 14 races across the six worlds. The first half uses the former B opponents and the second half uses the former A opponents. Both halves share one score. The existing qualification thresholds, payouts, launches and final trophy apply.
+
+The scene record stores the schedule in a previously unused byte. Older checkpoints keep their two divisions. When replaying an older input journal from the title, the worker selects its schedule before driver selection and retains the schedule across exports, seat changes and subsequent saves. Versus and custom tours keep their separate rules.
+
 The [career review](../game/frontend/web/rnr_review.c) opens at the end of a division or from the planet icon in the garage. Automatic notices advance after five seconds or a fresh confirmation from any participating controller. Use Left or Right to change a choice and confirm to accept. Holding a button across screens cannot select the next answer.
 
 * If nobody qualifies, the team repeats the division with its cars, money and career points. Division points reset.
@@ -270,7 +274,7 @@ The [career review](../game/frontend/web/rnr_review.c) opens at the end of a div
 
 The [scene renderer](../game/frontend/web/rnr_review_art.c) draws the notices, launch and Hall of Heroes from the local library. Press Start after the first half second of a launch to skip to its fade. The scene controller manages the handoff to the next garage and the sound interface plays the launch cues.
 
-The schedule test starts at the title and scripts race finishes to exercise all 320 rounds across Rookie, Veteran and Warrior. The separate multiplayer simulation drives a full race with delayed inputs and checks the audio and game state after rollback.
+The compatibility schedule test starts at the title and scripts race finishes through the original 320 rounds across Rookie, Veteran and Warrior. The current browser progression tests below exercise the shorter schedule. The separate multiplayer simulation drives a full race with delayed inputs and checks the audio and game state after rollback.
 
 ```powershell
 node scripts/review11.mjs
@@ -325,13 +329,16 @@ node scripts/password12.mjs
 node scripts/versus12.mjs
 node scripts/map12.mjs --race
 node scripts/flow13.mjs --all
+node scripts/flow13.mjs --local --all
+node scripts/flow13.mjs --family-preset --all
+node scripts/flow13.mjs --legacy --all
 node scripts/race-audio.mjs
 node scripts/local-race10.mjs
 node --test scripts/menu-pixels.test.mjs scripts/portrait-scenes.test.mjs
 node --test scripts/rollback-checkpoint.test.mjs
 ```
 
-The map test compares 77 grids covering the original 36 tracks, track 37, an authored course and edited rules. It drives one complete race per human count. The flow test drives two consecutive four-player races and compares stereo samples and state after prediction rollback, full restore and replay from the player-count screen. The progression test uses controller inputs to retire each driver in sequence. It checks the balances, automatic reviews, travel and P4 trophy after 60 Rookie starts. Use `--all` to add the 116 Veteran and 144 Warrior starts. Both tests check that the compatibility main CPU executes zero instructions.
+The map test compares grids covering the original 36 tracks, both opponent tiers, track 37, an authored course and edited rules. It drives one complete race per human count. The flow test drives two consecutive four-player races and compares stereo samples and state after full restore and replay from the player-count screen. The Family test also exercises prediction rollback. The progression test uses controller inputs to retire each driver in sequence. It checks balances, automatic reviews, travel and the P4 trophy after 30 Rookie starts. Use `--all` to add the 58 Veteran and 72 Warrior starts. Use `--local` to check the laptop build and `--legacy` to verify 60, 116 and 144 starts for older careers. Both tests check that the compatibility main CPU executes zero instructions.
 
 ## Phase 14 compatibility retirement
 
@@ -371,6 +378,16 @@ The editor, presets and invitations express [damage in HP](MOTORSPORT.md#weapon-
 
 New races default to 4 HP per Dynamite blast. When resuming older careers with Dynamite, `careerRules` sets an explicit 3 HP override for the entire journal. Run the four-browser check below with `--custom-damage` to verify that all guests see the 2 HP override before joining and that the blast uses it in the race.
 
+## Grappling Hook
+
+[Equipment type 10](MOTORSPORT.md#grappling-hook) uses one race object for both flight and reeling. It advances in four 7-unit steps per physics update up to 352 driving-plane units from the firing car. A taut cable applies velocity to both vehicles before movement, wall checks and pair collisions. The collision decides damage and releases the cable. The hook has no entry in the ten-value damage table.
+
+The line can span the inside of a connected bend. Reach and visibility apply through the initial catch. After that, coasting, wall contact and natural hops by either car leave the cable attached. A scrape adds one unit of strain per physics step when the cars close by less than about two units per step. Other steps relieve two units. At 16 units of strain the line breaks. A direct collision still resolves damage and attack credit. Each car keeps half its incoming velocity.
+
+The shooter's Jump Jets relieve strain. Near the target the winch eases the sideways pull across the landing lane while preserving speed down the road. Clearing the other car releases the line without a hit or a reversal. The winch tracks the jet direction independently of checkpoint credit. A deliberate jet by the target still breaks the line. Family saves with earlier hook inputs use `hookTicks` to replay those inputs with the earlier physics. New inputs use the current rules.
+
+Run the native `rnr_hook` test for wall slides, breaking strain, jet timing, checkpoint credit and midair replay. Run `node scripts/grapple-check.mjs --frames` to check a long shot, each player's view, sparks and mid-pull replay. Use `node scripts/family-simulation-test.mjs --grapple --mesh --full-race --objects --verify-audio` to check four players with delayed inputs and seat changes.
+
 ## Timed Dynamite
 
 [Equipment type 9](MOTORSPORT.md#dynamite) uses a rear weapon slot in the race object pool. A successful tap spends one charge. Each bundle stays still for 40 physics updates at 20 Hz, then applies damage once within a radius of 40 world units. Its slot remains visible for six more updates. The camera doubles horizontal distances, so the warning ring spans 160 × 80 pixels. A pause stops the fuse. The remaining lifetime, animation, owner and position are part of the existing race snapshot.
@@ -399,7 +416,7 @@ Run these checks after building both browser engines.
 | `node scripts/rocket-remaster.mjs --screenshots` | Verify Pocket Rocket detail, paint and occlusion in both browser builds. Save comparisons in `.cache/rocket-remaster/` |
 | `node --test scripts/bodywork.test.mjs` | Check all 2,304 new driving poses, dealer portraits and paint changes |
 | `node scripts/model-remaster.mjs --screenshots` | Exercise all five dealer and three Fleet models in both browser builds. Save comparisons in `.cache/model-remaster/` |
-| `node scripts/password12.mjs` | All 720 item orders, plus an extra car password that Original must reject |
+| `node scripts/password12.mjs` | All 990 item orders, plus an extra car password that Original must reject |
 | `node scripts/family-simulation-test.mjs --vulcan --mesh --full-race --objects --verify-audio` | Four independent players, delayed inputs, seat changes, corrected sound, podium and journal replay |
 
 ## Phase 21 flexible equipment
@@ -414,7 +431,7 @@ Dealer and Fleet rows use three distinct equipment IDs in the existing SNES Y, A
 
 Only shared settings inherit the new Family Dirt Devil. The server derives a new revision on read for the previous default and tags subsequent saves so hosts can choose oil again. Phase 20 journals keep their recorded kit. Older builds cannot claim a journal with a combination that was unavailable at the time.
 
-Run `node scripts/vehicle-kit-check.mjs` for both browser engines and `node scripts/password12.mjs` for all 720 ordered kits. Run `node server/check-family.mjs --worker --race --backup --edited --auto-game --migration=dealer` for the new invitation, Phase 20 encrypted backup, third-seat guest and creator reload on loopback.
+Run `node scripts/vehicle-kit-check.mjs` for both browser engines and `node scripts/password12.mjs` for all 990 ordered kits. Run `node server/check-family.mjs --worker --race --backup --edited --auto-game --migration=dealer` for the new invitation, Phase 20 encrypted backup, third-seat guest and creator reload on loopback.
 
 ## Phase 20 dealer configurations
 

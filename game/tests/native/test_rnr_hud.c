@@ -1,5 +1,6 @@
 /* Test HUD drawing commands and the HD metadata without a cartridge or GPU. */
 #include "rnr_hud.h"
+#include "rnr_inventory.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +10,8 @@
 } } while (0)
 
 static uint8_t ram[0x20000], vram[0x10000];
+static uint32_t pixels[342 * 224];
+static uint16_t tiles[342 * 224];
 static RnrRaster raster;
 static unsigned cells[112][342], dots[4], count;
 static int32_t hud[RNR_HUD_WORDS];
@@ -95,6 +98,27 @@ static void check_driver(int extra) {
     check_label(204 + extra, 16, "4TH");
 }
 
+static void check_grapple(int extra) {
+    /* Occupy the hook's usual counters with Jets and Slipsauce. The HUD
+       displays X/Y/B while the wallet stores the codes in X/B/Y order. */
+    int center = 88 + extra/2;
+    ram[0xe33] = rnr_equip_encode(0,7);
+    ram[0xe37] = rnr_equip_encode(1,2);
+    ram[0xe3b] = rnr_equip_encode(2,RNR_GRAPPLE);
+    CHECK(rnr_stock_index(ram,0,RNR_GRAPPLE) == 1);
+    ram[0xead] = 4;
+    ram[0xe99] = 10;
+    ram[0xe95] = 7;
+    raster.output = pixels;
+    raster.tiles = tiles;
+    draw(0,1,-1,0);
+    CHECK(hud[4] == 4 && hud[5] == 7 && hud[6] == 5);
+    CHECK(hud[7] == 7 && hud[8] == RNR_GRAPPLE && hud[9] == 2);
+    CHECK(cells[16][center+48] == 0x2017);
+    int tip = 9*raster.width + center+32+7;
+    CHECK(pixels[tip] == 0xffffffff && raster.depth[tip] == 11 && tiles[tip] == UINT16_MAX);
+}
+
 int main(void) {
     raster.ram = ram;
     raster.vram = vram;
@@ -107,6 +131,7 @@ int main(void) {
         raster.width = 256 + extra;
         check_notices(88 + extra / 2);
         check_driver(extra);
+        check_grapple(extra);
     }
     ram[0x33b] = 1;
     draw(0, 1, -1, 0);

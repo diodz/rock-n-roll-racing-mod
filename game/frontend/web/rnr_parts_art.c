@@ -3,6 +3,7 @@
 #include "rnr_views.h"
 #include "rnr_inventory.h"
 #include "rnr_dynamite.h"
+#include "rnr_grapple.h"
 #include "rnr_resource.h"
 #include <string.h>
 
@@ -66,7 +67,8 @@ void rnr_parts_sprites(uint8_t *sprites, const uint8_t *store, const uint8_t *r)
             obj[3] = RNR_BUS_DATA(store,0x9b82+level);
         } else {
             unsigned id = rnr_gear_label(r,kind);
-            obj[2] = id == RNR_DYNAMITE ? RNR_DYNAMITE_SOCKET :
+            obj[2] = id == RNR_GRAPPLE ? RNR_GRAPPLE_SOCKET :
+                     id == RNR_DYNAMITE ? RNR_DYNAMITE_SOCKET :
                      id == RNR_MINIGUN ? 255 : RNR_BUS_DATA(store,0x9b8e + id);
             obj[3] = id >= 8 ? 0 : RNR_BUS_DATA(store,0x9b86+id);
         }
@@ -100,6 +102,10 @@ static void description(uint8_t *screen, const uint8_t *store, const uint8_t *r,
             rnr_shop_label(screen,104,32,0,"DYNAMITE");
             rnr_shop_label(screen,104,48,0,"2 SECOND FUSE");
             rnr_shop_label(screen,104,56,0,full ? "MAX CAPACITY" : "1 MORE BUNDLE");
+        } else if (label == RNR_GRAPPLE) {
+            rnr_shop_label(screen,104,32,0,"GRAPPLING HOOK");
+            rnr_shop_label(screen,104,48,0,"REEL IN A RIVAL");
+            rnr_shop_label(screen,104,56,0,full ? "MAX CAPACITY" : "1 MORE HOOK");
         } else {
             rnr_shop_label(screen,104,32,0,rnr_shop_text(store,item));
             rnr_shop_label(screen,104,48,0,rnr_shop_text(store,kind<4 ? 0x5d : label>=6 ? 0x60 : 0x5e));
@@ -162,10 +168,10 @@ static void vulcan_socket(uint8_t *screen, unsigned x, unsigned y) {
     }
 }
 
-/* Keep the custom red ramp local to the bundle. Only replace the socket
-   background so the selection cursor and charge meter stay in front. */
-static void dynamite_socket(uint32_t *rgba, const uint8_t *screen, unsigned x, unsigned y, unsigned light) {
-    static const char rows[][25] = {
+/* Only replace the socket background so the selection cursor and charge
+   meter stay in front of the custom colors. */
+static void custom_socket(uint32_t *rgba, const uint8_t *screen, const uint8_t *obj, unsigned light) {
+    static const char dynamite[22][25] = {
         "..................8.....",
         "...............8..8..8..",
         "...........111..88988...",
@@ -189,12 +195,39 @@ static void dynamite_socket(uint32_t *rgba, const uint8_t *screen, unsigned x, u
         "..11111222222211111.....",
         ".......1111111.........."
     };
+    static const char grapple[22][25] = {
+        "...........11...........",
+        "..........1661..........",
+        ".........165541.........",
+        "........16555421........",
+        ".......1655554321.......",
+        "......155545443321......",
+        "..1..11111554311111..1..",
+        "..16.....165431.....61..",
+        "..165....155431....651..",
+        ".165541..155431..165541.",
+        ".1543321.155431.1234541.",
+        ".1542111115543111112441.",
+        "..15432116554311223441..",
+        "...155555555544445541...",
+        "....1234444444443321....",
+        "......111198871111......",
+        ".........198871.........",
+        ".........177771.........",
+        "........15655431........",
+        ".......154311431........",
+        "...1155442111431........",
+        ".15544411344321........."
+    };
+    unsigned x = obj[0], y = obj[1];
+    int hook = obj[2] == RNR_GRAPPLE_SOCKET;
+    const char (*rows)[25] = hook ? grapple : dynamite;
     if (x > 224 || y > 192) return;
-    for (unsigned j = 0; j < sizeof rows / sizeof *rows; ++j)
+    for (unsigned j = 0; j < 22; ++j)
         for (unsigned i = 0; i < 24; ++i) {
             unsigned k = (y+j+2)*256+x+i+5;
             if (rows[j][i] != '.' && screen[k] == 144+10)
-                rgba[k] = rnr_dynamite_color(rows[j][i],light);
+                rgba[k] = hook ? rnr_grapple_color(rows[j][i],light) : rnr_dynamite_color(rows[j][i],light);
         }
 }
 
@@ -235,7 +268,8 @@ int rnr_parts_view(uint32_t *rgba, const uint8_t *store, const uint8_t *r, const
         const uint8_t *obj = sprites+4*(14+i);
         if (obj[1] >= 224) continue;
         if (obj[2] == 255) vulcan_socket(screen,obj[0],obj[1]);
-        else if (obj[2] == RNR_DYNAMITE_SOCKET) socket_frame(screen,obj[0],obj[1]);
+        else if (obj[2] == RNR_DYNAMITE_SOCKET || obj[2] == RNR_GRAPPLE_SOCKET)
+            socket_frame(screen,obj[0],obj[1]);
         else rnr_shop_tile(screen,art.icons[i>=4],16,obj[2],obj[0],obj[1],32,128+((obj[3]&14)<<3),0);
         if (i < 4) continue;
         unsigned remaining = rnr_part_level(r,i);
@@ -256,7 +290,8 @@ int rnr_parts_view(uint32_t *rgba, const uint8_t *store, const uint8_t *r, const
     rnr_shop_rgba(rgba,screen,palette,r[0x35f]&15);
     for (unsigned i = 18; i < 21; ++i) {
         const uint8_t *obj = sprites+4*i;
-        if (obj[2] == RNR_DYNAMITE_SOCKET) dynamite_socket(rgba,screen,obj[0],obj[1],r[0x35f]&15);
+        if (obj[2] == RNR_DYNAMITE_SOCKET || obj[2] == RNR_GRAPPLE_SOCKET)
+            custom_socket(rgba,screen,obj,r[0x35f]&15);
     }
     return 1;
 }

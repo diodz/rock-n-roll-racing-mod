@@ -31,6 +31,18 @@ The same values apply to all cars, including computer drivers. Half points carry
 
 Invited players can review changes before joining. Older Family careers with Dynamite keep the original 3 HP blast so their race replays stay in sync.
 
+## Grappling Hook
+
+Open **Rules → Vehicles**, choose a car and set **X**, **B** or **Y** to **Grappling Hook**. For a custom car, use **Fleet** instead. Choose **Use these rules** before starting a race. The default cars keep their usual equipment.
+
+Line up behind a rival on a straight and tap the assigned button once. On the P1 keyboard, **A**, **F** and **S** correspond to **X**, **B** and **Y**. The hook travels straight ahead and can reach beyond the screen. The first eligible car it catches gets pulled backward while your car surges forward. You can lift off the gas or hit a bump without losing the hook. When the cars collide, the cable releases in a shower of sparks and each car keeps half its incoming velocity.
+
+**Cut a corner** by aiming straight across the inside of a bend. Cars pulled into a wall slide along it, lose speed and throw sparks. If the cars get stuck against the wall, the cable turns amber, then red, and snaps after 0.8 seconds. Sliding toward the other car relieves the strain.
+
+**Fire Jump Jets after the hook catches** to clear the inside wall or sail over your rival. The cable releases as you pass, so you keep moving ahead on the way down. Steer into the next turn when you land. Normal landing and **Race → Shortcuts** rules still apply. If you're the car being pulled back, Jump Jets let you escape.
+
+Each shot spends one charge, even if it misses. The shop uses the Rogue Missile price for extra charges. Airborne and invincible targets are safe from new shots. Damage comes from the crash itself. Taking out your target in that collision earns the usual $1,000 attack bonus.
+
 ## Dynamite
 
 The **Family** dealer Pocket Rocket comes with **Dynamite** on **B**. Choose **Presets → Family → Use these rules** and leave your Fleet seat on **Dealer car**. You can also put Dynamite on any equipment button under **Vehicles** or **Fleet**.
@@ -87,7 +99,7 @@ Battle Trak, Havac, Marauder and Air Blade keep their usual equipment in Family.
 
 | Setting | Effect |
 | --- | --- |
-| X, B or Y button | Plasma Rifle, Rogue Missile, Sundog Beam, Vulcan Minigun, Bear Claw Mine, Slipsauce, Scatterpack, Dynamite, Nitro or Jump Jets |
+| X, B or Y button | Plasma Rifle, Rogue Missile, Sundog Beam, Vulcan Minigun, Grappling Hook, Bear Claw Mine, Slipsauce, Scatterpack, Dynamite, Nitro or Jump Jets |
 | Max | One to seven units per slot, including the one supplied with a new car. Oil gives two uses per unit and the minigun gives six rounds. Prices follow the equipped item. |
 | Armor HP | Base health plus three upgrade levels, from 1 to 12 HP. Reset the section to follow the shared **Upgrades → Armor** values. |
 | Dealer paint | Enable at least five colors per model. The editor preview shows how each paint looks on that car. |
@@ -125,7 +137,7 @@ The original pickup reward still applies. The added ability travels with the dri
 
 | Mode | Finish condition |
 | --- | --- |
-| Career | Keep the selected difficulty, regular divisions, qualification and final trophy. |
+| Career | Race one division per world at the selected difficulty. Meet the qualifying score to travel or claim the final trophy. |
 | Points Cup | Race 1–12 rounds. First through fourth earn 400, 200, 100 and 0 points. Most points wins, then most wins, then the better finish in the last race. |
 | Win Chase | The first team to reach 1–12 wins takes the tour. Four teams can need up to 45 races for a target of 12. |
 

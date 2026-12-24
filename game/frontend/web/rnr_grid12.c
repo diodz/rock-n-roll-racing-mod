@@ -1,6 +1,8 @@
 /* Native grid construction. Career progress and the editor's chosen
    terrain are independent. Only the latter changes the grip modifiers. */
 #include "rnr_grid12.h"
+#include "rnr_flow.h"
+#include "rnr_results.h"
 #include "rnr_inventory.h"
 #include "rnr_fleet.h"
 #include "rnr_gameplay.h"
@@ -12,6 +14,13 @@
 #include <string.h>
 
 static const uint16_t stat[] = {0xee5,0xee9,0xed7,0xedb,0xeed};
+
+/* Each layout is visited twice. Keep the opening opponents for the first
+   pass and bring in their stronger cars for the return leg. */
+static unsigned rival_tier(const uint8_t *r) {
+    if (!rnr_flow_single(r)) return r[0x29a];
+    return r[0x29b] < rnr_results_length(r[0x299])/2;
+}
 
 static int human(JSV10_2Machine *m, const RnrMods *mods, unsigned i, unsigned planet) {
     static const uint16_t level[] = {0xdf6,0xdf6,0xdfa,0xdfa,0xe02};
@@ -62,7 +71,7 @@ static int rival(const uint8_t *store, uint8_t *r, const RnrMods *mods, unsigned
         mode = mods->assets->gameplay[127]-1;
     if (mode >= 3) return 0;
     unsigned pair = r[0xbff] == 2;
-    unsigned index = 6*pair+2*mode+r[0x29a];
+    unsigned index = 6*pair+2*mode+rival_tier(r);
     unsigned offset = 0x88000+rnr_resource_word(RNR_TABLE(store,0x96731+2*index));
     if (offset < 0x96749 || offset > 0x96d31-126) return 0;
     for (unsigned j=0; j<7; ++j) {
@@ -85,7 +94,7 @@ static int opponent(JSV10_2Machine *m, const RnrMods *mods, unsigned i,
     const uint8_t *store = m->rom;
     uint8_t *r = m->wram;
     unsigned planet = r[0x299];
-    unsigned model = RNR_BUS_DATA(store,0x2181+8*planet+4*r[0x29a]+rank);
+    unsigned model = RNR_BUS_DATA(store,0x2181+8*planet+4*rival_tier(r)+rank);
     if (model >= 5 || r[0xe31] >= 8) return 0;
     r[0xdf2+i] = model;
     /* A solo continuation can leave a custom driver in the vacated

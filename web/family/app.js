@@ -15,6 +15,7 @@ import {presenter,preferences,racePreferences} from '../display.js';
 import {remaster} from '../remaster.js';
 import {familyPortrait} from '../portraits.js';
 import {lightFlags} from '../race-light.js';
+import {drawTitleNumber} from '../hd-labels.js';
 import {palette} from '../showroom.js';
 import {useRocketMasters} from '../coachwork.js';
 
@@ -177,6 +178,7 @@ function paint(d){
     if(!d.cameras){
       const c=screens2d[i];
       c.putImageData(new ImageData(new Uint8ClampedArray(d.pixels),w,224),0,0);
+      drawTitleNumber(c,d);
       drawStandings(c,d.standings,currentRules?.drivers);
       if(d.prize && !d.standings?.[3]){
         c.fillStyle='#0a1226';c.fillRect(60,210,136,14);c.fillStyle='#ffda65';c.font='700 11px Barlow';
@@ -648,7 +650,7 @@ function persist(data){
   if(!creator||storedAt===data.ticks || data.hash==null)return;
   const saved={...creator,log:data.log,hash:data.hash,build:data.build,
     legacyTicks:data.legacyTicks,menuTicks:data.menuTicks,shopTicks:data.shopTicks,resultsTicks:data.resultsTicks,reviewTicks:data.reviewTicks,calloutTicks:data.calloutTicks,
-    legacyOpening:data.legacyOpening,legacyFlow:data.legacyFlow};
+    legacyOpening:data.legacyOpening,legacyFlow:data.legacyFlow,...(data.hookTicks && {hookTicks:data.hookTicks})};
   storedAt=data.ticks;
   saveQueue=saveQueue.then(()=>saveCareer(saved)).then(()=>{
     saveError=null;

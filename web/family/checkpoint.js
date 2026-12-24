@@ -51,9 +51,11 @@ async function localKey() {
     };
   });
 }
-async function identity({build,rulesId,seats,ticks,legacyTicks=0,menuTicks=0,shopTicks=0,resultsTicks=0,reviewTicks=0,calloutTicks=0,legacyOpening=false,legacyFlow=false,hash,log}) {
+async function identity({build,rulesId,seats,ticks,legacyTicks=0,menuTicks=0,shopTicks=0,resultsTicks=0,reviewTicks=0,calloutTicks=0,legacyOpening=false,legacyFlow=false,hookTicks,hash,log}) {
   const history = await digest(encoder.encode(JSON.stringify(log)));
-  return digest(encoder.encode(JSON.stringify(['local-v9',build,rulesId,seats,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow,hash,history])));
+  const key=['local-v9',build,rulesId,seats,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow,hash,history];
+  if(hookTicks)key.push(hookTicks);
+  return digest(encoder.encode(JSON.stringify(key)));
 }
 function params(id,iv) {
   return {name:'AES-GCM',iv,additionalData:encoder.encode(id),tagLength:128};

@@ -69,11 +69,11 @@ export function atCount(game,seats,legacyOpening=false,legacyFlow=legacyOpening)
 // remote game's CPU registers, pointers, RAM, audio or native state blobs.
 export async function catchUp(game,rows,start,onProgress=()=>{},current=()=>true,
                               legacyTicks=0,menuTicks=legacyTicks,shopTicks=menuTicks,resultsTicks=shopTicks,
-                              reviewTicks=resultsTicks,calloutTicks=reviewTicks) {
+                              reviewTicks=resultsTicks,calloutTicks=reviewTicks,hookTicks=0) {
   let t=start, at=performance.now();
   const m=game.module;
   if(calloutTicks && m._rnr_native_only?.())throw Error('Open this older career in the standard Family game.');
-  let legacy=false, oldMenus=false, oldShop=false, oldResults=false, oldReview=false, oldCalls=false;
+  let legacy=false, oldMenus=false, oldShop=false, oldResults=false, oldReview=false, oldCalls=false, oldHooks=false;
   function release(){
     if(legacy){m._rnr_independent(1);legacy=false;}
     if(oldMenus){m._rnr_native_menu(1);oldMenus=false;}
@@ -81,6 +81,7 @@ export async function catchUp(game,rows,start,onProgress=()=>{},current=()=>true
     if(oldResults){m._rnr_native_results(1);oldResults=false;}
     if(oldReview){m._rnr_native_review(1);oldReview=false;}
     if(oldCalls){m._rnr_legacy_callouts(0);oldCalls=false;}
+    if(oldHooks){m._rnr_legacy_grapple(0);oldHooks=false;}
   }
   try {
     for(const [count,...bits] of rows){
@@ -112,10 +113,14 @@ export async function catchUp(game,rows,start,onProgress=()=>{},current=()=>true
           oldCalls=t<calloutTicks;
           m._rnr_legacy_callouts(+oldCalls);
         }
+        if(oldHooks!==(t<hookTicks)){
+          oldHooks=t<hookTicks;
+          m._rnr_legacy_grapple(+oldHooks);
+        }
         const n=Math.min(32,left,legacy?legacyTicks-t:Infinity,
                          oldMenus?menuTicks-t:Infinity,oldShop?shopTicks-t:Infinity,
                          oldResults?resultsTicks-t:Infinity,oldReview?reviewTicks-t:Infinity,
-                         oldCalls?calloutTicks-t:Infinity);
+                         oldCalls?calloutTicks-t:Infinity,oldHooks?hookTicks-t:Infinity);
         game.replayRun(bits,n);
         t+=n;
         left-=n;

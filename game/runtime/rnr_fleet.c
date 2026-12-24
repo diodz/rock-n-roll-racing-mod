@@ -182,7 +182,7 @@ static void grid(const RnrMods *mods, uint8_t *r, unsigned car, unsigned seat) {
             /* The extra profiles store levels by button. Only P1/P2 have
                doubled type-2 capacity when the game fills live charges. */
             unsigned count = 1u + ((mods->profile[car-2].upgrades >> (8+3*i)) & 7u);
-            r[0xe6f + 4*id + car] = (uint8_t)(id == 2 ? 2*count : count);
+            r[0xe6f + 4*id + car] = (uint8_t)(v->gear[i] == 2 ? 2*count : count);
         } else {
             r[0xe6f + 4*id + car] = levels[i];
         }

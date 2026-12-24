@@ -10,7 +10,7 @@
 #include "rnr_roster.h"
 #include <string.h>
 
-static uint8_t weapon_damage[RNR_EQUIPMENT_COUNT];
+static uint8_t weapon_damage[RNR_DAMAGE_COUNT];
 
 int rnr_grid_damage(const uint8_t *data, size_t size) {
     return rnr_damage_table(weapon_damage,data,size);

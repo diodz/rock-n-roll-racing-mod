@@ -6,24 +6,26 @@ export const limits=[[28,48,6],[96,208,20],[128,232,14],[2,8,3],[16,64,12],[1,12
 // Keep historical IDs and group forward, rear and movement items in the editor.
 export const gearButtons=['X','B','Y'];
 const classicSlots=[[1,3,4],[0,2,5],[6,7]];
-export const minigun=8,dynamite=9;
-export const slots=gearButtons.map(()=>[...classicSlots[0],minigun,...classicSlots[1],dynamite,...classicSlots[2]]);
+export const minigun=8,dynamite=9,grapplingHook=10;
+export const slots=gearButtons.map(()=>[...classicSlots[0],minigun,grapplingHook,...classicSlots[1],dynamite,...classicSlots[2]]);
 export const flexibleKit=car=>!classicSlots.every((allowed,i)=>allowed.includes(car?.equipment?.[i]));
 export const modelNames=['Battle Trak','Havac','Dirt Devil','Marauder','Air Blade'];
 export const rallyModel=modelNames.length;
 export const dealerNames=[...modelNames,'Pocket Rocket'];
 // The gameplay price table keeps its original five cars and eight items.
 export const baseModel=id=>id===rallyModel?3:id;
-export const baseItem=id=>id===minigun?1:id===dynamite?0:id;
+const chargePrices={[minigun]:1,[dynamite]:0,[grapplingHook]:3};
+export const baseItem=id=>chargePrices[id]??id;
 export const roundsPerCharge=6;
 export const gearNames=['Bear Claw Mine','VK Plasma Rifle',"BF’s Slipsauce",'Rogue Missile','Sundog Beam',
-  'K.OS Scatterpack','Lightning Nitro','Locust Jump Jets','Vulcan Minigun','Dynamite'];
+  'K.OS Scatterpack','Lightning Nitro','Locust Jump Jets','Vulcan Minigun','Dynamite','Grappling Hook'];
 // Editor, presets and invitations use HP. Only the native boundary uses
-// half-HP units. Keep the two movement slots empty so gear IDs stay stable.
+// half-HP units. Preserve the ten-entry damage format. The hook pulls
+// without dealing damage, so it needs no entry.
 export const weaponIds=Object.freeze([0,1,2,3,4,5,minigun,dynamite]);
 export const defaultWeaponDamage=Object.freeze([2,2,0,3,1,1,0,0,0.5,4]);
 export function validateWeaponDamage(input){
-  if(!Array.isArray(input) || input.length!==gearNames.length)
+  if(!Array.isArray(input) || input.length!==defaultWeaponDamage.length)
     throw Error('Check the weapon damage settings.');
   return Array.from(input,(hp,id)=>{
     if(typeof hp!=='number' || !Number.isInteger(hp*2) || hp<0 || hp>12 ||
@@ -54,7 +56,7 @@ export function familyVehicles(){
   cars.push(familyPocketRocket());
   return cars;
 }
-export const kits=['Bear Claw','VK Plasma','Slipsauce','Rogue','Sundog','Scatterpack','Nitro','Jump Jets','Vulcan','Dynamite'];
+export const kits=['Bear Claw','VK Plasma','Slipsauce','Rogue','Sundog','Scatterpack','Nitro','Jump Jets','Vulcan','Dynamite','Grapple'];
 export const bodies=['Interceptor','Truck','Buggy','Rally hatch'];
 export const paints=['Glacier','Solar','Cherry','Jade','Violet','Pearl'];
 export const designs=[

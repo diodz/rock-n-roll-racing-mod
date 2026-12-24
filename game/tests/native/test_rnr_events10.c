@@ -601,7 +601,7 @@ static void weapon_tuning(void) {
     CHECK(!memcmp(g.damage,defaults,sizeof defaults));
     CHECK(!rnr_damage_table(g.damage,values,sizeof values-1));
     CHECK(!rnr_damage_table(g.damage,NULL,sizeof values));
-    for (unsigned i=0; i<RNR_EQUIPMENT_COUNT; ++i) {
+    for (unsigned i=0; i<RNR_DAMAGE_COUNT; ++i) {
         uint8_t copy[sizeof values];
         memcpy(copy,values,sizeof copy);
         copy[i] = i == 6 || i == 7 ? 1 : 25;

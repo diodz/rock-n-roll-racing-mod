@@ -66,7 +66,7 @@ static void pay(uint8_t *r, unsigned price) {
 
 /* Equipment labels are ordered differently from both the editor's price
    rows and the profile's inventory. Use one mapping for all three views. */
-static const uint8_t gear_id[] = {5,4,3,1,2,0,7,6,RNR_MINIGUN,RNR_DYNAMITE};
+static const uint8_t gear_id[] = {5,4,3,1,2,0,7,6,RNR_MINIGUN,RNR_DYNAMITE,RNR_GRAPPLE};
 static const uint8_t part_id[] = {0,2,1,3};
 
 unsigned rnr_shop_item(const uint8_t *store, unsigned player, unsigned model, unsigned slot) {

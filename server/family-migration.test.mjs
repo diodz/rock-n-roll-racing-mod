@@ -4,12 +4,75 @@ import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBu
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild} from '../web/family/engine-pins.js';
+import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild} from '../web/family/engine-pins.js';
 import {careerRules} from '../web/family/storage.js';
 import {chileSeries,SERIES} from '../web/track-data.js';
-import {familyVehicles,designs} from '../web/motorsport.js';
+import {familyVehicles,designs,grapplingHook} from '../web/motorsport.js';
 
 const rules=original();
+test('a two-division career keeps its schedule after migration and subsequent saves',()=>{
+  const primary=source=>replayEngine(nativeBuild,source,false);
+  for(const source of [clawBuild,selectionBuild,cornerBuild,twoDivisionBuild]){
+    const migrated=primary(source);
+    assert.deepEqual(migrated,{role:'primary',careerBuild:twoDivisionBuild});
+    assert.deepEqual(primary(migrated.careerBuild),migrated);
+    assert.ok(canResume({rules,build:source,ticks:0},nativeBuild));
+  }
+  assert.deepEqual(primary(nativeBuild),{role:'primary',careerBuild:nativeBuild});
+  assert.equal(canResume({rules,build:nativeBuild,ticks:0},twoDivisionBuild),false);
+  assert.deepEqual(replayEngine(nativeBuild,twoDivisionBuild,true),{role:'compat',careerBuild:nativeBuild});
+});
+test('Grappling Hook requires a compatible engine in dealer and Fleet careers',()=>{
+  const vehicles=familyVehicles();
+  const fleet={seats:[1,0,0,0],cars:[structuredClone(designs[3])]};
+  const saved={build:selectionBuild,rules:{...rules,vehicles,fleet,hiddenDrivers:[6,7]}};
+  assert.ok(canResume({build:selectionBuild,rules},nativeBuild));
+  assert.ok(canResume(saved,nativeBuild));
+  assert.deepEqual(careerRules(saved),saved.rules);
+  assert.deepEqual(replayEngine(nativeBuild,selectionBuild,false),{role:'primary',careerBuild:twoDivisionBuild});
+  for(const setup of [{vehicles},{fleet}]){
+    const edited={...rules,...structuredClone(setup)};
+    assert.ok(canResume({build:selectionBuild,rules:edited},nativeBuild));
+    const car=edited.vehicles?.[2]??edited.fleet.cars[0];
+    car.equipment[1]=grapplingHook;
+    assert.ok(canResume({build:nativeBuild,rules:edited},nativeBuild));
+    for(const history of [{legacyFlow:true},{legacyOpening:true}])
+      assert.equal(canResume({build:nativeBuild,rules:edited,ticks:0,...history},nativeBuild),false);
+    for(const build of [clawBuild,dynamiteBuild,rocketHdBuild,selectionBuild]){
+      assert.equal(canResume({build,rules:edited},nativeBuild),false);
+      assert.equal(canResume({build:nativeBuild,rules:edited},build),false);
+    }
+  }
+});
+test('only the original Grappling Hook inputs retain the earlier pull physics',async()=>{
+  const prefixes=({build,ticks,hookTicks,rules})=>replayPrefixes(build,ticks,0,0,0,0,0,0,false,false,hookTicks,rules);
+  const old={build:cornerBuild,rules,ticks:39,log:[row(39)],hash:8};
+  assert.ok(canResume(old,nativeBuild));
+  assert.equal(canResume({...old,build:nativeBuild},cornerBuild),false);
+  assert.deepEqual(replayEngine(nativeBuild,cornerBuild,false),{role:'primary',careerBuild:twoDivisionBuild});
+  assert.equal('hookTicks' in prefixes(old),false);
+  assert.equal(canResume({...old,hookTicks:39},nativeBuild),false);
+  const vehicles=familyVehicles();
+  const fleet={seats:[1,0,0,0],cars:[structuredClone(designs[3])]};
+  for(const setup of [{vehicles},{fleet}]){
+    const save={...old,rules:{...rules,...setup}};
+    assert.equal('hookTicks' in prefixes(save),false);
+    (setup.vehicles?.[2]??setup.fleet.cars[0]).equipment[1]=grapplingHook;
+    assert.ok(canResume(save,nativeBuild));
+    assert.equal(prefixes(save).hookTicks,39);
+    assert.equal('hookTicks' in prefixes({...save,ticks:0}),false);
+    const fresh={...save,build:nativeBuild,ticks:91,log:[row(91)]};
+    assert.equal('hookTicks' in prefixes(fresh),false);
+    const migrated={...fresh,build:twoDivisionBuild,...prefixes(save)};
+    assert.ok(canResume(migrated,nativeBuild));
+    assert.equal(prefixes(migrated).hookTicks,39);
+    for(const bad of [{...save,hookTicks:38},{...save,hookTicks:0},{...migrated,legacyFlow:true},
+      ...[-1,92,39.5,'39',null,false].map(hookTicks=>({...migrated,hookTicks}))]){
+      assert.equal(canResume(bad,nativeBuild),false);
+      await assert.rejects(saveCareer({...bad,name:'Bad hook cutoff',seats:2}),/input history/);
+    }
+  }
+});
 test('existing careers keep every driver and only compatible builds accept restricted selection',()=>{
   const restricted={...rules,hiddenDrivers:[6,7]};
   assert.ok(canResume({build:rocketHdBuild,rules},nativeBuild));
@@ -23,16 +86,16 @@ test('HD vehicles replay both damage and Pocket Rocket builds with their origina
     const save={build,rules:{...rules,vehicles,...tuning}};
     assert.equal(canResume(save,nativeBuild),true);
     assert.deepEqual(careerRules(save),save.rules);
-    assert.deepEqual(replayEngine(nativeBuild,save.build,false),{role:'primary',careerBuild:nativeBuild});
+    assert.deepEqual(replayEngine(nativeBuild,save.build,false),{role:'primary',careerBuild:twoDivisionBuild});
   }
 });
 test('Chile Central preserves existing careers and requires a compatible engine for new rounds',()=>{
   const cup={...rules,circuit:SERIES,series:chileSeries()};
   assert.ok(canResume({build:clawBuild,rules},nativeBuild));
-  assert.deepEqual(replayEngine(nativeBuild,clawBuild,false),{role:'primary',careerBuild:nativeBuild});
+  assert.deepEqual(replayEngine(nativeBuild,clawBuild,false),{role:'primary',careerBuild:twoDivisionBuild});
   assert.ok(canResume({build:nativeBuild,rules:cup},nativeBuild));
   assert.ok(canResume({build:chileBuild,rules:cup},nativeBuild));
-  assert.deepEqual(replayEngine(nativeBuild,chileBuild,false),{role:'primary',careerBuild:nativeBuild});
+  assert.deepEqual(replayEngine(nativeBuild,chileBuild,false),{role:'primary',careerBuild:twoDivisionBuild});
   assert.equal(canResume({build:clawBuild,rules:cup},nativeBuild),false);
   assert.equal(canResume({build:nativeBuild,rules:cup},clawBuild),false);
 });
@@ -40,7 +103,7 @@ test('Dynamite requires the new engine, while Vulcan careers replay on it unchan
   const oldVehicles=familyVehicles();
   oldVehicles[5].equipment=[8,6,7];
   assert.ok(canResume({build:vulcanBuild,rules:{...rules,vehicles:oldVehicles}},nativeBuild));
-  assert.deepEqual(replayEngine(nativeBuild,vulcanBuild,false),{role:'primary',careerBuild:nativeBuild});
+  assert.deepEqual(replayEngine(nativeBuild,vulcanBuild,false),{role:'primary',careerBuild:twoDivisionBuild});
   const vehicles=familyVehicles();
   const fleet={seats:[1,0,0,0],cars:[{...designs[0],equipment:[9,0,8]}]};
   for(const extra of [{vehicles},{fleet}]){
@@ -48,7 +111,7 @@ test('Dynamite requires the new engine, while Vulcan careers replay on it unchan
     assert.equal(careerRules({build:nativeBuild,rules:edited}).weaponDamage,undefined);
     for(const build of [dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild]){
       assert.ok(canResume({build,rules:edited},nativeBuild));
-      assert.deepEqual(replayEngine(nativeBuild,build,false),{role:'primary',careerBuild:nativeBuild});
+      assert.deepEqual(replayEngine(nativeBuild,build,false),{role:'primary',careerBuild:twoDivisionBuild});
       const migrated=careerRules({build,rules:edited});
       assert.deepEqual(migrated.weaponDamage,[2,2,0,3,1,1,0,0,0.5,3]);
       assert.ok(canResume({build,rules:migrated},nativeBuild));
@@ -69,7 +132,7 @@ test('Phase 22 replays the previous lineup and rejects new cars or weapons in ol
   const vehicles=familyVehicles().slice(0,5);
   const resume=extra=>canResume({build:clawBuild,rules:{...rules,...extra}},nativeBuild);
   assert.ok(resume({vehicles}));
-  assert.deepEqual(replayEngine(nativeBuild,clawBuild,false),{role:'primary',careerBuild:nativeBuild});
+  assert.deepEqual(replayEngine(nativeBuild,clawBuild,false),{role:'primary',careerBuild:twoDivisionBuild});
   assert.equal(resume({vehicles:familyVehicles()}),false);
   vehicles[1].equipment=[8,5,6];
   assert.equal(resume({vehicles}),false);
@@ -230,7 +293,7 @@ test('12A keeps the native title and legacy loaders across upgrades and later sa
 test('the pinned preview accepts forward upgrades and never grants a downgrade',()=>{
   const unknown='a'.repeat(64);
   for(const ticks of [0,39]){
-    for(const build of [openingBuild,reviewBuild,flowBuild,firstNativeBuild,previousBuild,nativeBuild]){
+    for(const build of [openingBuild,reviewBuild,flowBuild,firstNativeBuild,previousBuild,twoDivisionBuild,nativeBuild]){
       const source={rules,build,ticks};
       assert.ok(canResume(source,nativeBuild));
       assert.equal(canResume(source,unknown),false);
@@ -334,6 +397,24 @@ function recorder(){
   return {game,calls,live:()=>[enabled,menus,shop,results,review]};
 }
 
+test('recovery splits merged inputs at the hook cutoff and always restores live physics',async()=>{
+  const log=new InputLog([row(91)]);
+  let old=0;
+  const modes=[];
+  const game={module:{_rnr_native_only:()=>1,_rnr_legacy_grapple:n=>{old=n;}},
+    replayRun:(_,count)=>modes.push(...Array(count).fill(old))};
+  const replay=(start,end)=>catchUp(game,log.slice(start,end),start,undefined,undefined,0,0,0,0,0,0,39);
+  for(const [start,end] of [[0,39],[0,91],[38,91],[39,91],[57,91]]){
+    modes.length=0;
+    await replay(start,end);
+    assert.deepEqual(modes,[...Array(39).fill(1),...Array(52).fill(0)].slice(start,end));
+    assert.equal(old,0);
+  }
+  game.replayRun=()=>{assert.equal(old,1);throw Error('restore failed');};
+  await assert.rejects(replay(0,91),/restore failed/);
+  assert.equal(old,0);
+});
+
 test('a merged input run crosses the boundary once, independent of the anchor',async()=>{
   const log=new InputLog(historical.log);
   log.appendRuns([row(70)]);
@@ -423,6 +504,24 @@ test('creator and guest agree on the cutoff and reject an altered history on '+t
     return session;
   }
   const host=peer('A'), guest=peer('B');
+  if(target===nativeBuild){
+    const vehicles=familyVehicles();
+    vehicles[0].equipment[0]=grapplingHook;
+    room.rules=manifest(target,{...rules,vehicles},room.rules.rulesId);
+    for(const save of [{build:cornerBuild,ticks:39},{build:twoDivisionBuild,ticks:91,hookTicks:39}]){
+      const id=crypto.randomUUID();
+      host.id=id;host.phase='restoring';host.save={...save,log:[row(save.ticks)],hash:1234};
+      await host.transferSave(id,false);
+      const begin=JSON.parse(new TextDecoder().decode(wire[0]));
+      assert.equal(begin.hookTicks,39);
+      assert.equal(begin.saveBuild,save.build);
+      guest.receive('A',new TextEncoder().encode(JSON.stringify({...begin,hookTicks:save.ticks+1})),true);
+      assert.equal(guest.transfer,null);
+      for(const packet of wire.splice(0))guest.receive('A',packet,true);
+      assert.deepEqual(posts.splice(0).map(m=>[m.saveBuild,m.hookTicks]),[[save.build,39],[save.build,39]]);
+    }
+    room.rules=manifest(target,rules,room.rules.rulesId);
+  }
   const updated={...latest,build:openingBuild,legacyOpening:true,calloutTicks:254};
   for(const save of [historical,mixed,migrated,extended,current,latest,updated]){
     const id=crypto.randomUUID();

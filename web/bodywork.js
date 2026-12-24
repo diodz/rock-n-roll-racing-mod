@@ -9,6 +9,9 @@ export const detail=6;
 const rgb=n=>(0xff000000|(n&255)<<16|(n&65280)|(n>>16))>>>0;
 const trim=[0xdd3138,0x363641,0x21212a,0x0a0a12,0xffffff,0xe8ecef,
   0xabb2bd,0x60636c,0x101725,0x405a77].map(rgb);
+// The lifted cars use neutral, nearly black running gear and smoked glass.
+const roadTrim=[0xd62b2e,0x353435,0x202022,0x0c0b0d,0xffffff,0xe8e7e8,
+  0xa9a7ac,0x605e62,0x161417,0x454246].map(rgb);
 const fleetRamps=[
   [0xc6fbff,0x34efff,0x089bda,0x07509a,0x072753],
   [0xffed95,0xffc52f,0xe8830c,0xa04411,0x612507],
@@ -17,14 +20,16 @@ const fleetRamps=[
   [0xffd8fe,0xd592fa,0x8f45d8,0x53238a,0x311648],
   [0xffffff,0xdde4ea,0x93a6be,0x485878,0x282f46]
 ];
-export function modelColors(ramp,custom){
+export function modelColors(ramp,custom,model){
   const enamel=custom==null?(ramp.length===5?ramp:ramp.slice(1,6)):fleetRamps[custom].map(rgb);
-  return new Uint32Array([0,...enamel,...trim]);
+  return new Uint32Array([0,...enamel,...(model===2||model===3?roadTrim:trim)]);
 }
 
 function build(model){
   const vertices=[],faces=[],ids=new Map();
+  let elevation=0;
   function vertex(point){
+    if(elevation)point=[point[0],point[1],point[2]+elevation];
     const key=point.join('/');
     if(!ids.has(key)){
       ids.set(key,vertices.length);
@@ -109,7 +114,8 @@ function build(model){
     }
     ring(.24,.17,13);ring(.17,.19,11);ring(.09,.21,style===2?3:7);
   }
-  const kit={face,box,disc,tube,loft,wheel};
+  // Lift the body as one assembled piece over the independent running gear.
+  const kit={face,box,disc,tube,loft,wheel,lift:height=>{elevation=height;}};
   if(model<2)fanModel(model,kit);
   else if(model<5)roadModel(model,kit);
   else fleetModel(model-5,kit);
@@ -122,7 +128,7 @@ let depth=new Float32Array(0),coords=new Float32Array(0);
 // Each showroom chassis has its own camera framing. Keep the axles
 // anchored to the ground through the turn and the full jump arc.
 const profiles=[
-  [1.19,.84,33],[1.15,.84,33],[1.10,1,33],[1.12,.94,32],[1.21,1.1,30]
+  [1.19,.84,33],[1.15,.84,33],[1.115,1.035,33.7],[1.13,1,31.8],[1.21,1.1,30]
 ];
 const portraits=[[5,11,214,95],[27,8,161,99],[44,1,142,112],[29,1,165,111],[34,3,150,109]];
 export function renderModel(model,heading,pitch=0,parts=false){
@@ -134,7 +140,8 @@ export function renderModel(model,heading,pitch=0,parts=false){
   if(coords.length<points.length)coords=new Float32Array(points.length);
   const angle=heading*tau/32,s=Math.sin(angle),c=Math.cos(angle);
   const t=pitch*7*Math.PI/180,up=Math.sin(t),forward=Math.cos(t);
-  const slope=parts?.23:model>=5?.53:.43;
+  const lifted=model===2||model===3;
+  const slope=parts ? (lifted ? .29 : .23) : model>=5 ? .53 : lifted ? .37 : .43;
   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
   for(let i=0;i<points.length;i+=3){
     const x=points[i]*forward-(points[i+2]-3)*up,y=points[i+1];
@@ -151,7 +158,7 @@ export function renderModel(model,heading,pitch=0,parts=false){
     sx=(w-2)/(maxX-minX);sy=(h-2)/(maxY-minY);
     ox=x+1-sx*minX;oy=y+1-sy*minY;
   }else if(model<5){
-    sx=Math.min(sx+.19*Math.abs(s)**5,45.8/(maxX-minX));
+    sx=Math.min(sx+(lifted ? .12 : .19)*Math.abs(s)**5,45.8/(maxX-minX));
     sy=Math.min(sy,45.8/(maxY-minY));
     ox=Math.max(1-sx*minX,Math.min(ox,47-sx*maxX));
     oy=Math.max(1-sy*minY,Math.min(oy,47-sy*maxY));
@@ -192,13 +199,14 @@ export function modelMaster({model,heading,pitch,colors,custom}){
   const big=heading<0,key=(model*32+heading)*9+pitch;
   let art=big?null:poses.get(key);
   if(!art){
-    art=renderModel(model,big?19.8:heading,pitch,big);
+    const angle=model===2?20.55:model===3?20.6:19.8;
+    art=renderModel(model,big?angle:heading,pitch,big);
     if(!big){
       poses.set(key,art);
       if(poses.size>80)poses.delete(poses.keys().next().value);
     }
   }
-  const palette=modelColors(colors,custom),pixels=new Uint32Array(art.pixels.length);
+  const palette=modelColors(colors,custom,model),pixels=new Uint32Array(art.pixels.length);
   for(let i=0;i<pixels.length;i++)pixels[i]=palette[art.pixels[i]];
   return {pixels,width:art.width,height:art.height};
 }

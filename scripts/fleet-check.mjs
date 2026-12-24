@@ -12,9 +12,10 @@ import {SERIES,FIRST_TRACK} from '../web/track-data.js';
 import {racePads,raceRoute} from './fixtures/race-pads.mjs';
 import {createEditorModel,toRules} from '../web/family/editor-model.js';
 import {createRaceViews} from '../web/race-views.js';
-import {familyVehicles,fleetBytes,validateFleet,minigun,dynamite,gearNames} from '../web/motorsport.js';
+import {familyVehicles,fleetBytes,validateFleet,minigun,dynamite,grapplingHook,gearNames} from '../web/motorsport.js';
 import {minigunIcon} from '../web/minigun.js';
 import {dynamiteIcon} from '../web/dynamite.js';
+import {hookIcon} from '../web/hook.js';
 import {installMotorsport,pose} from '../web/coachwork.js';
 import {libraryView} from '../web/library.js';
 import {dealerPalettes} from '../web/showroom.js';
@@ -47,7 +48,7 @@ function registry(m) {
   assert.equal(m._rnr_fleet(0xffffffff,bytes.length),0);
   assert.equal(set(bytes.slice(0,-1)),0);
   for(const [i,n] of [[0,1],[4,0],[4,9],[5,5],[8,5],[9,27],[10,209],[11,127],[12,9],[13,65],
-    [14,7],[15,21],[16,15],[17,4],[18,13],[19,0],[20,6],[21,10],[22,0],[23,8]]){
+    [14,7],[15,21],[16,15],[17,4],[18,13],[19,0],[20,6],[21,gearNames.length],[22,0],[23,8]]){
     const invalid=bytes.slice();
     invalid[i]=n;
     assert.equal(set(invalid),0,'Invalid RNF1 field '+i);
@@ -75,7 +76,7 @@ function registry(m) {
   assert.equal(m._rnr_state_read(state,n),0);
   // Reject bad seat IDs, sockets, mixed armor inheritance, caps and colors
   // even in the last model. Failed registrations leave every row intact.
-  for(const [i,value] of [[5,1],[9,5],[10,3],[11,10],[14,2],[15,13],[16,0],[17,8],[19,255],[20,4],[66,8],[67,0]]){
+  for(const [i,value] of [[5,1],[9,5],[10,3],[11,gearNames.length],[14,2],[15,13],[16,0],[17,8],[19,255],[20,4],[66,8],[67,0]]){
     const bad=dealer.slice();
     bad[i]=value;
     assert.equal(set(bad),0,'Invalid RNF2 field '+i);
@@ -87,7 +88,7 @@ function registry(m) {
   const withHatch=m._rnr_state_hash();
   assert.notEqual(withHatch,edited);
   // Bad header, duplicated or unknown gear, descending armor, illegal cap or palette.
-  for(const [i,value] of [[3,50],[69,rally[70]],[69,10],[73,1],[76,0],[79,255],[80,4]]){
+  for(const [i,value] of [[3,50],[69,rally[70]],[69,gearNames.length],[73,1],[76,0],[79,255],[80,4]]){
     const bad=rally.slice();
     bad[i]=value;
     assert.equal(set(bad),0,'Invalid RNF3 field '+i);
@@ -125,7 +126,7 @@ function inspectArt(draw,seats,activeFleet) {
     }
     // Some of the body can be obscured by the grid labels and other cars.
     assert.ok(painted>300,'Missing pixels for car '+id);
-    for(const [item,icon] of [[minigun,minigunIcon],[dynamite,dynamiteIcon]]){
+    for(const [item,icon] of [[minigun,minigunIcon],[dynamite,dynamiteIcon],[grapplingHook,hookIcon]]){
       const slot=view.hud.equipment.indexOf(item);
       if(slot<0)continue;
       const x=88+(view.width-256)/2+32*slot;
@@ -232,7 +233,7 @@ async function local(seats) {
   console.log('PASS local fleet, stock drivers,',seats,'seat(s)');
 }
 
-async function family(seats) {
+async function family(seats,hooks=false) {
   const m=await createFamily({wasmBinary:read('.local/family/rnr.wasm')});
   const model=createEditorModel(library);
   const rules=toRules(model,{...model.original,startingCash:220000});
@@ -241,12 +242,20 @@ async function family(seats) {
     Object.assign(active.cars[2],{body:3,color:2,equipment:[8,6,7]});
     rules.vehicles=familyVehicles();
   }else active.cars[2].equipment=[dynamite,0,6]; // Same price, independent counters.
+  if(hooks){
+    // X, B and Y on different seats. P3 borrows the oil counter and
+    // must receive exactly one hook per upgrade, without doubling it.
+    active.cars[0].equipment=[grapplingHook,2,7];
+    active.cars[1].equipment=[minigun,dynamite,grapplingHook];
+    active.cars[2].equipment=[minigun,grapplingHook,7];
+    active.cars[3].equipment=[7,2,grapplingHook];
+  }
   const game=prepare(m,library,{...rules,fleet:active});
   const step=pads=>game.advance(pads,pads,true,-1,true);
   grid(game,seats,step);
   for(let i=0;i<25;i++)step(idle);
   assert.deepEqual(game.career.drivers[0].levels,Array(7).fill(1));
-  const kit=hatch?14000+24000+6000:20000+20000+24000;
+  const kit=hatch?14000+(hooks?20000:24000)+6000:20000+20000+24000;
   assert.equal(game.career.drivers[0].cash,220000-18000-40000-30000-24000-20000-kit);
   inspect(m,seats,true,active);
   game.save(18);
@@ -256,6 +265,19 @@ async function family(seats) {
     const gun=[0,0,0x4000,0],draw=createRaceViews(m);
     const ammo=()=>draw.render(4,{wide:true,hd:true},[]).views[0].hud.charges[0];
     for(let t=0;t<150;t++)step(idle);
+    if(hooks){
+      // A simultaneous one-frame tap from each player must debit only
+      // the hook, including P3's hook on the oil counter.
+      game.save(19);
+      step([0x4000,0x40,0x80,0x40]);
+      for(let t=0;t<4;t++)step(idle);
+      for(const {car,hud} of draw.render(15,{wide:true,hd:true},[]).views){
+        const stock=car===2?2:1;
+        assert.deepEqual(hud.charges,hud.equipment.map(id=>
+          id===grapplingHook?stock-1:id===minigun?6*stock:stock),'Hook charge for P'+(car+1));
+      }
+      game.restore(19);
+    }
     game.advance(gun,gun,true,-1,true);
     for(let t=0;t<32;t++)step(idle);
     assert.equal(ammo(),11,'A short tap should spend just one round');
@@ -282,10 +304,11 @@ async function family(seats) {
   inspect(m,seats,true,active);
   assert.equal(drive(),hash,'Fleet rollback diverged');
   game.dispose();
-  console.log('PASS family fleet,',seats,'seats, P3 purchases, real charges and rollback');
+  console.log('PASS family fleet,',seats,'seats, P3 purchases, real charges and rollback',hooks?'with hooks':'');
 }
 
 await local(1);
 await local(2);
 await family(3);
 await family(4);
+await family(4,true);

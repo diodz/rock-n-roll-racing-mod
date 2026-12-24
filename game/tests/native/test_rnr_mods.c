@@ -575,6 +575,48 @@ static int test_menu_turns(void) {
     return 0;
 }
 
+#if defined(_WIN32) && !defined(RNR_LIBRARY)
+static int test_desktop_schedule(void) {
+    for (unsigned players = 1; players <= 2; ++players) {
+        RnrMods mods = {0};
+        uint8_t *r = machine.wram;
+        memset(&machine,0,sizeof machine);
+        machine.rom = fake_rom;
+        machine.rom_size = sizeof fake_rom;
+        fake_rom[0x29e] = 8;
+        machine.cpu.p = JS_P_M | JS_P_X;
+        machine.cpu.pbr = 0x81;
+        r[0xbff] = (uint8_t)players;
+        r[0x31b] = r[0x29a] = 1;
+        machine.cpu.pc = 0xc985;
+        rnr_mods_before_step(&mods,&machine);
+        CHECK(r[0x29a] == 1); /* legacy snapshot */
+        machine.cpu.pc = 0xac96;
+        rnr_mods_before_step(&mods,&machine);
+        CHECK(!r[0x29a]);
+        machine.cpu.pbr = 0x80;
+        for (unsigned i = 0; i < 8; ++i) {
+            r[0x29b] = (uint8_t)i;
+            machine.cpu.pc = 0x80a2;
+            rnr_mods_before_step(&mods,&machine);
+            CHECK(r[0x29a] == (i < 4));
+            machine.cpu.pc = 0x80c4;
+            rnr_mods_before_step(&mods,&machine);
+            CHECK(!r[0x29a]);
+        }
+        machine.cpu.pbr = 0x81;
+        machine.cpu.pc = 0xc985;
+        r[0x299] = r[0x29a] = 1;
+        rnr_mods_before_step(&mods,&machine);
+        CHECK(!r[0x29a] && r[0x299] == 1);
+        r[0x31c] = r[0x29a] = 1;
+        rnr_mods_before_step(&mods,&machine);
+        CHECK(r[0x29a] == 1);
+    }
+    return 0;
+}
+#endif
+
 static int test_qualification(void) {
     static const uint16_t branches[] = {0xc690, 0xc6f5, 0xc8d2, 0xc99f, 0xc9a7, 0xc94d, 0xc95d};
     RnrMods mods = {0};
@@ -1151,5 +1193,8 @@ int main(void) {
     CHECK(test_gameplay() == 0);
     CHECK(test_pickup_notices() == 0);
     CHECK(test_jet_shortcuts() == 0);
+#if defined(_WIN32) && !defined(RNR_LIBRARY)
+    CHECK(test_desktop_schedule() == 0);
+#endif
     return test_qualification();
 }

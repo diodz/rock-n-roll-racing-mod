@@ -7,6 +7,8 @@
 #include "rnr_equipment.h"
 
 enum { RNR_GRID_ITEMS=300, RNR_GRID_SEATS=4, RNR_GRID_MARKERS=16 };
+/* The shared damage table ends at Dynamite. A hook only causes car contact. */
+enum { RNR_DAMAGE_COUNT = RNR_DYNAMITE + 1 };
 enum { RACE_GAS=0x8000, RACE_Y=0x4000, RACE_SELECT=0x2000, RACE_START=0x1000,
        RACE_UP=0x800, RACE_DOWN=0x400, RACE_LEFT=0x200, RACE_RIGHT=0x100,
        RACE_A=0x80, RACE_X=0x40, RACE_L=0x20, RACE_R=0x10 };
@@ -36,7 +38,8 @@ typedef struct {
     uint8_t oil_blocked[114][384/8];
     RnrGridCar cars[4];
     uint8_t refined; /* Preserve the original AI and finish for older journals. */
-    uint8_t damage[RNR_EQUIPMENT_COUNT]; /* Half HP per hit, indexed by equipment. */
+    uint8_t damage[RNR_DAMAGE_COUNT]; /* Half HP per hit, indexed by equipment. */
+    uint8_t legacy_grapple; /* Only while replaying pre-overtake Family inputs. */
 } RnrGrid;
 
 typedef struct {
@@ -56,9 +59,15 @@ enum { RNR_TRACER = 12, RNR_SPARK = 13, RNR_TRACER_LIFE = 12,
 enum { RNR_DYNAMITE_STICK = 14, RNR_DYNAMITE_BLAST = 15,
        RNR_DYNAMITE_TILE = 250, RNR_BLAST_TILE = 251,
        RNR_FUSE_TICKS = 40, RNR_BLAST_TICKS = 6, RNR_BLAST_RADIUS = 40 };
+enum { RNR_HOOK = 16, RNR_HOOK_TILE = 249, RNR_HOOK_BREAK = 16 };
 typedef struct {
     int32_t x,y;
-    int16_t vx,vy,z,vz;
+    /* After a hook latches it no longer needs projectile velocity. Keep
+       the winch state in its own slot for rollback and split-screen. */
+    union { int16_t vx, jet_dx; };
+    union { int16_t vy, jet_dy; };
+    int16_t z;
+    union { int16_t vz, scraping; };
     uint16_t life;
     uint8_t kind,owner,target,tile,attr,size,phase;
 } RnrRaceObject;
@@ -83,6 +92,7 @@ typedef struct {
     uint8_t forward, oil, warp, spin, mine, hammered, reverse_gate, smoke, skid, minigun, rear;
     uint8_t detonate; /* Owners of exploding sticks, even when nobody was hit. */
     uint8_t fuse; /* Owners of sticks ticking near an active human. */
+    uint8_t hook, latch, snap; /* Separate sounds, no burst commentary. */
 } RnrRaceEvents; /* car masks, consumed once at the end of this tick */
 
 uint32_t rnr_race_random(RnrRace *race);

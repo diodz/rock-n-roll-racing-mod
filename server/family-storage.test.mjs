@@ -155,6 +155,30 @@ test('real IndexedDB rotation, recovery, authenticated export and isolated game 
       const s=await import('/storage.js');
       const initial=await s.readGame();
       const reject=async f=>{ try { await f(); return false; } catch { return true; } };
+      // A migrated hook career can gain new inputs without extending its
+      // compatibility window, including after an encrypted export/import.
+      const {cornerBuild,twoDivisionBuild,nativeBuild}=await import('/engine-pins.js');
+      const {familyVehicles,grapplingHook}=await import('/motorsport.js');
+      const {cacheCheckpoint,restoreCheckpoint}=await import('/checkpoint.js');
+      const vehicles=familyVehicles();
+      vehicles[0].equipment[0]=grapplingHook;
+      const old=await s.saveCareer({name:'Hook',build:cornerBuild,seats:2,hash:1,
+        rules:{...input.rules,vehicles},log:input.log.slice(0,1)});
+      const target=s.replayEngine(nativeBuild,old.build,old.legacyFlow);
+      const next=await s.saveCareer({...old,build:target.careerBuild,log:input.log});
+      const copy=await s.importCareer(await s.exportCareer(next.id,'test old pulls'),'test old pulls');
+      if(copy.build!==twoDivisionBuild || !s.canResume(copy,nativeBuild))
+        throw Error('Changed division schedule during export');
+      if(old.hookTicks!==4 || next.hookTicks!==4 || copy.hookTicks!==4 || copy.ticks!==9)
+        throw Error('Changed Grappling Hook cutoff while saving');
+      const game={localSize:1,localCopy:()=>({state:{version:2},core:new Uint8Array(1)}),
+        localRestore(){},status:{seats:2},hash:()=>1};
+      const meta={...copy,owner:true,rulesId:'hook'};
+      if(!await cacheCheckpoint(game,0,meta) || !await restoreCheckpoint(game,meta,()=>true) ||
+         await restoreCheckpoint(game,{...meta,build:nativeBuild},()=>true) ||
+         await restoreCheckpoint(game,{...meta,hookTicks:3},()=>true))
+        throw Error('Checkpoint did not match its hook history');
+      await s.deleteCareer(next.id);
       // Check the previous four IndexedDB schemas on both metadata copies.
       for(const build of [s.menuBuild,s.shopBuild,s.resultsBuild,s.reviewBuild]){
         const shopTicks=build===s.menuBuild?undefined:input.shopTicks;

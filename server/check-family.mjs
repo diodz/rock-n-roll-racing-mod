@@ -6,7 +6,7 @@
 // --race --compare --relay --handoff tests in-race network changes on loopback.
 // --race --field-sample --direct or --relay saves 60s loopback reports from both ends.
 // --backup --migration imports a recorded 12A race with a new guest.
-// --backup --migration=flow|first|previous|mobile|network|soundtrack|dealer|skid exercises later release journals.
+// --backup --migration=flow|first|previous|mobile|network|soundtrack|dealer|skid|divisions exercises later release journals.
 import {createRequire} from 'node:module';
 import {mkdtemp,rm,readFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -14,13 +14,13 @@ import {join} from 'node:path';
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
 import {build,buildDir} from './family/test-build.mjs';
-import {flowBuild,firstBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,awardsBuild,skidBuild} from '../web/family/engine-pins.js';
+import {flowBuild,firstBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,awardsBuild,skidBuild,twoDivisionBuild} from '../web/family/engine-pins.js';
 import {openingBuild} from '../web/family/storage.js';
 import {makeFamilyServer} from './family/server.mjs';
 import {liveTurnBindings} from './family/test-turn-bindings.mjs';
 import {SERIES,FIRST_TRACK,starterTrack} from '../web/track-data.js';
 const migration=process.argv.includes('--migration')?'opening':process.argv.find(a=>a.startsWith('--migration='))?.slice(12);
-if(migration!==undefined && !['opening','flow','first','previous','mobile','network','soundtrack','dealer','skid'].includes(migration))throw Error('Unknown migration fixture.');
+if(migration!==undefined && !['opening','flow','first','previous','mobile','network','soundtrack','dealer','skid','divisions'].includes(migration))throw Error('Unknown migration fixture.');
 if(migration && !process.argv.includes('--backup'))throw Error('Use --backup with --migration.');
 const env=liveTurnBindings(), cloud=!!env.FAMILY_TURN_KEY_ID;
 const library=process.argv.includes('--library');
@@ -204,6 +204,7 @@ async function importBackup(p,pass,buffer,name){
 // P3 chooses NOVA. A voice queue input exercises the 12A transition.
 // A later 60-tick held input produces distinct old and updated race hashes.
 const fixture={
+  divisions:{name:'Two divisions',build:twoDivisionBuild,role:'primary',hash:1135918572,ticks:4920},
   skid:{name:'Skid',build:skidBuild,role:'skid',hash:2571443624,ticks:4920},
   dealer:{name:'Phase 20',build:dealer20Build,role:'awards',hash:4075203308,ticks:4920},
   soundtrack:{name:'Soundtrack',build:soundtrackBuild,role:'awards',hash:3402656941,ticks:4920},

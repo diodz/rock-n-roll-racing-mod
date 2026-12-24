@@ -64,6 +64,14 @@ static int run_race(RockNRollRacingRecomp *game, int mods) {
             return 1;
         }
         (void)rnr_recomp_audio_discard(game);
+        if (f == 1100 || f == 1260) {
+            const uint32_t *screen = rnr_recomp_frame_bgra(game);
+            if (screen[61*RNR_RECOMP_FRAME_WIDTH+245] != 0xffffff00u ||
+                screen[87*RNR_RECOMP_FRAME_WIDTH+227] != 0xffffff00u) {
+                fprintf(stderr, "FAIL missing title numeral at frame %u\n", f);
+                return 1;
+            }
+        }
         if (f == 5000) grid = frame_digest(game);
     }
     if (assisted < 400) return 1;

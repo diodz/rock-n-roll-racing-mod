@@ -88,7 +88,8 @@ else()
           rnr_shop.c rnr_shop_art.c rnr_garage_art.c rnr_parts_art.c
           rnr_podium.c rnr_results_art.c ../../runtime/rnr_results.c
           rnr_review.c rnr_review_art.c
-          ../../runtime/rnr_race.c ../../runtime/rnr_events10.c ../../runtime/rnr_motion10.c)
+          ../../runtime/rnr_race.c ../../runtime/rnr_events10.c ../../runtime/rnr_motion10.c
+          ../../runtime/rnr_hook.c)
       endif()
     endforeach()
     if(RNR_PHYSICS_NATIVE)

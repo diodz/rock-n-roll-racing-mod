@@ -14,7 +14,7 @@ import {InputLog,careerRules} from '../web/family/storage.js';
 import {boot,prepare,atCount,catchUp} from '../web/family/game.js';
 import {packLibrary} from '../web/library.js';
 import {SERIES,exampleSeries} from '../web/track-data.js';
-import {designs,familyVehicles} from '../web/motorsport.js';
+import {designs,familyVehicles,grapplingHook} from '../web/motorsport.js';
 import {original,rulePack} from '../web/family/rules.js';
 import {raceInput} from '../web/family/benchmark.js';
 import {loadFamilyModule} from './fixtures/family-module.mjs';
@@ -29,9 +29,12 @@ const {values:{reference:baseline,candidate}}=parseArgs({options:{
   reference:{type:'string'},candidate:{type:'string'}
 },strict:false});
 const mesh=process.argv.includes('--mesh');
+const grapple=process.argv.includes('--grapple');
 const dynamite=process.argv.includes('--dynamite');
 const vulcan=dynamite || process.argv.includes('--vulcan');
-if(vulcan)assert.ok(process.argv.includes('--objects'),'Use --vulcan or --dynamite with --objects');
+if(grapple || vulcan)assert.ok(process.argv.includes('--objects'),'Use --grapple, --vulcan or --dynamite with --objects');
+if(grapple)assert.ok(!vulcan && !process.argv.includes('--tour'),'Use --grapple with the Marauder');
+const pauseAge=215;
 const physicsNative=process.argv.includes('--physics-native');
 const nativeOnly=process.argv.includes('--native-only');
 if(candidate)assert.ok(!nativeOnly && !physicsNative,'--candidate selects a Family release');
@@ -115,7 +118,7 @@ async function verifySettlement(game,ram,history,agreed,expectedHash,finish,seat
   }
 }
 
-async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNative,nativeOnly,fullRace,useObjects,baseline,candidate}) {
+async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNative,nativeOnly,fullRace,useObjects,grapple,vulcan,dynamite,baseline,candidate}) {
   const native=physicsNative && measure;
   const compareBytes=measure && (native || !!baseline);
   // Historical builds may use a different scheduling policy. Give both
@@ -151,6 +154,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
   const turns=[], history=new InputLog(), packets=[], confirmedHashes=new Map();
   let previous,started,raceTick,resumed=false,finish;
   const testBoostJump=useObjects && rules.vehicles && !rules.fleet;
+  let hookSlot=-1,hookImpact=false;
   let jetsOnly=false,midairNitro=false,boostedJump=false,burst=false,lit=false,detonated=false;
   const normal=[], corrected=[];
   let images=0, replacements=0, batches=0, replayed=0, audioChecks=0;
@@ -297,6 +301,18 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
       const live=m._rnr_race_active?.() ? m.HEAPU8.subarray(m._rnr_race_ram(),m._rnr_race_ram()+0x20000) : ram;
       const pads=racePads(live);
       if(useObjects && ram[0x328]===1){
+        if(grapple && tl.tick-raceTick<325){
+          const elapsed=tl.tick-raceTick;
+          // Steer P2 across the starting straight into P1's lane. Launch
+          // just before the first 60-tick agreement eligible for a pause.
+          const fire=Math.ceil((raceTick+pauseAge)/60)*60-12;
+          if(hookSlot>=0 && live[0xf11+hookSlot] && live[0x11b1+hookSlot]===253)hookImpact=true;
+          const heading=live[0xc7b],aim=elapsed<180?16:12;
+          const steer=heading===aim?0:heading>aim?right:left;
+          // A short tap during the simulated outage forces a repair.
+          const launch=elapsed===114?gas:tl.tick===fire?0x4000:0;
+          return [launch,(elapsed<230?gas:0)|steer,0,0];
+        }
         // Send ordinary presses through the same delayed input path as
         // steering. Vary by seat to exercise other players' corrections.
         for(let i=0;i<seats;i++){
@@ -322,7 +338,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
             const jumping=live[0xc7e+i] && !live[0xe91+4*7+i];
             const boosting=live[0xe5b+i] && !live[0xe91+4*6+i];
             if(i===1){
-              // P2 launches before the first pause. Separate taps by more
+              // Separate P2's launch and Nitro taps by more
               // than the prediction window so each peer sees Jets alone.
               if(phase===0)pads[i]|=0x4000;
               if(phase===12)pads[i]|=0x40;
@@ -343,7 +359,11 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
     const local=[0,0,0,0];
     if(mode===12 && age%100===70) local[0]=gas;
     if(mode===24 && turn===2 && age===70) local[2]=right;
-    if(mode===6 && turn===3 && age===70) local[3]=left;
+    // Buying the hatch first leaves the claw over the Marauder for P2–P4.
+    if(mode===6 && age===70){
+      if(vulcan && (turn===1 || turn===2))local[turn]=right;
+      if(!vulcan && turn===3)local[3]=left;
+    }
     if(vulcan && mode===6 && turn===0 && (age===70 || age===90))local[0]=right;
     if([6,10,24].includes(mode) && age===140) local[turn]=gas;
     return local;
@@ -362,6 +382,12 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
       assert.equal(game.hash(),confirmedHashes.get(tick),
         'Reconstructed game must match its original verified race state');
       assert.ok(game.racing());
+      if(grapple){
+        // Reconstruct the shot from the agreed input journal.
+        const r=m.HEAPU8.subarray(m._rnr_race_ram());
+        for(let k=0;k<48;k+=2)if(r[0xf11+k] && r[0x11b1+k]===249)hookSlot=k;
+        assert.ok(hookSlot>=0,'No Grappling Hook at the reconstructed checkpoint');
+      }
       mask=msg.mask;
       if(measure)game.display(mask,true,5);
       tl.reset({epoch:2,startTick:tick,localSeatMask:mask});
@@ -384,6 +410,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
       if(fullRace)assert.ok(finish && finish.tick<=msg.agreed,'Unconfirmed podium');
       if(vulcan)assert.ok(burst,'P1 did not fire a partial Vulcan belt');
       if(dynamite)assert.ok(lit && detonated,'P1 did not plant and detonate Dynamite');
+      if(grapple)assert.ok(hookImpact,'Restored Grappling Hook did not turn into impact sparks');
       if(testBoostJump){
         assert.ok(midairNitro,'P2 did not spend Nitro after taking off with Jump Jets');
         if(seats>=3)assert.ok(boostedJump,'P3 did not spend Jump Jets under Nitro');
@@ -569,7 +596,8 @@ async function main() {
     {...original(),circuit:37,laps:[[37,2]]} : {...original(),laps:[[1,2]]};
   if(useOpponents)rules.opponents=[1,2,9,5]; // Include human seats to test ownership.
   // A pre-hatch reference cannot install six-row dealer packs.
-  if(vulcan || process.argv.includes('--vehicles'))rules.vehicles=baseline && !vulcan?familyVehicles().slice(0,5):familyVehicles();
+  if(grapple || vulcan || process.argv.includes('--vehicles'))rules.vehicles=baseline && !vulcan?familyVehicles().slice(0,5):familyVehicles();
+  if(grapple)rules.vehicles[3].equipment[0]=grapplingHook;
   if(dynamite)assert.deepEqual(rules.vehicles[5].equipment,[8,9,7]);
   else if(vulcan)rules.vehicles[5].equipment=[8,6,7]; // Original Vulcan replay fixture.
   if(process.argv.includes('--tour')){
@@ -579,7 +607,7 @@ async function main() {
       bonus:[0,0,0,0],ability:1+i%2,portrait:Buffer.alloc(2080,2).toString('base64'),voice:''}));
   }
   const workers=masks.map((mask,id)=>new Worker(new URL(import.meta.url),{
-    workerData:{id,mask,seats,rules,measure:singleView && !id,verifyAudio,autoGas,physicsNative,nativeOnly,fullRace,useObjects,baseline,candidate}
+    workerData:{id,mask,seats,rules,measure:singleView && !id,verifyAudio,autoGas,physicsNative,nativeOnly,fullRace,useObjects,grapple,vulcan,dynamite,baseline,candidate}
   }));
   const exchange=async next=>Promise.all(workers.map(async (w,i)=>{
     const received=once(w,'message');
@@ -621,7 +649,7 @@ async function main() {
         originalRace=peers[0].raceTick;
         console.log('Hero, dealership, color and garage selections reached the race at tick '+originalRace+'.');
       }
-      if(active && !atPause && agreed>=originalRace+215) {
+      if(active && !atPause && agreed>=originalRace+pauseAge) {
         assert.ok(peers.every(p=>p.stats.rollbacks>0 && p.stats.mismatches===0));
         assert.ok(peers[1].stats.repairs>0);
         console.log('Before pause',JSON.stringify(peers.map(p=>p.stats)));
@@ -642,6 +670,7 @@ async function main() {
         if(fullRace){
           for(const p of final.slice(1))assert.deepEqual(final[0].finish,p.finish,'Peers disagree on the podium');
           console.log('Confirmed network finish',final[0].finish);
+          if(grapple)console.log('Grappling Hook survived the pause and released on impact across all peers.');
         }
         if(physicsNative)console.log('Native commits through confirmed tick '+final[0].tick,final[0].physics);
         if(singleView){

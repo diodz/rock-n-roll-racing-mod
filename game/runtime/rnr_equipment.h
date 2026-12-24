@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-enum { RNR_MINIGUN = 8, RNR_DYNAMITE = 9, RNR_EQUIPMENT_COUNT = 10,
+enum { RNR_MINIGUN = 8, RNR_DYNAMITE = 9, RNR_GRAPPLE = 10, RNR_EQUIPMENT_COUNT = 11,
        RNR_MINIGUN_ROUNDS = 6, RNR_MINIGUN_MAX = 7 * RNR_MINIGUN_ROUNDS };
 
 /* Preserve the original race RAM codes, including Nitro=0 and Jets=1 in
@@ -19,7 +19,7 @@ static inline unsigned rnr_equip_decode(unsigned slot, unsigned code) {
 }
 
 static inline unsigned rnr_equip_label(unsigned type) {
-    static const uint8_t labels[RNR_EQUIPMENT_COUNT] = {5,3,4,2,1,0,7,6,8,9};
+    static const uint8_t labels[RNR_EQUIPMENT_COUNT] = {5,3,4,2,1,0,7,6,8,9,10};
     return type < RNR_EQUIPMENT_COUNT ? labels[type] : 255;
 }
 

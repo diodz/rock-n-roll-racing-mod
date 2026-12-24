@@ -6,6 +6,7 @@
 
 #include "rnr_gamepad_input_win32.h"
 
+#define RNR_GAME_TITLE L"Rock n' Roll Racing 2"
 #define RNR_WIN_BINDING_COUNT 12
 #define RNR_INPUT_SOURCE_KEYBOARD 0
 #define RNR_INPUT_SOURCE_GAMEPAD 1

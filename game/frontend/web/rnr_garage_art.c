@@ -1,8 +1,11 @@
 #include "rnr_garage_art.h"
+#include "rnr_flow.h"
+#include "rnr_results.h"
 #include "rnr_paint.h"
 #include "rnr_views.h"
 #include "rnr_vulcan.h"
 #include "rnr_dynamite.h"
+#include "rnr_grapple.h"
 #include "rnr_inventory.h"
 #include "rnr_resource.h"
 #include "rnr_roster.h"
@@ -107,9 +110,13 @@ static void labels(uint8_t *screen, const uint8_t *store, const uint8_t *r,
     rnr_shop_money(line,cash);
     rnr_shop_label(screen,88,32,0,line);
     rnr_shop_label(screen,88,56,0,rnr_shop_text(store,0x49+r[0x299]));
-    rnr_shop_label(screen,88,64,0,r[0x29a] ? "DIVISION B" : "DIVISION A");
-    rnr_shop_label(screen,88,80,0,rnr_shop_text(store,0x3f));
-    snprintf(line,sizeof line,"%2u OF %u",(unsigned)r[0x29b],(unsigned)RNR_BUS_DATA(store,0x29e + r[0x299]));
+    unsigned single = rnr_flow_single(r);
+    if (single) {
+        snprintf(line,sizeof line,"WORLD %u/%u",r[0x299]+1u,rnr_results_worlds(r[0x336]));
+        rnr_shop_label(screen,88,64,0,line);
+    } else rnr_shop_label(screen,88,64,0,r[0x29a] ? "DIVISION B" : "DIVISION A");
+    rnr_shop_label(screen,88,80,0,single ? "NEXT RACE" : rnr_shop_text(store,0x3f));
+    snprintf(line,sizeof line,"%2u OF %u",r[0x29b]+single,(unsigned)RNR_BUS_DATA(store,0x29e + r[0x299]));
     rnr_shop_label(screen,96,88,0,line);
     rnr_shop_label(screen,128,112,0,rnr_shop_text(store,0x85));
     snprintf(line,sizeof line,"NEED:%4u",100u*r[0x2ab]);
@@ -178,6 +185,7 @@ int rnr_garage_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets
         const uint8_t *obj = sprites+4*i;
         if (obj[2] == 255) rnr_vulcan_icon(rgba,obj[0],obj[1],r[0x35f]&15);
         if (obj[2] == RNR_DYNAMITE_SOCKET) rnr_dynamite_draw(rgba,256,obj[0],obj[1],r[0x35f]&15);
+        if (obj[2] == RNR_GRAPPLE_SOCKET) rnr_grapple_draw(rgba,256,obj[0],obj[1],r[0x35f]&15);
     }
     return 1;
 }

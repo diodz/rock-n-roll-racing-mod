@@ -17,7 +17,7 @@ async function exercise({local,shots}){
   const {original}=await import('/family/rules.js');
   const {gridInput}=await import('/family/benchmark.js');
   const {drawMenu}=await import('/menu-art.js');
-  const {drawLabels}=await import('/hd-labels.js');
+  const {drawLabels,drawTitleNumber}=await import('/hd-labels.js');
   const {pipeline,preferences}=await import('/display.js');
   const {remaster}=await import('/remaster.js');
   const read=async path=>new Uint8Array(await (await fetch(path)).arrayBuffer());
@@ -34,6 +34,31 @@ async function exercise({local,shots}){
   const opt=preferences({mode:'remastered',effects:'off',smooth:0,sharp:0,crt:0});
   const check=(value,msg)=>{if(!value)throw Error(msg);};
   const covers=[];
+  // Both clients first paint the raw menu to a 2D canvas. The numeral must
+  // survive comparison, HD scaling and the fallback shown after context loss.
+  function source(name,sign){
+    const pixels=new Uint8ClampedArray(frame.pixels);
+    src.putImageData(new ImageData(pixels,256,224),0,0);
+    check(drawTitleNumber(src,frame)===sign,name+' title marker');
+    if(!sign)return;
+    const original=src.getImageData(0,0,256,224).data;
+    let changed=0;
+    for(let i=0;i<pixels.length;i+=4){
+      if(original[i]===pixels[i] && original[i+1]===pixels[i+1] && original[i+2]===pixels[i+2])continue;
+      const x=i/4%256,y=Math.floor(i/1024);
+      check(x>=211 && x<251 && y>=51 && y<95,name+' changed existing lettering');
+      changed++;
+    }
+    check(changed>280,name+' missing numeral');
+  }
+  function checkHD(name,scale){
+    const gl=canvas.getContext('webgl2'),w=40*scale,h=44*scale;
+    const rgba=new Uint8Array(w*h*4);
+    gl.readPixels(211*scale,129*scale,w,h,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+    let bright=0;
+    for(let i=0;i<rgba.length;i+=4)if(rgba[i]>235 && rgba[i+1]>145 && rgba[i+2]<70)bright++;
+    check(bright>75*scale*scale,name+' missing HD numeral at '+scale+'x');
+  }
   async function capture(name,mode,phrase){
     const hash=game.hash();
     game.show();
@@ -44,7 +69,7 @@ async function exercise({local,shots}){
     if(phrase)check(text?.includes(phrase),name+' had '+text);
     if(name==='pair')check(scene.pair && scene.rowLimit===2 && !scene.count,'Expected the two-choice menu');
     if(name==='count')check(scene.count?.choice===3 && scene.rowLimit===4,'Missing three-player choice');
-    src.putImageData(new ImageData(new Uint8ClampedArray(pixels),256,224),0,0);
+    source(name,mode===12);
     for(const scale of [2,4,6]){
       overlay.canvas.width=scale*256;overlay.canvas.height=scale*224;
       check(!drawMenu(overlay,{...scene,brightness:6},scale,pack,data),'Fade');
@@ -86,6 +111,7 @@ async function exercise({local,shots}){
         check(hasGold(78,y,16,12)===shown,'Option cursor at '+y);
       }
       check(render(src.canvas,opt,scale,data),'WebGL failed');
+      if(mode===12)checkHD(name,scale);
       if(shots && scale===6){
         const page=document.createElement('canvas').getContext('2d');
         page.canvas.width=768;page.canvas.height=672;
@@ -97,7 +123,21 @@ async function exercise({local,shots}){
     check(before.every((v,i)=>v===menuPixels[i]) && game.hash()===hash,name+' changed source');
   }
 
+  game.display(3,false,0);
+  game.show();
+  source('original',true);
   game.display(3,true,0);
+  game.show();
+  const titlePixels=new Uint32Array(frame.pixels),beforeTitle=titlePixels.slice(),titleHash=game.hash();
+  source('title',true);
+  for(const scale of [2,4,6]){
+    check(render(src.canvas,opt,scale,{scene:frame.scene,menuPixels:titlePixels}),'WebGL title');
+    checkHD('title',scale);
+    if(shots && scale===2)await window.saveMenu('title',canvas.toDataURL().split(',')[1]);
+    covers.push('title-'+scale);
+  }
+  check(game.hash()===titleHash && beforeTitle.every((v,i)=>v===titlePixels[i]),
+    'Title changed game state or source pixels');
   const wait=f=>{for(let i=0;i<700;i++){if(f())return;step();}throw Error('Menu timeout');};
   function step(a=0,seat=0){
     const pads=[0,0,0,0];pads[seat]=a;
@@ -167,7 +207,7 @@ try{
     });
     await page.goto(origin);
     const covered=await page.evaluate(exercise,{local,shots:shots&&!local});
-    assert.equal(new Set(covered).size,33);
+    assert.equal(new Set(covered).size,36);
     assert.deepEqual(errors,[]);
     console.log('PASS',local?'Laptop':'Family',covered.length,'remastered menu checks');
     await page.close();

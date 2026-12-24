@@ -61,9 +61,14 @@ int rnr_results_next(uint8_t *ram) {
     return 1;
 }
 
+unsigned rnr_results_worlds(unsigned difficulty) {
+    static const uint8_t worlds[] = {3,5,6};
+    return difficulty < sizeof worlds ? worlds[difficulty] : 0;
+}
+
 int rnr_results_final(unsigned planet, unsigned division, unsigned difficulty) {
-    static const uint8_t last[] = {2,4,5};
-    return difficulty < sizeof last && division == 0 && planet == last[difficulty];
+    unsigned worlds = rnr_results_worlds(difficulty);
+    return worlds && division == 0 && planet == worlds-1;
 }
 
 unsigned rnr_results_qualified(const uint8_t points[4], unsigned humans, unsigned target, int tour) {
@@ -85,13 +90,13 @@ unsigned rnr_results_leader(const uint8_t points[4], unsigned entrants) {
     return winner;
 }
 
-int rnr_results_advance(uint8_t *ram) {
-    if (!ram || ram[0x299] >= 6 || ram[0x29a] > 1) return 0;
-    /* Division B precedes A. A recorded trophy selects the Hall of
-       Heroes instead of the next planet at the end of Division A. */
+int rnr_results_advance(uint8_t *ram, int single_division) {
+    if (!ram || ram[0x299] >= 6 || ram[0x29a] > 1 || (single_division && ram[0x29a])) return 0;
+    /* A is the only division in new careers. Legacy careers start in B.
+       A recorded trophy selects the Hall of Heroes instead of travel. */
     if (!ram[0x29a])
         ram[0x299] = ram[0x26f] < 128 ? 6 : ram[0x299] + 1;
-    ram[0x29a] ^= 1;
+    if (!single_division) ram[0x29a] ^= 1;
     ram[0x29b] = 0;
     return 1;
 }

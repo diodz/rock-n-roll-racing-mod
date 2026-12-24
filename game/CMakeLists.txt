@@ -171,7 +171,7 @@ target_link_libraries(test_rnr_callouts PRIVATE rnr_v10_2_scpu)
 add_test(NAME rnr_callouts COMMAND test_rnr_callouts)
 
 add_library(rnr_race_sim STATIC
-    runtime/rnr_race.c runtime/rnr_motion10.c runtime/rnr_events10.c
+    runtime/rnr_race.c runtime/rnr_motion10.c runtime/rnr_events10.c runtime/rnr_hook.c
     runtime/rnr_vehicle.c runtime/rnr_air.c runtime/rnr_terrain.c runtime/rnr_bot.c
     runtime/rnr_navigation.c runtime/rnr_opponent.c runtime/rnr_rival.c
     runtime/rnr_wall.c runtime/rnr_pair.c runtime/rnr_damage.c runtime/rnr_pickup.c
@@ -179,7 +179,7 @@ add_library(rnr_race_sim STATIC
     runtime/rnr_object_motion.c runtime/rnr_object_life.c runtime/rnr_finish.c
     runtime/rnr_standings.c runtime/rnr_lap.c)
 target_include_directories(rnr_race_sim PUBLIC runtime)
-foreach(component events10 motion10 race warrior)
+foreach(component events10 motion10 race warrior hook)
     add_executable(test_rnr_${component} tests/native/test_rnr_${component}.c)
     target_link_libraries(test_rnr_${component} PRIVATE rnr_race_sim)
     add_test(NAME rnr_${component} COMMAND test_rnr_${component})

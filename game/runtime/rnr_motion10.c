@@ -1,4 +1,6 @@
 #include "rnr_motion10.h"
+#include "rnr_hook.h"
+#include "rnr_events10.h"
 #include "rnr_air.h"
 #include "rnr_bot.h"
 #include "rnr_navigation.h"
@@ -6,6 +8,7 @@
 #include "rnr_pair.h"
 #include "rnr_respawn.h"
 #include "rnr_wall.h"
+#include <stdlib.h>
 
 /* Positions are 16.8 world coordinates. Negative values round down when
    taking a sample, just like the scrolling camera. */
@@ -199,15 +202,22 @@ static void elevation(RnrRaceCar *c, RnrTerrain road, unsigned shocks, uint8_t g
     c->vz = (uint8_t)rnr_air_clamp(rise);
 }
 
-static unsigned contact(const RnrGrid *g, const RnrRaceCar *c) {
-    RnrTerrain t = c->road;
-    if (t.tile == RNR_FALL_TILE)
-        return c->air && c->height < 32768 ? RNR_WALL_CLEAR : RNR_WALL_FALL;
+static unsigned wall_at(const RnrGrid *g, RnrTerrain t, uint8_t height) {
     unsigned j = t.tile-4;
     uint8_t x = g->swap[j] ? t.v : t.u, y = g->swap[j] ? t.u : t.v;
     if (g->mirror_x[j]) x = (uint8_t)(191-x);
     if (g->mirror_y[j]) y = (uint8_t)(191-y);
-    return rnr_wall_contact(t.tile,t.u,t.v,x,y,c->height >> 8,t.height);
+    return rnr_wall_contact(t.tile,t.u,t.v,x,y,height,t.height);
+}
+
+int rnr_motion_clear(const RnrGrid *g, RnrTerrain road) {
+    return road.tile != RNR_FALL_TILE && wall_at(g,road,road.height) == RNR_WALL_CLEAR;
+}
+
+static unsigned contact(const RnrGrid *g, const RnrRaceCar *c) {
+    if (c->road.tile == RNR_FALL_TILE)
+        return c->air && c->height < 32768 ? RNR_WALL_CLEAR : RNR_WALL_FALL;
+    return wall_at(g,c->road,c->height >> 8);
 }
 
 static void rebound(const RnrGrid *g, RnrVehicle *v, unsigned n) {
@@ -221,8 +231,8 @@ static void rebound(const RnrGrid *g, RnrVehicle *v, unsigned n) {
     v->vy = rnr_wall_component(speed,g->rebound_y[dir]);
 }
 
-static void move(RnrRaceCar *c, const RnrGrid *g, unsigned i, RnrDriveInput input,
-                 RnrRaceEvents *events) {
+static unsigned drive(RnrRaceCar *c, const RnrGrid *g, unsigned i, RnrDriveInput input,
+                      RnrRaceEvents *events) {
     RnrVehicle *v = &c->vehicle;
     rnr_vehicle_steer(v,input,c->air);
     RnrHandling h = g->cars[i].handling;
@@ -249,14 +259,19 @@ static void move(RnrRaceCar *c, const RnrGrid *g, unsigned i, RnrDriveInput inpu
     }
     if (rnr_vehicle_drive(v,input,h) && !input.automatic && g->cars[i].model >= 2)
         events->skid |= 1u << i;
+    return jumping ? (h.limit < 30 ? 32 : 28) : 0;
+}
+
+static void move(RnrRaceCar *c, const RnrGrid *g, unsigned i, unsigned launch,
+                 RnrRaceEvents *events) {
+    RnrVehicle *v = &c->vehicle;
     rnr_vehicle_integrate(v);
     RnrTerrain t = rnr_motion_road(g,v);
     /* A powered launch at two or more pixels of rise per update receives
        3.5 pixels of lift, or 4 at the reduced speed setting. This gives
        the base car a chance at a second jump after a hard landing. The
        player can still miss by braking or leaving the ramp askew. */
-    unsigned launch = h.limit < 30 ? 32 : 28;
-    if (jumping && t.tile == RNR_FALL_TILE && !c->air && c->vz >= 16 && c->vz < launch)
+    if (launch && t.tile == RNR_FALL_TILE && !c->air && c->vz >= 16 && c->vz < launch)
         c->vz = (uint8_t)launch;
     elevation(c,t,g->cars[i].shocks,g->gravity);
     RnrPath path = rnr_advance_path(c->previous,c->road.cell,t.cell,t.tile,g->exits[t.cell]);
@@ -324,7 +339,8 @@ int rnr_motion_jump_clear(const RnrRace *r, const RnrGrid *g, unsigned i, int ev
     rnr_motion_jet(&trial);
     unsigned landed = 0;
     for (unsigned t = 1; t <= 64; ++t) {
-        move(&trial,g,i,input,&events);
+        unsigned launch = drive(&trial,g,i,input,&events);
+        move(&trial,g,i,launch,&events);
         RnrTerrain road = trial.road;
         int lane = horizontal ? road.v : road.u;
         if (events.crash || (road.tile != c->road.tile && road.tile != c->road.tile+17) ||
@@ -398,8 +414,30 @@ static void collide(RnrRace *r, const RnrGrid *g, RnrRaceEvents *events) {
     for (unsigned i = 0; i < 4; ++i) {
         for (unsigned j = i+1; j < 4; ++j) {
             if (rnr_pair_gate(cars[i],cars[j]) != RNR_PAIR_CONTACT) continue;
+            unsigned shooter = rnr_hook_contact(r,i,j);
+            if (shooter < RNR_GRID_SEATS) {
+                /* Reverse speed is a high unsigned byte in the original
+                   priority check. For a winched pair compare actual motion
+                   after tension, so dragging a car backwards cannot shield it. */
+                cars[i].speed = (uint8_t)(abs(cars[i].vx) + abs(cars[i].vy));
+                cars[j].speed = (uint8_t)(abs(cars[j].vx) + abs(cars[j].vy));
+            }
             rnr_pair_resolve(&cars[i],&cars[j]);
             events->crash |= (1u << i) | (1u << j);
+            if (shooter < RNR_GRID_SEATS) {
+                unsigned victim = shooter == i ? j : i;
+                /* The impact still scores and damages normally. Soak up
+                   half the pull on contact instead of swapping velocities
+                   and flinging the shooter back down the straight. */
+                if (!g->legacy_grapple) {
+                    cars[i].vx = r->cars[i].vehicle.vx/2;
+                    cars[i].vy = r->cars[i].vehicle.vy/2;
+                    cars[j].vx = r->cars[j].vehicle.vx/2;
+                    cars[j].vy = r->cars[j].vehicle.vy/2;
+                }
+                if (!cars[victim].hp && !r->cars[victim].invincible)
+                    rnr_attack_credit(r,events,shooter,victim);
+            }
         }
     }
     for (unsigned i = 0; i < 4; ++i) {
@@ -422,13 +460,18 @@ void rnr_motion_tick(RnrRace *r, const RnrGrid *g, const uint16_t pads[4], RnrRa
     /* Observe all cars first so a driver sees the same road and traffic
        regardless of the order in which the seats subsequently advance. */
     RnrOpponentInput in = {.tiles=g->grid, .exits=g->exits, .markers=g->markers};
+    unsigned launch[4] = {0};
     for (unsigned i = 0; i < 4; ++i) in.cars[i] = observe(&r->cars[i]);
     for (unsigned i = 0; i < 4; ++i) {
         RnrRaceCar *c = &r->cars[i];
         if (c->cooldown) --c->cooldown;
         if (!racing(c)) continue;
         RnrDriveInput input = i < r->humans ? manual(pads[i]) : automatic(&in,g,i,r);
-        move(c,g,i,input,events);
+        launch[i] = drive(c,g,i,input,events);
     }
+    /* Apply both ends after engine grip, before either car changes position. */
+    rnr_hook_pull(r,g,events);
+    for (unsigned i = 0; i < 4; ++i)
+        if (racing(&r->cars[i])) move(&r->cars[i],g,i,launch[i],events);
     collide(r,g,events);
 }

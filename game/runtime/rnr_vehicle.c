@@ -64,7 +64,7 @@ void rnr_vehicle_steer(RnrVehicle *car, RnrDriveInput input, int airborne) {
 
 /* Sixteen directions with two heading steps per direction. The quarter
    wave is round(256 * sin(i * pi / 8)). */
-static int sine(unsigned i) {
+int rnr_vehicle_sine(unsigned i) {
     static const int quarter[] = {0, 98, 181, 237, 256};
     unsigned k = i & 7u;
     int value = quarter[k <= 4 ? k : 8 - k];
@@ -107,7 +107,7 @@ int rnr_vehicle_drive(RnrVehicle *car, RnrDriveInput input, RnrHandling road) {
     if (!road.airborne) slope(car, road);
 
     unsigned angle = car->heading >> 1;
-    int s = sine(angle), c = sine(angle + 4);
+    int s = rnr_vehicle_sine(angle), c = rnr_vehicle_sine(angle + 4);
     int forward = project(car->vx * c, -car->vy * s);
     car->speed = (int8_t)forward;
     if (!road.airborne && (road.inhibit_grip || !carry(&car->grip_phase, road.grip))) return 0;

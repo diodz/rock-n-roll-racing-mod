@@ -1,4 +1,4 @@
-# Rock n' Roll Racing Mod
+# Rock n’ Roll Racing 2
 
 Play the USA SNES game with up to four drivers in a browser or two in the Windows launcher. The browser editions support split-screen racing, custom drivers, vehicle designs and championships. You need your own [supported game copy](#your-game-copy) for local setup.
 
@@ -9,6 +9,18 @@ Play the USA SNES game with up to four drivers in a browser or two in the Window
 | Play locally with one or two players on Windows | [Build and run the Windows launcher](#build-the-windows-version) | Separate Windows saves |
 
 **Joining by invitation?** Open the private link in your usual browser. Family guests review the settings and choose **Join race**. The site may ask for a game file. Streamed guests connect directly and need only the link.
+
+## Career length
+
+New careers have **one division per world**, including both Original and Family in the browser. The standard schedule visits each track twice, with stronger opponents on the second visit. The browser garage shows your world, next race and qualifying score. Once you qualify, you can use the planet icon to travel early. Missing the target at the end of a world gives you another attempt with your cars and money.
+
+| Difficulty | Worlds | Different tracks | Scheduled races |
+| --- | ---: | ---: | ---: |
+| Rookie | 3 | 15 | 30 |
+| Veteran | 5 | 29 | 58 |
+| Warrior | 6 | 36 | 72 |
+
+Existing careers keep their previous schedule. Points Cup, Win Chase and Versus keep their own rules.
 
 ## Race with Family
 

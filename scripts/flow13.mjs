@@ -5,12 +5,34 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {loadFamilyModule} from './fixtures/family-module.mjs';
 import {atCount,catchUp,prepare} from '../web/family/game.js';
-import {original} from '../web/family/rules.js';
+import {familyEngine} from '../web/engine.js';
+import {original,rulePack} from '../web/family/rules.js';
+import {createEditorModel,familyRules} from '../web/family/editor-model.js';
 import {InputLog} from '../web/family/storage.js';
 import {racePads,raceRoute} from './fixtures/race-pads.mjs';
 
 const read=name=>readFileSync(new URL('../.local/'+name,import.meta.url));
-const m=await loadFamilyModule();
+const local=process.argv.includes('--local'),legacy=process.argv.includes('--legacy');
+const m=local?await (await import('../web/build/native/rnr.js')).default({wasmBinary:read('build/native/rnr.wasm')}):await loadFamilyModule();
+const careerRules=process.argv.includes('--family-preset')
+  ?familyRules(createEditorModel(read('build/game.rnrlib')),original(),0)
+  :original();
+function openCareer(rules){
+  m._rnr_legacy_divisions(+legacy);
+  if(!local)return prepare(m,read('build/game.rnrlib'),rules);
+  const base=m._rnr_boot(),pack=rulePack(rules);
+  if(pack){
+    const p=m._malloc(pack.length);
+    assert.ok(p);
+    try{
+      m.HEAPU8.set(pack,p);
+      assert.ok(m._rnr_assets(p,pack.length));
+    }finally{m._free(p);}
+  }
+  const game=familyEngine(m,base,rules,pack);
+  game.bootTitle();
+  return game;
+}
 const idle=[0,0,0,0];
 const sampleHash=block=>createHash('sha256').update(block).digest('hex');
 const song=()=>m.HEAPU8[m._rnr_career_ram()+0x1fd07];
@@ -26,7 +48,7 @@ function tick(pads,replay=false){
 
 async function races(){
   const log=new InputLog(), audio=[], inputs=[];
-  const game=prepare(m,read('build/game.rnrlib'),{...original(),laps:[[1,2],[2,2]],tour:{mode:1,target:3}});
+  const game=openCareer({...original(),laps:[[1,2],[2,2]],tour:{mode:1,target:3}});
   const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
   try{
     zero();
@@ -60,7 +82,7 @@ async function races(){
           resume=game.localCopy(18);
           offset=t;
         }
-        if(frames===180 || frames===360){
+        if(!local && (frames===180 || frames===360)){
           assert.ok(m._rnr_ring_save(game.pool,0));
           ring=t;
         }
@@ -109,7 +131,7 @@ async function races(){
     }
     assert.equal(results,2);
     assert.equal(ram[0x29b],2);
-    assert.equal(history.length,4);
+    assert.equal(history.length,local?0:4);
     assert.deepEqual(songs,[7,3]);
     // Allow the sound driver two ticks to key on at the score change.
     // The countdown call does not begin until tick 23.
@@ -118,25 +140,28 @@ async function races(){
     }
     assert.notEqual(sampleHash(stereo[14]),sampleHash(stereo[93]),'Identical music after song change');
     const expected=game.hash();
-    game.restore(17);
-    assert.equal(await catchUp(game,log.rows,0),log.ticks);
-    assert.equal(game.hash(),expected,'Cold journal diverged');
+    // The laptop build has device saves but no online input journal or ring.
+    if(!local){
+      game.restore(17);
+      assert.equal(await catchUp(game,log.rows,0),log.ticks);
+      assert.equal(game.hash(),expected,'Cold journal diverged');
+    }
     zero();
     game.restore(17);
     for(let j=0;j<inputs.length;j++)
       assert.equal(sampleHash(tick(inputs[j],true)),audio[j],'Cold PCM drift at '+j);
     assert.equal(game.hash(),expected);
-    console.log('PASS two 4P career races, zero CPU instructions, two songs, full replay, ring and device PCM',log.ticks);
+    console.log('PASS two 4P career races, zero CPU instructions, two songs, full replay,',history.length,'rollbacks and device PCM',log.ticks);
   }finally{game.dispose();}
 }
 
 function divisions(difficulty){
-  // Play a stock career through every automatic review and launch.
+  // Play the full career calendar through every automatic review and launch.
   const lengths=[8,10,12,14,14,14].slice(0,[3,5,6][difficulty]);
-  const rounds=lengths.reduce((n,count)=>n+2*count,0);
+  const rounds=[30,58,72][difficulty]*(legacy?2:1),tracks=new Set();
   // Retiring in a fixed order keeps the test short. P4 wins the most points,
   // so the temporarily borrowed P2 profile cannot stand in for the champion.
-  const game=prepare(m,read('build/game.rnrlib'),original());
+  const game=openCareer(careerRules);
   const ram=m.HEAPU8.subarray(m._rnr_career_ram(),m._rnr_career_ram()+0x20000);
   function advance(key=0,seat=0){
     const pads=idle.slice();
@@ -170,7 +195,7 @@ function divisions(difficulty){
     assert.equal(ram[0x336],difficulty);
     let grids=0,drivers,settled;
     const wallets=()=>[...ram.slice(0xe06,0xe0e),...game.career.drivers.map(d=>d.cash)];
-    for(const [world,length] of lengths.entries())for(const division of [1,0]){
+    for(const [world,length] of lengths.entries())for(const division of legacy?[1,0]:[0]){
       for(let i=0;i<length;i++){
         for(let seat=0;seat<4;seat++){
           until(()=>game.status.mode===10 && m._rnr_shop_active(),'Garage missing');
@@ -179,6 +204,7 @@ function divisions(difficulty){
           choose();
         }
         until(()=>game.status.driving,'Grid missing');
+        tracks.add(ram[0x13bf]);
         const ids=[...ram.slice(0x29c,0x2a0)];
         drivers??=ids;
         assert.deepEqual(ids,drivers);
@@ -218,8 +244,9 @@ function divisions(difficulty){
     until(()=>m._rnr_champion_active() && ram[0x35f]===15,'Missing trophy');
     assert.equal(game.status.champion,drivers[3]);
     assert.equal(grids,rounds);
-    assert.equal(m._rnr_event(4),2*lengths.length-1);
-    console.log('PASS 4P', ['Rookie','Veteran','Warrior'][difficulty],grids,'grids, automatic reviews, launches and P4 trophy');
+    assert.equal(m._rnr_event(4),(legacy?2:1)*lengths.length-1);
+    assert.equal(tracks.size,[15,29,36][difficulty]);
+    console.log('PASS 4P', ['Rookie','Veteran','Warrior'][difficulty],grids,'grids,',tracks.size,'tracks, automatic reviews, launches and P4 trophy');
   }finally{game.dispose();}
 }
 

@@ -15,7 +15,7 @@ import {editorArt} from './editor-art.js';
 
 import {fleetEditor} from './fleet-editor.js';
 import {tourNames,stockVehicles,dealerPaints,slots,gearNames,gearButtons,weaponIds,defaultWeaponDamage,
-  dealerNames as models,rallyModel,pocketRocket,minigun,dynamite,roundsPerCharge,baseModel,baseItem} from '../motorsport.js';
+  dealerNames as models,rallyModel,pocketRocket,minigun,dynamite,grapplingHook,roundsPerCharge,baseModel,baseItem} from '../motorsport.js';
 
 const pages={Race:'frames',Economy:'economy',Vehicles:'vehicles',Fleet:'fleet',Weapons:'weapons',Upgrades:'upgrades',
   Drivers:'characters',Difficulty:'tuning',Presets:'bookmark'};
@@ -456,7 +456,16 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       fuse.textContent='Dynamite · Tap '+gearButtons[slot]+' on the ground to drop a charge. After 2 seconds the blast hits every grounded car in the ring, including yours. '+
         (hp===0?'Jump or drive clear to avoid a spin.':'Jump or drive clear to avoid '+(hp??'—')+' HP of damage and a spin.');
     });
-    return block('ed-stack',kit,fire,fuse,hint('Xbox and touch X, B, Y match P1 keys A, F, S. Pick an equipped item to swap buttons.'),
+    const hook=hint('');
+    updates.push(()=>{
+      const slot=setup.equipment.indexOf(grapplingHook);
+      hook.hidden=slot===-1;
+      if(hook.hidden)return;
+      hook.textContent='Grappling Hook · Tap '+gearButtons[slot]+' to hook a car straight ahead, even at long range. '+
+        'The cable holds over bumps and releases on impact. If it turns red against a wall, it’s about to snap. '+
+        'Use Jump Jets to cut the corner or pass over your rival and keep your speed. The target can jet to escape.';
+    });
+    return block('ed-stack',kit,fire,fuse,hook,hint('Xbox and touch X, B, Y match P1 keys A, F, S. Pick an equipped item to swap buttons.'),
       hint((base?'Each button starts with one charge. Max sets its limit. ':'')+'Set damage in Weapons and prices per charge in Upgrades → Equipment.'));
   }
   function dealer(){
@@ -609,7 +618,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     if(group==='Equipment'){
       const grid=el('div','ed-equipment');
       equipment.forEach((item,i)=>grid.append(block('ed-piece',art.part(group,i),field('price.'+item,art.partName(group,i)))));
-      for(const id of [minigun,dynamite]){
+      for(const id of [minigun,dynamite,grapplingHook]){
         const amount=el('strong');
         updates.push(()=>amount.textContent=gearPrice(id));
         grid.append(block('ed-piece',art.part(group,id),block('ed-field',el('span','',gearNames[id]),amount)));
@@ -617,6 +626,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       content.append(heading('Equipment prices',k=>equipment.some(name=>k==='price.'+name)),grid,
         hint('Vulcan Minigun uses the VK Plasma Rifle price. Each charge adds six rounds.'),
         hint('Dynamite uses the Bear Claw Mine price. Each charge gives one drop.'),
+        hint('Grappling Hook uses the Rogue Missile price. Each charge fires one hook.'),
         hint('Each price buys one additional charge on any car or button. Prices change in $1,000 steps.'));
       return;
     }

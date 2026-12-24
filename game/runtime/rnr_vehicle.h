@@ -27,6 +27,8 @@ typedef struct {
 } RnrHandling;
 
 uint8_t rnr_vehicle_limit(unsigned base, int adjustment, unsigned percent);
+/* 16 directions, scaled by 256. A heading has two steps per direction. */
+int rnr_vehicle_sine(unsigned direction);
 void rnr_vehicle_steer(RnrVehicle *car, RnrDriveInput input, int airborne);
 /* Returns whether this grip update caught a hard sideways slide. */
 int rnr_vehicle_drive(RnrVehicle *car, RnrDriveInput input, RnrHandling road);

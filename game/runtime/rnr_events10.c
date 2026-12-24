@@ -3,6 +3,7 @@
 #include "rnr_events10.h"
 #include "rnr_equipment.h"
 #include "rnr_motion10.h"
+#include "rnr_hook.h"
 #include "rnr_damage.h"
 #include "rnr_object_hit.h"
 #include "rnr_object_motion.h"
@@ -16,26 +17,26 @@ enum { PIT_CREW = 1, RESERVE = 2 };
 enum { CLAW, PLASMA, OIL, ROGUE, SUNDOG, SCATTER, NITRO, JETS };
 /* Slots own buttons and stock. Equipment determines aim and cooldown. */
 static const uint16_t buttons[3] = {RACE_Y,RACE_A,RACE_X};
-enum { FORWARD_SHOT, REAR_SHOT, SPEED_BOOST, JET_JUMP, ACTION_COUNT };
+enum { FORWARD_SHOT, REAR_SHOT, SPEED_BOOST, JET_JUMP, GRAPPLE, ACTION_COUNT };
 static const uint8_t actions[RNR_EQUIPMENT_COUNT] = {
     [CLAW]=REAR_SHOT, [PLASMA]=FORWARD_SHOT, [OIL]=REAR_SHOT, [ROGUE]=FORWARD_SHOT,
     [SUNDOG]=FORWARD_SHOT, [SCATTER]=REAR_SHOT, [NITRO]=SPEED_BOOST, [JETS]=JET_JUMP,
-    [RNR_MINIGUN]=FORWARD_SHOT, [RNR_DYNAMITE]=REAR_SHOT
+    [RNR_MINIGUN]=FORWARD_SHOT, [RNR_DYNAMITE]=REAR_SHOT, [RNR_GRAPPLE]=GRAPPLE
 };
 enum { FLASH = 8, SMOKE, DEBRIS, TRAIL };
 enum { HAZARD_HIT, PROJECTILE, BULLET, BLAST };
 enum { NOTICE_TIME = 20, DROP_GRACE = 20, OIL_DELAY = 2, BOOST_TIME = 20, NO_OWNER = 255 };
 #define DROP_COUNT (sizeof(((RnrRace *)0)->drops) / sizeof(RnrRaceDrop))
 
-int rnr_damage_table(uint8_t out[RNR_EQUIPMENT_COUNT], const uint8_t *data, size_t size) {
-    static const uint8_t defaults[RNR_EQUIPMENT_COUNT] = {
+int rnr_damage_table(uint8_t out[RNR_DAMAGE_COUNT], const uint8_t *data, size_t size) {
+    static const uint8_t defaults[RNR_DAMAGE_COUNT] = {
         [CLAW]=4, [PLASMA]=4, [ROGUE]=6, [SUNDOG]=2, [SCATTER]=2,
         [RNR_MINIGUN]=1, [RNR_DYNAMITE]=8
     };
     if (!data && !size) data = defaults;
     else {
-        if (!data || size != RNR_EQUIPMENT_COUNT || data[NITRO] || data[JETS]) return 0;
-        for (unsigned i = 0; i < RNR_EQUIPMENT_COUNT; ++i)
+        if (!data || size != RNR_DAMAGE_COUNT || data[NITRO] || data[JETS]) return 0;
+        for (unsigned i = 0; i < RNR_DAMAGE_COUNT; ++i)
             if (data[i] > 24) return 0;
     }
     memcpy(out,data,sizeof defaults);
@@ -117,6 +118,16 @@ static void wreck(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
     fragments(r,c,g->cars[i].model);
 }
 
+void rnr_attack_credit(RnrRace *r, RnrRaceEvents *e, unsigned owner, unsigned victim) {
+    if (owner != victim && owner < r->humans) {
+        r->cars[owner].bonus += 1000;
+        e->knockout |= 1u << owner;
+    } else if (owner == 1 && r->humans == 1 && victim == 0) {
+        /* $81:80CC skips the entire call for owners 2 and 3. */
+        e->hammered |= 1u << victim;
+    }
+}
+
 static void strike(RnrRace *r, const RnrGrid *g, RnrRaceEvents *e,
                    unsigned i, unsigned half_hp, unsigned owner, int impact) {
     RnrRaceCar *c = &r->cars[i];
@@ -128,14 +139,7 @@ static void strike(RnrRace *r, const RnrGrid *g, RnrRaceEvents *e,
     c->half_hit = (uint8_t)(half_hp & 1);
     c->hp = rnr_damage_hit(c->hp,(uint8_t)(half_hp/2)).hp;
     if (!c->hp) {
-        if (owner != i && owner < r->humans) {
-            r->cars[owner].bonus += 1000;
-            e->knockout |= 1u << owner;
-        } else if (impact != HAZARD_HIT && owner == 1 && r->humans == 1 && i == 0) {
-            /* $81:80CC skips the entire call for owners 2 and 3.
-               Only the second slot can be a CPU at $92:FB9F. */
-            e->hammered |= 1u << i;
-        }
+        if (impact != HAZARD_HIT) rnr_attack_credit(r,e,owner,i);
         wreck(r,g,i,e);
     } else if (impact == PROJECTILE) {
         c->air = 1;
@@ -786,6 +790,8 @@ static uint16_t automatic(RnrRace *r, const RnrGrid *g, unsigned i) {
     a.mode = !!use[JET_JUMP];
     if (g->refined && use[JET_JUMP] && !c->air && !c->boost && c->vehicle.speed >= 18 &&
         rnr_motion_jump_clear(r,g,i,imminent(r,i))) return use[JET_JUMP];
+    if (use[GRAPPLE] && !c->item_delay && rnr_hook_aim(r,g,i) &&
+        rnr_rival_roll(RNR_RIVAL_FORWARD,(uint8_t)rnr_race_random(r))) return use[GRAPPLE];
     if (use[FORWARD_SHOT] || use[REAR_SHOT] || (!g->refined && use[JET_JUMP])) {
         for (unsigned j = 0; j < 4; ++j) {
             if (i == j) continue;
@@ -840,7 +846,14 @@ static void action(RnrRace *r, const RnrGrid *g, unsigned i, uint16_t pad, RnrRa
             if (id == RNR_MINIGUN) trigger |= pad;
         }
         if (!(trigger & buttons[s]) || !c->charges[s] || id >= RNR_EQUIPMENT_COUNT) continue;
-        if (actions[id] == FORWARD_SHOT) {
+        if (id == RNR_GRAPPLE) {
+            if (c->item_delay || !rnr_hook_ready(r,i)) continue;
+            RnrRaceObject *o = allocate(r,0);
+            if (!o) continue;
+            rnr_hook_launch(o,c,i);
+            c->item_delay = 8;
+            e->hook |= 1u << i;
+        } else if (actions[id] == FORWARD_SHOT) {
             if (c->item_delay || !launch(r,i,id)) continue;
             if (id == RNR_MINIGUN) {
                 /* 20 physics steps per second. Three rounds every ten
@@ -880,6 +893,7 @@ static void action(RnrRace *r, const RnrGrid *g, unsigned i, uint16_t pad, RnrRa
     if (jets < 3 && !c->air) {
         --c->charges[jets];
         rnr_motion_jet(c);
+        rnr_hook_jet(r,i);
         e->jump |= 1u << i;
     }
     if (c->boost && !(c->boost & 1)) exhaust(r,c);
@@ -921,7 +935,11 @@ void rnr_events_tick(RnrRace *r, const RnrGrid *g, const uint16_t pads[4], RnrRa
         if (active(c)) pickup(r,g,i,e);
     }
     for (unsigned k = 0; k < RNR_OBJECT_SLOTS; ++k)
-        if (present & (1u << k)) update(r,g,&r->objects[k],e);
+        if ((present & (1u << k)) && r->objects[k].kind != RNR_HOOK)
+            update(r,g,&r->objects[k],e);
+    /* Resolve hits and wrecks before deciding which cars a hook can catch. */
+    for (unsigned k = 0; k < RNR_OBJECT_SLOTS; ++k)
+        if (r->objects[k].kind == RNR_HOOK) rnr_hook_tick(r,g,&r->objects[k],e);
     for (unsigned i = 0; i < 4; ++i)
         if (active(&r->cars[i])) action(r,g,i,pads[i],e);
 }

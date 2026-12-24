@@ -26,7 +26,9 @@ for(let planet=0;planet<6;planet++){
 }
 assert.equal(all.length,36);
 const cases=all.flatMap(row=>(row.race===0?[0,1,2]:[2]).map(difficulty=>({...row,difficulty})));
-const divisions=all.filter(row=>!row.race).map(row=>({...row,division:0,difficulty:row.planet%3}));
+// Compare the return leg against the former Division A opponents.
+const divisions=all.filter(row=>!row.race).map(row=>({...row,
+  race:data[0x29e+row.planet]/2,division:0,difficulty:row.planet%3}));
 // The archived comparison engine knows only the three RNF1 designs.
 const fleet=fleetBytes({cars:designs.slice(0,3),seats:[1,2,3,1]});
 
@@ -90,7 +92,9 @@ async function engine(flow,players,family=false,previous=false){
     assert.ok(m._rnr_state_read(ptr,size));
     if(custom)installSeries(m,firstSeries());
     assert.ok(m._rnr_mods(custom?SERIES:track===37?37:0,100,0));
-    ram.set([planet,division,race],0x299);
+    // New careers stay in the final division for both passes. Only the
+    // reference engines need the old division byte to select the rival tier.
+    ram.set([planet,flow&&!previous?0:division,race],0x299);
     ram[0x336]=difficulty;
     if(family){
       ram[0x29c]=15;

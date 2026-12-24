@@ -11,6 +11,7 @@ int rnr_results_pay(uint8_t *ram, const RnrCareerRules *rules);
 /* Divisions count races from zero. After the last race the review needs
    the old index. Return 1 for another race, 0 for review, -1 on bad data. */
 unsigned rnr_results_length(unsigned planet);
+unsigned rnr_results_worlds(unsigned difficulty);
 int rnr_results_next(uint8_t *ram);
 int rnr_results_final(unsigned planet, unsigned division, unsigned difficulty);
 
@@ -21,6 +22,6 @@ unsigned rnr_results_qualified(const uint8_t points[4], unsigned humans, unsigne
 unsigned rnr_results_leader(const uint8_t points[4], unsigned entrants);
 
 /* Called when promotion is accepted. Return zero on invalid input. */
-int rnr_results_advance(uint8_t *ram);
+int rnr_results_advance(uint8_t *ram, int single_division);
 
 #endif

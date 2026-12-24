@@ -3,7 +3,7 @@ export const shell = [
   'creator.js', 'creator.css', 'characters.js', 'courses.js', 'course-catalog.js', 'courses.css',
   'track-data.js', 'track-editor.js', 'track-editor.css', 'track-board.js', 'track-board.css',
   'bodywork.js', 'fan-models.js', 'road-models.js', 'fleet-models.js',
-  'world-fx.js', 'world-fx.css', 'motorsport.js', 'minigun.js', 'dynamite.js', 'coachwork.js', 'standings.js', 'family/fleet-editor.js',
+  'world-fx.js', 'world-fx.css', 'motorsport.js', 'minigun.js', 'dynamite.js', 'hook.js', 'coachwork.js', 'standings.js', 'family/fleet-editor.js',
   'family/index.html', 'family/style.css', 'family/app.js', 'family/storage.js', 'family/engine-pins.js',
   'family/editor.js', 'family/editor.css', 'family/editor-model.js', 'family/editor-art.js', 'family/editor-presets.js',
   'family/soundtrack.js', 'family/music-player.js', 'family/song-worker.js', 'family/rules.js', 'family/worker.js', 'family/session.js', 'family/timeline.js',

@@ -130,7 +130,20 @@ static int progression(void) {
     for (unsigned level = 0; level < 3; ++level) {
         uint8_t r[0x300] = {0};
         r[0x26f] = 0xff;
+        CHECK(rnr_results_worlds(level) == last[level]+1u);
+        for (unsigned planet = 0; planet <= last[level]; ++planet) {
+            CHECK(r[0x299] == planet && !r[0x29a] && !r[0x29b]);
+            for (unsigned i = 1; i < length[planet]; ++i) CHECK(rnr_results_next(r) == 1);
+            CHECK(!rnr_results_next(r));
+            CHECK(rnr_results_final(planet,0,level) == (planet == last[level]));
+            if (planet == last[level]) r[0x26f] = 0;
+            CHECK(rnr_results_advance(r,1));
+        }
+        CHECK(r[0x299] == 6 && !rnr_results_advance(r,1));
+        r[0x26f] = 0xff;
+        r[0x299] = 0;
         r[0x29a] = 1;
+        CHECK(!rnr_results_advance(r,1));
         for (unsigned planet = 0; planet <= last[level]; ++planet) {
             for (int division = 1; division >= 0; --division) {
                 CHECK(r[0x299] == planet && r[0x29a] == division && r[0x29b] == 0);
@@ -143,11 +156,11 @@ static int progression(void) {
                 int final = planet == last[level] && !division;
                 CHECK(rnr_results_final(planet,division,level) == final);
                 if (final) r[0x26f] = 0;
-                CHECK(rnr_results_advance(r));
+                CHECK(rnr_results_advance(r,0));
             }
         }
         CHECK(r[0x299] == 6 && rnr_results_next(r) == -1);
-        CHECK(!rnr_results_advance(r));
+        CHECK(!rnr_results_advance(r,0));
     }
     return 0;
 }

@@ -73,7 +73,7 @@ export function drawPit(ctx,art,c,index,local,hd=false) {
     if(back) text(cancel+'  Back',247,212,12,muted,'right',66);
   }
   function track(y) {
-    text(planets[r.planet]+'  /  Div '+r.division+'  /  Race '+r.race+' of '+lengths[r.planet],128,y,13,muted,'center');
+    text('World '+(r.planet+1)+'  /  '+planets[r.planet]+'  /  Race '+r.race+' of '+lengths[r.planet],128,y,13,muted,'center',238);
   }
   rect(0,0,256,224,'#080f2d');
   for(let y=32;y<201;y+=4) rect(0,y,256,1,'#0c1636');
@@ -137,8 +137,8 @@ export function drawPit(ctx,art,c,index,local,hd=false) {
     text(heroes[d.hero],62,47,14,badge,'left',106);
     text(models[d.model],62,66,13,white,'left',100);
     art.car(ctx,d.model,162,36,85,47,d.paint??(8-index));
-    text('DIV '+r.division+'   '+d.points*100+' / '+r.target*100,12,95,12,yellow);
-    text('CAREER   '+d.total*100,244,95,12,white,'right');
+    text('WORLD '+(r.planet+1)+'   '+d.points*100+' / '+r.target*100,12,95,12,yellow,'left',128);
+    text('CAREER   '+d.total*100,244,95,12,white,'right',96);
     if(page==='ready') {
       text('READY',128,130,26,green,'center',220,true);
       text('Waiting for the other driver',128,155,13,white,'center');

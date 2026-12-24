@@ -19,14 +19,32 @@
 #include "rnr_tour.h"
 #include "rnr_versus.h"
 #include <emscripten/emscripten.h>
+#include <stddef.h>
 #include <string.h>
 
 typedef struct {
     uint8_t magic[4], scene, mandatory, grid, song;
     RnrCallouts voice;
+    /* Appended in the zero-filled checkpoint page. Older saves keep B then A. */
+    uint8_t single_division;
 } Flow;
 _Static_assert(sizeof(Flow) <= 256, "Scene control exceeds checkpoint allocation");
-static int enabled;
+static int enabled, legacy_divisions;
+
+/* Input journals replay from the title and need their original schedule. */
+EMSCRIPTEN_KEEPALIVE void rnr_legacy_divisions(int value) {
+    legacy_divisions = !!value;
+}
+
+int rnr_flow_single(const uint8_t *r) {
+    return rnr_flow_active(r) && r[FLOW_OFFSET+offsetof(Flow,single_division)] == 1;
+}
+
+static void begin_schedule(uint8_t *r, Flow *f) {
+    f->single_division = !legacy_divisions && !rnr_tour_state.mode;
+    /* The existing A review already offers travel or the final trophy. */
+    if (f->single_division) r[0x29a] = 0;
+}
 
 EMSCRIPTEN_KEEPALIVE int rnr_native_flow(int value) {
     return enabled = value && rnr_race_slots();
@@ -41,6 +59,7 @@ int rnr_flow_valid(const uint8_t *r, unsigned count) {
     if (f.scene < FLOW_INTRO || f.scene > FLOW_VERSUS || f.mandatory > 1 ||
         f.grid > 1 || f.song < 3 || f.song > 7 || r[0x35f] > 15 ||
         r[0x33c] > 1 || r[0xbff] > 2 || r[0x299] > 6 || r[0x29a] > 1 ||
+        f.single_division > 1 || (f.single_division && (f.scene != FLOW_CAREER || r[0x29a])) ||
         f.voice.enabled > 1 || f.voice.phase >= 4096 || f.voice.duck > 1024) return 0;
     if (f.scene == FLOW_VERSUS) {
         if (r[0x31c] != 1 || !r[0xbff]) return 0;
@@ -207,7 +226,7 @@ static int leave_review(JSV10_2Machine *m, RnrMods *mods, const uint16_t *pads) 
     }
     if (v.promote && v.humans == 2 && (v.qualified == 1 || v.qualified == 2))
         solo(r,v.qualified == 2);
-    if (v.promote && !rnr_results_advance(r)) return 0;
+    if (v.promote && !rnr_results_advance(r,rnr_flow_single(r))) return 0;
     r[0x29b] = r[0x2a8] = r[0x2a9] = 0;
     mods->menus.bank[0][23] = 0;
     mods->points[0] = mods->points[1] = 0;
@@ -311,7 +330,10 @@ static int career(JSV10_2Machine *m, RnrMods *mods, Flow *f, uint16_t *pads) {
         r[0x356] = 4;
         r[0x33c] = 0;
         if (action == -2) hall(m,mods);
-        else if (action == -1) garage(m,mods,0,pads);
+        else if (action == -1) {
+            begin_schedule(r,f);
+            garage(m,mods,0,pads);
+        }
         else return 0;
     } else if (rnr_driver_menu()) {
         int action = rnr_driver_input(m,mods,&a,&b);
@@ -402,8 +424,10 @@ int rnr_flow_tick(JSV10_2Machine *m, RnrMods *mods, const uint8_t profiles[4], u
             rnr_versus_begin(m,mods,0);
         } else {
             f->scene = FLOW_CAREER;
-            if (r[0x31b]) new_career(m,mods,pads);
-            else rnr_password_enter(r);
+            if (r[0x31b]) {
+                begin_schedule(r,f);
+                new_career(m,mods,pads);
+            } else rnr_password_enter(r);
         }
         return rnr_menu_tick(m,0);
     }

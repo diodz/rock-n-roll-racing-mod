@@ -121,6 +121,14 @@ test('Dynamite buys one charge at the mine price and has its own upgrade limit',
   assert.equal(partList(d,gameplay)[6].price,null);
   assert.equal(partList(d,gameplay)[5].price,17000);
 });
+test('Grappling Hook uses the Rogue Missile price with its own charge count',()=>{
+  const d={model:2,equipment:[3,10,7],levels:[0,0,0,0,1,0,0],capacity:[7,2,7]};
+  const gameplay={charges:[17000,19000,20000,23000]};
+  assert.deepEqual(partList(d,gameplay)[5],{i:5,name:'Grappling Hook',level:0,max:1,price:23000});
+  d.levels[5]++;
+  assert.equal(partList(d,gameplay)[5].price,null);
+  assert.equal(partList(d,gameplay)[4].price,23000);
+});
 test('seat changes while shopping do not erase a driver or pay a retired seat',()=>{
   const c=round();
   resizeRound(c,3);

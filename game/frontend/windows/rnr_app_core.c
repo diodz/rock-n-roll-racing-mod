@@ -276,6 +276,43 @@ static void format_stop(RockNRollRacingRecomp *instance) {
     instance->last_error[sizeof(instance->last_error) - 1u] = '\0';
 }
 
+#ifndef __EMSCRIPTEN__
+/* Same hand-drawn 2 as the browser, stroked from the outer edge inward.
+   The gold underline and its orange borders move and fade with the sign.
+   Only the converted display changes, never the emulated framebuffer. */
+static void title_number(uint32_t *pixels) {
+    static const uint8_t path[][2] = {
+        {13,13},{15,9},{19,5},{25,3},{29,3},{32,4},{34,7},{34,12},
+        {30,17},{24,21},{13,29},{8,33},{5,37},{16,36},{30,37}
+    };
+    enum { W = RNR_RECOMP_FRAME_WIDTH, H = RNR_RECOMP_FRAME_HEIGHT };
+    for (int row = 1; row < H-1; ++row) {
+        const uint32_t *line = pixels + row*W;
+        uint32_t gold = line[140], edge = line[140-W], light = (gold>>16)&255;
+        if (!light || (gold&65535) != light*256 || edge != line[140+W] ||
+            (edge&0xff00ff) != light*65536 || ((edge>>8)&255) >= light ||
+            line[90-W] != edge || line[200-W] != edge) continue;
+        const uint32_t ink[] = {gold, edge, 0xff000000u | (light<<16), 0xff000000u};
+        for (int r = 3; r >= 0; --r) {
+            for (unsigned i = 1; i < sizeof path/sizeof path[0]; ++i) {
+                int x = path[i-1][0], y = path[i-1][1];
+                int dx = path[i][0]-x, dy = path[i][1]-y;
+                int n = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+                for (int t = 0; t <= n; ++t) {
+                    int cx = 211 + (x*n+dx*t+n/2)/n, cy = row-37 + (y*n+dy*t+n/2)/n;
+                    for (int j = -r; j <= r; ++j) {
+                        if (cy+j < 0 || cy+j >= H) continue;
+                        for (int k = -r; k <= r; ++k)
+                            if (j*j+k*k <= r*r+1) pixels[(cy+j)*W+cx+k] = ink[r];
+                    }
+                }
+            }
+        }
+        return;
+    }
+}
+#endif
+
 static void convert_frame(RockNRollRacingRecomp *instance) {
     size_t index;
     for (index = 0u;
@@ -294,6 +331,9 @@ static void convert_frame(RockNRollRacingRecomp *instance) {
         instance->frame_pixels[index] =
             UINT32_C(0xff000000) | (red << 16) | (green << 8) | blue;
     }
+#ifndef __EMSCRIPTEN__
+    title_number(instance->frame_pixels);
+#endif
 }
 
 #ifdef __EMSCRIPTEN__

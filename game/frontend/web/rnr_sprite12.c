@@ -5,6 +5,7 @@
 #include "rnr_shop.h"
 #include "rnr_inventory.h"
 #include "rnr_dynamite.h"
+#include "rnr_grapple.h"
 #include <string.h>
 
 int rnr_sprite12(JSV10_2Machine *m, unsigned seats) {
@@ -70,7 +71,8 @@ void rnr_garage_layout(JSV10_2Machine *m, const RnrMods *mods) {
     for (unsigned row=0; row<3; ++row) {
         unsigned kind = rnr_gear_label(r,4+row);
         if (kind >= RNR_EQUIPMENT_COUNT) continue;
-        obj[18+4*row] = kind == RNR_DYNAMITE ? RNR_DYNAMITE_SOCKET : kind == RNR_MINIGUN ? 255 : 0x20+2*kind;
+        obj[18+4*row] = kind == RNR_GRAPPLE ? RNR_GRAPPLE_SOCKET :
+                        kind == RNR_DYNAMITE ? RNR_DYNAMITE_SOCKET : kind == RNR_MINIGUN ? 255 : 0x20+2*kind;
         obj[19+4*row] = kind >= 8 ? 0 : RNR_BUS_DATA(store,0xb30b+kind);
         unsigned level = r[0x2b5+rnr_shop_index(r,kind)];
         obj[32+8*row] = 181+4*(level > 7 ? 7 : level);

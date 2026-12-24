@@ -134,6 +134,9 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
         case 0xfc27: case 0xfc2f: case 0xfc56: case 0xfc69: case 0xfc6f: case 0xfc94:
         case 0xfca7: case 0xfcad: case 0xfcd2:
         case 0xac96: case 0xc913: case 0xc96b:
+#if defined(_WIN32) && !defined(RNR_LIBRARY)
+        case 0xc985:
+#endif
         case 0xabeb: case 0xf9c1: case 0xfabf: case 0xfaf3:
         case 0xc690: case 0xc6f5: case 0xc8c8: case 0xc8d2:
         case 0xc94d: case 0xc95d: case 0xc99f: case 0xc9a7:
@@ -161,6 +164,12 @@ static inline void rnr_mods_before_step(RnrMods *mods, JSV10_2Machine *m) {
             rnr_series_step(mods, m);
             return;
         }
+    }
+#endif
+#if defined(_WIN32) && !defined(RNR_LIBRARY)
+    if (m->cpu.pc == 0x80c4u) {
+        rnr_mods_apply(mods, m);
+        return;
     }
 #endif
     if (mods->assets && (m->cpu.pc == 0xfbceu || m->cpu.pc == 0xfc5bu)) {

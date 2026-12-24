@@ -1,5 +1,6 @@
 /* No cartridge or generated core required. */
 #include "rnr_career.h"
+#include "rnr_inventory.h"
 #include "rnr_tour.h"
 #include <stdio.h>
 #include <string.h>
@@ -136,6 +137,36 @@ static int garage(void) {
     CHECK(rnr_career_valid(&c,&rules));
     c.menus[1].choice = UINT32_MAX;
     CHECK(!rnr_career_valid(&c,&rules) && !rnr_career_navigate(&c,&rules,1,OK));
+    return 0;
+}
+
+/* Every ordered loadout must keep three independent levels when P3/P4's
+   temporary shop wallet is unpacked into their own career profile. */
+static int wallet_kits(void) {
+    RnrCareer career = {0};
+    uint8_t menus[82] = {0}, *bank = menus + 56;
+    uint8_t items[3], labels[3];
+    unsigned total = 0;
+    CHECK(rnr_charge_price_id(RNR_GRAPPLE) == 3);
+    for (items[0] = 0; items[0] < RNR_EQUIPMENT_COUNT; ++items[0])
+    for (items[1] = 0; items[1] < RNR_EQUIPMENT_COUNT; ++items[1])
+    for (items[2] = 0; items[2] < RNR_EQUIPMENT_COUNT; ++items[2]) {
+        if (!rnr_equip_valid(items)) continue;
+        ++total;
+        for (unsigned i = 0; i < 3; ++i) {
+            bank[8+i] = (uint8_t)rnr_equip_encode(i,items[i]);
+            labels[i] = (uint8_t)rnr_equip_encode(i,rnr_equip_label(items[i]));
+        }
+        for (unsigned i = 0; i < 3; ++i) {
+            unsigned stock = rnr_kit_index(bank+8,1,items[i],0);
+            unsigned shop = rnr_kit_index(labels,1,rnr_equip_label(items[i]),1);
+            CHECK(stock < 8 && shop == rnr_equip_label(stock));
+            bank[11+stock] = (uint8_t)(2*i+1);
+        }
+        rnr_career_finish_turn(&career,menus,3);
+        for (unsigned i = 0; i < 3; ++i) CHECK(career.drivers[1].levels[4+i] == 2*i);
+    }
+    CHECK(total == 990);
     return 0;
 }
 
@@ -288,7 +319,7 @@ static int tours(void) {
 }
 
 int main(void) {
-    if (driver_choices() || garage() || bank_and_rules() || tours()) return 1;
+    if (driver_choices() || garage() || wallet_kits() || bank_and_rules() || tours()) return 1;
     puts("PASS selectable driver masks, wrapping, capacity and late arrivals");
     puts("PASS four-seat career, garage, menu banks and settlement");
     puts("PASS points cup, win chase, podium streaks and standings validation");

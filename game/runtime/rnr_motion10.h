@@ -4,6 +4,7 @@
 #include "rnr_race.h"
 
 RnrTerrain rnr_motion_road(const RnrGrid *g, const RnrVehicle *v);
+int rnr_motion_clear(const RnrGrid *g, RnrTerrain road);
 void rnr_motion_init(RnrRace *race, const RnrGrid *g);
 void rnr_motion_jet(RnrRaceCar *car);
 int rnr_motion_jump_clear(const RnrRace *race, const RnrGrid *g, unsigned seat, int evade);

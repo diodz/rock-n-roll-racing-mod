@@ -4,6 +4,8 @@
 #include "rnr_race_host.h"
 #include "rnr_race_view.h"
 #include "rnr_dynamite.h"
+#include "rnr_grapple.h"
+#include <math.h>
 #endif
 #ifdef RNR_LIBRARY
 #include "rnr_fleet.h"
@@ -371,15 +373,92 @@ static void hot_pixel(int x, int y, uint32_t color) {
     effect_pixel(x,y,color,10);
 }
 
+static const uint32_t ash = 0xff26152e, red = 0xff2335fa, orange = 0xff126cff,
+                      amber = 0xff27caff, flare = 0xffc1ffff;
+
+/* The pull points at the rubbing wheel. Throw hot fragments back along
+   the slide, with a small fan so even a stalled car still sheds sparks. */
+static void scrape(int x, int y, double fx, double fy, const RnrVehicle *car, unsigned tick) {
+    x += (int)(22*fx);
+    y += 4 + (int)(16*fy);
+    if (x < -30 || y < -30 || x >= view.width+30 || y >= HEIGHT+30) return;
+    int vx = 2*car->vx, vy = car->vy;
+    double speed = sqrt(vx*vx + vy*vy + 100);
+    for (int i = 0; i < 7; ++i) {
+        int age = (tick/2 + i*3) & 7;
+        double dx = fx - 2*vx/speed + (i-3)*fy/2;
+        double dy = fy - 2*vy/speed - (i-3)*fx/2;
+        for (int j = 0; j <= 2; ++j) {
+            double t = age + j*0.5;
+            int a = x + (int)(t*dx);
+            int b = y + (int)(t*dy - t*(8-t)*(1+i%3)/5);
+            effect_pixel(a,b,j == 0 ? orange : age < 4 ? flare : amber,9);
+        }
+    }
+    effect_pixel(x,y,flare,9);
+}
+
+/* Draw under the cars, before saving the road for replacement bodies. A
+   cable can cross another camera even when both ends are out of view. */
+static void grapple(int x, int y, int tx, int ty, const RnrRaceObject *o, const RnrRace *race) {
+    int taut = o->target < 4, margin = taut && o->scraping ? 52 : 10;
+    if ((x < -margin && tx < -margin) || (x >= view.width+margin && tx >= view.width+margin) ||
+        (y < -margin && ty < -margin) || (y >= HEIGHT+margin && ty >= HEIGHT+margin)) return;
+    int dx = tx-x, dy = ty-y;
+    int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+    int steps = ax > ay ? ax : ay;
+    if (!steps) return;
+    const uint32_t *metal = rnr_grapple_colors;
+    unsigned tick = race->tick;
+    /* The moving bands heat up first. Near the breaking point the
+       whole cable goes red with a traveling white-hot highlight. */
+    int strain = taut && o->phase ? 1+3*o->phase/RNR_HOOK_BREAK : 0;
+    uint32_t braid = strain >= 3 ? red : strain == 2 ? amber : metal[5];
+    uint32_t twist = strain ? orange : metal[3];
+    uint32_t rim = strain ? red : metal[8];
+    uint32_t core = strain ? flare : metal[9];
+    /* Steel braid with moving ferrules. They travel back to the winch
+       when the hook bites. Keep the pattern anchored outside the crop. */
+    int u = ay > ax, v = !u, error = ax-ay;
+    int a = x, b = y;
+    for (int i = 0; i <= steps; ++i) {
+        int band = (i + (taut ? tick : 0)) & 15;
+        int collar = taut && band < 3+strain;
+        effect_pixel(a-u,b-v,collar ? rim : metal[1],9);
+        effect_pixel(a+u,b+v,metal[collar ? 7 : 1],9);
+        effect_pixel(a,b,collar ? core : (band&3) == 3 ? twist : braid,9);
+        int twice = 2*error;
+        if (twice > -ay) { error -= ay; a += dx < 0 ? -1 : 1; }
+        if (twice < ax)  { error += ax; b += dy < 0 ? -1 : 1; }
+    }
+    /* Rotate the shop harpoon into the actual projected line. On contact
+       its point sits inside the bumper while the flukes remain visible. */
+    double length = sqrt((double)dx*dx + (double)dy*dy);
+    double fx = dx/length, fy = dy/length;
+    if (taut) {
+        if (o->scraping & (1u << o->owner)) scrape(x,y,fx,fy,&race->cars[o->owner].vehicle,tick);
+        if (o->scraping & (1u << o->target)) scrape(tx,ty,-fx,-fy,&race->cars[o->target].vehicle,tick+7);
+        double inset = 12 + 6*fx*fx;
+        if (inset > length/2) inset = length/2;
+        tx -= (int)(fx*inset);
+        ty -= (int)(fy*inset);
+    }
+    for (int j = -10; j <= 10; ++j) {
+        for (int i = -10; i <= 10; ++i) {
+            int col = (int)(8 - fy*i + fx*j), row = (int)(7 - fx*i - fy*j);
+            if ((unsigned)col >= 16 || (unsigned)row >= 13) continue;
+            uint32_t color = rnr_grapple_color(rnr_grapple_rows[row][col],15);
+            if (color) effect_pixel(tx+i,ty+j,color,9);
+        }
+    }
+}
+
 /* The camera doubles world X. Trace the actual damage boundary on the
    ground, under vehicles. One dash burns red each tick, clockwise from noon. */
 static int ring_sine(int i) {
     static const int8_t sine[] = {0,16,31,45,59,71,81,89,95,99,100,99,95,89,81,71,59,45,31,16};
     return i%40 < 20 ? sine[i%20] : -sine[i%20];
 }
-
-static const uint32_t ash = 0xff26152e, red = 0xff2335fa, orange = 0xff126cff,
-                      amber = 0xff27caff, flare = 0xffc1ffff;
 
 static void danger_ring(int x, int y, int age, int blast) {
     int radius = blast && age < 3 ? RNR_BLAST_RADIUS*(age+1)/4 : RNR_BLAST_RADIUS;
@@ -521,6 +600,17 @@ const RnrView *rnr_view_draw(int car, int look, int max_hp, int pickup) {
     rnr_terrain(&raster, view.left, view.top);
     if (chile) rnr_chile_draw(&raster, chile, view.left, view.top);
 
+#ifdef RNR_INDEPENDENT
+    const RnrRace *race = rnr_running_race();
+    if (race) for (unsigned i = 0; i < RNR_OBJECT_SLOTS; ++i) {
+        const RnrRaceObject *o = &race->objects[i];
+        if (o->kind != RNR_HOOK || o->owner >= 4) continue;
+        const RnrRaceCar *c = &race->cars[o->owner];
+        grapple(x + 2*floor_px(c->vehicle.x-cx) + 24, y + floor_px(c->vehicle.y-cy) + 19 - (c->height >> 8),
+                x + 2*floor_px(o->x-cx) + 8, y + floor_px(o->y-cy) + 8 - o->z,
+                o, race);
+    }
+#endif
     if (raster.tiles) {
         memset(backdrop,0,4*48*48*sizeof *backdrop);
         for (int i=0;i<4;i++) if (!r[0xc86+i] && r[0xedf+i])
@@ -552,6 +642,7 @@ const RnrView *rnr_view_draw(int car, int look, int max_hp, int pickup) {
         const int32_t sprite[RNR_SPRITE_WORDS] = {k/2, sx, sy, size, tile, attr};
         memcpy(view.sprites + RNR_SPRITE_WORDS * view.sprite_count++, sprite, sizeof sprite);
 #ifdef RNR_INDEPENDENT
+        if (tile == RNR_HOOK_TILE && race && race->objects[k/2].kind == RNR_HOOK) continue;
         if (margin && dynamite_effect(k/2,sx+8,sy+8)) continue;
         if ((tile == RNR_TRACER_TILE || tile == RNR_SPARK_TILE) && vulcan_effect(k/2,sx+8,sy+8)) continue;
 #endif

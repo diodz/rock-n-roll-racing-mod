@@ -3,9 +3,9 @@
 // may have a separate encrypted local checkpoint cache for faster resuming.
 import {digest,validateRules,selectableCount} from './rules.js';
 import {CHILE} from '../track-data.js';
-import {flexibleKit,minigun,dynamite,rallyModel,defaultWeaponDamage} from '../motorsport.js';
-import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild} from './engine-pins.js';
-export {flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild};
+import {flexibleKit,minigun,dynamite,grapplingHook,rallyModel,defaultWeaponDamage} from '../motorsport.js';
+import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild} from './engine-pins.js';
+export {flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild,twoDivisionBuild};
 import {clearCheckpoints} from './checkpoint.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256,SOURCE_SHA256,packLibrary} from '../library.js';
 
@@ -80,7 +80,7 @@ export class InputLog {
   }
 }
 
-function metadata({id,name,seats,updated,rules,hash,build,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow}) {
+function metadata({id,name,seats,updated,rules,hash,build,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow,hookTicks}) {
   if(typeof id!=='string' || !idPattern.test(id) ||
      typeof name!=='string' || !name.trim() || name.trim().length>64 ||
      /[\x00-\x1f\x7f]/.test(name) || !validSeats(seats) || !epochTime(updated) ||
@@ -89,7 +89,7 @@ function metadata({id,name,seats,updated,rules,hash,build,ticks,legacyTicks,menu
   const clean=validateRules(rules);
   if(seats>selectableCount(clean))throw Error('Not enough selectable drivers for this career.');
   return {id,name:name.trim(),seats,updated,rules:clean,hash,build,ticks,
-    ...replayPrefixes(build,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow)};
+    ...replayPrefixes(build,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow,hookTicks,clean)};
 }
 
 // Fixed-width records avoid large JSON input arrays and keep the encrypted
@@ -302,15 +302,18 @@ export const openingBuild='5daaca1553d6e160b0dd478afcbfe6e144c9ed30c2cbf0ae541f7
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,nativeBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,nativeBuild];
 
+function usesEquipment(rules,id){
+  return [rules?.vehicles,rules?.fleet?.cars].some(rows=>Array.isArray(rows) &&
+    rows.some(c=>Array.isArray(c?.equipment) && c.equipment.includes(id)));
+}
 // Old input journals need their original blast strength for every replay.
 // Bind it to the room and subsequent saves, never to new games or presets.
 const oldDamage=defaultWeaponDamage.map((hp,id)=>id===dynamite?3:hp);
 function fixedDynamite(build,rules){
   return [dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild].includes(build) &&
-    [rules.vehicles,rules.fleet?.cars].some(rows=>Array.isArray(rows) &&
-      rows.some(c=>Array.isArray(c?.equipment) && c.equipment.includes(dynamite)));
+    usesEquipment(rules,dynamite);
 }
 export function careerRules({build,rules}){
   const clean=validateRules(rules);
@@ -330,9 +333,14 @@ export function replayEngine(build,source,legacyFlow){
     return {role:'awards',careerBuild:awardsBuild};
   // The dealer's moving claw and motor stop change the saved shop and audio state.
   if(!legacyFlow && source===skidBuild)return {role:'skid',careerBuild:skidBuild};
-  const careerBuild=[flowBuild,firstNativeBuild,previousBuild].includes(source)?source:build;
   const role=legacyFlow || source===flowBuild ? 'compat' : source===build ? 'primary'
     : source===firstNativeBuild ? 'first' : source===previousBuild ? 'previous' : 'primary';
+  // The division schedule belongs to the whole career, including future
+  // races. Keep the last two-division journal ID on every subsequent save.
+  const index=releases.indexOf(source);
+  if(role==='primary' && index>=0 && index<=releases.indexOf(twoDivisionBuild))
+    return {role,careerBuild:twoDivisionBuild};
+  const careerBuild=[flowBuild,firstNativeBuild,previousBuild].includes(source)?source:build;
   return {role,careerBuild};
 }
 // Each engine switch has its own prefix of historical input. A release
@@ -350,7 +358,7 @@ export function legacyPrefix(build,ticks,legacyTicks) {
 }
 // Older saves lack cutoffs for engines introduced after their release.
 // Keep each existing cutoff while replaying newer features in legacy mode.
-export function replayPrefixes(build,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow) {
+export function replayPrefixes(build,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow,hookTicks,rules) {
   const source=releases.indexOf(build);
   legacyTicks=cutoff(source,independentBuild,ticks,legacyTicks);
   menuTicks=cutoff(source,menuBuild,ticks,menuTicks,legacyTicks);
@@ -369,14 +377,24 @@ export function replayPrefixes(build,ticks,legacyTicks,menuTicks,shopTicks,resul
   const oldLoader=source>=0 && source<releases.indexOf(flowBuild);
   if(legacyFlow===undefined)legacyFlow=oldLoader || legacyOpening;
   if(typeof legacyFlow!=='boolean' || (!legacyFlow && (oldLoader || legacyOpening)))throw badLog();
-  return {legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow};
+  // Only the first hook release recorded pulls with the old physics.
+  // Freeze that range once. Every new input uses the current physics.
+  const prefixes={legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow};
+  const oldHooks=build===cornerBuild && usesEquipment(rules,grapplingHook);
+  if(hookTicks===undefined)hookTicks=oldHooks?ticks:0;
+  if(!runCount(hookTicks) || hookTicks>ticks || (oldHooks && hookTicks!==ticks))throw badLog();
+  if(hookTicks){
+    if(legacyFlow || source<releases.indexOf(cornerBuild) || !usesEquipment(rules,grapplingHook))throw badLog();
+    prefixes.hookTicks=hookTicks;
+  }
+  return prefixes;
 }
 export function canResume(save,build){
   if(!save?.rules || typeof build!=='string' || !/^[a-f0-9]{64}$/.test(build))return false;
   if(save.ticks!==undefined || save.legacyTicks!==undefined || save.menuTicks!==undefined ||
      save.shopTicks!==undefined || save.resultsTicks!==undefined || save.reviewTicks!==undefined ||
-     save.calloutTicks!==undefined || save.legacyOpening!==undefined || save.legacyFlow!==undefined){
-    try { replayPrefixes(save.build,save.ticks,save.legacyTicks,save.menuTicks,save.shopTicks,save.resultsTicks,save.reviewTicks,save.calloutTicks,save.legacyOpening,save.legacyFlow); } catch { return false; }
+     save.calloutTicks!==undefined || save.legacyOpening!==undefined || save.legacyFlow!==undefined || save.hookTicks!==undefined){
+    try { replayPrefixes(save.build,save.ticks,save.legacyTicks,save.menuTicks,save.shopTicks,save.resultsTicks,save.reviewTicks,save.calloutTicks,save.legacyOpening,save.legacyFlow,save.hookTicks,save.rules); } catch { return false; }
   }
   if(save.build===originalBuild && save.rules.drivers)return false;
   // Newer releases can replay verified predecessors. Unknown builds
@@ -390,13 +408,17 @@ export function canResume(save,build){
   }
   if(source>=0 && source<=releases.indexOf(clawBuild) &&
       Array.isArray(save.rules.series?.rounds) && save.rules.series.rounds.some(r=>r?.world===CHILE))return false;
-  if(source>=0 && source<=releases.indexOf(vulcanBuild)){
+  // A re-saved legacy career can carry a current build ID while still
+  // replaying on the compatibility engine, which has no Grappling Hook.
+  if(source>=0 && (source<=releases.indexOf(selectionBuild) || save.legacyFlow || save.legacyOpening)){
     const {vehicles,fleet}=save.rules;
+    const beforeDynamite=source<=releases.indexOf(vulcanBuild);
     const beforeHatch=source<=releases.indexOf(chileBuild);
     if(beforeHatch && vehicles?.length>rallyModel)return false;
     for(const rows of [vehicles,fleet?.cars]){
       if(rows!==undefined && (!Array.isArray(rows) || rows.some(c=>
-        !Array.isArray(c?.equipment) || c.equipment.includes(dynamite) ||
+        !Array.isArray(c?.equipment) || c.equipment.includes(grapplingHook) ||
+        (beforeDynamite && c.equipment.includes(dynamite)) ||
         (beforeHatch && (c.equipment.includes(minigun) || c.body===3)))))return false;
     }
   }

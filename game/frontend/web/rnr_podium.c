@@ -137,7 +137,7 @@ static void review(JSV10_2Machine *m, const RnrMods *mods) {
         memcpy(r+0x2ac,r+0x2ae,2);
         return;
     case 0xc96b:
-        if (rnr_results_advance(r)) cpu->pc = 0xc985;
+        if (rnr_results_advance(r,0)) cpu->pc = 0xc985;
         return;
     case 0xd863: {
         if (!last) { cpu->pc = 0xd8a3; return; }

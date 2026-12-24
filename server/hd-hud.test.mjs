@@ -88,11 +88,11 @@ test('all eight stock equipment symbols stay visible unless a valid private shee
   }
 });
 
-test('Dynamite keeps its own icon when a replacement sheet covers the two stock items',()=>{
+for(const [id,name] of [[9,'Dynamite'],[10,'Grappling Hook']])test(name+' keeps its own icon when a replacement sheet covers the two stock items',()=>{
   for(const width of [256,342]) for(const scale of [2,4,6]) for(let i=0;i<3;i++){
     const ctx=surface(width,scale),view=scene(width,1);
     const x=88+(width-256)/2+i*32;
-    view.hud.equipment[i]=9;
+    view.hud.equipment[i]=id;
     view.hud.charges[i]=7;
     assert(drawHud(ctx,view,scale,opt,{width:256*scale,height:16*scale}));
     assert.equal(ctx.images.length,2);

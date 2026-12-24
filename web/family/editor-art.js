@@ -2,9 +2,10 @@ import {decodePicture, decodeShowroom, menuSprites} from '../showroom.js';
 import {hatchbackPicture,pose} from '../coachwork.js';
 import {minigunIcon} from '../minigun.js';
 import {dynamiteIcon} from '../dynamite.js';
-import {rallyModel,minigun,dynamite,gearNames} from '../motorsport.js';
+import {hookIcon} from '../hook.js';
+import {rallyModel,minigun,dynamite,grapplingHook,gearNames} from '../motorsport.js';
 
-const extraGear = {[minigun]:minigunIcon, [dynamite]:dynamiteIcon};
+const extraGear = {[minigun]:minigunIcon, [dynamite]:dynamiteIcon, [grapplingHook]:hookIcon};
 
 // Match the laptop editor's showroom colors. The second paint is unavailable
 // in the garage, so the paint picker there skips it.

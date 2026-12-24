@@ -202,12 +202,31 @@ static int has_race_hero(const RnrMods *mods, const JSV10_2Machine *m, unsigned 
            m->wram[0x020cu + car] == rnr_voice(m, hero);
 }
 
+#if defined(_WIN32) && !defined(RNR_LIBRARY)
+/* The desktop launcher uses the cartridge's scene controller. Reserve the
+   same empty WRAM page as the browser scene record so the schedule also
+   survives a Windows snapshot. Earlier snapshots have no such tag. */
+enum { DESKTOP_CAREER = 0x1fd00 };
+static int single_world(const uint8_t *r) {
+    return !memcmp(r+DESKTOP_CAREER,"RNR2",4);
+}
+#endif
+
 static void career_step(RnrMods *mods, JSV10_2Machine *m) {
     const uint8_t *r = m->wram;
     uint8_t target = r[0x02ab];
     /* A loaned P2 slot must not obscure P2's qualification or trophy. */
     unsigned second = mods->menus.turn ? mods->menus.bank[0][23] : r[0x02a9];
     if (rnr_roster_career(r)) {
+#if defined(_WIN32) && !defined(RNR_LIBRARY)
+        if (m->cpu.pc == 0xac96 && r[0x31b] == 1) {
+            memcpy(m->wram+DESKTOP_CAREER,"RNR2",4);
+            m->wram[0x29a] = 0;
+        }
+        /* The original promotion just advanced the planet and flipped
+           back to B. Stay on the last division for the new world. */
+        if (m->cpu.pc == 0xc985 && single_world(r)) m->wram[0x29a] = 0;
+#endif
 #ifdef RNR_LIBRARY
         if (rnr_tour_state.mode) {
             /* Complete whole divisions on tour. Prevent early exits and
@@ -658,12 +677,22 @@ void rnr_mods_apply(RnrMods *mods, JSV10_2Machine *m) {
     }
     if (m->cpu.pc != 0x80b3u && m->cpu.pc != 0xa01du) {
         if (m->cpu.pc == 0x80a2u) {
+#if defined(_WIN32) && !defined(RNR_LIBRARY)
+            /* Use the easier grid for the first pass, then restore the
+               final division before any review or travel decisions. */
+            if (single_world(ram) && rnr_roster_career(ram) && ram[0x299] < 6 && m->rom)
+                ram[0x29a] = ram[0x29b] < RNR_BYTE(m->rom,0x29eu + ram[0x299],RNR_DIRECT)/2;
+#endif
 #ifdef RNR_LIBRARY
             mods->series_busy = (uint8_t)rnr_roster_career(ram);
 #endif
             memset(mods->pickup, 0, sizeof(mods->pickup));
             mods->jet_active = 0;
             if (two_player_career(ram)) ++mods->race_requests;
+#if defined(_WIN32) && !defined(RNR_LIBRARY)
+        } else if (m->cpu.pc == 0x80c4u) {
+            if (single_world(ram) && rnr_roster_career(ram)) ram[0x29a] = 0;
+#endif
 #ifdef RNR_LIBRARY
         } else if (m->cpu.pc == 0x80c4u && mods->series_busy) {
             /* Settlement completed, just before the stock division counter

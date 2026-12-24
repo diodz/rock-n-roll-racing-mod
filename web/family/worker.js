@@ -3,7 +3,7 @@ import {boot,captureTitle,createTitle,prepare,atCount,catchUp} from './game.js';
 import {qualify} from './benchmark.js';
 import {RollbackTimeline} from './timeline.js';
 import {InputLog,validateRows,canResume,usesLegacyHash,replayPrefixes,replayEngine,
-  flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild} from './storage.js';
+  flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild,twoDivisionBuild} from './storage.js';
 import {digest,fingerprint,validateRules} from './rules.js';
 import {cacheTitle,readTitle,cacheCheckpoint,restoreCheckpoint} from './checkpoint.js';
 import {raceMusic} from './music-player.js';
@@ -16,7 +16,7 @@ let engines, careerBuild, lighting, localSleep, saver=false;
 let controls=[0,0,0,0], edges=[0,0,0,0], muted=0, mode='idle';
 let sampledAt;
 let target=0,lastReport=0,frames=0,peakDepth=0,latest=0,dirty=0,lastSave=0,lastMark;
-let boundary=0, legacyTicks=0, menuTicks=0, shopTicks=0, resultsTicks=0, reviewTicks=0, calloutTicks=0, legacyOpening=false, legacyFlow=false, agreedHash, anchors=[], mismatched=false;
+let boundary=0, legacyTicks=0, menuTicks=0, shopTicks=0, resultsTicks=0, reviewTicks=0, calloutTicks=0, legacyOpening=false, legacyFlow=false, hookTicks, agreedHash, anchors=[], mismatched=false;
 const channel=new MessageChannel();
 let sink, soundEpoch;
 const listening=()=>soundEpoch!=null && mode!=='idle';
@@ -66,6 +66,7 @@ function publish(type='checkpoint'){
     return;
   }
   const data={session,log:journal.slice(0,boundary),ticks:boundary,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow,hash:agreedHash,build:careerBuild};
+  if(hookTicks)data.hookTicks=hookTicks;
   send(type,data);
   const anchor=anchors.find(a=>a?.tick===boundary && a.hash===agreedHash);
   if(anchor)void cacheCheckpoint(game,anchor.slot,{...data,owner,seats,rulesId,music:anchor.music});
@@ -227,13 +228,18 @@ async function align(d){
   const {mask,hd,log,hash,saveBuild}=d;
   if(d.build!==build || d.rulesId!==rulesId)throw Error('Different builds or gameplay settings. Refresh every device.');
   const end=validateRows(log,d.seats);
-  const prefixes=replayPrefixes(saveBuild,end,d.legacyTicks,d.menuTicks,d.shopTicks,d.resultsTicks,d.reviewTicks,d.calloutTicks,d.legacyOpening,d.legacyFlow);
+  const prefixes=replayPrefixes(saveBuild,end,d.legacyTicks,d.menuTicks,d.shopTicks,d.resultsTicks,d.reviewTicks,d.calloutTicks,d.legacyOpening,d.legacyFlow,d.hookTicks,activeRules);
   const target=replayEngine(build,saveBuild,prefixes.legacyFlow);
-  if(!canResume({build:saveBuild,rules:activeRules},build) ||
+  if(!canResume({build:saveBuild,rules:activeRules,ticks:end,...prefixes},build) ||
      (hash==null ? end || saveBuild!==build || prefixes.legacyFlow : !Number.isInteger(hash) || hash<0 || hash>0xffffffff))
     throw Error('This career needs a verified save from a compatible engine.');
   await selectEngine(target.role,token,d.session);
   if(token!==generation)return;
+  // The primary module is reused across rooms. Set its career mode even
+  // when resuming an anchor or the neutral player-count snapshot (slot 17).
+  // Unlike a physics cutoff this choice must stay active during live play.
+  if(build===nativeBuild && target.role==='primary')
+    game.module._rnr_legacy_divisions(+(target.careerBuild===twoDivisionBuild));
   const incoming=new InputLog(log);
   // Never accelerate migrations from a checkpoint. Recreate the full
   // journal and check the source engine's hash on every peer first.
@@ -242,7 +248,7 @@ async function align(d){
   if(careerBuild===target.careerBuild && seats===d.seats && journal && !fromStart && legacyTicks===prefixes.legacyTicks &&
      menuTicks===prefixes.menuTicks && shopTicks===prefixes.shopTicks && resultsTicks===prefixes.resultsTicks &&
      reviewTicks===prefixes.reviewTicks && calloutTicks===prefixes.calloutTicks && legacyOpening===prefixes.legacyOpening &&
-     legacyFlow===prefixes.legacyFlow){
+     legacyFlow===prefixes.legacyFlow && hookTicks===prefixes.hookTicks){
     for(const a of anchors.filter(Boolean).sort((a,b)=>b.tick-a.tick)){
       if(a.tick>end || a.tick>journal.ticks || a.tick>boundary)continue;
       if(JSON.stringify(journal.slice(0,a.tick))===JSON.stringify(incoming.slice(0,a.tick))){
@@ -258,7 +264,7 @@ async function align(d){
       ()=>generation===token);
   if(token!==generation)return;
   journal=incoming;seats=d.seats;session=d.session;
-  ({legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow}=prefixes);
+  ({legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow,hookTicks}=prefixes);
   anchors=anchor?[anchor]:[];
   game.display(mask,hd);
   if(anchor){
@@ -280,7 +286,7 @@ async function align(d){
   if(end>at)await catchUp(game,incoming.slice(at),at,t=>{
     if(token!==generation)throw Error('Recovery was interrupted.');
     send('progress',{session,message:'Restoring race',percent:Math.round(100*(t-at)/(end-at))});
-  },()=>generation===token,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks);
+  },()=>generation===token,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,hookTicks);
   if(token!==generation)return;
   boundary=lastSave=end; agreedHash=game.hash();dirty=0;lastMark=null;
   if(hash!=null && hash!==(usesLegacyHash(saveBuild)?game.legacyHash():agreedHash)) {send('mismatch',{session,boundary});return;}
@@ -312,6 +318,7 @@ async function local(d,token){
   owner=false;timeline=null;localSleep=d.sleep;lighting=d.light;
   await selectEngine('primary',token);
   if(token!==generation)return;
+  if(build===nativeBuild)game.module._rnr_legacy_divisions(0);
   game.restore(16);game.display(15,d.hd,lighting);clear();
   if(localSleep)mode='sleep';
   else start('local');

@@ -6,6 +6,44 @@ const labels={
   'label-7e-0':'ROOKIE','label-7e-1':'VETERAN','label-7e-2':'WARRIOR'
 };
 
+// Paint the sequel numeral on the same 256×224 grid as the title lettering,
+// before the display filter. This keeps Original, HD and guest video in sync.
+let numeral;
+function titleNumeral(){
+  if(numeral)return numeral;
+  numeral=document.createElement('canvas');
+  numeral.width=40;numeral.height=44;
+  const c=numeral.getContext('2d');
+  const two=new Path2D('M13 13 C16 3 32 -1 34 8 C36 18 12 26 5 37 Q16 35 30 37');
+  c.lineJoin='round';
+  c.lineCap='round';
+  for(const [width,color] of [[10,'#000'],[6,'#690000'],[4.5,'#df1800'],[3.4,'#ff7100'],[2,'#ffcc00'],[1,'#ffff26']]){
+    c.lineWidth=width;
+    c.strokeStyle=color;
+    c.stroke(two);
+  }
+  return numeral;
+}
+
+// The sign drops and bounces during the intro. Anchor to the visible
+// underline, which follows the original fade even on a restored menu.
+export function drawTitleNumber(ctx,{frame,scene,pixels}){
+  if(!pixels || (scene?.mode && scene.mode!==12))return false;
+  const rgba=new Uint32Array(pixels);
+  const moving=frame>=988 && frame<1045;
+  for(let y=moving?1:87;y<=(moving?207:87);y++){
+    const k=y*256,bar=rgba[k+140],gold=rgba[k+256+140],light=bar&255;
+    if(!light || (bar&0xff0000) || (bar>>8&255)>=light || (gold&0xffffff)!==light*257 ||
+       rgba[k+90]!==bar || rgba[k+200]!==bar || rgba[k+512+140]!==bar)continue;
+    ctx.save();
+    ctx.globalAlpha=light/255;
+    ctx.drawImage(titleNumeral(),211,y-36);
+    ctx.restore();
+    return true;
+  }
+  return false;
+}
+
 // Twelve by sixteen design grid. Interior counters use the even-odd rule.
 export const paths={
   A:'M0 16V4L4 0H10L12 3V16H8V12H4V16ZM4 8H8V4H5L4 5Z',

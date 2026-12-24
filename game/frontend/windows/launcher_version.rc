@@ -18,11 +18,11 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "CompanyName", "Junior Jones\0"
-            VALUE "FileDescription", "Rock n' Roll Racing (SNES) Static Recompilation\0"
+            VALUE "FileDescription", "Rock n' Roll Racing 2 Launcher\0"
             VALUE "FileVersion", "1.0.0\0"
             VALUE "InternalName", "Launcher\0"
             VALUE "OriginalFilename", "Launcher.exe\0"
-            VALUE "ProductName", "Rock n' Roll Racing (SNES) Static Recompilation\0"
+            VALUE "ProductName", "Rock n' Roll Racing 2\0"
             VALUE "ProductVersion", "1.0.0\0"
         END
     END

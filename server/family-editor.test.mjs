@@ -5,7 +5,7 @@ import test from 'node:test';
 import {createEditorModel, exportPreset, familyRules, familySettings, presetName, presetRules, toRules, valuesFor} from '../web/family/editor-model.js';
 import {readApplied, setApplied, listPresets, savePreset, deletePreset, savedLabel, readChoice, refreshChoice,
   familySnapshot,parseTeam, parsePreset, serializePreset} from '../web/family/editor-presets.js';
-import {fromPreset, original, rulePack,validateRules,describe,fingerprint} from '../web/family/rules.js';
+import {fromPreset, original, rulePack,validateRules,describe,details,fingerprint} from '../web/family/rules.js';
 import {exampleSeries,SERIES} from '../web/track-data.js';
 import {designs,familyVehicles,stockVehicles,validateVehicles,fleetBytes,dealerPaints,gearNames,defaultWeaponDamage} from '../web/motorsport.js';
 import {partList} from '../web/career.js';
@@ -166,11 +166,31 @@ test('dealer and Fleet allow every ordered trio of distinct items and reject dup
     const classic=[1,3,4].includes(x)&&[0,2,5].includes(b)&&[6,7].includes(y);
     assert.equal(a[3],classic?49:50);
   }
-  assert.equal(accepted,720);
+  assert.equal(accepted,990);
+});
+
+test('Grappling Hook shares through dealer settings and Fleet without adding a damage entry',synthetic,async()=>{
+  const model=createEditorModel(fixture.bytes);
+  const shared=familyRules(model,original(),0);
+  shared.vehicles[2].equipment=[10,6,7];
+  const fleet={cars:[{...designs[0],equipment:[8,9,10]}],seats:[1,0,0,0]};
+  const weaponDamage=defaultWeaponDamage.with(3,5);
+  const rules={...shared,fleet,weaponDamage};
+  const parsed=parsePreset(serializePreset(model,rules));
+  assert.deepEqual(parsed,rules);
+  assert.deepEqual(familySettings(model,parsed),{...shared,weaponDamage});
+  assert.ok(describe(parsed).includes('Dirt Devil · Grappling Hook, Lightning Nitro, Locust Jump Jets'));
+  assert.ok(describe(parsed).includes('P1 · Kestrel · Vulcan / Dynamite / Grapple'));
+  assert.match(details(parsed),/X · Grappling Hook · max 7/);
+  assert.equal(parsed.weaponDamage.length,10);
+  assert.deepEqual(await verify(manifest('a'.repeat(64),parsed,await fingerprint(parsed))),parsed);
+  const bytes=fleetBytes(parsed.fleet,parsed.vehicles);
+  assert.deepEqual([...bytes.slice(19,22)],[8,9,10]);
+  assert.deepEqual([...bytes.slice(48,51)],[10,6,7]);
 });
 
 test('invalid model edits cannot enter a preset or room',()=>{
-  for(const change of [{equipment:[2,2,6]},{equipment:[1,3,1]},{equipment:[1,0,10]},
+  for(const change of [{equipment:[2,2,6]},{equipment:[1,3,1]},{equipment:[1,0,11]},
     {armor:[0,1,2,3]},{armor:[3,5,4,6]},{armor:[1,3,5,13]},{armor:[]},
     {capacity:[1,0,3]},{capacity:[1,2,8]},{capacity:[3,4]},{paints:0x3ff},
     {paints:0x10000003d},{paints:0x1d},{paints:0x3d,extra:1}]){

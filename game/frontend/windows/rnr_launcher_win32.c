@@ -24,8 +24,9 @@
 #define SNAPSHOT_CLASS_NAME L"RockNRollRacingStaticRecompSnapshotWindow"
 #define INFO_CLASS_NAME L"RockNRollRacingStaticRecompInformationWindow"
 #define GETTING_STARTED_CLASS_NAME L"RockNRollRacingGettingStartedWindow"
-#define APP_TITLE L"Rock n' Roll Racing (SNES)"
-#define LAUNCHER_TITLE L"Launcher"
+#define APP_TITLE RNR_GAME_TITLE
+#define LAUNCHER_TITLE APP_TITLE L" Launcher"
+#define AUDIO_TITLE APP_TITLE L" Audio Settings"
 #define WM_APP_LOAD_COMPLETE (WM_APP + 1u)
 #define WM_APP_STARTUP_CONTINUE (WM_APP + 2u)
 #define HOST_TIMER_100NS_PER_SECOND 10000000u
@@ -928,7 +929,7 @@ static void stop_game_on_core_failure(void) {
         (void)_snwprintf(
             g_failure_dialog_text,
             sizeof(g_failure_dialog_text) / sizeof(g_failure_dialog_text[0]),
-            L"Rock n' Roll Racing stopped because the static-recompiled core reached "
+            APP_TITLE L" stopped because the static-recompiled core reached "
             L"an execution or hardware state that is not in its compiled "
             L"production authority. No interpreter or emulator fallback was used.\r\n\r\n"
             L"Error details\r\n"
@@ -946,7 +947,7 @@ static void stop_game_on_core_failure(void) {
         (void)_snwprintf(
             g_failure_dialog_text,
             sizeof(g_failure_dialog_text) / sizeof(g_failure_dialog_text[0]),
-            L"Rock n' Roll Racing stopped because the static-recompiled core reached "
+            APP_TITLE L" stopped because the static-recompiled core reached "
             L"an execution or hardware state that is not in its compiled "
             L"production authority. No interpreter or emulator fallback was used.\r\n\r\n"
             L"Error details\r\n"
@@ -974,7 +975,7 @@ static void play_game(void) {
     rnr_audio_output_resume(&g_audio_output);
     reset_pacing_clock();
     if (rnr_audio_output_is_open(&g_audio_output)) {
-        set_status(L"Rock n' Roll Racing is running.");
+        set_status(APP_TITLE L" is running.");
     } else {
         set_status(L"Running generated static code. Audio output is disabled in Audio Settings.");
     }
@@ -1359,7 +1360,7 @@ static void show_key_bindings(void) {
 }
 
 static const wchar_t g_welcome_text[] =
-    L"Welcome to Rock n' Roll Racing (SNES) Static Recompilation\r\n\r\n"
+    L"Welcome to " APP_TITLE L"\r\n\r\n"
     L"Two players on this computer\r\n"
     L"Choose New Game, then two players. F5 lets each player choose a keyboard or gamepad.\r\n"
     L"Player 1 defaults: arrows, D for throttle, G to start.\r\n"
@@ -2754,7 +2755,7 @@ static LRESULT CALLBACK audio_dialog_proc(HWND window, UINT message,
             HWND group;
             state = audio_dialog_state(window);
             if (!state) return -1;
-            SetWindowTextW(window, L"Rock n' Roll Racing Audio Settings");
+            SetWindowTextW(window, AUDIO_TITLE);
 
             state->enabled = create_audio_checkbox(window, ID_AUDIO_ENABLED,
                 L"Enable &audio output", 18, 12, 210,
@@ -3016,7 +3017,7 @@ static void show_audio_settings(void) {
 
     dialog = CreateWindowExW(
         WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT,
-        AUDIO_CLASS_NAME, L"Rock n' Roll Racing Audio Settings",
+        AUDIO_CLASS_NAME, AUDIO_TITLE,
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
         CW_USEDEFAULT, CW_USEDEFAULT, 800, 680,
         g_window, NULL, g_instance, &state);
@@ -3222,7 +3223,7 @@ static void continue_startup_after_welcome(void) {
     reset_pacing_clock();
     if (g_adjacent_rom_found) {
         if (g_frontend_settings.auto_run_on_load) {
-            set_status(L"ROM found in the Rom folder. Loading and starting Rock n' Roll Racing.");
+            set_status(L"ROM found in the Rom folder. Loading and starting " APP_TITLE L".");
             start_rom_load(1);
         } else {
             set_status(L"ROM found in the Rom folder. Choose Run to start.");
@@ -3417,14 +3418,14 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message,
                     {
                         static const wchar_t about[] =
                             L"F1 - Open the Welcome window\r\n\r\n"
-                            L"Rock n' Roll Racing (SNES) Static Recompilation\r\n"
+                            APP_TITLE L"\r\n"
                             L"Version 1.0.0\r\n\r\n"
-                            L"Title: Rock n' Roll Racing\r\n"
+                            L"ROM title: Rock n' Roll Racing\r\n"
                             L"Region: USA NTSC\r\n"
                             L"File type: .sfc";
                         if (IsWindow(g_info_window))
                             DestroyWindow(g_info_window);
-                        show_information_window(L"About Rock n' Roll Racing",
+                        show_information_window(L"About " APP_TITLE,
                                                 about, 520, 320);
                     }
                     return 0;
@@ -3554,7 +3555,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message,
                 play_game();
             } else {
                 SetWindowTextW(window, LAUNCHER_TITLE);
-                set_status(L"Rock n' Roll Racing is loaded and ready. Choose Play to start.");
+                set_status(APP_TITLE L" is loaded and ready. Choose Play to start.");
                 SetFocus(g_pause_play_button);
             }
             return 0;

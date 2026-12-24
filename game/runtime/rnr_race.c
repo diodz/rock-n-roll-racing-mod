@@ -1,6 +1,7 @@
 #include "rnr_race.h"
 #include "rnr_motion10.h"
 #include "rnr_events10.h"
+#include "rnr_hook.h"
 #include "rnr_equipment.h"
 #include "rnr_lap.h"
 #include "rnr_standings.h"
@@ -51,6 +52,7 @@ static void place(RnrRace *r, unsigned i, int retired) {
         if (rnr_place_taken(p,places)) continue;
         r->cars[i].place = r->cars[i].rank = p;
         r->cars[i].laps = 0;
+        rnr_hook_release(r,i);
         if (retired) r->retired |= 1u << i;
         else ++r->finished;
         break;

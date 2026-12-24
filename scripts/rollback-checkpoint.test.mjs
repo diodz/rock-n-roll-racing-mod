@@ -204,6 +204,41 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     assert.deepEqual(compatRequests,[],'Downloaded compatibility files for a native or invalid save');
     assert.deepEqual(nativeRequests,[],'Downloaded historical native files for a new game');
   });
+  if(candidate)await t.test('one worker can switch division schedules without sharing a race anchor',async()=>{
+    await page.evaluate(async()=>{
+      const {cornerBuild,twoDivisionBuild}=await import('/family/engine-pins.js');
+      const {original}=await import('/family/rules.js');
+      const {worker,exchange}=workerSession();
+      // Same player count, difficulty and controller history in both careers.
+      // The old hashes were recorded on the last two-division release.
+      const idle=n=>[n,0,0,0,0,0,0,0,0];
+      const history=ticks=>[idle(72),[1,32768,0,0,0,32768,0,0,0],idle(ticks-73)];
+      game.restore(17);
+      await catchUp(game,history(180),0);
+      const modern=game.hash(), old=2205433797;
+      if(modern===old)throw Error('New career still starts with the old schedule');
+      try{
+        await exchange({type:'load',library:bytes,rules:{...original(),laps:[[1,2]]},qualified:build,hd:false},'loaded');
+        const align=(saveBuild,hash,ticks=180,owner=true,want='aligned')=>exchange({type:'align',build,
+          rulesId,seats:4,session:crypto.randomUUID(),mask:owner?15:4,owner,saveBuild,hash,log:history(ticks)},want);
+        await align(cornerBuild,1086351913,120);
+        const saved=await exchange({type:'checkpoint'},'checkpoint');
+        if(saved.build!==twoDivisionBuild || saved.ticks!==120)throw Error('Lost the division schedule on migration');
+        // Continue from the old anchor, then change schedules with the same
+        // log. A cross-schedule anchor or a stale flag would mask the mismatch.
+        await align(saved.build,old,180,false);
+        await align(build,old,180,false,'mismatch');
+        await exchange({type:'checkpoint',kind:'pausedSave'},'saveUnavailable');
+        await align(build,modern,180,false);
+        await align(saved.build,old);
+        await exchange({type:'local',hd:false},'metrics');
+        await align(build,modern);
+        const fresh=await exchange({type:'checkpoint'},'checkpoint');
+        if(fresh.build!==build || fresh.hash!==modern)throw Error('Inherited the old schedule in a new room');
+      }finally{worker.terminate();}
+    });
+    assert.deepEqual(compatRequests,[],'Loaded a secondary engine just to change schedules');
+  });
   if(candidate)await t.test('a canceled historical download cannot take over a new game',async()=>{
     const pending=Promise.withResolvers(), resume=Promise.withResolvers();
     suspendCompat=()=>{pending.resolve();return resume.promise;};
@@ -822,12 +857,13 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
     console.log('Verified historical fixture numbers',indices.map(i=>i+1).join(','));
   });
   if (process.env.RNR_RACE_PROBE === '1') {
-    const report = await page.evaluate(async () => {
+    const probe = legacy => page.evaluate(async legacy => {
       const {gridInput,raceInput} = await import('/family/benchmark.js');
       const {boot} = await import('/family/game.js');
       const {digest} = await import('/family/rules.js');
-      game.dispose();
+      if(!legacy)game.dispose();
       boot(m,bytes);
+      if(legacy)m._rnr_legacy_divisions(1);
       if(!m._rnr_independent(1) || !m._rnr_native_flow(1) || !m._rnr_native_opening(1) || !m._rnr_native_menu(1) || !m._rnr_native_shop(1) ||
          !m._rnr_native_results(1) || !m._rnr_native_review(1) || m._rnr_ring_stride()>=m._rnr_state_size()/2)
         throw Error('Missing compact race slots');
@@ -862,15 +898,19 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
       if ((m._rnr_state_hash()>>>0)!==hashes.at(-1)) throw Error('Rewind hash mismatch');
       return {audio:await digest(audio.subarray(0,cursor)),
         states:await digest(new TextEncoder().encode(JSON.stringify(hashes))),end:hashes.at(-1)};
-    });
+    },legacy);
+    const report=await probe(false);
     console.log(useWebKit ? 'WebKit' : 'Chromium', '5400-frame race probe', report);
     assert.deepEqual(report,{
-      // The native dealer stops its motor and exits each purchase at x=254.
+      // Starting in the last division changes career state, but not audio.
       audio:candidate?'29166337952a8310820fb7c1af5801309ca4d9a1c76debc78c172f455795fdea'
         :'4c0c36f1da03b5a59372f2f65c0b08c9e7ecb8ce2bd72bc1c9eb31d4be207425',
-      states:candidate?'a9faf3629cd1eb368b8ba6b85176bf1c831eca1c41d34731a6747830d9022f4d'
+      states:candidate?'0c7c8b33959711d5888e2a8e8732a3056d3eefba6390ba90f0d009d9c8952b12'
         :'22ef1c7e53ccf7542ff5e397cce53f071c069faa88e8aa27b7c8225cbfe4e978',
-      end:candidate?1349534656:1405387572
+      end:candidate?1872380864:1405387572
+    });
+    if(candidate)assert.deepEqual(await probe(true),{
+      audio:report.audio,states:'a9faf3629cd1eb368b8ba6b85176bf1c831eca1c41d34731a6747830d9022f4d',end:1349534656
     });
   }
   assert.deepEqual(denied,[]);

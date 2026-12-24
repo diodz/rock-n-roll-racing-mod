@@ -11,6 +11,7 @@ import {displaySettings,presenter,pipeline,racePreferences} from './display.js';
 import {createGraphicsPack} from './graphics-pack.js';
 import {remaster} from './remaster.js';
 import {lightFlags} from './race-light.js';
+import {drawTitleNumber} from './hd-labels.js';
 
 import {SERIES,exampleSeries,chileSeries} from './track-data.js';
 import {openTrackEditor,cupLabel,createCupMenu} from './track-editor.js';
@@ -241,6 +242,7 @@ function paintFrame(data) {
     }
     if(!cameras){
       displays[0].putImageData(new ImageData(new Uint8ClampedArray(data.pixels),256,224),0,0);
+      drawTitleNumber(displays[0],data);
       drawStandings(displays[0],data.standings);
       if(data.prize && !data.standings?.[3]) {
         const ctx=displays[0];
@@ -555,7 +557,7 @@ function showRecords() {
     const p=document.createElement('p');
     const name=d.hero<0?'Waiting for driver selection':heroes[d.hero]+' · '+(d.design||models[d.model]||'Choose car');
     const record=d.wins+(d.wins===1?' win in ':' wins in ')+d.races+(d.races===1?' race':' races');
-    p.textContent='P'+(i+3)+' · '+name+' · '+money(d.cash)+'\n'+record+' · '+d.points*100+' division pts · '+d.total*100+' career pts';
+    p.textContent='P'+(i+3)+' · '+name+' · '+money(d.cash)+'\n'+record+' · '+d.points*100+' world pts · '+d.total*100+' career pts';
     return p;
   }));
 }

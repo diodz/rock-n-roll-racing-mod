@@ -10,7 +10,7 @@ const files = [
   'course-catalog.js', 'courses.js', 'courses.css',
   'track-data.js', 'track-editor.js', 'track-editor.css', 'track-board.js', 'track-board.css',
   'bodywork.js', 'fan-models.js', 'road-models.js', 'fleet-models.js',
-  'world-fx.js', 'world-fx.css', 'motorsport.js', 'minigun.js', 'dynamite.js', 'coachwork.js', 'standings.js', 'family/fleet-editor.js',
+  'world-fx.js', 'world-fx.css', 'motorsport.js', 'minigun.js', 'dynamite.js', 'hook.js', 'coachwork.js', 'standings.js', 'family/fleet-editor.js',
   'family/editor.js', 'family/editor.css', 'family/editor-model.js', 'family/editor-art.js', 'family/editor-presets.js',
   'family/rules.js', 'creator.js', 'creator.css', 'local-editor.css',
   'graphics-pack.js','hd-hud.js','hd-labels.js','remaster.js','portraits.js','decal-art.js','race-light.js',

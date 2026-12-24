@@ -5,6 +5,8 @@
 
 #define SETTINGS_CLASS L"RockNRollRacingFrontendSettings"
 #define CONTROLS_CLASS L"RockNRollRacingControls"
+#define SETTINGS_TITLE RNR_GAME_TITLE L" Settings"
+#define CONTROLS_TITLE RNR_GAME_TITLE L" Controller Bindings"
 #define ID_SCALE 3101
 #define ID_PAUSE_FOCUS 3102
 #define ID_AUTO_RUN 3103
@@ -503,7 +505,7 @@ static LRESULT CALLBACK settings_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     case WM_CREATE:{
         int i; wchar_t t[48]; HWND scale,circuit,speed,shortcuts;
         c=(DialogContext*)GetWindowLongPtrW(w,GWLP_USERDATA);
-        SetWindowTextW(w,L"Rock n' Roll Racing Settings");
+        SetWindowTextW(w,SETTINGS_TITLE);
         set_font(CreateWindowW(L"BUTTON",L"General",WS_CHILD|WS_VISIBLE|BS_GROUPBOX,14,12,512,112,w,NULL,NULL,NULL));
         set_font(CreateWindowW(L"BUTTON",L"Start a valid ROM automatically when the launcher opens",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_AUTOCHECKBOX,32,42,455,24,w,(HMENU)ID_AUTO_RUN,NULL,NULL));
         set_font(CreateWindowW(L"BUTTON",L"Pause the game when the app loses keyboard focus",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_AUTOCHECKBOX,32,76,455,24,w,(HMENU)ID_PAUSE_FOCUS,NULL,NULL));
@@ -600,7 +602,7 @@ static LRESULT CALLBACK controls_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     case WM_NCCREATE:SetWindowLongPtrW(w,GWLP_USERDATA,(LONG_PTR)((CREATESTRUCTW*)lp)->lpCreateParams);return TRUE;
     case WM_CREATE:{
         HWND group;HWND label;wchar_t change_label[96];
-        c=(DialogContext*)GetWindowLongPtrW(w,GWLP_USERDATA);SetWindowTextW(w,L"Rock n' Roll Racing Controller Bindings");
+        c=(DialogContext*)GetWindowLongPtrW(w,GWLP_USERDATA);SetWindowTextW(w,CONTROLS_TITLE);
         group=CreateWindowW(L"BUTTON",L"Active input",WS_CHILD|WS_VISIBLE|BS_GROUPBOX,
                             14,12,712,84,w,NULL,NULL,NULL);set_font(group);
         label=CreateWindowW(L"STATIC",L"Player",WS_CHILD|WS_VISIBLE,
@@ -800,5 +802,5 @@ static int run_dialog(HWND parent,HINSTANCE inst,const wchar_t *cls,const wchar_
     if(message_result==0)PostQuitMessage((int)msg.wParam);
     return c.accepted;
 }
-int rnr_frontend_settings_win32_dialog(HWND p,HINSTANCE i,RockNRollRacingFrontendSettingsWin32 *s){return run_dialog(p,i,SETTINGS_CLASS,L"Rock n' Roll Racing Settings",settings_proc,560,550,s,NULL);}
-int rnr_frontend_controls_win32_dialog(HWND p,HINSTANCE i,RockNRollRacingFrontendSettingsWin32 *s,RockNRollRacingGamepadsWin32 *gamepad){return run_dialog(p,i,CONTROLS_CLASS,L"Rock n' Roll Racing Controller Bindings",controls_proc,760,640,s,gamepad);}
+int rnr_frontend_settings_win32_dialog(HWND p,HINSTANCE i,RockNRollRacingFrontendSettingsWin32 *s){return run_dialog(p,i,SETTINGS_CLASS,SETTINGS_TITLE,settings_proc,560,550,s,NULL);}
+int rnr_frontend_controls_win32_dialog(HWND p,HINSTANCE i,RockNRollRacingFrontendSettingsWin32 *s,RockNRollRacingGamepadsWin32 *gamepad){return run_dialog(p,i,CONTROLS_CLASS,CONTROLS_TITLE,controls_proc,760,640,s,gamepad);}

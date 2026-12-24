@@ -3,8 +3,8 @@ import {validateRules,fingerprint} from './rules.js';
 
 const protocol='rnr-sync-v1', encoder=new TextEncoder(), decoder=new TextDecoder();
 const uint=n=>Number.isInteger(n)&&n>=0&&n<=0xffffffff;
-function validSource({saveBuild,hash,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow},{build,rules}){
-  return canResume({build:saveBuild,rules,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow},build) &&
+function validSource({saveBuild,hash,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow,hookTicks},{build,rules}){
+  return canResume({build:saveBuild,rules,ticks,legacyTicks,menuTicks,shopTicks,resultsTicks,reviewTicks,calloutTicks,legacyOpening,legacyFlow,hookTicks},build) &&
     (uint(hash) || (hash===null && !ticks && !legacyOpening && !legacyFlow && saveBuild===build));
 }
 export function manifest(build,rules,rulesId) {
@@ -152,7 +152,7 @@ export class Session {
     const ticks=validateRows(log,this.room.seats);
     const worst=Math.max(0,...this.rtts.values(),...this.remoteWorst.values());
     const saveBuild=this.save.build ?? (ticks?null:this.loaded.build);
-    const prefixes=replayPrefixes(saveBuild,ticks,this.save.legacyTicks,this.save.menuTicks,this.save.shopTicks,this.save.resultsTicks,this.save.reviewTicks,this.save.calloutTicks,this.save.legacyOpening,this.save.legacyFlow);
+    const prefixes=replayPrefixes(saveBuild,ticks,this.save.legacyTicks,this.save.menuTicks,this.save.shopTicks,this.save.resultsTicks,this.save.reviewTicks,this.save.calloutTicks,this.save.legacyOpening,this.save.legacyFlow,this.save.hookTicks,this.room.rules.rules);
     const info={type:'begin',id,saveBuild,hash:this.save.hash,ticks,...prefixes,rows:log.length,
       delay:worst>190?3:2,window:worst>190?12:10,repair,recovery:this.recovery};
     if(!validSource(info,this.room.rules))throw Error('Incompatible career history.');
@@ -174,7 +174,7 @@ export class Session {
     this.post('align',{...this.loaded,session:info.id,mask:this.me.mask,owner:this.leader,
       seats:this.room.seats,observer:this.room.peers.some(p=>!p.mask),log,hash:info.hash,saveBuild:info.saveBuild,
       legacyTicks:info.legacyTicks,menuTicks:info.menuTicks,shopTicks:info.shopTicks,resultsTicks:info.resultsTicks,reviewTicks:info.reviewTicks,calloutTicks:info.calloutTicks,
-      legacyOpening:info.legacyOpening,legacyFlow:info.legacyFlow,
+      legacyOpening:info.legacyOpening,legacyFlow:info.legacyFlow,...(info.hookTicks && {hookTicks:info.hookTicks}),
       delay:info.delay,window:info.window,fromStart:!!info.repair,hd:this.hd()});
   }
   vote(id,hash){

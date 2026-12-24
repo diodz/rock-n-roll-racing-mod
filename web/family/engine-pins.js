@@ -32,7 +32,13 @@ export const tiltBuild='d766d391adc17f48e210f220e9670cf18aa8fd68f98840e71c30ca33
 export const damageBuild='e4c9c0a506c304b7b98f537f434dbf463d5adf51357661f4f7b8a50d4d1dbb5c';
 // First HD Pocket Rocket release, before the rest of the vehicle models.
 export const rocketHdBuild='b4712466bdf807630b7271f45a2457b7f0e25d2dd08c517243f0ec85a40eefaf';
-export const nativeBuild='0dd3b9d9e6e7269586d8b0ab6ea60761a116400ff6d81a631074364d01415db7';
+// The driver selection release predates the Grappling Hook.
+export const selectionBuild='0dd3b9d9e6e7269586d8b0ab6ea60761a116400ff6d81a631074364d01415db7';
+// First Grappling Hook release with the original pull physics.
+export const cornerBuild='c2275112d80b6e20cbb248bb66a88d34976a9697c14ee473aeb31510249c1206';
+// Last two-division career format. The new engine can replay this schedule.
+export const twoDivisionBuild='1a36cf707ec4148225edf3709ff0915302534f820943f335a845c7882df1ec02';
+export const nativeBuild='a96116b155aedf11f2fbe665dd5a6e6183f0cece0cb529b3ef19e056a451dc37';
 export const awardsLoader='5cdcfc1748a89b319cc716d02dc4dfa91a3093e754237627125f05497fe9a1c3';
 export const skidLoader=awardsLoader;
-export const nativeLoader='0b48a964aaf13b704c84505e151ba9cef70c3771f0a9f2b74723352f8b014e4c';
+export const nativeLoader='63f735a49d3ad6b2de4eec96e12f6b06e7be5fd959b05047d451a10a7f0c7ed0';

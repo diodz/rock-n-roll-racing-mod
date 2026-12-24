@@ -20,8 +20,10 @@ unsigned rnr_music_winner, rnr_music_grid;
 static int legacy_calls;
 
 #ifdef RNR_FAMILY
-/* Only the historical portion of a muted journal uses the old queue. */
+/* Historical rules only apply to the recorded portion of a journal. */
+static int legacy_grapple;
 EMSCRIPTEN_KEEPALIVE void rnr_legacy_callouts(int value) { legacy_calls = !!value; }
+EMSCRIPTEN_KEEPALIVE void rnr_legacy_grapple(int value) { legacy_grapple = !!value; }
 #endif
 int rnr_historical_calls(const uint8_t *ram) {
 #ifdef RNR_FAMILY
@@ -122,6 +124,9 @@ int rnr_race_advance(JSV10_2Machine *m, const uint16_t pads[4]) {
     RnrRaceEvents ev;
     uint16_t input[4] = {0};
     for (unsigned i = 0; i < run.race.humans; ++i) input[i] = pads[i+(run.routing & 1)];
+#ifdef RNR_FAMILY
+    course.legacy_grapple = (uint8_t)legacy_grapple;
+#endif
     rnr_race_tick(&run.race,&course,input,&ev);
     if (rnr_historical_calls(m->wram))
         rnr_callouts_replay(&run.voice,&run.race,&ev,course.refined,legacy_calls);
@@ -130,7 +135,7 @@ int rnr_race_advance(JSV10_2Machine *m, const uint16_t pads[4]) {
     /* Clock presentation audio from display frames alone. No audio
        result or port affects the race model. */
     unsigned effect = ev.wreck || ev.detonate ? 9 : ev.hit ? 5 : ev.pickup ? 28 : ev.oil ? 16 :
-                      ev.rear || (ev.forward & ~ev.minigun) ? 11 :
+                      ev.latch || ev.snap ? 12 : ev.hook || ev.rear || (ev.forward & ~ev.minigun) ? 11 :
                       ev.jump || ev.boost ? 4 : ev.crash ? 12 : ev.lap ? 28 : ev.skid ? 10 : 0;
     return rnr_sound_tick(m,&run.sound_phase,effect,2);
 }
