@@ -10,7 +10,7 @@ import {parseArgs} from 'node:util';
 import {isMainThread,parentPort,Worker,workerData} from 'node:worker_threads';
 import {once} from 'node:events';
 import {RollbackTimeline} from '../web/family/timeline.js';
-import {InputLog,careerRules,replayEngine,nativeBuild,twoDivisionBuild,singleDivisionBuild} from '../web/family/storage.js';
+import {InputLog,careerRules,replayEngine,nativeBuild,twoDivisionBuild,singleDivisionBuild,nameOnlyBuild} from '../web/family/storage.js';
 import {boot,prepare,atCount,catchUp} from '../web/family/game.js';
 import {packLibrary} from '../web/library.js';
 import {SERIES,exampleSeries} from '../web/track-data.js';
@@ -151,6 +151,7 @@ async function device({id,mask,seats,rules,measure,verifyAudio,autoGas,physicsNa
     // Use the same career rules as the worker restoring this recording.
     const {careerBuild}=replayEngine(nativeBuild,referenceBuild,false);
     m._rnr_legacy_divisions?.(+(careerBuild===twoDivisionBuild));
+    m._rnr_legacy_spin_voice?.(+(careerBuild===nameOnlyBuild));
     m._rnr_legacy_prizes?.(+(careerBuild===twoDivisionBuild || careerBuild===singleDivisionBuild));
   }
   const replayRules=module=>referenceBuild && dynamite && module._rnr_weapon_damage

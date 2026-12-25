@@ -301,15 +301,15 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
   if(candidate)await t.test('old awards and the new wheel replay independently in one worker',async()=>{
     const fixture=await prizeHistory(new URL('../'+engineDir+'rnr.js',import.meta.url),packLibrary(readFileSync(source)));
     await page.evaluate(async({rules,log,modern})=>{
-      const {singleDivisionBuild,twoDivisionBuild}=await import('/family/engine-pins.js');
+      const {singleDivisionBuild,twoDivisionBuild,nameOnlyBuild}=await import('/family/engine-pins.js');
       const {worker,exchange}=workerSession();
       try{
         const {rulesId}=await exchange({type:'load',library:bytes,rules,qualified:build,hd:false},'loaded');
         // Hashes recorded 60 ticks after accepting the second podium
         // with the two original engines. Both were in the garage.
         for(const [saveBuild,hash,owner=true] of [
-          [twoDivisionBuild,3926643382],[singleDivisionBuild,3273040767],[build,modern],
-          [singleDivisionBuild,3273040767,false],[build,modern,false]
+          [twoDivisionBuild,3926643382],[singleDivisionBuild,3273040767],[nameOnlyBuild,2095217478],[build,modern],
+          [singleDivisionBuild,3273040767,false],[nameOnlyBuild,2095217478,false],[build,modern,false]
         ]){
           const vote=await exchange({type:'align',build,rulesId,seats:4,session:crypto.randomUUID(),
             mask:owner?15:8,owner,saveBuild,hash,log},'aligned');

@@ -4,8 +4,8 @@
 import {digest,validateRules,selectableCount} from './rules.js';
 import {CHILE} from '../track-data.js';
 import {flexibleKit,minigun,dynamite,grapplingHook,rallyModel,defaultWeaponDamage} from '../motorsport.js';
-import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,singleDivisionBuild} from './engine-pins.js';
-export {flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild,twoDivisionBuild,singleDivisionBuild};
+import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,singleDivisionBuild,nameOnlyBuild} from './engine-pins.js';
+export {flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild,twoDivisionBuild,singleDivisionBuild,nameOnlyBuild};
 import {clearCheckpoints} from './checkpoint.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256,SOURCE_SHA256,packLibrary} from '../library.js';
 
@@ -302,7 +302,7 @@ export const openingBuild='5daaca1553d6e160b0dd478afcbfe6e144c9ed30c2cbf0ae541f7
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,singleDivisionBuild,nativeBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,singleDivisionBuild,nameOnlyBuild,nativeBuild];
 
 function usesEquipment(rules,id){
   return [rules?.vehicles,rules?.fleet?.cars].some(rows=>Array.isArray(rows) &&
@@ -340,7 +340,7 @@ export function replayEngine(build,source,legacyFlow){
   const index=releases.indexOf(source);
   if(role==='primary' && index>=0 && index<=releases.indexOf(twoDivisionBuild))
     return {role,careerBuild:twoDivisionBuild};
-  if(role==='primary' && source===singleDivisionBuild)return {role,careerBuild:source};
+  if(role==='primary' && (source===singleDivisionBuild || source===nameOnlyBuild))return {role,careerBuild:source};
   const careerBuild=[flowBuild,firstNativeBuild,previousBuild].includes(source)?source:build;
   return {role,careerBuild};
 }

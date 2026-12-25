@@ -40,7 +40,9 @@ export const cornerBuild='c2275112d80b6e20cbb248bb66a88d34976a9697c14ee473aeb315
 export const twoDivisionBuild='1a36cf707ec4148225edf3709ff0915302534f820943f335a845c7882df1ec02';
 // Last single-division career format before the prize wheel.
 export const singleDivisionBuild='a96116b155aedf11f2fbe665dd5a6e6183f0cece0cb529b3ef19e056a451dc37';
-export const nativeBuild='86add26e4ff3d25aed83e2006e071e50126242cb8bf4648296fef700d1c708ee';
+// First wheel release announced just the name. Its playback state is in saves.
+export const nameOnlyBuild='86add26e4ff3d25aed83e2006e071e50126242cb8bf4648296fef700d1c708ee';
+export const nativeBuild='8beb77111afbe1528c5d32ea61ac9ba410ee3bd849e63e052d7d4865df988cec';
 export const awardsLoader='5cdcfc1748a89b319cc716d02dc4dfa91a3093e754237627125f05497fe9a1c3';
 export const skidLoader=awardsLoader;
-export const nativeLoader='4db6c124940670c90cc95d6612de096694b82fa08ecb025a546fcfb8283bc317';
+export const nativeLoader='e1dcfe9383672ae2e0bb054e54969757bdca7e03e19d4bdc497e1d0ca5bc5dbb';

@@ -317,7 +317,7 @@ The full scene checkpoint holds the spin phase, prize list, winner, destination,
 
 The wheel uses the race announcer's voice bank and saves playback progress in the scene checkpoint. It calls the eligible driver's name when the wheel opens and plays the original “Whoa!” once on the award frame. Both cues respect the Larry setting.
 
-To include a shared “Comeback spin for” recording, put FFmpeg on the path or set `FFMPEG` to its executable. Run `node scripts/comeback-voice.mjs take.mp3 startSec endSpinSec endForSec` with the three timestamps in seconds. Mark the pause before “for” and stop before the recorded name. Reconfigure and rebuild both web engines to embed `game/content/comeback-spin.brr`. The game appends the driver's own name clip or stops after “spin” if the name is missing. Builds without the shared recording play just the available name.
+To replace the shared “Comeback spin for” recording, put FFmpeg on the path or set `FFMPEG` to its executable. Run `node scripts/comeback-voice.mjs take.mp3 startSec endSpinSec endForSec` with the three timestamps in seconds. Mark the pause before “for” and stop before the recorded name. Reconfigure and rebuild both web engines to embed `game/content/comeback-spin.brr`. The game appends the driver's own name clip or stops after “spin” if the name is missing. Builds without the shared recording play just the available name.
 
 ## Phase 13 audio and drawing
 

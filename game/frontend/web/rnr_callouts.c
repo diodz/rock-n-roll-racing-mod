@@ -3,6 +3,9 @@
 #include "rnr_pickup.h"
 #include "rnr_podium.h"
 #include "v10_2_audio/dsp/gaussian_table_v10_32.inc"
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
 #include <stddef.h>
 #include <string.h>
 
@@ -21,6 +24,13 @@ enum {
    in this table. Each stream includes its final nine-byte BRR block. */
 typedef struct { const uint8_t *data; uint16_t samples; } Clip;
 static Clip bank[WORDS];
+
+#ifdef __EMSCRIPTEN__
+/* The announcer cursor is part of each saved frame. Keep the first
+   wheel release's timing when replaying its input journals. */
+static int name_only;
+EMSCRIPTEN_KEEPALIVE void rnr_legacy_spin_voice(int value) { name_only = !!value; }
+#endif
 
 #ifdef RNR_COMEBACK_CLIP
 /* One recording of "Comeback spin for ...". Truncate before "for" if
@@ -115,11 +125,13 @@ void rnr_callouts_wheel(RnrCallouts *v, const JSV10_2Machine *m, const RnrMods *
     }
     uint8_t name = v->name[player];
 #ifdef RNR_COMEBACK_CLIP
-    start(v,COMEBACK);
-    v->follow = name;
-#else
-    start(v,name);
+    if (!name_only) {
+        start(v,COMEBACK);
+        v->follow = name;
+        return;
+    }
 #endif
+    start(v,name);
 }
 
 void rnr_callouts_podium(RnrCallouts *v, unsigned car, unsigned rank) {

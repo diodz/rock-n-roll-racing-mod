@@ -4,7 +4,7 @@ import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBu
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,singleDivisionBuild} from '../web/family/engine-pins.js';
+import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,singleDivisionBuild,nameOnlyBuild} from '../web/family/engine-pins.js';
 import {careerRules} from '../web/family/storage.js';
 import {chileSeries,SERIES} from '../web/track-data.js';
 import {familyVehicles,designs,grapplingHook} from '../web/motorsport.js';
@@ -22,6 +22,8 @@ test('older careers retain both their division schedule and original awards afte
   assert.ok(canResume({rules,build:singleDivisionBuild,ticks:120},nativeBuild));
   assert.equal(canResume({rules,build:singleDivisionBuild,ticks:120},twoDivisionBuild),false);
   assert.equal(canResume({rules,build:nativeBuild,ticks:120},singleDivisionBuild),false);
+  assert.deepEqual(primary(nameOnlyBuild),{role:'primary',careerBuild:nameOnlyBuild});
+  assert.equal(canResume({rules,build:nativeBuild,ticks:120},nameOnlyBuild),false);
   assert.deepEqual(primary(nativeBuild),{role:'primary',careerBuild:nativeBuild});
   assert.equal(canResume({rules,build:nativeBuild,ticks:0},twoDivisionBuild),false);
   assert.deepEqual(replayEngine(nativeBuild,twoDivisionBuild,true),{role:'compat',careerBuild:nativeBuild});
@@ -297,7 +299,7 @@ test('12A keeps the native title and legacy loaders across upgrades and later sa
 test('the pinned preview accepts forward upgrades and never grants a downgrade',()=>{
   const unknown='a'.repeat(64);
   for(const ticks of [0,39]){
-    for(const build of [openingBuild,reviewBuild,flowBuild,firstNativeBuild,previousBuild,twoDivisionBuild,singleDivisionBuild,nativeBuild]){
+    for(const build of [openingBuild,reviewBuild,flowBuild,firstNativeBuild,previousBuild,twoDivisionBuild,singleDivisionBuild,nameOnlyBuild,nativeBuild]){
       const source={rules,build,ticks};
       assert.ok(canResume(source,nativeBuild));
       assert.equal(canResume(source,unknown),false);

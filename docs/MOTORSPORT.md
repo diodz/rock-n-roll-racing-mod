@@ -39,7 +39,7 @@ Career uses the current world's points to decide who spins. A tie goes to the be
 
 Only the driver shown in the center can press **B** to spin. After five seconds the wheel starts automatically. Everyone sees the same result. Press **B** again to continue or let the prize screen close on its own.
 
-With Larry enabled, you hear the driver's recorded name when the wheel opens and the original “Whoa!” when the prize lands.
+With Larry enabled, the wheel opens with “Comeback spin for” and the driver's recorded name. If a name is missing, you hear “Comeback spin!” instead. The original “Whoa!” plays when the prize lands. Careers saved before the full call keep their original announcement timing.
 
 | Prize | Effect |
 | --- | --- |

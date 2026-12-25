@@ -3,7 +3,7 @@ import {boot,captureTitle,createTitle,prepare,atCount,catchUp} from './game.js';
 import {qualify} from './benchmark.js';
 import {RollbackTimeline} from './timeline.js';
 import {InputLog,validateRows,canResume,usesLegacyHash,replayPrefixes,replayEngine,
-  flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild,twoDivisionBuild,singleDivisionBuild} from './storage.js';
+  flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild,twoDivisionBuild,singleDivisionBuild,nameOnlyBuild} from './storage.js';
 import {digest,fingerprint,validateRules} from './rules.js';
 import {cacheTitle,readTitle,cacheCheckpoint,restoreCheckpoint} from './checkpoint.js';
 import {raceMusic} from './music-player.js';
@@ -221,11 +221,12 @@ async function selectEngine(role,token,id){
   game.setSound(playback,listening);
   game.display(15,false,lighting,saver);
 }
-// A reused primary engine needs both switches reset before restoring a
+// A reused primary engine needs the replay switches reset before restoring a
 // room, a neutral player-count snapshot or the local title.
 function careerMode(source){
   if(build!==nativeBuild)return;
   game.module._rnr_legacy_divisions(+(source===twoDivisionBuild));
+  game.module._rnr_legacy_spin_voice(+(source===nameOnlyBuild));
   game.module._rnr_legacy_prizes(+(source===twoDivisionBuild || source===singleDivisionBuild));
 }
 async function align(d){

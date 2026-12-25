@@ -11,7 +11,7 @@ run_worker_first = true
 html_handling = "none"
 
 [vars]
-FAMILY_ENGINE_SHA256 = "86add26e4ff3d25aed83e2006e071e50126242cb8bf4648296fef700d1c708ee"
+FAMILY_ENGINE_SHA256 = "8beb77111afbe1528c5d32ea61ac9ba410ee3bd849e63e052d7d4865df988cec"
 # To enable setup from private R2, see docs/FAMILY-HOSTING.md and set
 # FAMILY_AUTO_GAME = "library" in the site's private configuration.
 FAMILY_STUN_URLS = "stun:stun.cloudflare.com:3478"
