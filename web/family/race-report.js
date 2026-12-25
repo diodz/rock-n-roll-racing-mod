@@ -2,6 +2,31 @@
 // Keep fixed-size bins and 2 hours of 30-second windows even in a long career.
 const round=n=>Math.round(n*10)/10;
 const maxWindows=240;
+const maxEvents=32;
+// Fixed codes only. Raw socket errors can contain room or device identifiers.
+export const networkEvents=Object.freeze({
+  offline:'Device went offline',
+  'network-change':'Network changed',
+  signaling:'Room connection interrupted',
+  'inputs-late':'Driver inputs delayed',
+  'inputs-lost':'Driver inputs stopped',
+  'control-lost':'Control messages stopped',
+  'channel-closed':'Data channel closed',
+  'ice-failed':'Peer connection failed',
+  'backup-lost':'Backup connection lost',
+  'switch-direct':'Switched to direct connection',
+  'switch-relay':'Switched to relay',
+  'link-rebuilt':'Connection restored',
+  hidden:'Game moved to background',
+  'peer-away':'Waiting for another player',
+  recovering:'Recovering race',
+  resumed:'Race resumed',
+  'manual-pause':'Player paused',
+  'state-mismatch':'Game states differed',
+  reloaded:'Player rejoined separately',
+  'save-unavailable':'Last checkpoint unavailable',
+  'recovery-timeout':'Recovery timed out'
+});
 const counters=['rollbacks','replayed','stalls','repairs','paced'];
 const zeros=()=>Object.fromEntries(counters.map(k=>[k,0]));
 const empty=()=>({durationMs:0,drivingMs:0,updates:0,simTicks:0,draws:0,limitedMs:0,saverMs:0,
@@ -30,6 +55,9 @@ export class RaceReport {
   window=empty();
   windows=[];
   dropped=0;
+  events=[];
+  droppedEvents=0;
+  eventOrigin=performance.now();
   links=new Map();
   input=new Latencies();
   segments=0;
@@ -88,6 +116,15 @@ export class RaceReport {
       this.interruptions++;
       this.recovering=now;
     }
+  }
+  event(reason,now){
+    if(typeof reason!=='string'||!Object.hasOwn(networkEvents,reason))return false;
+    const event={reason,elapsedMs:Math.max(0,Math.round(now-this.eventOrigin))};
+    if(reason==='resumed' && this.recovering!=null)
+      event.recoveryMs=Math.max(0,Math.round(now-this.recovering));
+    if(this.events.length===maxEvents){this.events.shift();this.droppedEvents++;}
+    this.events.push(event);
+    return true;
   }
   frame(now,racing){
     if(!this.active||!racing){this.lastFrame=null;return;}
@@ -156,6 +193,7 @@ export class RaceReport {
     const trim=windows.length>maxWindows;
     if(trim)windows.shift();
     return {segments:this.segments,totals:summary(this.totals),mismatches:this.mismatches,
+      events:this.events.map(event=>({...event})),droppedEvents:this.droppedEvents,
       input:{presses:this.input.count,p95Ms:this.input.p95()},
       recovery:{interruptions:this.interruptions,resumed:this.recovered,pending:this.recovering!=null,
         totalMs:this.recoveryMs,longestMs:this.longestRecoveryMs},

@@ -1,4 +1,4 @@
-import {RaceReport} from './race-report.js';
+import {RaceReport,networkEvents} from './race-report.js';
 // This is an application-level estimate. Input times come from the browser
 // that owns the pad. Count the first drawn frame at or after the assigned tick,
 // even if rendering skipped that exact frame. No clocks are shared between
@@ -18,6 +18,7 @@ const seats=mask=>[1,2,3,4].filter(i=>mask&(1<<(i-1))).map(i=>'P'+i).join(' + ')
 const path=route=>['relay','direct','connecting'].includes(route)?route:'unknown';
 const transport=protocol=>['udp','tcp','tls'].includes(protocol)?protocol:null;
 const describe={
+  events:'Last 32 events on this device. Elapsed time starts when joining the room and includes pauses. Recovery time starts when play is interrupted.',
   session:'This device across resumes. Windows cover about 30 seconds of play. Driving uses the mode at each update. Slow time is below 55 Hz. Frame gaps exceed 50 ms. Route counts are readings. Session latency rounds up to milliseconds, then 100 ms above one second.',
   input:'Last 120 sampled presses per category to first drawn frame. Menus wait for all seats. Excludes Bluetooth and display scanout. A dash means no samples.',
   comparison:'Setup compares median round-trip times, slower replies and packet loss for each pair, using the worse result from either end.',
@@ -133,6 +134,9 @@ export class Diagnostics {
   }
   stop(){this.history.stop();}
   interrupt(){this.history.interrupt(performance.now());}
+  event(reason){
+    if(this.net.room && this.history.event(reason,performance.now()))this.render();
+  }
   mismatch(){this.history.mismatches++;}
   resetSegment(){
     this.channels=new Map();this.peers=new Map();
@@ -259,6 +263,9 @@ export class Diagnostics {
       line('small','This screen · '+Math.round(t.drivingMs/1000)+' s driving · '+t.frameGaps+' frame gaps · '+t.underruns+' audio gaps');
       if(r.interruptions)line('small',r.resumed+' recoveries · '+(r.totalMs/1000).toFixed(1)+' s lost'+(r.pending?' · Waiting to resume':''));
     }
+    const last=session.events.at(-1);
+    if(last)line('small','Last event at '+(last.elapsedMs/1000).toFixed(1)+' s · '+networkEvents[last.reason]+
+      (last.recoveryMs==null?'':' after '+(last.recoveryMs/1000).toFixed(1)+' s'));
     if(this.data.tick!==null)
       line('small','Verified tick '+show(this.data.agreed)+' · Input delay '+show(this.data.delay,this.data.delay===1?' tick':' ticks')+
         ' · Prediction '+show(this.data.depth,' ticks'));

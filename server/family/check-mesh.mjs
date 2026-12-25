@@ -135,7 +135,10 @@ try {
       // Verify the actual browser connection's nominated ICE candidates,
       // not just the display label or the test's configured preference.
       for(const link of stats){
-        const pc=net.peers.get(link.id).pc;
+        const peer=net.peers.get(link.id),pc=peer.pc;
+        link.openPaths=[...peer.paths.values()].filter(path=>
+          live.includes(path.pc) && path.inputs.readyState==='open' && path.control.readyState==='open'
+        ).map(path=>path.path).sort();
         const report=await pc.getStats();
         const transport=[...report.values()].find(s=>s.type==='transport' && s.selectedCandidatePairId);
         const selected=report.get(transport?.selectedCandidatePairId);
@@ -146,9 +149,10 @@ try {
     })));
     for(const [i,report] of reports.entries()){
       assert.equal(report.stats.length,3);
-      assert.equal(report.live,3,'Unused transport was not closed');
+      assert.equal(report.live,report.stats.reduce((sum,p)=>sum+p.openPaths.length,0),
+        'Transport leaked outside the selected and standby paths');
       if(!i)assert.ok(report.peak>=4,'The host should try both paths concurrently');
-      for(const {id,route,comparison,candidates} of report.stats){
+      for(const {id,route,comparison,candidates,openPaths} of report.stats){
         const j=reports.findIndex(p=>p.id===id);
         assert.ok(j>=0 && j!==i);
         assert.ok(candidates.every(Boolean),'No nominated ICE candidate pair');
@@ -157,6 +161,8 @@ try {
         assert.equal(route,opposite.route,'Peers must agree on the winner');
         assert.deepEqual(comparison,opposite.comparison,'Peers must share the measurements');
         assert.equal(comparison.mode,'auto');
+        assert.deepEqual(openPaths,['direct','relay'].filter(path=>comparison[path]),
+          'Only measured paths should stay open');
         const finalPlayer=i===3 || j===3;
         const unavailable=finalPlayer && (asymmetric?'relay':blocked?'direct':null);
         for(const path of ['direct','relay']){
@@ -201,10 +207,12 @@ try {
       if(old)assert.equal(comparison.reason,'legacy');
     }
   }
-  // Break one peer connection while the lobby and the other five stay up.
+  // Break both paths to one peer while the lobby and the other five stay up.
   const first = await guests[0].evaluate(() => net.device.id);
   if(compare)await host.evaluate(()=>{routeTest.reverse=true;routeTest.peak=0;});
-  await host.evaluate(id => net.peers.get(id).control.close(), first);
+  await host.evaluate(id => {
+    for(const link of [...net.peers.get(id).paths.values()])link.control.close();
+  },first);
   await host.waitForFunction(id => net.generation(id) === 1, first);
   await linked();
   assert.equal(await host.evaluate(() => Object.keys(net.room.links).length), 1);

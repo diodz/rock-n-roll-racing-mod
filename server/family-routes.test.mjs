@@ -1,8 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {RouteTrial,choose,configurations,routeMode,summarize,worst} from '../web/family/routes.js';
+import {RouteHealth,RouteTrial,choose,configurations,routeMode,summarize,worst} from '../web/family/routes.js';
 
 const sample=(time,n=12)=>summarize(Array(n).fill(time));
+
+test('standby requires a sustained advantage or repeated missing probes',()=>{
+  function compare(times){
+    const direct=new RouteHealth(),relay=new RouteHealth();
+    for(const [i,[a,b]] of times.entries()){
+      const now=1000*i;
+      for(const [health,ms] of [[direct,a],[relay,b]]){
+        const id=Number(health.probe(now).split(':')[1]);
+        health.reply(id-1,now+1); // A late reply belongs to a different probe.
+        if(ms!==null)health.reply(id,now+ms);
+        assert.ok(health.history.length<=4);
+      }
+    }
+    return relay.preferableTo(direct);
+  }
+  assert.equal(compare(Array(3).fill([300,150])),false);
+  assert.equal(compare(Array(10).fill([300,150])),true);
+  assert.equal(compare(Array(4).fill([190,165])),false);
+  assert.equal(compare([[200,100],[200,100],[110,100],[200,100]]),false);
+  assert.equal(compare([[null,100],[100,100],[100,100],[100,100]]),false);
+  assert.equal(compare([[null,100],[110,100],[null,100],[100,100]]),true);
+  assert.equal(compare([[null,100],[110,100],[null,null],[100,100]]),false);
+});
 
 test('automatic links isolate discovery and relay credentials, including mixed URL lists',()=>{
   const urls=['stun:example.org','turn:example.org','turns:example.org'];

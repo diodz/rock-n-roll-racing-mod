@@ -363,6 +363,9 @@ try{
     if(duration)last=await endurance(duration);
   }
   await pages.pop().context().close();
+  // A dropped P4 now waits in automatic recovery. The host explicitly
+  // cancels that wait before reassigning the disconnected seat.
+  await host.locator('#pauseRecovery').click();
   await host.locator('#lobby').waitFor();
   const replacement=await invite(host,3,'Invite');
   await player(replacement,4);

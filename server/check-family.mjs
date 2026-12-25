@@ -3,7 +3,9 @@
 // --worker --auto-game uses the private library in a disposable R2 bucket.
 // --worker --library also tests clearing and restoring it.
 // --worker --race --edited --championship tests shared tracks and career recovery.
-// --race --compare --relay --handoff tests in-race network changes on loopback.
+// --race --compare --relay --handoff tests hot path switches, mobile visibility
+// changes and full network recovery on loopback. Add --phones for two
+// mobile touch contexts and --lag for a simulated long-distance link.
 // --race --field-sample --direct or --relay saves 60s loopback reports from both ends.
 // --backup --migration imports a recorded 12A race with a new guest.
 // --backup --migration=flow|first|previous|mobile|network|soundtrack|dealer|skid|divisions exercises later release journals.
@@ -305,7 +307,7 @@ try{
     const denied=await fetch(url+'family/build/'+role+'/'+file);
     assert.equal(denied.status,403,'Unauthenticated compatibility download');
   }
-  const a=await player(url+search+'#admin='+server.adminToken);
+  const a=await player(url+search+'#admin='+server.adminToken,process.argv.includes('--phones'));
   await wait(a,'#sound',100000);
   console.log('title',await state(a));
   if(edited){
@@ -468,7 +470,7 @@ try{
     await guestGas.tap();
     assert.equal(await guestGas.getAttribute('aria-pressed'),'true');
     await shot(a,'race');await shot(b,'guest-race');
-    if(handoff)await handoff.check(a,b);
+    if(handoff)await handoff.check(a,b,()=>shot(b,'phone-recovery'));
   }
   await a.locator('#network').click();
   await sleep(1200);console.log('stats',await a.locator('#stats').innerText());
@@ -484,6 +486,11 @@ try{
     assert.equal(result.sessionDevicesSampled,2);
     assert.equal(result.session.mismatches,0);
     assert.equal(result.session.recovery.resumed,handoff?6:0);
+    if(handoff){
+      const events=result.session.events.map(e=>e.reason);
+      for(const reason of ['switch-direct','switch-relay','peer-away','resumed'])
+        assert.ok(events.includes(reason),'Missing network report event '+reason);
+    }
     if(field){
       const {summarize}=await import('../web/family/compare-network.js');
       const {route,localMask}=summarize(result);
@@ -501,6 +508,13 @@ try{
     }
   }
   await shot(a,'stats');await a.locator('#close').click();
+  if(handoff){
+    await handoff.manualOverride(a,b);
+    await a.locator('#start').click();await wait(b,'#pause',12000);
+    await a.waitForFunction(()=>Number(document.querySelector('#stage').dataset.agreed)>
+      window.handoff.aligned.at(-1)[1],null,{timeout:10000});
+    console.log('PASS manual recovery override, then explicit resume');
+  }
   if(await a.locator('#pause').isVisible())await a.locator('#pause').click();
   else throw Error('Unexpected pause before the recovery test.');
   await wait(b,'#lobby',5000);await wait(a,'#start:enabled',7000);

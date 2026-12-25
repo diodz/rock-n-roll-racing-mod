@@ -99,7 +99,7 @@ export class RouteTrial {
     const p=this.paths.get(path);
     if(!p||p.open||this.closed)return;
     p.open=true;
-    this.control(p,'hello',{dual:this.paths.size===2});
+    this.control(p,'hello',{dual:this.paths.size===2,standby:true});
     this.start(p);
   }
   start(p){
@@ -142,7 +142,7 @@ export class RouteTrial {
     let msg;
     try{msg=JSON.parse(text);}catch{return;}
     if(msg?.op==='hello'&&!p.hello){
-      p.hello=true;p.dual=msg.dual===true;
+      p.hello=true;p.dual=msg.dual===true;p.standby=msg.standby===true;
       this.start(p);
     }else if(msg?.op==='report'&&this.offerer&&p.hello&&p.remote===undefined){
       const remote=reading(msg.value);
@@ -154,10 +154,10 @@ export class RouteTrial {
       if(chosen?.path!==path||chosen.comparison[path].samples>p.local.samples)return;
       this.close();
       this.control(p,'ack');
-      this.selected(chosen);
+      this.selected({...chosen,standby:p.standby});
     }else if(msg?.op==='ack'&&this.offerer&&this.choice?.path===path){
       this.close();
-      this.selected(this.choice);
+      this.selected({...this.choice,standby:p.standby});
     }
   }
   consider(expired=false){
@@ -178,5 +178,33 @@ export class RouteTrial {
     clearTimeout(this.grace);
     const {direct,relay}=chosen.comparison;
     this.control(this.paths.get(chosen.path),'choose',{direct,relay});
+  }
+}
+
+// Probe both directions in one round trip over the same unordered
+// channel as the controls. Only the offerer initiates quality switches.
+// A solitary late or lost probe must not move a healthy race.
+export class RouteHealth {
+  constructor(){
+    this.history=[];
+    this.serial=0;
+  }
+  probe(now){
+    this.history.push({at:now,id:++this.serial});
+    if(this.history.length>4)this.history.shift();
+    return 'ping:'+this.serial;
+  }
+  reply(id,now){
+    const last=this.history.at(-1);
+    if(last && last.id===id && last.ms===undefined && now>=last.at)
+      last.ms=Math.min(1000,now-last.at);
+  }
+  preferableTo(active){
+    const recent=this.history,current=active.history;
+    if(recent.length<4 || current.length!==recent.length)return false;
+    if(recent.some(p=>p.ms===undefined))return false;
+    const lost=current.filter(p=>p.ms===undefined).length;
+    if(lost>=2)return true;
+    return recent.every(({ms},i)=>current[i].ms>ms+Math.max(30,ms*.2));
   }
 }

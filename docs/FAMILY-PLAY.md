@@ -34,7 +34,7 @@ Everyone in the room hears the same song from the starting grid through the awar
 
 Each browser remembers the choice for each local controller slot. If you join a race alone as P3, use your first controller or the first keyboard row. Your choice follows that controller slot when you change seats. Other devices set their own preferences.
 
-On phones, automatic graphics use 2× resolution and lighter effects during races. Choose **Quality** under **Performance** to favor more detail. Menus keep their detailed portraits either way. Switching away from an online race pauses the room for everyone.
+On phones, automatic graphics use 2× resolution and lighter effects during races. Choose **Quality** under **Performance** to favor more detail. Menus keep their detailed portraits either way. Switching away from an online race holds the room until all players return.
 
 | Seat on this screen | Steer | Confirm or throttle | Back | Start |
 | --- | --- | --- | --- | --- |
@@ -43,7 +43,7 @@ On phones, automatic graphics use 2× resolution and lighter effects during race
 | Third | 8 4 5 6 | 1 | 2 | Minus |
 | Fourth | Numpad 8 4 5 6 | Numpad 1 | Numpad 2 | Numpad Enter |
 
-On a phone, keep one local driver and assign the other seats online. Rotate to landscape and tap **Fullscreen**. Touch controls overlay the picture in landscape. In portrait they move below the single-player view. Press a button on a paired controller to let the browser detect it. The overlay hides automatically and **Touch** toggles it manually. Keep each tab visible. Switching away pauses the game. See [phone controls](CONTROLS19.md) for reconnecting a controller, steering with two fingers and iPhone fullscreen.
+On a phone, keep one local driver and assign the other seats online. Rotate to landscape and tap **Fullscreen**. Touch controls overlay the picture in landscape. In portrait they move below the single-player view. Press a button on a paired controller to let the browser detect it. The overlay hides automatically and **Touch** toggles it manually. If you switch apps, return to the same tab and leave it visible. See [phone controls](CONTROLS19.md) for reconnecting a controller, steering with two fingers and iPhone fullscreen.
 
 **Settings** lets each browser choose its own picture and device name. With **Remastered** graphics and **Automatic** performance, slow races drop lighting first and then simplify track surfaces. Cars and the dashboard keep their remastered artwork. Driver selection and the car shop keep their screen resolution even if the browser draws at 30 fps. The status bar shows simulation speed in Hz and drawing speed in fps.
 
@@ -75,7 +75,7 @@ To hide a driver from **Select Hero**, open **Rules → Drivers**, choose their 
 
 Choose **Use these rules** and start a **new game**. In **Select Hero**, move left from the first available driver to reach the last one. The same roster works with local seats, online seats and a mix of both. Guests see names in the invitation preview and automatically receive the converted portraits and recordings when they join. Keep exported presets private because they include that media. The source photo and original recording stay on the device where you edited them.
 
-**Pause** or **Esc** stops everyone at the most recent agreed point. If a connection drops, keep the pages open and visible. [Automatic recovery](HANDOFF18.md) waits for the same drivers and restores the last agreed frame, so the last second of driving may repeat. The room reserves a disconnected seat for 90 seconds. After a deliberate pause, a refresh or a lineup change, the creator chooses **Resume**. An expired seat can go to a local driver or a new invitee. Ending the room closes every connection.
+**Pause** or **Esc** stops everyone at the most recent agreed point. If the connection drops, leave both tabs open. A brief interruption can clear while you drive. For a longer interruption, the game shows **Reconnecting…** over the race and [resumes automatically](HANDOFF18.md) once the same players are back and all screens agree. A short stretch of driving may repeat. Tap **Pause** during recovery if you want to wait. The creator chooses **Resume** after a deliberate pause, a page reload, a lineup change or a failed recovery check. A disconnected seat is reserved for 90 seconds. After that, the creator can assign it locally or invite someone else. Ending the room closes every connection.
 
 Only the creator's browser automatically saves this career. The game saves at verified milestones, roughly every 30 seconds during a race and on pause. **Careers → Continue** keeps the same drivers, vehicles and progression, while allowing different seat assignments. Three revisions are retained. Existing laptop saves and the [streamed version](NETPLAY.md) remain separate.
 
@@ -85,9 +85,9 @@ Use **Careers → Export latest** with a private passphrase of at least eight ch
 
 Use the normal family address. When someone joins, each pair of screens checks the direct connection and the Cloudflare relay if available. You may see **Comparing routes…** briefly. The game considers typical round-trip time, slow replies and lost packets in both directions. Close results favor a direct connection. One screen can connect directly to one sibling and through the relay to another. Drivers sharing a screen share its connections.
 
-Open **Network** in the lobby or during play to see the selected route for each screen. **Setup median** shows the original test times. **RTT** tracks the current connection. If only one route worked, the game uses it. A working connection stays in place during the race. Reconnecting tests that pair again.
+Open **Network** in the lobby or during play to see the selected route for each screen. **Setup median** shows the original test times. **RTT** tracks the current connection. When both paths work, the browsers keep a backup and can switch during play if one path stalls or the other stays faster. Reconnecting tests that pair again.
 
-Choose **Network → Download report** before leaving or reloading. Live values reset on resume. **Since joining** keeps totals across pauses and reconnections on the same page. A driving p95 of 80 ms means 95% of sampled presses reached a drawn frame in at most 80 ms. The estimate excludes controller polling, Bluetooth and display scanout.
+Choose **Network → Download report** before leaving or reloading. The report includes the last 32 connection events on this device, including route switches and automatic recovery times. Live values reset on resume. **Since joining** keeps totals across pauses and reconnections on the same page. A driving p95 of 80 ms means 95% of sampled presses reached a drawn frame in at most 80 ms. The estimate excludes controller polling, Bluetooth and display scanout.
 
 For a [California–Chile comparison](NETWORK18.md), use fresh rooms with `?direct=1` and `?relay=1` on the creator's address. Save both reports on the same device. Open **Compare direct and relay** in **Performance** or **Network**. Use the regular address again for automatic selection.
 

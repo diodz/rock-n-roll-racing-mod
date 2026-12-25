@@ -1,16 +1,17 @@
-# Phase 18C · Recovering a race after a network change
+# Family race recovery on phones
 
-Keep the game open and visible on every device. If the phone loses Wi-Fi during play, the game holds the race while the phone reconnects. The room reserves a disconnected device's seats for 90 seconds after the coordinator detects the disconnect. Once everyone is back, the game restores the creator's last agreed frame. A short stretch of driving after that frame may repeat.
+If a connection falters, keep the game open on each phone. When a second route is available the game can switch while you drive. A longer outage holds the last frame and shows **Play resumes automatically**. Return to the same tab after switching apps. Once all screens are visible and agree on the saved state, driving resumes. A short stretch of driving may repeat.
 
-An intentional pause, hidden page, refreshed tab or unavailable checkpoint requires the creator to choose **Resume**. If a seat expires, the creator can assign it locally or send another invitation. If the creator's reservation expires, open the career on that device and invite the other players again.
+Tap **Pause** to wait for the creator to choose **Resume**. A refreshed tab, a different lineup, an unavailable checkpoint or repeated synchronization failures also require the creator’s attention. The room reserves a disconnected device's seats for 90 seconds after the coordinator detects the disconnect. If a seat expires, the creator can assign it locally or send another invitation. If the creator's reservation expires, open the career on that device and invite the other players again.
 
 ## How it works
 
 - [FamilyNet](../web/family/net.js) reacts to offline and online events, interface type changes when available, failed ICE or data channels and silent input traffic. A change in reported throughput or round-trip time only checks signaling. Browsers without interface information can recover through the other checks. Signaling checks time out after four seconds, even if the old socket never acknowledges closure. Retries sleep while the browser reports it is offline.
-- During play, each link is checked every 500 ms. Four consecutive checks without unordered inputs or twelve without reliable messages trigger repair. The monitor stops during pauses and setup. A brief ICE disconnection gets 3.5 seconds to clear before repair. If an existing participant changes IP addresses while signing in again, the browser can request one fresh challenge. Invitations are never retried this way.
-- When the simulation accepts an input repair request, the sender also copies every third input history to that peer’s reliable channel for the next 120 sends. It skips the copies when 8 KiB or more is queued. Copies cannot reset the input monitor, conceal datagram loss or feed the input delay estimator.
-- The [coordinator](../server/family/coordinator.mjs) rotates only the affected link generations. The first matching repair request wins. Reattaching the same device invalidates old offers while retaining its seat mask and the room epoch. With automatic routing, both peers [measure available paths](../web/family/routes.js) again and retire the losing transport.
-- [Session](../web/family/session.js) stops the workers, asks the creator for one confirmed checkpoint and waits for fresh readiness and timing samples. Automatic recovery requires every browser to report the same interrupted session. The creator sends the confirmed input history over the reliable peer channels. Play starts with a new session ID after all workers agree on the restored state hash. The coordinator never receives the journal.
+- In automatic mode, browsers supporting live route changes keep both paths when both passed the setup test. Once a second, one end probes both. Four consecutive replies with an advantage above both 30 ms and 20% of the backup time can trigger a switch. So can two missed replies in four with a healthy backup. One end announces a switch on the new channel with a sequence number. Each resends up to eight recent state checks so the race can keep advancing.
+- Each link is checked every 500 ms while driving. After two checks without input, the receiver requests extra copies. After three quiet input checks or six quiet control checks it tries the backup. If traffic stays silent on both channels for four checks, or on one channel for twelve, the pair rebuilds its connection. A brief ICE disconnection gets 3.5 seconds to clear. A change of address during sign-in allows one fresh challenge for an existing participant.
+- The backup carries every sixth input history on its reliable channel, about ten small packets per second per direction at 60 Hz. Each history covers nine ticks. When a peer requests repair, the sender also copies every third input history to that peer’s active reliable channel for up to 120 sends. Both skip copies if at least 8 KiB is queued. Backup histories cannot update timing estimates, acknowledge progress or hide a stalled primary route.
+- The [coordinator](../server/family/coordinator.mjs) rotates only the affected link generations. The first matching repair request wins. Reattaching the same device invalidates old offers while retaining its seat mask and the room epoch. With automatic routing, both peers [measure available paths](../web/family/routes.js) again and keep a working backup where supported.
+- [Session](../web/family/session.js) stops the workers, asks the creator for one confirmed checkpoint and waits for fresh readiness and timing samples. Automatic recovery requires every browser to report the same interrupted session. That identity survives another outage during the restart. A hidden tab withholds readiness until visible. A stalled transfer gets one automatic retry. The creator sends the confirmed input history over the reliable peer channels. Play starts with a new session ID after all workers agree on the restored state hash. The coordinator never receives the journal.
 
 ## Testing routes
 
@@ -25,11 +26,19 @@ node --test server/family-handoff.test.mjs server/family-session.test.mjs server
 node server/family/check-mesh.mjs --compare --relay
 node server/check-family.mjs --direct --relay
 node server/check-family.mjs --race --compare --relay --handoff
-node server/check-family.mjs --race --compare --relay --handoff --lag
+node server/check-family.mjs --race --compare --relay --handoff --phones --lag
 node server/check-family-four.mjs --handoff
 ```
 
-The [browser test](../server/family/test-handoff.mjs) uses two Chrome profiles, including a touch viewport, and real WebRTC channels. It changes the relative delay of route probes to alternate the winning path. For every interruption it checks the creator published exactly one checkpoint, both workers restored its tick and hash, only the desired transport remained, and both devices verified at least 60 more ticks without pressing Resume. It also checks that a bandwidth notification alone leaves a healthy socket in place. The surrounding test covers manual pause, reloading each page and opening the career locally.
+The [browser test](../server/family/test-handoff.mjs) uses two Chrome profiles and real WebRTC channels. `--phones` gives each a mobile touch viewport. `--lag` adds approximately 175 ms of simulated round-trip delay with jitter and occasional datagram loss. Four tests change the route mid-race and check for uninterrupted play on the same timeline. Six others check automatic restoration after an interface change, going offline, both phones returning at different times, losing the final route, a silent signaling socket and briefly switching apps. Each restoration requires one creator checkpoint, matching worker hashes and 60 additional verified ticks. Separate checks cover manual override, page reloads and reopening the career locally.
+
+## Phase 7 phone simulation
+
+With two 393 × 852 touch viewports and `--lag`, the four route switches left both simulations running on the original timeline. All six interruptions resumed without a tap, including when both browsers were hidden and the creator returned a second earlier. The creator reported 15.8 seconds of total paused time across the six interruptions. Neither browser recorded additional audio gaps during those ten events. All restored hashes matched. Choosing **Pause** during a separate interruption kept both players in the lobby until the creator chose **Resume**.
+
+This run used Chrome on one laptop, a local TURN fixture and the single-division engine from `cf53e8d`. It does not measure real mobile handoffs or the public relay.
+
+## Earlier measurements before live route switching
 
 Two loopback runs measured elapsed seconds from fault injection through the first 60 additional verified ticks. They include fault detection and roughly one second of resumed gameplay. The second run used `--lag` to add roughly 175 ms of round-trip delay plus jitter and occasional dropped input datagrams.
 

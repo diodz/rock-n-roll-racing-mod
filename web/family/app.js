@@ -98,8 +98,8 @@ function post(type,fields={}){
   worker?.postMessage({type,...fields});
 }
 const net=new FamilyNet({relayOnly:query.get('relay')==='1',directOnly:query.get('direct')==='1',onEvent:event=>safe(onEvent)(event),
-  onData:(id,bytes,reliable)=>{
-    try{session.receive(id,bytes,reliable);}catch(e){error(e);}
+  onData:(id,bytes,reliable,standby)=>{
+    try{session.receive(id,bytes,reliable,standby);}catch(e){error(e);}
   }
 });
 const stats=make('div');stats.id='stats';
@@ -218,9 +218,11 @@ function clearInput(){
   post('input',{masks:[0,0,0,0]});
 }
 function setTouch(){
-  const active=local||session.phase==='playing';
+  // Keep the pad's space reserved on portrait phones while the race is held.
+  const active=local||session.phase==='playing'||!$('recovery').hidden;
   show('touch',active && !!lastMask && (autoTouch??(coarse.matches&&!controller)));
-  if($('touch').hidden)touch.clear();
+  $('touch').inert=!$('recovery').hidden;
+  if($('touch').hidden || $('touch').inert)touch.clear();
   $('touchToggle').setAttribute('aria-pressed',String(!$('touch').hidden));
   updateGasTouch();
 }
@@ -306,7 +308,7 @@ function key(e){
     return;
   }
   if(e.type==='keydown' && e.code==='Escape' && !e.repeat && net.room){
-    if(session.phase==='playing')session.pause();
+    if(session.phase==='playing' || session.recovery)session.pause();
     else if(!$('start').disabled)$('start').click();
     return;
   }
@@ -340,7 +342,13 @@ function localVisibility(){
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
     clearInput();
-    if(net.room?.started)session.pause('Game paused while a player is away.');
+    // A phone may briefly hide the page for a notification or app switch.
+    // Keep the same recovery ID. Readiness stays silent until this tab returns.
+    if(net.room?.started && session.others.length && (session.phase==='playing' || session.recovery)){
+      diagnostics.event('hidden');
+      session.interrupt('Waiting for all drivers…');
+      session.poll();
+    }else if(net.room?.started && session.phase!=='paused')session.pause('Game paused while a player is away.');
     else session.poll();
   }
   else {
@@ -380,6 +388,8 @@ const canEdit=()=>net.device?.approved && !net.room && !net.preview && !!gameByt
 function controls(){
   refreshLobbyPad();
   const active=local||session.phase==='playing',owner=net.device?.approved;
+  const recovering=!!(loaded && net.room && session.recovery);
+  show('recovery',recovering);
   show('rules',canEdit());
   show('music',net.device?.admin && !net.room && !net.preview);
   if(editor && !canEdit() && panel.open)panel.close();
@@ -391,7 +401,7 @@ function controls(){
   show('network',!!net.room||local);
   for(const key of ['sound','full','touchToggle'])show(key,loaded && active);
   show('pause',session.phase==='playing');
-  document.body.classList.toggle('playing',active);
+  document.body.classList.toggle('playing',active||recovering);
   setTouch();
 }
 function welcome(title,message,action){
@@ -682,6 +692,7 @@ async function create(n,save){
 async function onEvent(e){
   if(e.type==='error'){error(e.message);return;}
   if(initial)return;
+  if(e.type==='network-event'){diagnostics.event(e.reason);return;}
   if(e.type==='familyChanged'){
     if(editor)editor.familyChanged(e.revision);
     else if(local && !net.room && hostChoice?.revision && e.revision!==hostChoice.revision)
@@ -738,10 +749,9 @@ function roomView(message){
   const playing=session.phase==='playing',paused=session.phase==='paused',busy=session.phase==='restoring';
   if(message!=null)entryMessage=message;
   if(previousPhase!==session.phase){
-    if(previousPhase==='playing')diagnostics.stop();
+    if(previousPhase==='playing'){diagnostics.stop();clearInput();}
     previousPhase=session.phase;
     if(playing){diagnostics.start();entryMessage='';measureStart=shown=0;}
-    if(paused && (document.fullscreenElement || stage.classList.contains('expanded')))exitFullscreen();
   }
   if(playing){
     if(lastMask!==me.mask || !$('lobby').hidden)route(me.mask);
@@ -750,6 +760,19 @@ function roomView(message){
     $('tip').textContent='D or Xbox A to confirm or control gas   ·   Click left stick to toggle auto gas   ·   Esc to pause';
     controls();return;
   }
+  if(session.recovery){
+    // Keep the last frame in place. A reconnect is not a lobby, including
+    // the brief interval when all drivers are ready for automatic restart.
+    show('lobby',false);show('welcome',false);show('start',false);
+    $('start').disabled=true;
+    const progress=busy && session.replay.size?Math.min(...session.replay.values()):null;
+    const note=busy?(progress!=null && progress<100?'Restoring race · '+progress+'%':entryMessage):
+      session.linked?'Waiting for all drivers…':'Reconnecting…';
+    if($('recoveryStatus').textContent!==note)$('recoveryStatus').textContent=note;
+    status(note);controls();return;
+  }
+  // A manual pause can cancel recovery without changing the phase.
+  if((paused || !$('recovery').hidden) && (document.fullscreenElement || stage.classList.contains('expanded')))exitFullscreen();
   show('lobby',true);show('welcome',false);
   controls();$('players').replaceChildren();
   $('roomTitle').textContent=(paused?'Paused':busy?'Race check':'Player setup')+'   /   '+r.seats+' drivers';
@@ -804,6 +827,7 @@ async function share(link,title){
 }
 async function invite(mask){await share(await net.invite(mask),'Invite '+seatList(mask));}
 $('start').onclick=safe(async()=>{
+  if(session.recovery || !session.leader || $('lobby').hidden)return;
   const name=$('careerName').value.trim();
   if(!name)throw Error('Give this career a name.');
   creator.name=name;
@@ -812,6 +836,7 @@ $('start').onclick=safe(async()=>{
   try{await session.begin();}catch(e){roomView();throw e;}
 });
 $('pause').onclick=()=>session.pause();
+$('pauseRecovery').onclick=()=>{if(session.recovery)session.pause();};
 $('leaveSetup').onclick=()=>$('exit').click();
 $('exit').onclick=safe(async()=>{
   if(session.pendingSave || leaving)return;

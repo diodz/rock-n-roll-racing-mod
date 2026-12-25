@@ -47,6 +47,61 @@ test('bounded session keeps active totals, input distribution and recoveries acr
   assert.equal(s.totals.underruns,3);
 });
 
+test('network history keeps only recent fixed codes and relative times across recoveries',()=>{
+  const h=new RaceReport();
+  const t=h.eventOrigin;
+  h.start(t);
+  h.event('offline',t+100);
+  h.interrupt(t+200);h.stop();
+  h.event('recovering',t+200);
+  h.event('switch-relay',t+1250);
+  h.event('resumed',t+2200);
+  h.start(t+2200);
+  const {events}=h.report();
+  assert.deepEqual(events,[
+    {reason:'offline',elapsedMs:100},
+    {reason:'recovering',elapsedMs:200},
+    {reason:'switch-relay',elapsedMs:1250},
+    {reason:'resumed',elapsedMs:2200,recoveryMs:2000}
+  ]);
+  events[0].reason='mutated';
+  assert.equal(h.report().events[0].reason,'offline');
+  for(let i=0;i<32;i++)h.event('inputs-late',t+3000+i);
+  const s=h.report();
+  assert.equal(s.events.length,32);
+  assert.equal(s.droppedEvents,4);
+  assert.deepEqual(s.events[0],{reason:'inputs-late',elapsedMs:3000});
+  assert.equal(s.events.at(-1).elapsedMs,3031);
+});
+
+test('event labels are local, ignore arbitrary reasons and reset when leaving',async t=>{
+  const original=globalThis.document;
+  globalThis.document={createElement:()=>({})};
+  t.after(()=>{if(original)globalThis.document=original;else delete globalThis.document;});
+  const panel={replaceChildren(...nodes){this.text=nodes.map(n=>n.textContent).join('\n');}};
+  const sent=[],device={id:'secret',mask:1},peer={id:'another',mask:2};
+  const net={device,room:{peers:[device,peer]},stats:async()=>[]};
+  const d=new Diagnostics(panel,net,data=>sent.push(data));
+  d.start();
+  for(const reason of ['constructor','toString','__proto__','secret',null,{},['offline']])d.event(reason);
+  d.network({reason:'switch-direct',events:[{reason:'secret'}]},peer.id);
+  assert.deepEqual(d.report().session.events,[]);
+  d.event('inputs-lost');
+  assert.match(panel.text,/Last event at [\d.]+ s · Driver inputs stopped/);
+  d.interrupt();d.stop();
+  d.event('resumed');d.start();
+  assert.match(panel.text,/Race resumed after [\d.]+ s/);
+  await d.metrics({stats:{},fps:60});
+  assert.equal(sent.length,1);
+  assert.doesNotMatch(JSON.stringify(sent),/reason|events|elapsedMs|recoveryMs|inputs-lost|resumed/);
+  assert.deepEqual(d.report().session.events.map(e=>e.reason),['inputs-lost','resumed']);
+  assert.doesNotMatch(JSON.stringify(d.report()),/secret/);
+  net.room=null;d.reset();d.event('offline');
+  assert.deepEqual(d.report().session.events,[]);
+  assert.equal(d.report().session.droppedEvents,0);
+  assert.doesNotMatch(panel.text,/Last event/);
+});
+
 test('no device ID, arbitrary remote data, manual battery readings or route details in broadcasts',async()=>{
   const active={id:'secret-a',mask:1},remote={id:'secret-b',mask:2},observer={id:'secret-c',mask:0};
   const sent=[];

@@ -1,4 +1,4 @@
-import {RouteTrial,configurations,routeMode} from './routes.js';
+import {RouteHealth,RouteTrial,configurations,routeMode} from './routes.js';
 
 // The coordinator owns seats and signaling. Race packets travel exclusively
 // over authenticated WebRTC peer links, including when using TURN.
@@ -67,6 +67,9 @@ export class FamilyNet {
   error(error) {
     this.onEvent({type:'error', message:error?.message || String(error)});
   }
+  record(reason) {
+    this.onEvent?.({type:'network-event',reason});
+  }
 
   async connect(name = 'Driver') {
     if (this.socket) throw Error('A family connection is already active.');
@@ -87,7 +90,7 @@ export class FamilyNet {
     let kind = connection?.type, lastCheck = -Infinity;
     addEventListener('offline', () => {
       this.offline = true;
-      if (this.available) this.disconnect();
+      if (this.available) this.disconnect('offline');
     }, options);
     addEventListener('online', () => {
       this.offline = false;
@@ -101,7 +104,7 @@ export class FamilyNet {
       if (!this.available || !this.room) return;
       // A real interface switch can leave the old TCP socket half-open.
       // effectiveType, downlink and rtt also change on a healthy connection.
-      if (previous && kind && previous !== kind && previous !== 'unknown' && kind !== 'unknown') this.disconnect();
+      if (previous && kind && previous !== kind && previous !== 'unknown' && kind !== 'unknown') this.disconnect('network-change');
       else if (performance.now() - lastCheck > 5000) {
         lastCheck = performance.now();
         this.checkSocket();
@@ -182,6 +185,7 @@ export class FamilyNet {
         clearTimeout(deadline);
         if (!ready) reject(Error('Could not connect to the family lobby.'));
         if (this.socket !== ws) return;
+        if(ready && !this.closed && this.room?.started)this.record(event.localCause||'signaling');
         this.reset();
         if (this.closed) return;
         if (event.code === 4004) {
@@ -197,9 +201,9 @@ export class FamilyNet {
       };
       // Don't wait on the closing handshake across an interface that vanished.
       // A late close or rejected ping from this socket cannot retire its successor.
-      const disconnect = this.disconnect = () => {
+      const disconnect = this.disconnect = localCause => {
         if (this.socket !== ws) return;
-        lost({});
+        lost({localCause});
         ws.close();
       };
     });
@@ -301,6 +305,10 @@ export class FamilyNet {
   }
 
   connected(id) { return this.peers.get(id)?.connected === true; }
+  repair(id){
+    const peer=this.peers.get(id);
+    if(peer?.connected)peer.failed(Error('No reply during synchronization.'));
+  }
   // ICE can remain "connected" after the network stops carrying data.
   // The existing link carries binary game packets continuously during play.
   // Count only silent intervals, sleeping entirely during pauses and setup.
@@ -308,7 +316,12 @@ export class FamilyNet {
     if (!playing) {
       clearInterval(this.watchdog);
       this.watchdog = null;
-      for (const peer of this.peers.values()) peer.bridge=0;
+      for (const peer of this.peers.values()) {
+        peer.bridge=0;
+        peer.votes=[];
+        peer.copies=0;
+        for(const link of peer.paths?.values()||[])link.health.history.length=0;
+      }
       return;
     }
     if (this.watchdog) return;
@@ -316,12 +329,36 @@ export class FamilyNet {
       peer.quiet = 0;
       peer.controlQuiet = 0;
       peer.bridge = 0;
+      peer.votes = [];
+      peer.copies = 0;
+      peer.unconfirmed = 0;
+      peer.probeIn = 1;
     }
     this.watchdog = setInterval(() => {
       for (const peer of this.peers.values()) {
-        // Reliable hashes and reports normally arrive once per second.
-        if (peer.connected && (++peer.quiet >= 4 || ++peer.controlQuiet >= 12))
+        if(!peer.connected)continue;
+        ++peer.quiet;
+        ++peer.controlQuiet;
+        // One check always increments from zero, even if a packet just
+        // arrived. Two checks indicate a full interval without inputs.
+        if(peer.quiet===2){
+          this.record('inputs-late');
+          peer.requestBridge?.();
+        }
+        // Prefer an already tested path over rebuilding a whole session.
+        // One attempt per outage prevents two dead links switching forever.
+        if(!peer.unconfirmed && (peer.quiet>=3 || peer.controlQuiet>=6) &&
+           peer.swap?.(peer.quiet>=3?'inputs-lost':'control-lost'))continue;
+        // Keep using repair copies briefly if reliable traffic still flows.
+        // Silence on both channels keeps the original two-second deadline.
+        if(peer.quiet>=12 || peer.controlQuiet>=12 || (peer.quiet>=4 && peer.controlQuiet>=4)){
+          this.record(peer.quiet>=4?'inputs-lost':'control-lost');
           peer.failed(Error('Lost race traffic. Reconnecting…'));
+          if(!this.watchdog)return;
+        }else if(--peer.probeIn<=0){
+          peer.probeIn=2;
+          peer.probe?.();
+        }
       }
     }, 500);
   }
@@ -360,7 +397,7 @@ export class FamilyNet {
   add(id) {
     const mode=routeMode(this.room,this.device.id,id),offerer=this.device.id<id;
     const paths=new Map();
-    const peer={id,mode,connected:false,generation:this.generation(id),paths,
+    const peer={id,mode,connected:false,generation:this.generation(id),paths,revision:0,votes:[],
       comparison:{mode,reason:mode==='auto'?'testing':mode,direct:null,relay:null}};
     this.peers.set(id,peer);
     const active=()=>this.peers.get(id)===peer&&!peer.retrying;
@@ -393,23 +430,95 @@ export class FamilyNet {
           .catch(()=>{if(this.peers.get(id)===peer)this.disconnect();});
       },Math.min(500*2**(count-1),5000));
     };
-    const lose=(link,error)=>{
+    const open=link=>link?.inputs?.readyState==='open'&&link.control?.readyState==='open';
+    const use=link=>Object.assign(peer,{path:link.path,pc:link.pc,control:link.control,inputs:link.inputs});
+    const other=()=>paths.get(peer.path==='direct'?'relay':'direct');
+    // Both ends can detect a one-way failure. A sequence on the new
+    // reliable channel makes simultaneous requests for the same path safe.
+    const switchTo=(link,revision,local)=>{
+      if(!active()||!peer.connected||!open(link)||link.path===peer.path||revision!==peer.revision+1)return false;
+      peer.revision=revision;
+      use(link);
+      peer.quiet=peer.controlQuiet=0;
+      peer.bridge=0;
+      peer.unconfirmed=3;
+      for(const p of paths.values())p.health.history.length=0;
+      try{
+        if(local)link.control.send('use:'+revision);
+        // Ordered delivery belongs to one SCTP connection. Re-send the
+        // few recent votes that may have died in flight on the old one.
+        // The timeline accepts at most one vote per seat and boundary.
+        for(const bytes of peer.votes)link.control.send(bytes);
+      }catch(e){failed(e);return true;}
+      this.record('switch-'+link.path);
+      this.onEvent({type:'routes',id});
+      return true;
+    };
+    peer.swap=reason=>{
+      const backup=other();
+      if(!this.watchdog || !open(backup) || backup.stale)return false;
+      if(reason)this.record(reason);
+      return switchTo(backup,peer.revision+1,true);
+    };
+    const lose=(link,error,reason='channel-closed')=>{
       if(!active()||!paths.has(link.path))return;
-      if(peer.connected||!peer.trial)return failed(error);
+      if(peer.connected){
+        if(link.path!==peer.path){
+          closePath(link);
+          if(paths.size)this.record('backup-lost');
+          return;
+        }
+        if(peer.swap(reason)){closePath(link);return;}
+        this.record(reason);
+        return failed(error);
+      }
+      if(!peer.trial)return failed(error);
       closePath(link);
       peer.trial.remove(link.path);
     };
-    const select=({path,comparison})=>{
+    peer.writeFailed=error=>lose(paths.get(peer.path),error);
+    const note=(link,reliable,text)=>{
+      if(!open(link))return;
+      const channel=reliable?link.control:link.inputs;
+      if(channel.bufferedAmount>=8192)return;
+      try{channel.send(text);}catch(e){lose(link,e);}
+    };
+    peer.requestBridge=()=>note(paths.get(peer.path),true,'bridge');
+    peer.probe=()=>{
+      if(!offerer || paths.size!==2)return;
+      const main=paths.get(peer.path),backup=other();
+      if(!peer.unconfirmed && backup.health.preferableTo(main.health) && peer.swap())return;
+      const now=performance.now();
+      for(const link of paths.values())note(link,false,link.health.probe(now));
+    };
+    const routeMessage=(link,reliable,text)=>{
+      if(text.length>32)return;
+      if(reliable){
+        if(text==='bridge' && link.path===peer.path)this.bridgeInputs(id);
+        else if(/^use:[1-9]\d{0,8}$/.test(text)){
+          const revision=Number(text.slice(4));
+          if(revision!==peer.revision+1 || peer.path===link.path)return;
+          // A switch sent just before a pause can arrive after it. Never
+          // split an ordered checkpoint transfer across two connections.
+          if(!this.watchdog)return failed(Error('Route changed during synchronization.'));
+          switchTo(link,revision,false);
+        }
+      }else if(!offerer && /^ping:[1-9]\d{0,8}$/.test(text))note(link,false,'pong:'+text.slice(5));
+      else if(offerer && /^pong:[1-9]\d{0,8}$/.test(text))link.health.reply(Number(text.slice(5)),performance.now());
+    };
+    const select=({path,comparison,standby})=>{
       if(!active()||peer.connected)return;
       const winner=paths.get(path);
-      if(winner?.inputs?.readyState!=='open'||winner.control.readyState!=='open')
+      if(!open(winner))
         return failed(Error('Selected route closed during setup.'));
       clearTimeout(peer.timer);
       peer.trial?.close();
-      // Detach the losing path before closing it. Its late ICE replies and
-      // channel close notifications must never interrupt the chosen link.
-      for(const link of paths.values())if(link!==winner)closePath(link);
-      Object.assign(peer,{connected:true,path,comparison,pc:winner.pc,control:winner.control,inputs:winner.inputs});
+      // Old clients close the other transport. Only keep it if *both*
+      // peers measured it successfully and support in-race changes.
+      for(const link of paths.values())if(link!==winner &&
+          (!standby || !comparison[link.path] || !open(link)))closePath(link);
+      use(winner);
+      Object.assign(peer,{connected:true,comparison});
       peer.stable=setTimeout(()=>this.failures.delete(id),15_000);
       this.onEvent({type:'peer',id,connected:true});
     };
@@ -421,7 +530,7 @@ export class FamilyNet {
         peer.retrying=true;
         return this.error('Relay-only mode requires TURN credentials. Open the normal room link to try a direct connection.');
       }
-      for(const {path} of configs)paths.set(path,{path,pending:[]});
+      for(const {path} of configs)paths.set(path,{path,pending:[],health:new RouteHealth()});
       if(mode==='auto'){
         peer.trial=new RouteTrial({paths:[...paths.keys()],offerer,selected:select,failed,
           send:(path,reliable,data)=>{
@@ -457,12 +566,24 @@ export class FamilyNet {
             if(!live())return;
             if(typeof event.data==='string'){
               if(!peer.connected)peer.trial?.message(path,reliable,event.data);
+              else routeMessage(link,reliable,event.data);
               return;
             }
-            if(!peer.connected||peer.path!==path||!(event.data instanceof ArrayBuffer)||
+            if(!peer.connected||!(event.data instanceof ArrayBuffer)||
               event.data.byteLength>(reliable?65536:16384))return;
+            if(peer.path!==path){
+              // During a switch each side can still be sending on a
+              // different path for one RTT. Accept only redundant inputs,
+              // never control messages, votes or liveness on the standby.
+              if(this.watchdog && event.data.byteLength<=2048)
+                this.onData(id,new Uint8Array(event.data),reliable,true);
+              return;
+            }
             if(reliable)peer.controlQuiet=0;
             else peer.quiet=0;
+            // Do not bounce back until traffic on BOTH replacement
+            // channels is proven. Probe echoes never satisfy the watchdog.
+            if(peer.unconfirmed)peer.unconfirmed&=reliable?1:2;
             this.onData(id,new Uint8Array(event.data),reliable);
           };
           channel.onopen=()=>{
@@ -485,9 +606,9 @@ export class FamilyNet {
             if(!live())return;
             const states=[pc.connectionState,pc.iceConnectionState];
             if(states.includes('failed')||states.includes('closed'))
-              return lose(link,Error('Peer connection failed. Check relay availability.'));
+              return lose(link,Error('Peer connection failed. Check relay availability.'),'ice-failed');
             if(states.includes('disconnected'))
-              link.stale??=setTimeout(()=>lose(link,Error('Peer connection interrupted.')),3500);
+              link.stale??=setTimeout(()=>lose(link,Error('Peer connection interrupted.'),'ice-failed'),3500);
             else {clearTimeout(link.stale);link.stale=null;}
           };
           if(offerer){
@@ -543,16 +664,23 @@ export class FamilyNet {
     throw Error('Reconnect before transferring race history.');
   }
 
-  send(bytes, reliable = false, peerId = null) {
+  send(bytes, reliable = false, peerId = null, kind = null) {
     if (!(bytes instanceof Uint8Array) || bytes.byteLength > (reliable ? 65536 : 16384))
       throw Error('Invalid family packet.');
     let sent = false;
     for (const [id, peer] of this.peers) {
       if (!peer.connected || (peerId && id !== peerId)) continue;
+      if(reliable && kind==='hash' && this.watchdog && peer.paths?.size===2){
+        peer.votes.push(bytes);
+        if(peer.votes.length>8)peer.votes.shift();
+      }
       const channel = reliable ? peer.control : peer.inputs;
-      if (channel?.readyState !== 'open') continue;
+      if (channel?.readyState !== 'open') {
+        peer.writeFailed?.(Error('Channel closed while sending.'));
+        continue;
+      }
       if (channel.bufferedAmount > (reliable ? 2**20 : 32768)) {
-        if (reliable) peer.failed(Error('Peer is too slow to receive recovery data.'));
+        if (reliable) peer.writeFailed(Error('Peer is too slow to receive recovery data.'));
         continue;
       }
       try {
@@ -561,8 +689,19 @@ export class FamilyNet {
            peer.control.readyState==='open' && peer.control.bufferedAmount<8192)
           peer.control.send(bytes);
       }
-      catch (e) { peer.failed(e); continue; }
+      catch (e) { peer.writeFailed(e); continue; }
       sent = true;
+      // Each packet covers nine ticks. One copy in six on the other
+      // transport supplies overlapping history before a repair round trip.
+      // Use its ordered channel so copies in flight during a route change
+      // still cannot affect input age or the datagram watchdog.
+      if(!reliable && kind==='input' && this.watchdog && peer.paths?.size===2 &&
+         ++peer.copies%6===0 && bytes.byteLength<=2048){
+        const spare=peer.paths.get(peer.path==='direct'?'relay':'direct');
+        if(spare?.control?.readyState==='open' && spare.control.bufferedAmount<8192){
+          try{spare.control.send(bytes);}catch{/* Best effort. The primary remains healthy. */}
+        }
+      }
     }
     return sent;
   }

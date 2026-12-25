@@ -57,6 +57,11 @@ progress{width:100%;accent-color:var(--mint);margin-top:15px}
 .seat span{flex:1;overflow-wrap:anywhere}
 .seat button{padding:5px 13px;min-height:36px}
 #lobbyNote,#tip,#note,small{color:var(--muted);font-size:15px}
+#recovery{position:absolute;inset:0;display:grid;place-items:center;background:#04050d52;touch-action:none;padding:10px max(10px,var(--safe-right)) 10px max(10px,var(--safe-left))}
+#recovery>div{display:flex;align-items:center;gap:16px;background:#10142cf7;border:1px solid var(--edge);border-left:4px solid var(--mint);padding:10px 12px 10px 16px;border-radius:10px;box-shadow:0 6px 18px #0005}
+#recoveryStatus{display:block;color:var(--mint);font-size:18px;font-variant-numeric:tabular-nums}
+#recovery small{display:block;font-size:14px}
+#pauseRecovery{min-height:44px;flex:none}
 #tip{padding:3px 0}
 #indicator{background:var(--mint);height:9px;width:9px;border-radius:50%}
 #alert{position:absolute;bottom:5%;left:50%;transform:translateX(-50%);max-width:95%;width:max-content;background:#350e1ff7;color:#ffddce;border:1px solid #f77665;padding:12px 20px;border-radius:9px;overflow-wrap:anywhere}

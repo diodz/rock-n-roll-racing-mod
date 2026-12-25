@@ -1,6 +1,6 @@
 # Phase 18 · Family network tests
 
-For ordinary play, use the regular site address. Each pair of browsers tests both paths when a relay is available. A four-player room can use a different path on each of six connections. The [input queue](ROLLBACK18.md) adapts while driving and [connection recovery](HANDOFF18.md) repeats the route test on reconnected pairs.
+For ordinary play, use the regular site address. Each pair of browsers tests both paths when a relay is available. A four-player room can use a different path on each of six connections. Two usable routes allow a switch during a race. The [input queue](ROLLBACK18.md) adapts while driving and [connection recovery](HANDOFF18.md) repeats the route test on reconnected pairs.
 
 ## Measure Berkeley to Santiago
 
@@ -32,7 +32,7 @@ node scripts/compare-network.mjs direct.json relay.json
 | Recovery | Interruptions, resumes and elapsed time from network interruption to resumed simulation. A manual pause is separate. |
 | Slow time | Approximate time driving below 55 simulation ticks/s. Graphics can run at 30 fps with full-speed simulation. |
 
-**Download report** saves version 2 JSON. It keeps session totals across pauses and a rolling history of 240 windows of roughly 30 seconds. Pauses close a window early. Time estimates use the driving state at each worker update and omit suspended time. Route counts are observations on this device's own links. Input times from a screen that reloads begin again. Download before leaving a room or reloading the page.
+**Download report** saves version 2 JSON. The last 32 local events under `session.events` identify route changes, interruptions and automatic restarts with elapsed times. The `droppedEvents` count tracks earlier events that rolled off the list. The report keeps session totals across pauses and a rolling history of 240 windows of roughly 30 seconds. Pauses close a window early. Time estimates use the driving state at each worker update and omit suspended time. Route counts are observations on this device's own links. Input times from a screen that reloads begin again. Download before leaving a room or reloading the page.
 
 Peers receive numeric diagnostics during play. Downloads contain seat labels, measurements and optional completed battery readings. They omit device identifiers, driver names, address candidates, game files, save contents and invitation tokens. The comparison uses the selected files in memory and displays numerical results only.
 
