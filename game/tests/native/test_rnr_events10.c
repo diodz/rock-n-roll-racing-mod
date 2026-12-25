@@ -785,7 +785,38 @@ static void rollback(void) {
     CHECK(rewind.random != end.random && events[0].hit == 1);
 }
 
+static void wheel_skills(void) {
+    for (unsigned tier=0; tier<=3; ++tier) {
+        RnrRaceCar *c = setup(1);
+        g.cars[0].equipment[2] = 7;
+        g.wheel_skills = 1;
+        g.suspension[0] = (uint8_t)tier;
+        step(RACE_X);
+        CHECK(c->air && c->vehicle.jet_flight == 1 && c->charges[2] == 2);
+        CHECK(c->height == (c->road.height+13+3*tier)*256+127);
+    }
+    /* The car overlaps only the second patch of the straight. */
+    for (unsigned patch=1; patch<=2; ++patch) {
+        RnrRaceCar *c = setup(1);
+        g.wheel_skills = 1;
+        g.grid[58*16+14] = (uint8_t)patch;
+        g.grid[58*16+15] = 2;
+        e.land = 1;
+        rnr_events_tick(&r,&g,(uint16_t[4]){0},&e);
+        CHECK(!!c->vehicle.burst == (patch == 1));
+    }
+    for (unsigned crash=0; crash<2; ++crash) {
+        RnrRaceCar *c = setup(1);
+        g.wheel_skills = 1;
+        e.land = 1;
+        e.crash = (uint8_t)crash;
+        rnr_events_tick(&r,&g,(uint16_t[4]){0},&e);
+        CHECK(e.boost == !crash && c->vehicle.burst == (crash ? 0 : 5));
+    }
+}
+
 int main(void) {
+    wheel_skills();
     pickups();
     held_oil();
     hazards();

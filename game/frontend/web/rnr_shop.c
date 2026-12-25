@@ -113,19 +113,31 @@ unsigned rnr_part_level(const uint8_t *r, unsigned kind) {
     return kind < 4 ? r[0x2e1+kind] : r[0x2b5+rnr_shop_index(r,rnr_gear_label(r,kind))];
 }
 
+/* Keep the stock sprite and the three-level profile intact. The two
+   additional tiers are sold at the same engine and tire sockets. */
+unsigned rnr_upgrade_level(const uint8_t *r, unsigned player, unsigned kind) {
+    unsigned level = rnr_part_level(r,kind);
+    if (level == 3 && r[0xdf5] >= 2) level += rnr_advanced_level(r,player,kind);
+    return level;
+}
+
 unsigned rnr_part_limit(const uint8_t *r, unsigned player, unsigned kind) {
     /* Equipment tiers include the charge supplied with a new chassis. */
+    if ((kind == 0 || kind == 2) && r[0xdf5] >= 2 && rnr_wheel_skills_active(r))
+        return r[0x299] >= 3 ? 5 : r[0x299] == 2 ? 4 : 3;
     return kind < 4 ? 3 : rnr_dealer_capacity(player,r[0xdf5],kind-4);
 }
 
-unsigned rnr_part_price(const uint8_t *r, unsigned kind) {
+unsigned rnr_part_price(const uint8_t *r, unsigned player, unsigned kind) {
     const RnrCareerRules *rules = rnr_session_rules();
     if (kind >= 4) {
         unsigned label = rnr_gear_label(r,kind);
         return rules->charges[rnr_charge_price_id(gear_id[label])];
     }
-    unsigned level = rnr_part_level(r,kind);
-    return level < 3 ? rules->costs[part_id[kind]][level] : 0;
+    unsigned level = rnr_upgrade_level(r,player,kind);
+    if (level < 3) return rules->costs[part_id[kind]][level];
+    if (level >= rnr_part_limit(r,player,kind)) return 0;
+    return (kind == 0 ? 75000u : 50000u) + (level-3)*25000u;
 }
 
 void rnr_claw_init(uint8_t *r) {
@@ -214,7 +226,7 @@ int rnr_shop_valid(const RnrShop *v, const uint8_t *r, const RnrMenus *u, unsign
                r[0x2a2+r[0x33c]] <= 9 && rnr_model_valid(r[0xdf4]) && r[0xe2f] <= 9;
     if (!rnr_model_valid(r[0xdf5]) || r[0xe30] > 9 || v->cursor >= choices[r[0xdf5]]) return 0;
     for (unsigned i=0; i<7; ++i) {
-        if (rnr_part_level(r,i) > rnr_part_limit(r,v->player,i)) return 0;
+        if ((i < 4 && rnr_part_level(r,i) > 3) || rnr_upgrade_level(r,v->player,i) > rnr_part_limit(r,v->player,i)) return 0;
     }
     return 1;
 }
@@ -328,7 +340,7 @@ static int dealer(JSV10_2Machine *m, const RnrMods *mods, unsigned edge) {
         /* Install once, before the first frame of the sale. Only an EXIT
            is sent to the transition code, never another BUY. */
         pay(r,price);
-        rnr_wheel_trade(r,menu.player);
+        rnr_trade_in(r,menu.player);
         r[0x2a0+slot] = r[0xdf5] = model;
         r[0x2a2+slot] = r[0xe30] = menu.paint;
         for (unsigned i=0; i<4; ++i) r[0xdf6+4*i+slot] = 0;
@@ -371,12 +383,14 @@ static int parts(JSV10_2Machine *m, unsigned edge) {
     if (!menu.cursor) return 0;
     unsigned kind = rnr_part_kind(m->rom,index);
     if (kind > 6) return QUIET;
-    unsigned level = rnr_part_level(r,kind), slot = r[0x33c];
+    unsigned level = rnr_upgrade_level(r,menu.player,kind), slot = r[0x33c];
     if (level >= rnr_part_limit(r,menu.player,kind)) return reject(RNR_SHOP_OWNED);
-    unsigned price = rnr_part_price(r,kind);
+    unsigned price = rnr_part_price(r,menu.player,kind);
     if (price > menu.cash) return reject(RNR_SHOP_NO_MONEY);
     pay(r,price);
-    if (kind < 4) {
+    if (kind < 4 && level >= 3) {
+        rnr_advanced_buy(r,menu.player,kind);
+    } else if (kind < 4) {
         r[0xdf6+4*part_id[kind]+slot] = ++r[0x2e1+kind];
     } else {
         unsigned t = rnr_shop_index(r,rnr_gear_label(r,kind));

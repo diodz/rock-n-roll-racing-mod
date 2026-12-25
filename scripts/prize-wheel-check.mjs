@@ -14,9 +14,10 @@ import {builtInDrivers,maxDrivers} from '../web/characters.js';
 const local=process.argv.includes('--local');
 const read=name=>readFileSync(new URL('../.local/build/'+name,import.meta.url));
 const B=0x8000,zero=[0,0,0,0];
-const customWord=40+maxDrivers-1,whoa=8,none=255;
+const customCommand=40+maxDrivers-1,comeback=48,whoa=8,none=255;
+const customWord=customCommand+Number(customCommand>=comeback);
 const lead=existsSync(new URL('../game/content/comeback-spin.brr',import.meta.url));
-const intro=name=>lead?[customWord+1,name]:[name,none];
+const intro=name=>lead?[comeback,name]:[name,none];
 // Flow.voice is a checkpointed RnrCallouts, separate from the podium's queue.
 function words(r){
   const voice=r.subarray(0x1fd00+8);
@@ -397,7 +398,7 @@ async function voiceCheck(recorded){
   }
   try{
     grid();
-    assert.equal(r[0x20f],customWord,'P4 should use the last custom slot');
+    assert.equal(r[0x20f],customCommand,'P4 should use the last custom slot');
     race();
     r[0x2a8]=4; // P1 already leads by 400 before this result.
     game.save(17);

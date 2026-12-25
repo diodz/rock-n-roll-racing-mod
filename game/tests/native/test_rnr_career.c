@@ -30,6 +30,12 @@ static int driver_choices(void) {
     CHECK(rnr_career_choice(&rules,0,0,1) == 22 && rnr_career_choice(&rules,0,0,-1) == 22);
     CHECK(rnr_career_choice(&rules,rnr_hero_bit(22),0,1) == 23);
     CHECK(!rnr_career_hide(&rules,UINT32_MAX));
+    rnr_career_rules(&rules,NULL,24);
+    CHECK(rnr_career_hide(&rules,0x7fffff) && rnr_career_player_limit(&rules) == 1);
+    CHECK(rnr_career_choice(&rules,0,0,1) == 23 && rnr_career_choice(&rules,0,0,-1) == 23);
+    CHECK(rnr_career_choice(&rules,rnr_hero_bit(23),0,1) == 24);
+    CHECK(!rnr_career_hide(&rules,0xffffff) && !rnr_career_hide(&rules,0x1000000));
+    CHECK(rnr_career_hide(&rules,rnr_hero_bit(23)) && rnr_career_choice(&rules,0,23,1) == 0);
     /* Late arrivals must also skip hidden cards and the first two players. */
     CHECK(rnr_career_hide(&rules,0x7fff | rnr_hero_bit(17)));
     rnr_career_init(&c,&rules);
@@ -38,10 +44,10 @@ static int driver_choices(void) {
     rnr_career_begin(&c,&rules,4,ram);
     CHECK(c.menus[0].choice == 18 && c.menus[1].choice == 18);
     PRESS(0,LEFT);
-    CHECK(c.menus[0].choice == 22);
+    CHECK(c.menus[0].choice == 23);
     PRESS(0,OK);
     PRESS(1,LEFT);
-    CHECK(c.menus[1].choice == 21);
+    CHECK(c.menus[1].choice == 22);
     PRESS(1,RIGHT);
     CHECK(c.menus[1].choice == 18 && rnr_career_valid(&c,&rules));
     c.menus[1].choice = 17;

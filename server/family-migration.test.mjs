@@ -4,7 +4,7 @@ import {InputLog,canResume,driverProfilesBuild,independentBuild,menuBuild,shopBu
 import {Session,manifest} from '../web/family/session.js';
 import {atCount,catchUp} from '../web/family/game.js';
 import {original} from '../web/family/rules.js';
-import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,singleDivisionBuild,nameOnlyBuild} from '../web/family/engine-pins.js';
+import {network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,singleDivisionBuild,nameOnlyBuild,spinBuild,ninthDriverBuild} from '../web/family/engine-pins.js';
 import {careerRules} from '../web/family/storage.js';
 import {chileSeries,SERIES} from '../web/track-data.js';
 import {familyVehicles,designs,grapplingHook} from '../web/motorsport.js';
@@ -24,6 +24,14 @@ test('older careers retain both their division schedule and original awards afte
   assert.equal(canResume({rules,build:nativeBuild,ticks:120},singleDivisionBuild),false);
   assert.deepEqual(primary(nameOnlyBuild),{role:'primary',careerBuild:nameOnlyBuild});
   assert.equal(canResume({rules,build:nativeBuild,ticks:120},nameOnlyBuild),false);
+  assert.deepEqual(primary(spinBuild),{role:'primary',careerBuild:nativeBuild});
+  assert.ok(canResume({rules,build:spinBuild,ticks:120},nativeBuild));
+  const expanded={...rules,drivers:Array(9).fill({})};
+  assert.deepEqual(primary(ninthDriverBuild),{role:'primary',careerBuild:nativeBuild});
+  assert.ok(canResume({rules:expanded,build:ninthDriverBuild,ticks:120},nativeBuild));
+  assert.equal(canResume({rules:{...rules,wheelSkills:true},build:ninthDriverBuild,ticks:0},nativeBuild),false);
+  assert.equal(canResume({rules:expanded,build:spinBuild,ticks:0},nativeBuild),false);
+  assert.equal(canResume({rules:expanded,build:nativeBuild,ticks:0},nativeBuild),true);
   assert.deepEqual(primary(nativeBuild),{role:'primary',careerBuild:nativeBuild});
   assert.equal(canResume({rules,build:nativeBuild,ticks:0},twoDivisionBuild),false);
   assert.deepEqual(replayEngine(nativeBuild,twoDivisionBuild,true),{role:'compat',careerBuild:nativeBuild});

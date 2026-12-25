@@ -486,7 +486,7 @@ static int simulate(int replay) {
             int model = c->drivers[i-2].model;
             uint8_t *ram = rnr_recomp_ram(game);
             changed |= rnr_career_navigate_kit(c,&rules,i-2,tapped[i],rnr_wheel_nitro(ram,i));
-            if (model != c->drivers[i-2].model) rnr_wheel_trade(ram,i);
+            if (model != c->drivers[i-2].model) rnr_trade_in(ram,i);
 #else
             changed |= rnr_career_navigate(c, &rules, i-2, tapped[i]);
 #endif

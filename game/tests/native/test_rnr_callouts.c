@@ -344,6 +344,35 @@ static void awards(void) {
     expect(17,10);
 }
 
+static void ninth_driver(void) {
+    /* Grid command 48 maps to mixer word 49. The lead-in keeps word 48. */
+    m.wram[0x20f] = 48;
+    reset(4);
+    CHECK(voice.name[3] == 255);
+    assets.custom[8] = driver;
+    assets.voice_size[8] = 9;
+    assets.custom_count = 9;
+    reset(4);
+    tick((RnrRaceEvents){.warp=8});
+    CHECK(voice.word == 49 && voice.follow == 7);
+    render(20,1);
+    RnrCallouts saved = voice;
+    uint32_t tail = render(250,1);
+    rnr_callouts_bind(&m,&mods);
+    voice = saved;
+    CHECK(render(250,1) == tail);
+    rnr_callouts_podium(&voice,3,0);
+    expect(49,29);
+    rnr_callouts_wheel(&voice,&m,&mods,3,0);
+#ifdef RNR_COMEBACK_CLIP
+    expect(48,49);
+#else
+    expect(49,255);
+#endif
+    rnr_callouts_wheel(&voice,&m,&mods,3,1);
+    expect(8,255);
+}
+
 int main(void) {
     fixture();
     m.wram[0x1aed] = 1;
@@ -379,6 +408,7 @@ int main(void) {
     track();
     ranks();
     awards();
+    ninth_driver();
     m.wram[0x335] = 1;
     reset(2);
     tick((RnrRaceEvents){.knockout=2});

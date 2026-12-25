@@ -42,7 +42,11 @@ export const twoDivisionBuild='1a36cf707ec4148225edf3709ff0915302534f820943f335a
 export const singleDivisionBuild='a96116b155aedf11f2fbe665dd5a6e6183f0cece0cb529b3ef19e056a451dc37';
 // First wheel release announced just the name. Its playback state is in saves.
 export const nameOnlyBuild='86add26e4ff3d25aed83e2006e071e50126242cb8bf4648296fef700d1c708ee';
-export const nativeBuild='8beb77111afbe1528c5d32ea61ac9ba410ee3bd849e63e052d7d4865df988cec';
+// Last release with eight custom slots. The wheel intro stays at word 48.
+export const spinBuild='8beb77111afbe1528c5d32ea61ac9ba410ee3bd849e63e052d7d4865df988cec';
+// First nine-driver release, before wheeled car upgrades.
+export const ninthDriverBuild='928a4203d93149aaff550f7faf25225e3f76ec19da078b1c146b24abf86c4f83';
+export const nativeBuild='b9b3c3e039467ba24de4f0aa8214b6454ecf984c4b30ba76078dcead65b4976d';
 export const awardsLoader='5cdcfc1748a89b319cc716d02dc4dfa91a3093e754237627125f05497fe9a1c3';
 export const skidLoader=awardsLoader;
-export const nativeLoader='e1dcfe9383672ae2e0bb054e54969757bdca7e03e19d4bdc497e1d0ca5bc5dbb';
+export const nativeLoader='8108a772d71536ae88f05b4e7a4703be813c9c620a65c2426ce20c8cc69ac035';

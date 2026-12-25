@@ -1,6 +1,7 @@
 #include "rnr_career.h"
 #include "rnr_inventory.h"
 #include "rnr_models.h"
+#include "rnr_roster_limits.h"
 #ifdef RNR_LIBRARY
 #include "rnr_fleet.h"
 #endif
@@ -9,18 +10,18 @@
 _Static_assert(sizeof(RnrCareerDriver) == 21 * 4, "driver view");
 _Static_assert(sizeof(RnrCareerMenu) == 6 * 4, "garage view");
 _Static_assert(sizeof(RnrCareer) == 69 * 4, "career view");
-enum { CAREER_HERO_LIMIT = 15 + 8 }; /* Base roster plus eight custom drivers. */
+_Static_assert(RNR_ROSTER_LIMIT < 32, "driver visibility mask shifts by roster size");
 
 /* The first two slots use the original wallets. Extra slots borrow the
    second player's native menu, or use the garage below if they joined late. */
 void rnr_career_rules(RnrCareerRules *rules, const uint8_t *gameplay, unsigned hero_count) {
     static const RnrCareerRules stock = {
-        15, 20000, {10000,7000,4000,0}, {110000,130000,18000,18000,70000},
+        RNR_ROSTER, 20000, {10000,7000,4000,0}, {110000,130000,18000,18000,70000},
         {{40000,70000,110000},{30000,50000,70000},{24000,48000,64000},{20000,40000,60000}},
         {20000,14000,20000,20000,20000,24000,24000,6000}, {10,16,25,28,28,28}, 0
     };
     *rules = stock;
-    if (hero_count >= 15 && hero_count <= CAREER_HERO_LIMIT) rules->hero_count = hero_count;
+    if (hero_count >= RNR_ROSTER && hero_count <= RNR_ROSTER_LIMIT) rules->hero_count = hero_count;
     if (!gameplay) return;
     /* Kind 5 packs store prices in thousands and targets in hundreds. */
     rules->starting_cash = 1000u * gameplay[0];
@@ -34,7 +35,7 @@ void rnr_career_rules(RnrCareerRules *rules, const uint8_t *gameplay, unsigned h
 }
 
 int rnr_career_hide(RnrCareerRules *rules, uint32_t hidden) {
-    if (rules->hero_count < 15 || rules->hero_count > CAREER_HERO_LIMIT ||
+    if (rules->hero_count < RNR_ROSTER || rules->hero_count > RNR_ROSTER_LIMIT ||
         hidden >= (UINT32_C(1) << rules->hero_count) - 1) return 0;
     rules->hidden = hidden;
     return 1;
@@ -104,7 +105,7 @@ static int valid_cursor(const RnrCareer *c, const RnrCareerRules *rules, unsigne
 }
 
 int rnr_career_valid(const RnrCareer *c, const RnrCareerRules *rules) {
-    if (!c || !rules || rules->hero_count < 15 || rules->hero_count > CAREER_HERO_LIMIT) return 0;
+    if (!c || !rules || rules->hero_count < RNR_ROSTER || rules->hero_count > RNR_ROSTER_LIMIT) return 0;
     if (c->menu_count > 2 || c->has_round > 1 || c->planet > 5 || c->division > 1 ||
         c->race > 256 || c->original_heroes[0] > 255 || c->original_heroes[1] > 255 ||
         c->entrants == 1 || c->entrants > 4 || c->pre_grid > 1 ||

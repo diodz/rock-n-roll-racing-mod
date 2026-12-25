@@ -122,7 +122,7 @@ static void driver(JSV10_2Machine *m, const RnrGridCar *base, const RnrRace *rac
     r[0xce1+i] = c->road.v;
     r[0xdf2+i] = base->model;
     r[0xdfe + i] = base->armor;
-    r[0xe5b+i] = c->boost;
+    r[0xe5b+i] = c->boost ? c->boost : v->burst;
     r[0xedf+i] = c->hp;
     r[0xef1+i] = c->laps;
     r[0xefd+i] = c->place;

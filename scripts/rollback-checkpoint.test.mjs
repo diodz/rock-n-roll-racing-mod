@@ -301,22 +301,25 @@ test('creator checkpoint survives reload, rejects tampering and remains local', 
   if(candidate)await t.test('old awards and the new wheel replay independently in one worker',async()=>{
     const fixture=await prizeHistory(new URL('../'+engineDir+'rnr.js',import.meta.url),packLibrary(readFileSync(source)));
     await page.evaluate(async({rules,log,modern})=>{
-      const {singleDivisionBuild,twoDivisionBuild,nameOnlyBuild}=await import('/family/engine-pins.js');
+      const {singleDivisionBuild,twoDivisionBuild,nameOnlyBuild,spinBuild,ninthDriverBuild}=await import('/family/engine-pins.js');
       const {worker,exchange}=workerSession();
       try{
         const {rulesId}=await exchange({type:'load',library:bytes,rules,qualified:build,hd:false},'loaded');
-        // Hashes recorded 60 ticks after accepting the second podium
-        // with the two original engines. Both were in the garage.
+        // Hashes recorded 60 ticks after accepting the second podium.
+        // The first two builds were in the garage. The last two wheel
+        // releases differ in the announcement playing during the spin.
         for(const [saveBuild,hash,owner=true] of [
-          [twoDivisionBuild,3926643382],[singleDivisionBuild,3273040767],[nameOnlyBuild,2095217478],[build,modern],
-          [singleDivisionBuild,3273040767,false],[nameOnlyBuild,2095217478,false],[build,modern,false]
+          [twoDivisionBuild,3926643382],[singleDivisionBuild,3273040767],[nameOnlyBuild,2095217478],
+          [spinBuild,2935255303],[ninthDriverBuild,modern],[build,modern],[singleDivisionBuild,3273040767,false],
+          [nameOnlyBuild,2095217478,false],[spinBuild,2935255303,false],[ninthDriverBuild,modern,false],[build,modern,false]
         ]){
+          const target=[spinBuild,ninthDriverBuild].includes(saveBuild)?build:saveBuild;
           const vote=await exchange({type:'align',build,rulesId,seats:4,session:crypto.randomUUID(),
             mask:owner?15:8,owner,saveBuild,hash,log},'aligned');
-          if(vote.careerBuild!==saveBuild || vote.hash!==hash)throw Error('Wrong awards on resume');
+          if(vote.careerBuild!==target || vote.hash!==hash)throw Error('Wrong awards on resume');
           if(!owner)continue;
           const saved=await exchange({type:'checkpoint'},'checkpoint');
-          if(saved.build!==saveBuild || saved.hash!==hash || saved.ticks!==7920)
+          if(saved.build!==target || saved.hash!==hash || saved.ticks!==7920)
             throw Error('Changed prize rules during recovery');
         }
       }finally{worker.terminate();}

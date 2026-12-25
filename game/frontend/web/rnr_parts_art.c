@@ -1,4 +1,5 @@
 #include "rnr_shop.h"
+#include "rnr_flow.h"
 #include "rnr_paint.h"
 #include "rnr_views.h"
 #include "rnr_inventory.h"
@@ -89,12 +90,21 @@ static void description(uint8_t *screen, const uint8_t *store, const uint8_t *r,
     } else if (!shop->cursor) {
         rnr_shop_label(screen,104,32,0,rnr_shop_text(store,0x5c));
     } else {
-        unsigned kind = rnr_part_kind(store,index), level = rnr_part_level(r,kind);
+        unsigned kind = rnr_part_kind(store,index), level = rnr_upgrade_level(r,shop->player,kind);
         unsigned label = kind < 4 ? 0 : rnr_gear_label(r,kind);
         unsigned item = kind < 4 ? 0x23+4*kind+level : 0x34+label;
         int full = level >= rnr_part_limit(r,shop->player,kind);
         unsigned next = full ? 0x5f : kind < 4 ? item+1 : 0x61+label;
-        if (label == RNR_MINIGUN) {
+        if (level >= 3 && (kind == 0 || kind == 2) && r[0xdf5] >= 2 && rnr_wheel_skills_active(r)) {
+            static const char *const names[2][2] = {
+                {"RACING ENGINE","SUPERCHARGER"},{"RACING TIRES","COMPETITION TIRES"}
+            };
+            const char *current = level == 3 ? rnr_shop_text(store,item) : names[kind/2][level-4];
+            rnr_shop_label(screen,104,32,0,current);
+            rnr_shop_label(screen,104,48,0,level == 5 ? "FULLY UPGRADED" :
+                           !full ? "UPGRADE TO" : level == 3 ? "ON BOGMIRE" : "ON NEW MOJAVE");
+            if (level < 5) rnr_shop_label(screen,104,56,0,names[kind/2][level-3]);
+        } else if (label == RNR_MINIGUN) {
             rnr_shop_label(screen,104,32,0,"VULCAN MINIGUN");
             rnr_shop_label(screen,104,48,0,"HOLD TO FIRE");
             rnr_shop_label(screen,104,56,0,full ? "MAX CAPACITY" : "6 MORE ROUNDS");
@@ -112,7 +122,7 @@ static void description(uint8_t *screen, const uint8_t *store, const uint8_t *r,
             rnr_shop_label(screen,104,56,0,rnr_shop_text(store,next));
         }
         if (!full) {
-            rnr_shop_money(cash,rnr_part_price(r,kind));
+            rnr_shop_money(cash,rnr_part_price(r,shop->player,kind));
             rnr_shop_label(screen,104,64,0,cash);
         }
     }

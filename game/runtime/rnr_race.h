@@ -39,8 +39,13 @@ typedef struct {
     RnrGridCar cars[4];
     uint8_t refined; /* Preserve the original AI and finish for older journals. */
     uint8_t damage[RNR_DAMAGE_COUNT]; /* Half HP per hit, indexed by equipment. */
+    uint8_t wheel_skills, suspension[4];
     uint8_t legacy_grapple; /* Only while replaying pre-overtake Family inputs. */
 } RnrGrid;
+
+static inline int rnr_wheeled(const RnrGrid *g, unsigned i) {
+    return g->wheel_skills && g->cars[i].model >= 2;
+}
 
 typedef struct {
     RnrVehicle vehicle;
@@ -93,6 +98,7 @@ typedef struct {
     uint8_t detonate; /* Owners of exploding sticks, even when nobody was hit. */
     uint8_t fuse; /* Owners of sticks ticking near an active human. */
     uint8_t hook, latch, snap; /* Separate sounds, no burst commentary. */
+    uint8_t land; /* Candidate clean jet landings, before hazards. */
 } RnrRaceEvents; /* car masks, consumed once at the end of this tick */
 
 uint32_t rnr_race_random(RnrRace *race);

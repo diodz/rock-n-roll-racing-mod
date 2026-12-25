@@ -1,7 +1,7 @@
 // Only fixed-size tile data and bounded name samples can cross the room
 // boundary. Never import file names, arbitrary images, or URLs from peers.
 const limits=[4,24,16,3];
-export const maxDrivers=8;
+export const maxDrivers=9;
 // Stable IDs in menus, presets and careers. Custom drivers follow these slots.
 export const builtInDrivers=['Snake Sanders','Cyberhawk','Ivanzypher','Katarina Lyons','Jake Badlands','Tarquinn','Olaf',
   'Viper Mackay','Grinder X19','Ragewortt','Roadkill Kelly','Butcher Icebone','J.B. Slash','Rip','Shred'];
@@ -31,7 +31,7 @@ export function driverMedia(text,max){
   return bytes;
 }
 export function validateDrivers(drivers){
-  if(!Array.isArray(drivers)||drivers.length>maxDrivers)throw Error('Choose up to eight custom drivers.');
+  if(!Array.isArray(drivers)||drivers.length>maxDrivers)throw Error('Choose up to '+maxDrivers+' custom drivers.');
   const names=new Set(),roles=new Set();
   return Array.from(drivers,d=>{
     if(!d || typeof d!=='object' || Object.keys(d).length!==6+Number(Object.hasOwn(d,'hd'))+Number(Object.hasOwn(d,'ability')) ||

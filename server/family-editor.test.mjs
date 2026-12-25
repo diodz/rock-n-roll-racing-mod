@@ -429,7 +429,7 @@ test('shared drivers require an explicit choice and Original restores a stock ga
   assert.deepEqual(read().laps,[[4,2]]);
   const cup={...personal,circuit:SERIES,laps:[],series:exampleSeries(),
     fleet:{cars:[designs[0]],seats:[1,0,0,0]},tour:{mode:1,target:3}};
-  const expected={...cup,settings:read().settings,vehicles:familyVehicles()};
+  const expected={...cup,settings:read().settings,vehicles:familyVehicles(),wheelSkills:true};
   assert.deepEqual(familyRules(model,cup,3,null),expected);
   assert.deepEqual(familyRules(model,cup,3,team),{...expected,drivers});
   assert.equal(cup.drivers.length,3);

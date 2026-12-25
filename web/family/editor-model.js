@@ -100,7 +100,7 @@ function roster({drivers,hiddenDrivers}) {
 export function familyRules(model, race, difficulty, team) {
   const {drivers,hiddenDrivers,weaponDamage,...options}=race;
   return toRules(model,{...model.presets.Family,difficulty},
-    {...options,vehicles:familyVehicles(),...roster(team??race)});
+    {...options,wheelSkills:true,vehicles:familyVehicles(),...roster(team??race)});
 }
 
 // A shared preset carries the roster and tuning only. Derive it from a
@@ -108,14 +108,14 @@ export function familyRules(model, race, difficulty, team) {
 export function familySettings(model, rules) {
   const {vehicles,weaponDamage}=rules;
   return toRules(model,{...valuesFor(model,rules),difficulty:0},
-    {...original(),vehicles:vehicles??stockVehicles(),...(weaponDamage?{weaponDamage}:{}),...roster(rules)});
+    {...original(),wheelSkills:!!rules.wheelSkills,vehicles:vehicles??stockVehicles(),...(weaponDamage?{weaponDamage}:{}),...roster(rules)});
 }
 
 export function useFamily(model, race, difficulty, snapshot) {
   const {drivers,hiddenDrivers,weaponDamage:previousDamage,...options}=race;
   const {weaponDamage}=snapshot.rules;
   return toRules(model,{...valuesFor(model,snapshot.rules),difficulty},
-    {...options,vehicles:snapshot.rules.vehicles,...(weaponDamage?{weaponDamage}:{}),
+    {...options,wheelSkills:!!snapshot.rules.wheelSkills,vehicles:snapshot.rules.vehicles,...(weaponDamage?{weaponDamage}:{}),
       ...roster(snapshot.keepDrivers?race:snapshot.rules)});
 }
 

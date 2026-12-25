@@ -9,7 +9,7 @@ import {fields,original} from '../../web/family/rules.js';
 function sharedRulesFixture() {
   const audio=Buffer.alloc(4095);
   audio[audio.length-9]=1;
-  const drivers=Array.from({length:8},(_,i)=>({
+  const drivers=Array.from({length:9},(_,i)=>({
     name:'RACER '+i,planet:'EARTH',role:i,bonus:[1,16,8,1],
     portrait:Buffer.alloc(2080,i).toString('base64'),hd:Buffer.alloc(8192,i).toString('base64'),
     voice:audio.toString('base64')

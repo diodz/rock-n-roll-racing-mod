@@ -9,7 +9,11 @@ typedef struct {
     int32_t x, y;
     int8_t vx, vy, speed;
     uint8_t heading, turn_phase, power_phase, grip_phase, slope_phase, slip;
+    /* Former padding, included in the existing rollback image. */
+    int8_t slide;             /* signed count of consecutive turns */
+    uint8_t jet_flight, burst;
 } RnrVehicle;
+_Static_assert(sizeof(RnrVehicle)==20,"Keep race checkpoint offsets stable");
 
 typedef struct {
     /* Automatic steering follows a computer driver's target. Auto gas is already in throttle. */
@@ -29,6 +33,7 @@ typedef struct {
 uint8_t rnr_vehicle_limit(unsigned base, int adjustment, unsigned percent);
 /* 16 directions, scaled by 256. A heading has two steps per direction. */
 int rnr_vehicle_sine(unsigned direction);
+void rnr_vehicle_air_turn(RnrVehicle *car, int left);
 void rnr_vehicle_steer(RnrVehicle *car, RnrDriveInput input, int airborne);
 /* Returns whether this grip update caught a hard sideways slide. */
 int rnr_vehicle_drive(RnrVehicle *car, RnrDriveInput input, RnrHandling road);

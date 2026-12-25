@@ -17,6 +17,10 @@ static inline int rnr_flow_demo(const uint8_t *r) {
     return rnr_flow_active(r) && r[FLOW_OFFSET+4] == FLOW_DEMO;
 }
 int rnr_flow_enabled(void);
+int rnr_wheel_skills_active(const uint8_t *r);
+unsigned rnr_advanced_level(const uint8_t *r, unsigned seat, unsigned kind);
+void rnr_advanced_buy(uint8_t *r, unsigned seat, unsigned kind);
+void rnr_trade_in(uint8_t *r, unsigned seat);
 int rnr_flow_single(const uint8_t *r);
 void rnr_wheel_latch(uint8_t *r, const uint16_t held[4]);
 int rnr_flow_tick(JSV10_2Machine *m, RnrMods *mods, const uint8_t profiles[4], uint16_t pads[4]);

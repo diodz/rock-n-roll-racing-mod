@@ -12,6 +12,11 @@ const {chromium}=createRequire(import.meta.url)('playwright');
 const root=new URL('../',import.meta.url);
 const target=new URL('.local/family/',root);
 const {drivers}=parseTeam(await readFile(new URL(teamKey,target),'utf8'));
+const args=process.argv.slice(2);
+if(args.length && (args.length!==2 || args[0]!=='--driver' || !args[1].trim()))
+  throw Error('Usage: node scripts/portrait-masters.mjs [--driver NAME]');
+const selected=args.length?drivers.filter(d=>d.name===args[1].trim().toUpperCase()):drivers;
+assert.ok(selected.length,'Driver not found in the private Family roster.');
 const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome'});
 const textures=new Map();
 try{
@@ -31,8 +36,8 @@ try{
     window.list=[];
     document.querySelector('main').append(createCreator({drivers:list,planets:[],changed:()=>{}}));
   });
-  for(const {name,portrait,hd} of drivers){
-    assert.match(name,/^[A-Z0-9][A-Z0-9 -]*$/);
+  for(const {name,portrait,hd} of selected){
+    assert.match(name,/^[A-Z0-9][A-Z0-9 .'-]*$/);
     assert.ok(hd,'This driver needs an indexed HD portrait first.');
     const source=new URL('.local/family-drivers/portraits/'+name.toLowerCase()+'.png',root);
     const input=page.getByLabel('Upload portrait',{exact:true});

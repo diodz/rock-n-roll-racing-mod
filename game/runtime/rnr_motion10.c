@@ -231,6 +231,36 @@ static void rebound(const RnrGrid *g, RnrVehicle *v, unsigned n) {
     v->vy = rnr_wall_component(speed,g->rebound_y[dir]);
 }
 
+/* Down + gas + steering gives up some lateral grip. Charge only a
+   continuous, high-speed turn, then release Down while still on gas.
+   The boost is separate from Nitro so it never consumes or blocks it. */
+static void wheel_input(RnrRaceCar *c, unsigned pad, RnrDriveInput *input,
+                        RnrRaceEvents *events, unsigned i) {
+    RnrVehicle *v = &c->vehicle;
+    int turn = input->right - input->left;
+    if (c->air && v->jet_flight) {
+        if (turn && !(v->jet_flight % 4)) rnr_vehicle_air_turn(v,turn > 0);
+        ++v->jet_flight;
+    }
+    int braking = (pad & RACE_DOWN) && !(pad & RACE_UP);
+    int charge = abs(v->slide);
+    if (!c->air && !v->slip && !c->boost && !v->burst && !c->cooldown &&
+        !c->terrain_time && input->throttle && v->speed >= (charge ? 12 : 24)) {
+        if (braking && turn) {
+            if (turn*v->slide < 0) charge = 0;
+            v->slide = (int8_t)(turn * (charge < 8 ? charge+1 : 8));
+            input->brake = 0;
+            if (!charge) events->skid |= 1u << i;
+            return;
+        }
+        if (!braking && charge >= 3) {
+            v->burst = charge >= 6 ? 9 : 5;
+            events->boost |= 1u << i;
+        }
+    }
+    v->slide = 0;
+}
+
 static unsigned drive(RnrRaceCar *c, const RnrGrid *g, unsigned i, RnrDriveInput input,
                       RnrRaceEvents *events) {
     RnrVehicle *v = &c->vehicle;
@@ -239,6 +269,17 @@ static unsigned drive(RnrRaceCar *c, const RnrGrid *g, unsigned i, RnrDriveInput
     h.limit = rnr_vehicle_limit(h.base_speed,g->speed_adjust[c->rank & 3],
                                 input.automatic ? 0 : g->speed_percent);
     h.boost = c->boost;
+    if (!input.automatic && rnr_wheeled(g,i)) {
+        if (v->slide && h.damping > 1) --h.damping;
+        if (v->burst) {
+            if (!c->boost && !v->slip && !input.brake) {
+                /* A short, tapering kick at the selected race speed. */
+                h.base_speed = h.limit;
+                h.boost = v->burst > 3 ? 3 : v->burst;
+                --v->burst;
+            } else v->burst = 0;
+        }
+    }
     h.airborne = c->air;
     /* Jet shortcut credit can expire in flight. Player thrust is
        independent of that credit. Bots keep their planned arcs. */
@@ -273,12 +314,24 @@ static void move(RnrRaceCar *c, const RnrGrid *g, unsigned i, unsigned launch,
        player can still miss by braking or leaving the ramp askew. */
     if (launch && t.tile == RNR_FALL_TILE && !c->air && c->vz >= 16 && c->vz < launch)
         c->vz = (uint8_t)launch;
+    int jet = c->air && v->jet_flight && rnr_wheeled(g,i);
+    int vx = v->vx, vy = v->vy;
     elevation(c,t,g->cars[i].shocks,g->gravity);
     RnrPath path = rnr_advance_path(c->previous,c->road.cell,t.cell,t.tile,g->exits[t.cell]);
     c->previous = path.previous;
     c->next = path.next;
     c->road = t;
     unsigned wall = contact(g,c);
+    if (jet && !c->air) {
+        v->jet_flight = 0;
+        if (wall == RNR_WALL_CLEAR && !v->slip && !c->cooldown && v->speed >= 12) {
+            /* Restore pre-impact momentum, including a tow. Evaluate the
+               bonus after car collisions, damage and surface hazards. */
+            v->vx = (int8_t)vx;
+            v->vy = (int8_t)vy;
+            events->land |= 1u << i;
+        }
+    }
     if (wall == RNR_WALL_FALL) {
         c->fall = RNR_FALL_TICKS;
     } else if (wall < RNR_WALL_CLEAR) {
@@ -467,6 +520,13 @@ void rnr_motion_tick(RnrRace *r, const RnrGrid *g, const uint16_t pads[4], RnrRa
         if (c->cooldown) --c->cooldown;
         if (!racing(c)) continue;
         RnrDriveInput input = i < r->humans ? manual(pads[i]) : automatic(&in,g,i,r);
+        if (i < r->humans && rnr_wheeled(g,i))
+            wheel_input(c,pads[i],&input,events,i);
+        else if (g->wheel_skills && i >= r->humans) {
+            /* A departing player can hand control to a bot mid-turn. */
+            c->vehicle.slide = 0;
+            c->vehicle.burst = c->vehicle.jet_flight = 0;
+        }
         launch[i] = drive(c,g,i,input,events);
     }
     /* Apply both ends after engine grip, before either car changes position. */
@@ -474,4 +534,11 @@ void rnr_motion_tick(RnrRace *r, const RnrGrid *g, const uint16_t pads[4], RnrRa
     for (unsigned i = 0; i < 4; ++i)
         if (racing(&r->cars[i])) move(&r->cars[i],g,i,launch[i],events);
     collide(r,g,events);
+    for (unsigned i=0; i<r->humans; ++i) {
+        RnrRaceCar *c = &r->cars[i];
+        if ((events->crash & (1u<<i)) || c->fall || !c->hp) {
+            c->vehicle.slide = 0;
+            c->vehicle.jet_flight = c->vehicle.burst = 0;
+        }
+    }
 }

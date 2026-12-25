@@ -32,7 +32,7 @@ async function check(picks,voices,visible,late=false){
   const seats=picks.length,local=seats===1,full=seats===4;
   const rules=original();
   if(full){
-    rules.drivers=Array.from({length:8},(_,i)=>driver(i));
+    rules.drivers=Array.from({length:9},(_,i)=>driver(i));
     // Exercise the tour trailer alongside the saved cursor. The private
     // worker test covers the standard career layout.
     rules.tour={mode:1,target:3};
@@ -249,7 +249,7 @@ async function check(picks,voices,visible,late=false){
 await check([1],[0x0f]);
 await check([14,13],[0x1a,0x19]);
 await check([0,1,2],[0x11,0x0f,0x0e]);
-await check([22,21,20,19],[47,46,45,44]);
+await check([23,22,21,20],[48,47,46,45]);
 // Hide only Olaf, then test the 1P limit and a sparse custom-only roster.
 await check([1],[0x0f],[0,1,2,3,4,5,7,8,9,10,11,12,13,14]);
 await check([14],[0x1a],[14]);

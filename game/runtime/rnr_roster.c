@@ -17,7 +17,7 @@ unsigned rnr_ability(unsigned id) {
 
 uint8_t rnr_voice(const JSV10_2Machine *m, unsigned id) {
     /* Each custom slot owns a command even if no name is recorded. */
-    if (id >= RNR_ROSTER && id < RNR_ROSTER + RNR_CUSTOM_LIMIT)
+    if (id >= RNR_ROSTER && id < RNR_ROSTER_LIMIT)
         return (uint8_t)(40 + id - RNR_ROSTER);
     if (id < RNR_HEROES) return RNR_BYTE(m->rom, 0xaf28u + id, RNR_DIRECT);
     if (id < RNR_RIP) return RNR_BYTE(m->rom, 0x4356u + id - RNR_HEROES, RNR_DIRECT);
@@ -48,7 +48,7 @@ int rnr_roster_career(const uint8_t *r) {
 }
 
 static int extended(unsigned id) {
-    return id >= RNR_HEROES && id < RNR_ROSTER + RNR_CUSTOM_LIMIT;
+    return id >= RNR_HEROES && id < RNR_ROSTER_LIMIT;
 }
 
 static const uint8_t *custom(const RnrMods *mods, unsigned id) {
@@ -214,7 +214,7 @@ static const uint8_t *edited_bonuses(const uint8_t *rom, const uint8_t *g, unsig
 /* Keep original wording and line positions for unedited drivers. The
    native picker has no text queue and never stages a raw bonus value. */
 int rnr_driver_card(RnrDriverCard *card, const uint8_t *store, const RnrAssets *assets, unsigned id) {
-    if (!card || !store || id >= RNR_ROSTER + RNR_CUSTOM_LIMIT) return 0;
+    if (!card || !store || id >= RNR_ROSTER_LIMIT) return 0;
     memset(card, 0, sizeof *card);
     card->globe = id < RNR_HEROES ? id : id < RNR_RIP ? id - RNR_HEROES : 6;
     if (id >= RNR_ROSTER) {

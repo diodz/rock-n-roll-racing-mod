@@ -3,11 +3,11 @@
 
 #include "v10_2_machine.h"
 #include "rnr_content.h"
+#include "rnr_roster_limits.h"
 
 #define RNR_PACK_LIMIT (2u * 1024u * 1024u)
 #define RNR_PORTRAIT_FIRST 0x3fu
 #define RNR_PORTRAIT_LAST 0x5bu
-#define RNR_CUSTOM_LIMIT 8u
 #define RNR_CUSTOM_HEADER 2110u
 /* Kind 6 byte 25. Old packs have zero in the ability field. */
 #define RNR_ROLE_MASK 15u

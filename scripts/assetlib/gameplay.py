@@ -117,9 +117,9 @@ def _character_bytes(value, limit):
 
 
 def encode_drivers(drivers):
-    """Pack kind 6, IDs 15–22. Match the browser's fixed header and bounded BRR samples."""
-    if not isinstance(drivers,list) or len(drivers)>8:
-        raise ValueError('Choose up to eight custom drivers.')
+    """Pack kind 6, IDs 15–23. Match the browser's fixed header and bounded BRR samples."""
+    if not isinstance(drivers,list) or len(drivers)>9:
+        raise ValueError('Choose up to 9 custom drivers.')
     names, roles, result = set(), set(), []
     for d in drivers:
         if not isinstance(d,dict) or d.keys()-{'hd','ability'}!={'name','planet','role','bonus','portrait','voice'}:

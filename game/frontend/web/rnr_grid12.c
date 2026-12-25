@@ -59,6 +59,16 @@ static int human(JSV10_2Machine *m, const RnrMods *mods, unsigned i, unsigned pl
     }
     for (unsigned j=0; j<4; ++j)
         r[ability[j]+i] += bonus ? bonus[j] : RNR_BUS_DATA(store,0xabed+7*j+rnr_ability(hero));
+    if (model >= 2 && rnr_wheel_skills_active(r)) {
+        unsigned seat = !i && r[0x33b] ? 1 : i;
+        unsigned engine = rnr_advanced_level(r,seat,0), tires = rnr_advanced_level(r,seat,2);
+        /* Racing Engine adds two speed points, Supercharger one more. */
+        if (engine) r[0xee5+i] += engine+1;
+        unsigned power = r[0xee9+i]+12*engine, grip = r[0xed7+i]+7*tires;
+        r[0xee9+i] = power > 255 ? 255 : power;
+        r[0xed7+i] = grip > 255 ? 255 : grip;
+        r[0xedb+i] += tires;
+    }
     if (r[0xee5+i] > 48) r[0xee5+i] = 48;
     return 1;
 }

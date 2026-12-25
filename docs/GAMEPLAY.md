@@ -10,7 +10,7 @@ P1 chooses the difficulty using their own controls, including when P1 is online.
 
 ## Choose a hero
 
-All four seats share **Select Hero**, locally and online. Use **Left / Right** to cycle through 15 built-in drivers and up to eight [custom drivers](ASSETS.md#create-a-driver). Custom drivers appear after Shred. Press Left from Snake Sanders to reach the last available entry. Olaf needs no code. The menu skips taken drivers.
+All four seats share **Select Hero**, locally and online. Use **Left / Right** to cycle through 15 built-in drivers and up to nine [custom drivers](ASSETS.md#create-a-driver). Custom drivers appear after Shred. Press Left from Snake Sanders to reach the last available entry. Olaf needs no code. The menu skips taken drivers.
 
 Custom drivers buy cars, upgrade parts, earn money and points, and appear on the podium and in the Hall of Heroes. The announcer uses the uploaded name clip with the usual race commentary. Without a clip the spoken name is silent.
 
@@ -118,7 +118,7 @@ The [runtime API](../game/runtime/rnr_mods.h) accepts a player count of 2, 3 or 
 
 The [shared WebAssembly session](../game/frontend/web/rnr_session.c) stores [both extra drivers](../game/runtime/rnr_career.c) within the same snapshot as the machine. The SNES has only two career wallets. The C runtime reports cumulative dollar bonuses separately and accepts the current division scores through `rnr_mods_set_points`. It counts new two-player careers at `$81:AC96` after difficulty selection and race requests at `$80:80A2`. On the automated Rookie route these occur at calls 1,670 and 4,694, before the cars initialize at call 4,950.
 
-`rnr_mods_set_profile` accepts car index 2 or 3, an active hero ID (0–14 built-in, 15–22 custom), model 0–4 and packed upgrades. Model −1 removes a profile. The four two-bit fields starting at bits 0, 2, 4 and 6 are engine, tires, armor and suspension. Equipment Y, A and X use three bits starting at 8, 11 and 14. Levels 0–6 give one to seven charges. Type 2 uses two internal units per charge.
+`rnr_mods_set_profile` accepts car index 2 or 3, an active hero ID (0–14 built-in, 15–23 custom), model 0–4 and packed upgrades. Model −1 removes a profile. The four two-bit fields starting at bits 0, 2, 4 and 6 are engine, tires, armor and suspension. Equipment Y, A and X use three bits starting at 8, 11 and 14. Levels 0–6 give one to seven charges. Type 2 uses two internal units per charge.
 
 At `$80:8A51` an enabled seat takes the game's human setup path with the chosen paint and original opponent counters. The game reads the hero at `$029C + car`, voice at `$020C + car`, model at `$0DF2 + car` and equipment types from the model tables beginning at `$80:A1B1`. Native routines calculate health at `$80:8ACE`, vehicle stats at `$92:E593` and hero bonuses at `$81:ABBC`. Changing a profile during a race affects the next grid.
 

@@ -85,6 +85,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   let saved=[];
   try{saved=listPresets();}catch{/* Show the storage error in Presets. */}
   let values={...initial},speed=applied.speed,circuit=applied.circuit,lapText=formatLaps(applied.laps);
+  let wheelSkills=!!applied.wheelSkills;
   let jetSkips=applied.jetSkips??0;
   const profiles=rules=>rules.opponents?.slice()??[0,0,0,0];
   let opponents=profiles(applied);
@@ -119,7 +120,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     return b;
   }
   function draftRace(){
-    return {...original(),speed,circuit,laps:circuit===SERIES?[]:readLaps(lapText),...(jetSkips?{jetSkips}:{}),
+    return {...original(),wheelSkills,speed,circuit,laps:circuit===SERIES?[]:readLaps(lapText),...(jetSkips?{jetSkips}:{}),
       ...(explicitVehicles || !same(vehicles,stock)?{vehicles}:{}),
       ...(!same(weaponDamage,defaultWeaponDamage)?{weaponDamage}:{}),
       ...(opponents.some(Boolean)?{opponents}:{}),
@@ -134,6 +135,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     if(!family && !revision)return false;
     const balance=family?.values??initial;
     return keys.every(k=>k==='difficulty'||values[k]===balance[k]) &&
+      !!next.wheelSkills===!!(family?.rules??applied).wheelSkills &&
       same(next.vehicles??stock,(family?.rules??applied).vehicles??stock) &&
       same(next.weaponDamage??defaultWeaponDamage,(family?.rules??applied).weaponDamage??defaultWeaponDamage) &&
       (family?.keepDrivers || (same(next.drivers,(family?.rules??applied).drivers) &&
@@ -141,6 +143,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   }
   function changes(){
     let total=keys.filter(k=>initial[k]!==values[k]).length+Number(speed!==applied.speed)+Number(circuit!==applied.circuit);
+    total+=Number(wheelSkills!==!!applied.wheelSkills);
     total+=Number(jetSkips!==(applied.jetSkips??0));
     total+=opponents.filter((code,i)=>code!==(applied.opponents?.[i]??0)).length;
     const originalVehicles=applied.vehicles??stock;
@@ -163,6 +166,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     custom=structuredClone(next.drivers??[]);
     hiddenDrivers=next.hiddenDrivers?.slice()??[];
     series=next.series;fleet=structuredClone(next.fleet);tour=next.tour;
+    wheelSkills=!!next.wheelSkills;
     speed=next.speed;jetSkips=next.jetSkips??0;circuit=next.circuit;lapText=formatLaps(next.laps);render();
   }
   function replace(next,selection){
@@ -271,14 +275,24 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     const route=coursePreview();
     const laps=el('input');laps.value=lapText;laps.placeholder='1=3, 37=4';laps.maxLength=7*255;
     laps.oninput=()=>{lapText=laps.value;notice.textContent='';refresh();};
-    const reset=button('Reset',()=>{speed=100;jetSkips=0;circuit=0;lapText='';tour=undefined;render();},'ed-reset');
+    const reset=button('Reset',()=>{wheelSkills=false;speed=100;jetSkips=0;circuit=0;lapText='';tour=undefined;render();},'ed-reset');
     reset.setAttribute('aria-label','Reset race options');
     const tracks=button('Track editor',()=>openTrackEditor({series,onUse:next=>{
       series=next;circuit=SERIES;render();
     }}));
     const cups=cupMenu(series);
     const choicesList=[...circuits,...cups.map(({id,label})=>[id,label])];
+    const wheels=button('',()=>{wheelSkills=!wheelSkills;refresh();},'ed-wheel-switch');
+    wheels.setAttribute('role','switch');
+    wheels.setAttribute('aria-label','Wheeled car upgrades');
+    updates.push(()=>{
+      wheels.setAttribute('aria-checked',String(wheelSkills));
+      wheels.textContent=wheelSkills?'On':'Off';
+    });
     const options=block('ed-stack',block('ed-row',title('Race options'),reset),
+      block('ed-row',el('strong',null,'Wheeled car upgrades'),wheels),
+      hint('At speed, keep the gas on and hold Down while steering. Release Down for a boost. Auto gas works too. Steer during Jump Jets and land cleanly for a burst.'),
+      hint('Dirt Devil, Marauder, Pocket Rocket and Air Blade get two extra engine and tire levels. See Upgrades for prices and unlocks.'),
       labeled('Speed',choices('Speed',[75,100,110].map(n=>[n,n+'%']),speed,n=>{speed=n;refresh();})),
       labeled('Shortcuts',choices('Shortcuts',shortcutOptions,jetSkips,n=>{jetSkips=n;refresh();})),
       hint('Spend a Jump Jets charge to take a longer shortcut. Ordinary jumps keep the original limit of one checkpoint.'),
@@ -647,6 +661,20 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     }
     content.append(levels,hint(group==='Armor'?'Health is the total at each armor level. Higher levels must keep or increase health. Custom armor in Vehicles overrides these totals.':
       'Bonuses are totals above base performance. They must stay the same or increase at each level.'));
+    if(group==='Armor')return;
+    if(!wheelSkills){
+      content.append(hint('Enable Wheeled car upgrades in Race for advanced parts, power slides and Jump Jet landings.'));
+    }else if(group==='Suspension'){
+      content.append(hint('On wheeled cars, each suspension level adds lift to Jump Jets for a longer flight.'));
+    }else{
+      const engine=group==='Engine';
+      content.append(block('ed-stack',title('Wheeled cars after level 3'),
+        hint(engine?'Bogmire \u00b7 Racing Engine ($75,000) adds 2 speed and 12 acceleration.':
+          'Bogmire \u00b7 Racing Tires ($50,000) add 7 grip and 1 cornering.'),
+        hint(engine?'New Mojave \u00b7 Supercharger ($100,000) adds 1 more speed and 12 acceleration. Top speed caps at 48.':
+          'New Mojave \u00b7 Competition Tires ($75,000) add another 7 grip and 1 cornering.'),
+        hint('Buy these in order. Trading in the car removes both upgrades.')));
+    }
   }
   function difficulty(){
     const level=choices('Computer drivers',rivals.map((n,i)=>[i,n]),values.difficulty,n=>{values.difficulty=n;refresh();});
@@ -715,7 +743,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       'This removes all custom drivers from Family.\n\n':'';
     if(!confirm('Save Family settings for '+audience+'?\n\n'+replacement+
       names+(hidden?'\nHidden from Select Hero · '+hidden.join(', '):'')+
-      '\n'+cash(values.startingCash)+' per driver\n\nThis shares the driver roster, portraits, voices, dealer vehicles, weapon damage and other gameplay tuning. Race setup and computer driver settings stay local. Existing careers keep their rules.'))return;
+      '\n'+cash(values.startingCash)+' per driver\n\nThis shares the driver roster, portraits, voices, dealer vehicles, weapon damage, wheeled car upgrades and other gameplay tuning. Speed, shortcuts, circuits and computer settings stay local. Existing careers keep their rules.'))return;
     saving=true;published=false;refresh();nav.inert=content.inert=true;
     status.textContent='Saving Family settings…';
     try{
@@ -785,7 +813,8 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     if(family){
       const names=family.rules.drivers?.map(d=>d.name).join(', ');
       const row=entry('Family',familyDraft,
-        cash(family.values.startingCash)+' to start · '+(names || (family.keepDrivers?'Keep current drivers':'Built-in drivers only'))+selection(family.rules));
+        cash(family.values.startingCash)+' to start · '+(names || (family.keepDrivers?'Keep current drivers':'Built-in drivers only'))+selection(family.rules)+
+        (family.rules.wheelSkills?' \u00b7 Wheeled car upgrades':''));
       row.classList.add('ed-family');
       const share=button('Save Family settings',publish,'ed-share');
       validOnly.push(share);
@@ -793,7 +822,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       const detail=hint(stale?'Family changed on another device. Reload to review the latest version.':
         published?'Saved. Choose “Use these rules” to play with this version.':
         (localServer?'Share drivers and tuning on this laptop. ':'Share drivers and tuning with approved devices. ')+
-        'Race setup and computer driver settings stay local.');
+        'Wheeled car upgrades are shared. Speed, shortcuts, circuits and computer settings stay local.');
       detail.classList.add('ed-sharing');
       if(published || stale)detail.setAttribute('role','status');
       if(stale)row.firstChild.disabled=true;
@@ -805,6 +834,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       const {name,rules:r}=personal;
       const s=valuesFor(model,r);
       entry(savedLabel(name,saved),()=>keepComputers(r),cash(s.startingCash)+' to start · '+r.speed+'% speed'+
+        (r.wheelSkills?' · Wheeled car upgrades':'')+
         (r.jetSkips?' · Jet-assisted ('+r.jetSkips+')':'')+
         (r.drivers?' · '+r.drivers.map(d=>d.name).join(', '):'')+selection(r),personal);
     }

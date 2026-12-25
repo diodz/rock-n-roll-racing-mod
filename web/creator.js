@@ -114,10 +114,10 @@ function draw(c,encoded,hd){
   ctx.putImageData(frame,0,0);
 }
 
-// A hand-pixeled helmet in eight liveries for drivers without a photo.
+// A hand-pixeled helmet for drivers without a photo.
 const paint=[['#c4fb60','#55b043'],['#ff7143','#c32f51'],['#57dbff','#2474d3'],
   ['#ffcb44','#e06a29'],['#ed90ff','#9944d0'],['#f9f6f1','#a8a8bd'],
-  ['#59ffd0','#0e978f'],['#ff709c','#c5277e']];
+  ['#59ffd0','#0e978f'],['#ff709c','#c5277e'],['#ffd979','#bd2037']];
 function helmet(index){
   const ctx=canvas().getContext('2d'),[light,shade]=paint[index];
   const ink='#080e24',steel='#4b5680',glow='#c2fcff';

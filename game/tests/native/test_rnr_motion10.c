@@ -148,7 +148,66 @@ static void jumps(void) {
     }
 }
 
+static RnrRaceCar *rolling(unsigned model, unsigned enabled) {
+    RnrRaceCar *c = setup();
+    grid.cars[0].model = (uint8_t)model;
+    grid.wheel_skills = (uint8_t)enabled;
+    c->vehicle.vx = c->vehicle.vy = 23;
+    c->vehicle.speed = 32;
+    return c;
+}
+
+static void wheels(void) {
+    unsigned turn = RACE_GAS | RACE_LEFT | RACE_DOWN;
+    for (unsigned model=0; model<=5; ++model) {
+        RnrRaceCar *c = rolling(model,1);
+        for (unsigned t=0; t<3; ++t) step(turn);
+        CHECK(!!step(RACE_GAS).boost == (model >= 2));
+        CHECK(c->vehicle.burst == (model >= 2 ? 4 : 0));
+        CHECK(!c->boost && !c->vehicle.slide);
+    }
+    RnrRaceCar *c = rolling(2,0);
+    for (unsigned t=0; t<6; ++t) step(turn);
+    CHECK(!step(RACE_GAS).boost);
+    c = rolling(3,1);
+    CHECK(step(turn).skid);
+    for (unsigned t=1; t<6; ++t) step(turn);
+    CHECK(step(RACE_GAS).boost && c->vehicle.burst == 8);
+    for (unsigned t=0; t<8; ++t) step(RACE_GAS);
+    CHECK(!c->vehicle.burst);
+    c = rolling(2,1);
+    step(turn); step(turn);
+    CHECK(!step(RACE_GAS).boost);
+    step(turn); step(turn); step(turn);
+    CHECK(!step(0).boost && !c->vehicle.slide);
+    c = rolling(3,1);
+    step(turn); step(turn); step(turn);
+    step(RACE_GAS | RACE_R | RACE_DOWN);
+    CHECK(c->vehicle.slide == -1 && !step(RACE_GAS).boost);
+    c = rolling(3,1);
+    c->vehicle.speed = 14;
+    step(turn);
+    CHECK(!c->vehicle.slide);
+    c = rolling(3,1);
+    for (unsigned t=0; t<3; ++t) step(RACE_GAS | RACE_L | RACE_DOWN);
+    CHECK(step(RACE_GAS).boost);
+    c = rolling(3,1);
+    rnr_motion_jet(c);
+    c->vehicle.jet_flight = 1;
+    c->jet = 0; /* Shortcut allowance may expire before physical touchdown. */
+    for (unsigned t=0; t<4; ++t) step(RACE_LEFT);
+    CHECK(c->vehicle.heading == 30 && c->vehicle.vx > c->vehicle.vy);
+    for (unsigned t=0; t<4; ++t) step(RACE_RIGHT);
+    CHECK(c->vehicle.heading == 28);
+    c->height = (c->road.height+1)*256;
+    c->vz = (uint8_t)-40;
+    CHECK(step(RACE_GAS).land && !c->air && !c->vehicle.jet_flight);
+    CHECK(c->vehicle.vx >= 18 && c->vehicle.vy >= 18);
+    CHECK(!step(RACE_GAS).land);
+}
+
 int main(void) {
+    wheels();
     tires();
     controls();
     contact();

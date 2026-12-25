@@ -24,7 +24,7 @@ The explorer runs only on the host. If you started it from a shortcut, keep its 
 | Economy | Starting cash and four place prizes in $1,000 steps. Each driver must be able to afford at least one of the Dirt Devil, Marauder and Air Blade on Chem VI. Fourth place pays the wallet without a fourth podium card. The browser also shows a payout notice. |
 | Vehicles | Dealer price, top speed, acceleration, tire grip, cornering and jump for each of the five cars. Performance values use game units. Speed including driver and engine bonuses caps at 48, the game's nitro limit. |
 | Upgrades | Prices for parts and extra equipment charges. Each upgrade level gives the displayed total bonus over the base car. Armor sets total health, including after repairs. A higher level must keep or increase each effect. |
-| Drivers | Independent [speed, acceleration, cornering and jump bonuses](GAMEPLAY.md#choose-a-hero) for the 15 built-in drivers and up to eight [custom drivers](#create-a-driver). Custom drivers can also have a pickup ability. |
+| Drivers | Independent [speed, acceleration, cornering and jump bonuses](GAMEPLAY.md#choose-a-hero) for the 15 built-in drivers and up to nine [custom drivers](#create-a-driver). Custom drivers can also have a pickup ability. |
 | Difficulty | Match the menu choice or fix computer performance at Rookie, Veteran or Warrior. The game's menu still controls career progression. Four human drivers fill every seat. Each planet has separate solo and multiplayer qualifying targets in 100-point steps. |
 
 Named presets live in `.local/mods/presets.json`. Applied gameplay changes live in `.local/mods/overrides/gameplay/settings.json`. The editor creates both files as needed. Rebuild older game binaries once to add support. Editing settings after that requires no rebuild or new extraction.
@@ -121,7 +121,7 @@ Keep `.local/`, `.cache/`, the private WebAssembly build, extracted files, scree
 
 Kind 5, ID 1 holds one 152-byte gameplay profile. The field order and limits live in `scripts/assetlib/gameplay.py` and `game/runtime/rnr_gameplay.c`. Each byte holds one value, with money in thousands and qualifying points in hundreds. The compiler omits a profile equal to the original. The runtime validates the entire pack before changing its in-memory tables. The browser also reads the validated profile for the third and fourth wallets, garage and payouts.
 
-Kind 6 adds up to eight custom drivers with consecutive IDs 15–22. A roster can load without a kind 5 entry. A driver with no ability omits the optional `ability` field so earlier presets produce exactly the same bytes.
+Kind 6 adds up to nine custom drivers with consecutive IDs 15–23. A roster can load without a kind 5 entry. A driver with no ability omits the optional `ability` field so earlier presets produce exactly the same bytes.
 
 | Payload bytes | Contents |
 | --- | --- |

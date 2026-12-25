@@ -203,6 +203,8 @@ int rnr_grid_import(RnrGrid *grid, const JSV10_2Machine *m, const RnrMods *mods,
     }
     g.difficulty = r[0x336];
     g.speed_percent = career && mods->speed_percent ? mods->speed_percent : 100;
+    g.wheel_skills = career && rnr_wheel_skills_active(r);
+    for (unsigned i=0; i<4; ++i) g.suspension[i] = r[0xe02+i] & 3;
     g.jet_skips = career ? mods->jet_skips : 0;
     memcpy(g.grid, r+0x1b00, sizeof g.grid);
     memcpy(g.exits, r+0xa99, sizeof g.exits);

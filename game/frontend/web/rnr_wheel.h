@@ -23,7 +23,6 @@ typedef struct {
 
 const RnrSpin *rnr_prize_view(void);
 int rnr_wheel_active(const uint8_t *ram);
-void rnr_wheel_trade(uint8_t *ram, unsigned player);
 unsigned rnr_wheel_nitro(const uint8_t *ram, unsigned player);
 int rnr_wheel_valid(const RnrWheel *w, const uint8_t *r);
 void rnr_wheel_finish(RnrWheel *w, unsigned humans, uint32_t random);

@@ -64,6 +64,16 @@ async function run(local){
     assert.deepEqual(overflow,[],label);
     if(screenshots)await panel.screenshot({path:output+'/'+(safari?'webkit-':'')+(local?'local':'family')+'-'+label+'.png'});
   };
+  const wheels=panel.getByRole('switch',{name:'Wheeled car upgrades'});
+  assert.equal(await wheels.getAttribute('aria-checked'),'false');
+  await p.setViewportSize({width:360,height:740});
+  await wheels.tap();
+  assert.equal(await wheels.getAttribute('aria-checked'),'true');
+  assert.ok(await btn('Use these rules').isEnabled());
+  await check('wheel-upgrades');
+  await wheels.tap();
+  assert.ok(await btn('Discard').isDisabled());
+  await p.setViewportSize({width:1280,height:840});
   await click('Weapons');
   assert.equal(await panel.getByRole('spinbutton').count(),8);
   assert.equal(await panel.locator('.ed-weapon canvas').count(),8);
@@ -258,6 +268,7 @@ async function run(local){
   assert.equal(await btn('Family').getAttribute('aria-pressed'),'false');
   const [download]=await Promise.all([p.waitForEvent('download'),click('Export')]);
   const exported=parsePreset(await readFile(await download.path(),'utf8'));
+  assert.equal(exported.wheelSkills,true);
   assert.deepEqual(exported.vehicles,vehicles);
   assert.deepEqual(exported.weaponDamage,weaponDamage);
   await click('Save Family settings');
@@ -265,6 +276,7 @@ async function run(local){
   await click('Use these rules');
   const result=await p.evaluate(()=>window.result);
   assert.equal(result.revision,'B'.repeat(43));
+  assert.equal(result.rules.wheelSkills,true);
   assert.deepEqual(result.rules.vehicles,vehicles);
   assert.deepEqual(result.rules.weaponDamage,weaponDamage);
   await click('Original');

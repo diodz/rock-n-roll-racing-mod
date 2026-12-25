@@ -95,6 +95,7 @@ int rnr_race_reload(const JSV10_2Machine *m, const RnrMods *mods, const uint8_t 
         const RnrRaceCar *c = &r->cars[i];
         if (c->laps > course.laps || c->cursor > 15 || c->reverse > 15 ||
             c->vehicle.heading >= 32 || c->safe_cell >= 64 || c->road.cell >= 64 ||
+            c->vehicle.slide < -8 || c->vehicle.slide > 8 || c->vehicle.burst > 9 ||
             c->road.tile > 23 || c->safe_heading >= 32) return 0;
     }
     exhibition = m->wram[0x31c] || rnr_flow_demo(m->wram);

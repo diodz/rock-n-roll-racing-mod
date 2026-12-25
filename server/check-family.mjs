@@ -174,8 +174,8 @@ async function player(href,mobile=false,historical=false){
   }
   if(custom && guest && !historical){
     const preview=(await login.json()).preview;
-    assert.equal(preview.names[7],'RIVER');
-    assert.equal(preview.abilities[7],2);
+    assert.equal(preview.names[8],'RIVER');
+    assert.equal(preview.abilities[8],2);
     assert.deepEqual(preview.rules.rules.hiddenDrivers,[6,15]);
     assert.ok(!JSON.stringify(preview).includes('portrait') && !preview.rules.rules.drivers);
   }
@@ -345,13 +345,13 @@ try{
     assert.equal(await a.getByLabel('Computer drivers',{exact:true}).inputValue(),'0');
     if(custom){
       await a.getByRole('button',{name:'Drivers',exact:true}).click();
-      for(let i=0;i<8;i++){
+      for(let i=0;i<9;i++){
         await a.getByRole('button',{name:'Add driver',exact:true}).click();
-        await a.getByLabel('Driver name',{exact:true}).fill(i===7?'River':'Test '+(i+1));
-        await a.getByLabel('Computer role',{exact:true}).selectOption(String(i+1));
+        await a.getByLabel('Driver name',{exact:true}).fill(i===8?'River':'Test '+(i+1));
+        await a.getByLabel('Computer role',{exact:true}).selectOption(String((i+1)%9));
         // Keep this boss on the grid while excluding it from player picks.
         if(i===0)await a.locator('.cc-creator').getByLabel('Available for selection').uncheck();
-        if(i===7)await a.getByLabel('Driver ability',{exact:true}).selectOption('2');
+        if(i===8)await a.getByLabel('Driver ability',{exact:true}).selectOption('2');
         // Feed the hand-drawn helmet back through the photo workflow for a
         // full-size roster. This exercises >64 KiB room and backup transfers.
         const face=a.locator('.cc-portrait canvas');
@@ -440,7 +440,7 @@ try{
       assert.equal((await state(a))[5].mode,'24');
       await sleep(700);await tap(a,'ArrowLeft');await sleep(1500);
       await shot(a,'custom-selection');await shot(b,'custom-guest');
-      assert.equal((await state(b))[5].hero,'22');
+      assert.equal((await state(b))[5].hero,'23');
       await tap(a,'d');
     }
     for(let i=0;i<85;i++){

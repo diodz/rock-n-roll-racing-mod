@@ -107,7 +107,7 @@ class Settings(unittest.TestCase):
             with self.subTest(patch=list(patch)), self.assertRaises(ValueError):
                 gameplay.encode_drivers([{**d,**patch}])
         for invalid in (None,{},[{}],[d,driver('SECOND',1)],[d,driver('PILOT',2)],
-                        [driver('P'+str(i)) for i in range(9)],
+                        [driver('P'+str(i)) for i in range(10)],
                         [d,dict(driver('SECOND',1),ability=1)]):
             with self.assertRaises(ValueError):
                 gameplay.encode_drivers(invalid)
@@ -287,18 +287,18 @@ class GameplayExplorer(unittest.TestCase):
         self.assertNotEqual(apply(revision),revision)
         self.assertEqual(self.request('/gameplay')['drivers'],roster)
 
-    def test_eight_hd_drivers_fit_a_preset(self):
+    def test_nine_hd_drivers_fit_a_preset(self):
         hd = base64.b64encode(bytes([255])*8192).decode()
         voice = base64.b64encode(bytes(4086)+bytes([1])+bytes(8)).decode()
-        roster = [dict(driver(f'BOSS {i}',i),hd=hd,voice=voice,ability=i%2+1) for i in range(1,9)]
+        roster = [dict(driver(f'BOSS {i}',i%9),hd=hd,voice=voice,ability=i%2+1) for i in range(1,10)]
         self.assertEqual([data[25] for data in gameplay.encode_drivers(roster)],
-                         [0xa1,0x92,0xa3,0x94,0xa5,0x96,0xa7,0x98])
+                         [0xa1,0x92,0xa3,0x94,0xa5,0x96,0xa7,0x98,0xa0])
         preset = dict(values=self.original,drivers=roster)
-        body = dict(name='All eight',**preset)
+        body = dict(name='All nine',**preset)
         self.assertGreater(len(gameplay.serialize(body)),128*1024)
         self.assertLess(len(gameplay.serialize(body)),gameplay.PRESET_LIMIT)
-        self.assertEqual(self.request('/gameplay/save',body)['saved'],{'All eight':preset})
-        self.assertEqual(self.request('/gameplay')['saved'],{'All eight':preset})
+        self.assertEqual(self.request('/gameplay/save',body)['saved'],{'All nine':preset})
+        self.assertEqual(self.request('/gameplay')['saved'],{'All nine':preset})
 
     def test_failed_pack_publish_keeps_previous_settings(self):
         apply = '/gameplay/apply'

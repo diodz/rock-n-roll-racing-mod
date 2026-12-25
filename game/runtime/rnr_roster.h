@@ -2,8 +2,7 @@
 #define RNR_ROSTER_H
 
 #include "rnr_mods.h"
-
-enum { RNR_HEROES = 7, RNR_PLANETS = 6, RNR_RIP = 13, RNR_SHRED = 14, RNR_ROSTER = 15 };
+#include "rnr_roster_limits.h"
 
 static inline unsigned rnr_roster_size(const RnrMods *mods) {
     return RNR_ROSTER + (mods->assets ? mods->assets->custom_count : 0u);

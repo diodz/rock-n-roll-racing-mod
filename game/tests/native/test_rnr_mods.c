@@ -93,7 +93,7 @@ static size_t driver_entry(uint8_t *entry, unsigned slot, uint8_t role, unsigned
 }
 
 static int test_custom_drivers(void) {
-    static uint8_t bytes[12 + 9 * (12 + 2110) + 4104 + 8192] = {
+    static uint8_t bytes[12 + 10 * (12 + RNR_CUSTOM_HEADER) + 4104 + 2 * 8192] = {
         'R','N','R','P','A','C','K','1', 1,0,0,0
     };
     const uint8_t digest[32] = {0};
@@ -143,9 +143,6 @@ static int test_custom_drivers(void) {
     for (i = 2; i < 6; ++i) end += driver_entry(bytes+end, i, 0, 0);
     end += driver_entry(bytes+end, 6, 0x12, 0);
     end += driver_entry(bytes+end, 7, 0x28, 0);
-    bytes[8] = 9;
-    size = end + driver_entry(bytes+end, 8, 0, 0);
-    CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, size, digest));
     bytes[8] = 8;
     CHECK(rnr_assets_load(&mods.assets, fake_rom, bytes, end, digest));
     CHECK(rnr_roster_size(&mods) == 23 && mods.assets->voice_size[0] == 4095);
@@ -213,6 +210,39 @@ static int test_custom_drivers(void) {
         rnr_mods_before_step(&mods, &machine);
         CHECK(r[0xea9+slot] == 2);
     }
+    free(mods.assets);
+    mods.assets = NULL;
+
+    /* Appending the ninth driver preserves earlier name IDs. A tenth
+       entry must still fail even with a valid role, portrait and name. */
+    size = end + driver_entry(bytes+end, 8, 0x80, 9);
+    end = size + driver_entry(bytes+size, 9, 0, 0);
+    bytes[8] = 10;
+    CHECK(!rnr_assets_load(&mods.assets, fake_rom, bytes, end, digest));
+    bytes[8] = 9;
+    CHECK(rnr_assets_load(&mods.assets, fake_rom, bytes, size, digest));
+    CHECK(rnr_roster_size(&mods) == 24 && mods.assets->custom[8][0] == 'I');
+    CHECK(mods.assets->voice_size[8] == 9 && mods.assets->custom[8][RNR_CUSTOM_HEADER+9] == 0x73);
+    CHECK(rnr_mods_set_profile(&mods, 3, 23, 1, 0));
+    CHECK(!rnr_mods_set_profile(&mods, 3, 24, 1, 0));
+    CHECK(rnr_voice(&machine,22) == 47 && rnr_voice(&machine,23) == 48);
+    /* Legacy playback looks the command up once and resumes from the
+       saved WRAM cursor, without reading the portrait after the BRR. */
+    cpu->pc = 0xfbce;
+    cpu->p = 0;
+    cpu->y = 3*48;
+    rnr_custom_voice(mods.assets,&machine);
+    CHECK(cpu->pc == 0xfc05 && r[0x1aeb] == 0xe8 && cpu->a == 9);
+    cpu->pc = 0xfc5b;
+    cpu->p = JS_P_M | JS_P_X;
+    r[0xdb] = r[0x1aeb];
+    r[0xda] = 0x80;
+    r[0xd9] = 0;
+    rnr_custom_voice(mods.assets,&machine);
+    CHECK(cpu->a == 1);
+    r[0xd9] = 9;
+    rnr_custom_voice(mods.assets,&machine);
+    CHECK(cpu->a == 0);
     free(mods.assets);
     return 0;
 }

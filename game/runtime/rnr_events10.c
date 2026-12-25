@@ -11,6 +11,7 @@
 #include "rnr_pickup.h"
 #include "rnr_respawn.h"
 #include "rnr_rival.h"
+#include <stdlib.h>
 #include <string.h>
 
 enum { PIT_CREW = 1, RESERVE = 2 };
@@ -143,6 +144,7 @@ static void strike(RnrRace *r, const RnrGrid *g, RnrRaceEvents *e,
         wreck(r,g,i,e);
     } else if (impact == PROJECTILE) {
         c->air = 1;
+        c->vehicle.jet_flight = c->vehicle.burst = c->vehicle.slide = 0;
         c->vz = rnr_damage_lift(c->vz);
         c->vehicle.heading = rnr_damage_heading(c->vehicle.heading,2);
     }
@@ -279,6 +281,7 @@ static void pickup(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
             }
             return;
         }
+        c->vehicle.jet_flight = c->vehicle.burst = c->vehicle.slide = 0;
         c->vz = rnr_damage_lift(c->vz);
         c->air = 1;
         strike(r,g,e,i,item < RNR_GRID_ITEMS ? 2*RNR_HAZARD_DAMAGE : g->damage[CLAW],
@@ -418,6 +421,9 @@ static void surface(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) 
     if (!cell[14] || cell[14] > 3) return;
     const uint8_t *b = bounds[(road.tile - 4)*3 + cell[14]-1];
     if (road.u < b[0] || road.u >= b[1] || road.v < b[2] || road.v >= b[3]) return;
+    /* A marked cell is larger than its actual hazard. Only a touchdown
+       inside the patch forfeits the bonus. */
+    if (cell[15]) e->land &= ~(1u << i);
     switch (cell[15]) {
     case 1:
         if (!v->slip && g->cars[i].model != 1 && (uint8_t)v->speed >= 10) {
@@ -893,10 +899,28 @@ static void action(RnrRace *r, const RnrGrid *g, unsigned i, uint16_t pad, RnrRa
     if (jets < 3 && !c->air) {
         --c->charges[jets];
         rnr_motion_jet(c);
+        if (i < r->humans && rnr_wheeled(g,i)) {
+            /* Jet shortcut credit may expire before touchdown. Track
+               the physical flight separately, including after a hook. */
+            c->vehicle.jet_flight = 1;
+            c->vehicle.slide = 0;
+            c->vehicle.burst = 0;
+            c->height += g->suspension[i]*3u*256u;
+        }
         rnr_hook_jet(r,i);
         e->jump |= 1u << i;
     }
-    if (c->boost && !(c->boost & 1)) exhaust(r,c);
+    if (i < r->humans && rnr_wheeled(g,i)) {
+        RnrVehicle *v = &c->vehicle;
+        if ((e->land & (1u<<i)) && !((e->crash | e->hit | e->spin | e->warp) & (1u<<i)) &&
+            !v->slip && !c->air && !c->boost && !c->terrain_time) {
+            v->burst = 5;
+            e->boost |= 1u << i;
+        }
+        if (v->slide && !v->slip && !c->air && (abs(v->slide) == 1 || !(r->tick & 1)))
+            smoke(r,v->x+8*256-v->vx*64,v->y+14*256-v->vy*32,(c->height >> 8)+1,v);
+    }
+    if ((c->boost && !(c->boost & 1)) || (c->vehicle.burst && (c->vehicle.burst & 1))) exhaust(r,c);
     if (c->hp <= 3 && (r->tick & 1)) {
         /* The original damage warning tests the smoke budget even at rest.
            Leave the existing moving trail and object allocation untouched. */

@@ -78,6 +78,15 @@ static int8_t project(int a, int b) {
     return (int8_t)signed_bits((int)((sum + 128 + (sum >> 16)) >> 8), 8);
 }
 
+/* Rotate the flight path and nose together by one of 16 directions.
+   Steering alone must not add thrust or discard hook momentum. */
+void rnr_vehicle_air_turn(RnrVehicle *car, int left) {
+    int s = left ? 98 : -98, x = car->vx, y = car->vy;
+    car->heading = (car->heading + (left ? 2 : 30)) & 31;
+    car->vx = (int8_t)clamp((237*x+s*y)/256,127);
+    car->vy = (int8_t)clamp((237*y-s*x)/256,127);
+}
+
 static void slope(RnrVehicle *car, RnrHandling road) {
     if (!road.incline) return;
     if ((road.incline % 2) && !carry(&car->slope_phase, road.road_level < 4 ? 64 : 128)) return;

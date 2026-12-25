@@ -48,7 +48,7 @@ Cloudflare stores the shared preset under `presets/family-shared-v1.json` in the
 
 #### Optional 6× driver portraits
 
-For each driver in the shared preset, put the original square illustration in `.local/family-drivers/portraits/<lowercase driver name>.png`. Use the same crop as the preset, at least 384 pixels on each side. With Chrome and Playwright installed, run `node scripts/portrait-masters.mjs`. The tool uses the editor importer at its default crop and verifies both saved portrait fields for every driver before writing the set. If a check fails, review the source file and crop.
+For each driver in the private seed roster, put the original square illustration in `.local/family-drivers/portraits/<lowercase driver name>.png`. Use the same crop as the preset, at least 384 pixels on each side. With Chrome and Playwright installed, run `node scripts/portrait-masters.mjs`. To add just one portrait, run `node scripts/portrait-masters.mjs --driver "NAME"`. The tool uses the editor importer at its default crop and verifies both saved portrait fields for each selected driver before writing any textures. If a check fails, review the source file and crop.
 
 The local game and Family server read the resulting 384 × 384 PNGs from `.local/family/portraits/`. For a hosted release, upload just those PNGs to the private `FAMILY_BUILD` bucket under `portraits/`, preserving their filenames. Each key is the SHA-256 of the decoded portrait bytes followed by the decoded HD bytes. Renaming or reordering drivers keeps the same key. Each file must fit within 512 KiB. Keep both the source illustrations and the generated images out of Git and public staging.
 

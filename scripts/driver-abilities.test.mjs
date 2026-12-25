@@ -14,15 +14,16 @@ const driver=(i,ability)=>({
   ...(i%2?{}:{hd:Buffer.alloc(8192,i).toString('base64')})
 });
 const roster=Array.from({length:8},(_,i)=>driver(i+1,i<2?undefined:i%2+1));
+roster.push(driver(0));
 
-test('eight driver packs retain legacy bytes, role IDs, HD layers and new abilities',()=>{
+test('nine driver packs retain legacy bytes, role IDs, HD layers and new abilities',()=>{
   const drivers=validateDrivers(roster);
   assert.deepEqual(drivers,roster);
   const rows=drivers.map(driverBytes);
-  assert.deepEqual(rows.map(row=>row[25]),[1,130,19,164,21,166,23,168]);
+  assert.deepEqual(rows.map(row=>row[25]),[1,130,19,164,21,166,23,168,128]);
   const header=Buffer.alloc(12);
   header.write('RNRPACK1');
-  header.writeUInt32LE(8,8);
+  header.writeUInt32LE(rows.length,8);
   const entries=rows.flatMap((row,i)=>{
     const entry=Buffer.alloc(12);
     entry.writeUInt32LE(6);
@@ -32,7 +33,7 @@ test('eight driver packs retain legacy bytes, role IDs, HD layers and new abilit
   });
   const portraits=setCharacters(Buffer.concat([header,...entries]));
   try{
-    assert.equal(heroes.length,23);
+    assert.equal(heroes.length,24);
     for(const [i,d] of drivers.entries()){
       assert.equal(heroes[15+i],d.name);
       assert.equal(portraits[i].planet,d.planet);
@@ -47,10 +48,10 @@ test('eight driver packs retain legacy bytes, role IDs, HD layers and new abilit
   }finally{setCharacters(null);}
 });
 
-test('reject malformed abilities, duplicate roles across abilities and a ninth driver',()=>{
+test('reject malformed abilities, duplicate roles across abilities and a tenth driver',()=>{
   for(const bad of [0,3,-1,null,'1',false,1.5,8])assert.throws(()=>validateDrivers([driver(1,bad)]));
   assert.throws(()=>validateDrivers([driver(1,1),{...driver(1,2),name:'OTHER'}]));
-  assert.throws(()=>validateDrivers([...roster,driver(0)]));
+  assert.throws(()=>validateDrivers([...roster,{...driver(0),name:'EXTRA'}]));
 });
 
 test('Python and browser encode identical driver bytes',t=>{

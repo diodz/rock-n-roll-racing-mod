@@ -3,6 +3,7 @@ import {autoGame, headers, validTeam} from './assets.mjs';
 import {SharedError} from './shared-settings.mjs';
 import {validOpponents,validateHiddenDrivers,selectableCount} from '../../web/family/rules.js';
 import {validateWeaponDamage} from '../../web/motorsport.js';
+import {maxDrivers} from '../../web/characters.js';
 
 const linkTTL = 15 * 60_000, grace = 90_000, sessionTTL = 8 * 3600_000;
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data),
@@ -47,8 +48,8 @@ function publicPreview(preview) {
   if (!Array.isArray(rules?.drivers)) return preview;
   const {drivers,...basic} = rules;
   return {...preview, rules:{...manifest,rules:basic},
-    ...(drivers.some(d=>d?.ability)?{abilities:drivers.slice(0,8).map(d=>Number(d?.ability)||0)}:{}),
-    names:drivers.slice(0,8).map(d=>String(d?.name??'').slice(0,15))};
+    ...(drivers.some(d=>d?.ability)?{abilities:drivers.slice(0,maxDrivers).map(d=>Number(d?.ability)||0)}:{}),
+    names:drivers.slice(0,maxDrivers).map(d=>String(d?.name??'').slice(0,15))};
 }
 const tokenPattern = /^[\w-]{43}$/;
 const pair = (a,b) => [a,b].sort().join(':');

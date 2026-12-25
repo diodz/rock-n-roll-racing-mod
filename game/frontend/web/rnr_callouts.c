@@ -14,7 +14,7 @@ enum {
     WHOA=8, POWER_UP=9, SECOND=10, THIRD=11, FOURTH=12, FIRST_NAME=13, LAST_NAME=27,
     LAUNCH=28, FIRST=29, HAMMERED=30, MINES=31, LIGHTS=32, TAKES_LEAD=33, SLIPS_BACK=34,
     SPINOUT=35, LAST_LAP=36, ABOUT_TO_BLOW=37, GREEN_FLAG=38, CARNAGE=39,
-    STOCK=40, COMEBACK=STOCK+RNR_CUSTOM_LIMIT, WORDS=COMEBACK+1, NONE=255,
+    STOCK=40, COMEBACK=48, WORDS=STOCK+RNR_CUSTOM_LIMIT+1, NONE=255,
     FIRE_PRIORITY=2, WRECK_PRIORITY=4, MINOR_TICKS=24, FIRE_DELAY=9,
     DIRECTORY=0x20b49, AUDIO_END=0x4eb2a, PITCH=1149, STEP=4096,
     GUN_SAMPLES=3200, FUSE_SAMPLES=240
@@ -24,6 +24,13 @@ enum {
    in this table. Each stream includes its final nine-byte BRR block. */
 typedef struct { const uint8_t *data; uint16_t samples; } Clip;
 static Clip bank[WORDS];
+
+/* The grid and BRR commands use consecutive numbers starting at 40.
+   The native mixer's word 48 is already in saved Comeback Spin frames.
+   Keep that index stable and skip it when binding or looking up names. */
+static unsigned name_word(unsigned command) {
+    return command + (command >= COMEBACK);
+}
 
 #ifdef __EMSCRIPTEN__
 /* The announcer cursor is part of each saved frame. Keep the first
@@ -88,7 +95,7 @@ void rnr_callouts_bind(const JSV10_2Machine *m, const RnrMods *mods) {
     }
     const RnrAssets *a = mods->assets;
     if (a) for (unsigned i = 0; i < RNR_CUSTOM_LIMIT; ++i)
-        if (a->custom[i]) bind(STOCK+i,a->custom[i]+RNR_CUSTOM_HEADER,a->voice_size[i]);
+        if (a->custom[i]) bind(name_word(STOCK+i),a->custom[i]+RNR_CUSTOM_HEADER,a->voice_size[i]);
 #ifdef RNR_COMEBACK_CLIP
     bind(COMEBACK,comeback+2,sizeof comeback-2);
 #endif
@@ -100,8 +107,9 @@ void rnr_callouts_init(RnrCallouts *v, const JSV10_2Machine *m, const RnrMods *m
     v->enabled = !m->wram[0x335];
     v->word = v->follow = NONE;
     for (unsigned i = 0; i < 4; ++i) {
-        unsigned id = m->wram[0x20c+i];
-        v->name[i] = ((id >= FIRST_NAME && id <= LAST_NAME) || (id >= STOCK && id < COMEBACK))
+        unsigned command = m->wram[0x20c+i];
+        unsigned id = name_word(command);
+        v->name[i] = ((id >= FIRST_NAME && id <= LAST_NAME) || (id >= STOCK && id < WORDS))
                      && bank[id].samples ? (uint8_t)id : NONE;
     }
 }

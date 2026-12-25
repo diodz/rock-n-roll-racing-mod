@@ -1,3 +1,5 @@
+import {maxDrivers} from '../../web/characters.js';
+
 // Keep both servers on exactly the same allowlist. Never walk the web tree.
 export const shell = [
   'creator.js', 'creator.css', 'characters.js', 'courses.js', 'course-catalog.js', 'courses.css',
@@ -100,7 +102,7 @@ export function validTeam(bytes) {
     const file = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
     return file?.version === 1 && file.values !== null && typeof file.values === 'object' &&
       !Array.isArray(file.values) && Array.isArray(file.drivers) &&
-      file.drivers.length >= 1 && file.drivers.length <= 8 &&
+      file.drivers.length >= 1 && file.drivers.length <= maxDrivers &&
       file.drivers.every(driver => typeof driver?.name === 'string' && driver.name.length > 0) &&
       Object.keys(file).every(key => ['version','values','drivers','hiddenDrivers','race'].includes(key));
   } catch {

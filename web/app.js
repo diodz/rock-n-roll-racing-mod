@@ -484,12 +484,13 @@ async function load(skipRules=false) {
         if(bytes){setCharacters(bytes);pack=bytes.buffer;}
         // As with desktop packs, changing the active build never overwrites
         // a stock quicksave. Speed, shortcuts and circuit live inside that save.
-        if(pack||localRules.tour||localRules.fleet||localRules.vehicles||localRules.opponents||localRules.weaponDamage||localRules.hiddenDrivers)
+        if(pack||localRules.wheelSkills||localRules.tour||localRules.fleet||localRules.vehicles||localRules.opponents||localRules.weaponDamage||localRules.hiddenDrivers)
           customKey='rules:'+await fingerprint({...original(),settings:localRules.settings,laps:localRules.laps,
             ...(localRules.drivers?{drivers:localRules.drivers}:{}),
             ...(localRules.hiddenDrivers?{hiddenDrivers:localRules.hiddenDrivers}:{}),
             ...(localRules.opponents?{opponents:localRules.opponents}:{}),
             ...(localRules.vehicles?{vehicles:localRules.vehicles}:{}),
+            ...(localRules.wheelSkills?{wheelSkills:true}:{}),
             ...(localRules.weaponDamage?{weaponDamage:localRules.weaponDamage}:{}),
             ...(localRules.tour?{tour:localRules.tour}:{}),...(localRules.fleet?{fleet:localRules.fleet}:{})});
       }

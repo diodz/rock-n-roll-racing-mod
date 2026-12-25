@@ -38,6 +38,29 @@ async function signIn(server,key) {
   return client(ws).rpc;
 }
 
+async function checkWheelsOnly(store,revision,rules) {
+  const next=await readShared(store);
+  assert.notEqual(next.revision,revision);
+  assert.deepEqual(next,{revision:next.revision,rules:{...rules,wheelSkills:true},team:null});
+  return next;
+}
+
+test('Family enables wheel upgrades once and keeps the host choice after reload',async()=>{
+  const revision='W'.repeat(43);
+  const rules={...original(),vehicles:familyVehicles()};
+  const before=JSON.stringify({revision,rules,equipmentVersion:4,rosterVersion:3});
+  let text=before;
+  const store={readDocument:async()=>text,writeDocument:async value=>{text=value;}};
+  const enabled=await checkWheelsOnly(store,revision,rules);
+  assert.equal(text,before);
+  const off=await saveShared(store,{revision:enabled.revision,rules});
+  assert.deepEqual((await readShared(store)).rules,rules);
+  const on=await saveShared(store,{revision:off.revision,rules:enabled.rules});
+  assert.deepEqual(await readShared(store),on);
+  assert.equal(on.rules.wheelSkills,true);
+  await assert.rejects(saveShared(store,{revision:on.revision,rules:{...rules,wheelSkills:1}}));
+});
+
 test('only shared Phase 20 Dirt Devil defaults inherit Nitro, and a deliberate oil edit persists',async()=>{
   const revision='d'.repeat(43);
   const rules={...original(),vehicles:familyVehicles()};
@@ -50,7 +73,7 @@ test('only shared Phase 20 Dirt Devil defaults inherit Nitro, and a deliberate o
   assert.notEqual(next.revision,revision);
   const expected=structuredClone(rules);
   expected.vehicles[2].equipment=[3,6,7];
-  assert.deepEqual(next.rules,expected);
+  assert.deepEqual(next.rules,{...expected,wheelSkills:true});
   assert.deepEqual(await readShared(store),next);
   assert.equal(text,JSON.stringify({revision,rules}));
   await assert.rejects(saveShared(store,{revision,rules}),/settings changed/);
@@ -59,7 +82,7 @@ test('only shared Phase 20 Dirt Devil defaults inherit Nitro, and a deliberate o
   assert.deepEqual(saved.rules,rules);
   rules.vehicles[2].equipment=[4,2,7];
   text=JSON.stringify({revision,rules});
-  assert.deepEqual(await readShared(store),{revision,rules,team:null});
+  await checkWheelsOnly(store,revision,rules);
   text=JSON.stringify({revision,rules,equipmentVersion:3});
   await assert.rejects(readShared(store),/Invalid saved/);
 });
@@ -99,7 +122,7 @@ test('Family swaps only the previous Pocket Rocket kit and respects later Nitro 
   const next=await readShared(store);
   const expected=structuredClone(rules);
   expected.vehicles[5].equipment=[8,9,7];
-  assert.deepEqual(next.rules,expected);
+  assert.deepEqual(next.rules,{...expected,wheelSkills:true});
   assert.notEqual(next.revision,revision);
   assert.deepEqual(await readShared(store),next);
   assert.equal(text,document(rules));
@@ -110,10 +133,10 @@ test('Family swaps only the previous Pocket Rocket kit and respects later Nitro 
 
   rules.vehicles[5].equipment=[3,6,7];
   text=document(rules);
-  assert.deepEqual(await readShared(store),{revision,rules,team:null});
+  await checkWheelsOnly(store,revision,rules);
   rules.vehicles.pop();
   text=document(rules);
-  assert.deepEqual(await readShared(store),{revision,rules,team:null});
+  await checkWheelsOnly(store,revision,rules);
   text=document(original());
   assert.notEqual((await readShared(store)).revision,revision);
 });
@@ -135,7 +158,7 @@ test('the previous Family lineup gains one driver and respects later removals',a
     readTeam:async()=>Buffer.from(seed)};
   const next=await readShared(store);
   assert.notEqual(next.revision,revision);
-  assert.deepEqual(next.rules,expected);
+  assert.deepEqual(next.rules,{...expected,wheelSkills:true});
   assert.deepEqual(await readShared(store),next);
   assert.equal(text,before);
   await assert.rejects(saveShared(store,{revision,rules}),/settings changed/);
@@ -151,9 +174,48 @@ test('the previous Family lineup gains one driver and respects later removals',a
   const custom=structuredClone(rules);
   custom.drivers[0].name='CUSTOM';
   text=JSON.stringify({revision,rules:custom});
-  assert.deepEqual(await readShared(store),{revision,rules:custom,team:null});
+  await checkWheelsOnly(store,revision,custom);
   text=JSON.stringify({revision,rules,equipmentVersion:2,rosterVersion:99});
   await assert.rejects(readShared(store),/Invalid saved/);
+});
+
+test('only a full previous shared team inherits the ninth driver, keeping personal edits and later removals',async()=>{
+  const team=Array.from({length:9},(_,i)=>({
+    name:'RACER '+i,planet:'EARTH',role:i===7?1:0,bonus:[1,0,8,0],
+    portrait:Buffer.alloc(2080,i).toString('base64'),hd:Buffer.alloc(8192,i).toString('base64'),voice:''
+  }));
+  const drivers=structuredClone(team.slice(0,8)).reverse();
+  drivers[0].bonus=[0,16,0,1];
+  drivers[1].name='RENAMED';
+  drivers[2].voice=Buffer.from([1,0,0,0,0,0,0,0,0]).toString('base64');
+  drivers[3].portrait=Buffer.alloc(2080,99).toString('base64');
+  const rules={...original(),drivers,hiddenDrivers:[0,15,22],vehicles:familyVehicles()};
+  rules.vehicles[1].capacity=[1,2,3];
+  const revision='A'.repeat(43);
+  const document=rules=>JSON.stringify({revision,rules,equipmentVersion:4,rosterVersion:2});
+  let text=document(rules),seed=team.slice(0,8);
+  const store={readDocument:async()=>text,writeDocument:async value=>{text=value;},
+    readTeam:async()=>Buffer.from(JSON.stringify({version:1,values:{},drivers:seed}))};
+  await checkWheelsOnly(store,revision,rules);
+  seed=team;
+  const next=await readShared(store);
+  assert.deepEqual(next.rules,{...rules,wheelSkills:true,drivers:[...drivers,team[8]]});
+  assert.notEqual(next.revision,revision);
+  assert.deepEqual(await readShared(store),next);
+  assert.equal(text,document(rules));
+  await assert.rejects(saveShared(store,{revision,rules}),/settings changed/);
+  const saved=await saveShared(store,{revision:next.revision,rules:next.rules});
+  assert.deepEqual(await readShared(store),saved);
+  const removed=await saveShared(store,{revision:saved.revision,rules});
+  assert.deepEqual(await readShared(store),removed);
+  assert.deepEqual(removed.rules,rules);
+  assert.equal(await refreshFamilyDrivers(rules,()=>assert.fail()),rules);
+  for(const change of [{name:team[8].name},{hd:team[0].hd},{name:'OTHER',portrait:drivers[3].portrait}]){
+    const custom=structuredClone(rules);
+    Object.assign(custom.drivers[1],change);
+    text=document(custom);
+    await checkWheelsOnly(store,revision,custom);
+  }
 });
 
 test('normal local Family upgrade retains device approval, roster and settings across restart',async()=>{

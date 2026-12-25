@@ -31,6 +31,21 @@ The same values apply to all cars, including computer drivers. Half points carry
 
 Invited players can review changes before joining. Older Family careers with Dynamite keep the original 3 HP blast so their race replays stay in sync.
 
+## Wheeled car upgrades
+
+Choose **Gameplay editor → Race → Wheeled car upgrades**. One switch controls advanced parts, power slides and Jump Jet landings for human drivers in a Dirt Devil, Marauder, Air Blade or Pocket Rocket. Family enables it by default. Original keeps it off. Use **Presets → Save Family settings** to share a change. Existing careers keep their rules.
+
+**Power slide.** At speed, stay on the gas, hold **Down** and steer through the bend. With auto gas, just hold Down and steer. On touch screens you can steer with **LB** or **RB** while holding Down. Release Down while still accelerating to get a short boost. Charge for at least 0.15 seconds, or 0.30 seconds for the longer boost. A crash, spin or change of turn direction interrupts the slide. The boost uses no Nitro.
+
+**Jump Jets.** Steer in flight to line up your landing. Higher suspension levels give you more airtime. A clean landing at speed carries momentum into a short boost. Ordinary ramps and the separate **Race → Shortcuts** checkpoint limit keep their usual behavior.
+
+**Advanced parts.** Max out the normal engine or tires, then use that same socket in the parts shop. Buy each part in order. Each row adds to the last, up to the speed cap of 48. Trading in the car clears its upgrades. Browser careers remember advanced parts. The original password format only holds the three standard levels.
+
+| Available from | Engine | Tires |
+| --- | --- | --- |
+| Bogmire | Racing Engine, $75,000 (+2 speed, +12 acceleration) | Racing Tires, $50,000 (+7 grip, +1 cornering) |
+| New Mojave | Supercharger, $100,000 (+1 speed, +12 acceleration) | Competition Tires, $75,000 (+7 grip, +1 cornering) |
+
 ## Comeback Spin
 
 Start a new game with **three or four human drivers**. One player gets a spin per world. After awards, the game checks whether the last human trails the first human by **800 points or more**. If nobody has spun by the time the group leaves the world, the last human spins after launch. Changing places, repeating the world or choosing early travel cannot give the group a second spin there.
@@ -143,7 +158,7 @@ Engine levels affect speed and acceleration. Tires affect grip and cornering. Su
 
 ## 5E · Drivers
 
-The roster has 15 built-in heroes and room for eight custom drivers. Follow [Create a driver](ASSETS.md#create-a-driver) for portraits, recordings, rival roles and stat bonuses. New drivers appear after Shred. Select Hero and the editor display the [same bonus units](GAMEPLAY.md#choose-a-hero). Choose one additional ability per custom driver.
+The roster has 15 built-in heroes and room for nine custom drivers. Follow [Create a driver](ASSETS.md#create-a-driver) for portraits, recordings, rival roles and stat bonuses. New drivers appear after Shred. Select Hero and the editor display the [same bonus units](GAMEPLAY.md#choose-a-hero). Choose one additional ability per custom driver.
 
 | Ability | Extra pickup effect for a human driver |
 | --- | --- |

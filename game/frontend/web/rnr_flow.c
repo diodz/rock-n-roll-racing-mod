@@ -28,9 +28,28 @@ typedef struct {
     /* Appended in the zero-filled checkpoint page. Older saves keep B then A. */
     uint8_t single_division;
     RnrWheel wheel;
+    /* Stock profiles and passwords only have two bits per part. Extra
+       tiers belong to the driver, even while P3/P4 borrow P2's garage. */
+    uint8_t advanced[4][2];
 } Flow;
 _Static_assert(sizeof(Flow) <= 256, "Scene control exceeds checkpoint allocation");
-static int enabled, legacy_divisions;
+static int enabled, legacy_divisions, wheel_skills;
+
+EMSCRIPTEN_KEEPALIVE void rnr_wheel_skills(int value) { wheel_skills = !!value; }
+
+int rnr_wheel_skills_active(const uint8_t *r) {
+    return wheel_skills && rnr_flow_active(r) && r[FLOW_OFFSET+offsetof(Flow,scene)] == FLOW_CAREER;
+}
+
+unsigned rnr_advanced_level(const uint8_t *r, unsigned seat, unsigned kind) {
+    if (!rnr_wheel_skills_active(r) || seat >= 4 || (kind != 0 && kind != 2)) return 0;
+    return r[FLOW_OFFSET+offsetof(Flow,advanced)+2*seat+kind/2];
+}
+
+void rnr_advanced_buy(uint8_t *r, unsigned seat, unsigned kind) {
+    if (rnr_wheel_skills_active(r) && seat < 4 && (kind == 0 || kind == 2))
+        ++r[FLOW_OFFSET+offsetof(Flow,advanced)+2*seat+kind/2];
+}
 
 /* The controller owns the entire wheel including its per-planet ledger.
    A save made during an animation needs no browser state to resume. */
@@ -52,8 +71,10 @@ EMSCRIPTEN_KEEPALIVE const RnrSpin *rnr_prize_view(void) {
     return rnr_wheel_active(r) ? (const RnrSpin *)(const void *)(r+FLOW_OFFSET+offsetof(Flow,wheel)) : NULL;
 }
 
-void rnr_wheel_trade(uint8_t *r, unsigned player) {
-    if (rnr_flow_active(r) && player < 4) wheel(r)->nitro[player] = 0;
+void rnr_trade_in(uint8_t *r, unsigned player) {
+    if (!rnr_flow_active(r) || player >= 4) return;
+    wheel(r)->nitro[player] = 0;
+    memset(r+FLOW_OFFSET+offsetof(Flow,advanced)+2*player,0,2);
 }
 
 unsigned rnr_wheel_nitro(const uint8_t *r, unsigned player) {
@@ -76,6 +97,7 @@ int rnr_flow_single(const uint8_t *r) {
 
 static void begin_schedule(uint8_t *r, Flow *f) {
     memset(&f->wheel,0,sizeof f->wheel);
+    memset(f->advanced,0,sizeof f->advanced);
     f->single_division = !legacy_divisions && !rnr_tour_state.mode;
     /* The existing A review already offers travel or the final trophy. */
     if (f->single_division) r[0x29a] = 0;
@@ -91,6 +113,8 @@ int rnr_flow_valid(const uint8_t *r, unsigned count) {
     if (!rnr_flow_active(r)) return 1;
     Flow f;
     memcpy(&f,r+FLOW_OFFSET,sizeof f);
+    for (unsigned i=0; i<4; ++i)
+        if (f.advanced[i][0] > 2 || f.advanced[i][1] > 2) return 0;
     if (!rnr_wheel_valid(&f.wheel,r) || (f.wheel.spin.phase && f.scene != FLOW_CAREER)) return 0;
     if (f.scene < FLOW_INTRO || f.scene > FLOW_VERSUS || f.mandatory > 1 ||
         f.grid > 1 || f.song < 3 || f.song > 7 || r[0x35f] > 15 ||

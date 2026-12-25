@@ -66,14 +66,16 @@ export function validatePreview(r,names){
   return normalizeRules(r,names.length);
 }
 function normalizeRules(r,previewCount=0) {
+  const wheels=r && Object.hasOwn(r,'wheelSkills');
   const jets=r && Object.hasOwn(r,'jetSkips');
   const ai=r && Object.hasOwn(r,'opponents');
   const damage=r && Object.hasOwn(r,'weaponDamage');
   const hidden=r && Object.hasOwn(r,'hiddenDrivers');
   if(!r || r.v!==1 || (!circuits.has(r.circuit) && r.circuit!==SERIES) ||
     Object.hasOwn(r,'series')!==(r.circuit===SERIES) || ![75,100,110].includes(r.speed) ||
+    (wheels && typeof r.wheelSkills!=='boolean') ||
     (jets && !integer(r.jetSkips,2,6)) ||
-     !Array.isArray(r.laps) || r.laps.length>36+extraTracks.size || Object.keys(r).length!==5+Number(jets)+Number(ai)+Number(damage)+Number(hidden)+Number(Object.hasOwn(r,'drivers'))+Number(r.circuit===SERIES)+Number(Object.hasOwn(r,'fleet'))+Number(Object.hasOwn(r,'tour'))+Number(Object.hasOwn(r,'vehicles')))
+     !Array.isArray(r.laps) || r.laps.length>36+extraTracks.size || Object.keys(r).length!==5+Number(wheels)+Number(jets)+Number(ai)+Number(damage)+Number(hidden)+Number(Object.hasOwn(r,'drivers'))+Number(r.circuit===SERIES)+Number(Object.hasOwn(r,'fleet'))+Number(Object.hasOwn(r,'tour'))+Number(Object.hasOwn(r,'vehicles')))
     throw Error('Unsupported race settings.');
   if(ai && !validOpponents(r.opponents))
     throw Error('Check the four computer driver profiles.');
@@ -100,7 +102,7 @@ function normalizeRules(r,previewCount=0) {
   const weaponDamage=damage?validateWeaponDamage(r.weaponDamage):null;
   const tour=Object.hasOwn(r,'tour')?validateTour(r.tour):null;
   const result={v:1,speed:r.speed,circuit:r.circuit,settings:s?.slice()??null,laps,
-    ...(jets?{jetSkips:r.jetSkips}:{}),...(drivers.length?{drivers}:{}),...(series?{series}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{}),
+    ...(r.wheelSkills?{wheelSkills:true}:{}),...(jets?{jetSkips:r.jetSkips}:{}),...(drivers.length?{drivers}:{}),...(series?{series}:{}),...(fleet?{fleet}:{}),...(tour?{tour}:{}),
     ...(ai && r.opponents.some(Boolean)?{opponents:r.opponents.slice()}:{}),...(vehicles?{vehicles}:{}),
     ...(weaponDamage?.some((hp,i)=>hp!==defaultWeaponDamage[i])?{weaponDamage}:{}),
     ...(hiddenDrivers.length?{hiddenDrivers}:{})};
@@ -122,10 +124,10 @@ export function fromPreset(preset){
   })});
 }
 export function describe(rules,previewNames,previewAbilities){
-  const {settings:s,circuit,speed,laps,jetSkips,drivers,series,fleet,tour,opponents,vehicles,weaponDamage,hiddenDrivers}=
+  const {settings:s,circuit,speed,laps,jetSkips,wheelSkills,drivers,series,fleet,tour,opponents,vehicles,weaponDamage,hiddenDrivers}=
     previewNames && !rules.drivers?validatePreview(rules,previewNames):validateRules(rules);
   const names=drivers?.map(d=>d.name)??previewNames;
-  const edited=s || opponents || fleet || vehicles || weaponDamage || hiddenDrivers || tour || jetSkips || speed!==100 || circuit || laps.length || names?.length;
+  const edited=s || opponents || fleet || vehicles || weaponDamage || hiddenDrivers || tour || wheelSkills || jetSkips || speed!==100 || circuit || laps.length || names?.length;
   const lines=[edited?'Edited rules':'Original rules',speed+'% speed',series?.name??circuits.get(circuit)];
   if(hiddenDrivers){
     const roster=builtInDrivers.concat(names??[]);
@@ -133,6 +135,7 @@ export function describe(rules,previewNames,previewAbilities){
     lines.push(available.length<=hiddenDrivers.length?'Selectable drivers · '+available.join(', '):
       'Hidden from selection · '+hiddenDrivers.map(i=>roster[i]).join(', '));
   }
+  if(wheelSkills)lines.push('Wheeled car upgrades · advanced parts, power slides and Jet landings');
   if(jetSkips)lines.push('Jet-assisted shortcuts · skip up to '+jetSkips+' checkpoints');
   if(opponents)lines.push('Computer-controlled seats only',...opponentSummary(opponents));
   if(weaponDamage)for(const id of weaponIds){
@@ -217,11 +220,28 @@ const oldNameClips=new Set([
   '5d389d354ffb7aa62ce76c3d49127d54ea495f13f8483bccbae39f7afadeb5c1'
 ]);
 
-export async function refreshFamilyDrivers(rules,readTeam,{extendRoster=false}={}) {
+// A renamed member can still be identified by a unique pair of portraits.
+// Require a one-to-one match so an unrelated replacement cannot borrow
+// another slot's name or a shared placeholder image.
+function matchesPreviousTeam(drivers,team){
+  const names=new Set(drivers.map(d=>d.name));
+  const last=team[8];
+  if(names.has(last.name) || (last.role && drivers.some(d=>d.role===last.role)))return false;
+  const previous=team.slice(0,8);
+  return previous.every(member=>{
+    if(names.has(member.name))return true;
+    const same=d=>d.portrait===member.portrait && d.hd===member.hd;
+    if(!member.hd || team.filter(same).length!==1)return false;
+    return drivers.some(d=>same(d) && !previous.some(other=>other.name===d.name));
+  });
+}
+
+export async function refreshFamilyDrivers(rules,readTeam,{extendRoster=false,rosterVersion}={}) {
   if(!rules.drivers?.length)return rules;
   const previousRoster=extendRoster && rules.drivers.length===6;
+  const fullRoster=rosterVersion===2 && rules.drivers.length===8;
   const keys=await Promise.all(rules.drivers.map(d=>digest(new TextEncoder().encode(d.name+'\n'+d.voice))));
-  if(!previousRoster && !keys.some(key=>oldNameClips.has(key)))return rules;
+  if(!previousRoster && !fullRoster && !keys.some(key=>oldNameClips.has(key)))return rules;
   const text=await readTeam();
   if(!text)return rules;
   const team=validateDrivers(JSON.parse(text).drivers);
@@ -236,5 +256,8 @@ export async function refreshFamilyDrivers(rules,readTeam,{extendRoster=false}={
       team.slice(0,6).every(member=>drivers.some(d=>d.name===member.name))){
     drivers.push(team[6]);
   }
+  // Only a shared v2 document can opt in. Explicit removals in v3, local
+  // choices, invitations and career snapshots retain their chosen roster.
+  if(fullRoster && team.length===9 && matchesPreviousTeam(drivers,team))drivers.push(team[8]);
   return drivers.some((d,i)=>d!==rules.drivers[i]) ? validateRules({...rules,drivers}) : rules;
 }

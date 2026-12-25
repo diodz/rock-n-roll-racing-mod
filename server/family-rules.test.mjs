@@ -10,6 +10,15 @@ import {designs,fleetBytes,limits} from '../web/motorsport.js';
 import {maxPresetBytes,parsePreset,serializePreset} from '../web/family/editor-presets.js';
 import {manifest,verify} from '../web/family/session.js';
 
+test('wheel skills are optional, validated, visible and part of room identity',async()=>{
+  const off=original(),on={...off,wheelSkills:true};
+  assert.deepEqual(validateRules({...off,wheelSkills:false}),off);
+  assert.throws(()=>validateRules({...off,wheelSkills:1}));
+  assert.notEqual(await fingerprint(on),await fingerprint(off));
+  assert.match(describe(on).join(' '),/Wheeled car upgrades/);
+  assert.deepEqual(validateRules({...on,jetSkips:6}),{...on,jetSkips:6});
+});
+
 // Compare directly to the gameplay editor's synthetic fixture. The test never
 // needs or reads a local cartridge, an extracted asset or a live editor.
 function editorFixture() {
@@ -42,7 +51,7 @@ function fullRoster(){
   const driver={name:'RIVER',planet:'LUNA',role:1,bonus:[4,24,16,3],
     portrait:Buffer.alloc(2080,2).toString('base64'),voice:sample.toString('base64'),
     hd:Buffer.alloc(8192,33).toString('base64')};
-  const drivers=Array.from({length:8},(_,i)=>({...driver,name:'RIVER '+i,role:i+1}));
+  const drivers=Array.from({length:9},(_,i)=>({...driver,name:'RIVER '+i,role:(i+1)%9}));
   return {drivers,driver,sample};
 }
 
@@ -55,8 +64,8 @@ test('driver availability preserves stock IDs, custom media and invitation ident
   assert.equal(await fingerprint({...stock,hiddenDrivers:[]}),await fingerprint(stock));
   assert.notEqual(await fingerprint(hideOlaf),await fingerprint(stock));
   const {drivers}=fullRoster(),names=drivers.map(d=>d.name);
-  const basic={...stock,hiddenDrivers:[...Array(15).keys(),15,22]},full={...basic,drivers};
-  assert.equal(selectableCount(full),6);
+  const basic={...stock,hiddenDrivers:[...Array(15).keys(),15,23]},full={...basic,drivers};
+  assert.equal(selectableCount(full),7);
   assert.deepEqual(rulePack(full),rulePack({...stock,drivers}));
   assert.deepEqual(validatePreview(basic,names),basic);
   assert.deepEqual(describe(basic,names),describe(full));
@@ -71,7 +80,7 @@ test('driver availability preserves stock IDs, custom media and invitation ident
   }
 });
 
-test('eight portraits and recordings fit the room and authenticate every byte',async()=>{
+test('nine portraits and recordings fit the room and authenticate every byte',async()=>{
   const {drivers,driver,sample}=fullRoster();
   const full={...original(),drivers},id=await fingerprint(full);
   assert.deepEqual(describe(original(),drivers.map(d=>d.name)),describe(full));
@@ -84,7 +93,7 @@ test('eight portraits and recordings fit the room and authenticate every byte',a
   assert.deepEqual(await verify(shared),tour);
   assert.deepEqual(await verify(m),full);
   const data=Buffer.from(rulePack(full));
-  assert.equal(data.readUInt32LE(8),8);
+  assert.equal(data.readUInt32LE(8),9);
   assert.equal(data[24+25],129);
   assert.deepEqual(data.subarray(24+2110,24+2110+4095),sample);
   assert.equal(data.at(-1),33);
@@ -94,7 +103,7 @@ test('eight portraits and recordings fit the room and authenticate every byte',a
     {voice:Buffer.alloc(9).toString('base64')},{voice:'AAAA'},{url:'unexpected'}]){
     assert.throws(()=>validateRules({...original(),drivers:[{...driver,...change}]}));
   }
-  for(const bad of [[...drivers,driver],[driver,{...driver,name:'ASH'}],[driver,{...driver,role:0}]])
+  for(const bad of [[...drivers,{...driver,role:0}],[driver,{...driver,name:'ASH'}],[driver,{...driver,role:0}]])
     assert.throws(()=>validateRules({...original(),drivers:bad}));
 });
 

@@ -45,6 +45,8 @@ function installExtras(rules,dealer,independent=true){
     throw Error('Update the game to use this driver selection.');
   installMotorsport(m,rules,dealer);
   installDamage(rules.weaponDamage);
+  if(m._rnr_wheel_skills)m._rnr_wheel_skills(+!!rules.wheelSkills);
+  else if(rules.wheelSkills)throw Error('Update the game to use wheeled car upgrades.');
   fleet=rules.fleet;
   vehicles=rules.vehicles;
   tourView=rules.tour?new Uint32Array(m.HEAPU8.buffer,m._rnr_tour_view(),28):null;
