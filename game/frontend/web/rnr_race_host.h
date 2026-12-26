@@ -12,6 +12,7 @@ typedef struct RnrResume {
        at grid entry, without changing the historical checkpoint layout. */
     uint8_t routing, sound_phase;
 } RnrRunning;
+const RnrGrid *rnr_running_grid(void);
 const RnrRace *rnr_running_race(void);
 const RnrRunning *rnr_running(void);
 int rnr_independent(int enabled);

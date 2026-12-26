@@ -161,7 +161,7 @@ test('fleet seat references, names, body, paint, tuning, armor and equipment are
   };
   for(const patch of [{name:'atlas'},{name:'Kestrel '},{name:''},{name:'A'.repeat(21)},{name:'<i>'},
     {url:'unexpected'},{body:-1},{body:4},{color:6},{color:1.2},{stats:null},{stats:new Array(6)},
-    {gains:[1,2,3]},{equipment:[1,0,7,7]},{equipment:[2,0,2]},{equipment:[1,7,7]},{equipment:[1,0,11]},
+    {gains:[1,2,3]},{equipment:[1,0,7,7]},{equipment:[2,0,2]},{equipment:[1,7,7]},{equipment:[1,0,12]},
     {gains:[0,0,0,0,0,9]}])invalidCar(patch);
   limits.forEach(([lo,hi,gain],i)=>{
     for(const [field,values] of [['stats',[lo-1,hi+1,lo+.5,String(lo)]],['gains',[-1,gain+1,true]]])

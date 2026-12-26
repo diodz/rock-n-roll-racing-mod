@@ -1,7 +1,7 @@
 // Scalar fields keep their original layout. Custom drivers are a separate,
 // bounded extension with their own validation and native pack entry.
 import {validateFleet,validateTour,meetSummary,stats as carStats,validateVehicles,stockGear,dealerNames,gearNames,gearButtons,dealerPaints,
-  defaultWeaponDamage,validateWeaponDamage,weaponIds} from '../motorsport.js';
+  defaultWeaponDamage,fullWeaponDamage,validateWeaponDamage,weaponIds} from '../motorsport.js';
 import {validateDrivers,driverBytes,talentNames,builtInDrivers,maxDrivers} from '../characters.js';
 import {extraCourses} from '../course-catalog.js';
 import {SERIES,validateSeries,trackName,venueName,worlds} from '../track-data.js';
@@ -138,8 +138,9 @@ export function describe(rules,previewNames,previewAbilities){
   if(wheelSkills)lines.push('Wheeled car upgrades · advanced parts, power slides and Jet landings');
   if(jetSkips)lines.push('Jet-assisted shortcuts · skip up to '+jetSkips+' checkpoints');
   if(opponents)lines.push('Computer-controlled seats only',...opponentSummary(opponents));
-  if(weaponDamage)for(const id of weaponIds){
-    if(weaponDamage[id]!==defaultWeaponDamage[id])lines.push(gearNames[id]+' · '+weaponDamage[id]+' HP per hit');
+  if(weaponDamage){
+    const damage=fullWeaponDamage(weaponDamage),defaults=fullWeaponDamage();
+    for(const id of weaponIds)if(damage[id]!==defaults[id])lines.push(gearNames[id]+' · '+damage[id]+' HP per hit');
   }
   lines.push(...meetSummary({tour,fleet}));
   if(vehicles){
@@ -167,7 +168,10 @@ export function describe(rules,previewNames,previewAbilities){
 }
 export function details(rules) {
   const lines=rules.settings?fields.map(([key,,,unit],i)=>key+'  '+(rules.settings[i]*unit)):[];
-  if(rules.weaponDamage)lines.push('Weapon damage',...weaponIds.map(id=>gearNames[id]+' · '+rules.weaponDamage[id]+' HP'));
+  if(rules.weaponDamage){
+    const damage=fullWeaponDamage(rules.weaponDamage);
+    lines.push('Weapon damage',...weaponIds.map(id=>gearNames[id]+' · '+damage[id]+' HP'));
+  }
   rules.vehicles?.forEach((v,i)=>lines.push(dealerNames[i],
     ...v.equipment.map((n,j)=>gearButtons[j]+' · '+gearNames[n]+' · max '+v.capacity[j]),
     'Armor · '+(v.armor?.join(' / ')??'Global'),

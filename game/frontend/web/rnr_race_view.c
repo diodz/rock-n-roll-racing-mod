@@ -207,7 +207,7 @@ void rnr_race_view(JSV10_2Machine *m, const RnrGrid *grid, const RnrRace *race) 
     effects(r,race);
     unsigned used = RNR_GRID_ITEMS;
     for (unsigned i = 0; i < grid->item_count; ++i)
-        if (race->taken[i])
+        if (race->taken[i] == 1)
             decal(r,grid->items[i].col,grid->items[i].row,0,&used);
     for (unsigned i = 0; i < sizeof race->drops / sizeof race->drops[0]; ++i) {
         const RnrRaceDrop *p = &race->drops[i];

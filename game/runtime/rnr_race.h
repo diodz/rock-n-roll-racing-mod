@@ -7,8 +7,7 @@
 #include "rnr_equipment.h"
 
 enum { RNR_GRID_ITEMS=300, RNR_GRID_SEATS=4, RNR_GRID_MARKERS=16 };
-/* The shared damage table ends at Dynamite. A hook only causes car contact. */
-enum { RNR_DAMAGE_COUNT = RNR_DYNAMITE + 1 };
+enum { RNR_DAMAGE_COUNT = RNR_EQUIPMENT_COUNT };
 enum { RACE_GAS=0x8000, RACE_Y=0x4000, RACE_SELECT=0x2000, RACE_START=0x1000,
        RACE_UP=0x800, RACE_DOWN=0x400, RACE_LEFT=0x200, RACE_RIGHT=0x100,
        RACE_A=0x80, RACE_X=0x40, RACE_L=0x20, RACE_R=0x10 };
@@ -58,7 +57,12 @@ typedef struct {
     uint8_t hp, laps, cursor, credit, elapsed, rank, place, previous, next;
     uint8_t air, vz, cooldown, boost, jet, fall, wreck, returning, charges[3]; /* live uses, including individual rounds */
     uint8_t safe_cell, safe_heading, pickup_time, tow, damage_delay, item_delay, rear_delay, invincible, shield, oil, terrain_time, terrain_direction, lap_bonus, reverse, coast, power;
+    /* Former tail padding. Fire contact is rate limited across overlapping
+       streams and pools. Only the last actual hit owns the afterburn. */
+    uint8_t burn;
+    uint8_t burn_owner:2, heat_delay:3, flaming:1, fire_reserved:2;
 } RnrRaceCar;
+_Static_assert(sizeof(RnrRaceCar)==92,"Keep car checkpoint offsets stable");
 enum { RNR_TRACER = 12, RNR_SPARK = 13, RNR_TRACER_LIFE = 12,
        RNR_TRACER_TILE = 252, RNR_SPARK_TILE = 253 };
 enum { RNR_DYNAMITE_STICK = 14, RNR_DYNAMITE_BLAST = 15,
@@ -76,7 +80,7 @@ typedef struct {
     uint16_t life;
     uint8_t kind,owner,target,tile,attr,size,phase;
 } RnrRaceObject;
-/* Use the former tail padding to remember which cars this slick has hit. */
+/* Low four bits record oil hits. High nibble holds igniter seat + 1. */
 typedef struct { uint16_t col,row,tile; uint8_t cell,u,v,oil_hits; } RnrRaceDrop;
 _Static_assert(sizeof(RnrRaceDrop) == 10, "Keep rollback drop slots byte-compatible");
 enum { RACE_GRID, RACE_GREEN, RACE_FINISH, RACE_PODIUM };
@@ -85,7 +89,7 @@ typedef struct {
     RnrRaceObject objects[RNR_OBJECT_SLOTS];
     RnrRaceDrop drops[64];
     uint16_t held[4], pressed[4];
-    uint8_t taken[RNR_GRID_ITEMS];
+    uint8_t taken[RNR_GRID_ITEMS]; /* 1 consumed, 2..5 burning oil (seat + 2) */
     uint32_t tick, random;
     uint16_t countdown;
     uint8_t phase, humans, retired, paused, pause_choice, finished;
@@ -98,6 +102,7 @@ typedef struct {
     uint8_t detonate; /* Owners of exploding sticks, even when nobody was hit. */
     uint8_t fuse; /* Owners of sticks ticking near an active human. */
     uint8_t hook, latch, snap; /* Separate sounds, no burst commentary. */
+    uint8_t flame, ignite; /* active nozzles and newly lit drivers */
     uint8_t land; /* Candidate clean jet landings, before hazards. */
 } RnrRaceEvents; /* car masks, consumed once at the end of this tick */
 

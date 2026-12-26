@@ -6,33 +6,35 @@ export const limits=[[28,48,6],[96,208,20],[128,232,14],[2,8,3],[16,64,12],[1,12
 // Keep historical IDs and group forward, rear and movement items in the editor.
 export const gearButtons=['X','B','Y'];
 const classicSlots=[[1,3,4],[0,2,5],[6,7]];
-export const minigun=8,dynamite=9,grapplingHook=10;
-export const slots=gearButtons.map(()=>[...classicSlots[0],minigun,grapplingHook,...classicSlots[1],dynamite,...classicSlots[2]]);
+export const minigun=8,dynamite=9,grapplingHook=10,inferno=11;
+export const slots=gearButtons.map(()=>[...classicSlots[0],minigun,grapplingHook,inferno,...classicSlots[1],dynamite,...classicSlots[2]]);
 export const flexibleKit=car=>!classicSlots.every((allowed,i)=>allowed.includes(car?.equipment?.[i]));
 export const modelNames=['Battle Trak','Havac','Dirt Devil','Marauder','Air Blade'];
 export const rallyModel=modelNames.length;
 export const dealerNames=[...modelNames,'Pocket Rocket'];
 // The gameplay price table keeps its original five cars and eight items.
 export const baseModel=id=>id===rallyModel?3:id;
-const chargePrices={[minigun]:1,[dynamite]:0,[grapplingHook]:3};
+const chargePrices={[minigun]:1,[dynamite]:0,[grapplingHook]:3,[inferno]:4};
 export const baseItem=id=>chargePrices[id]??id;
 export const roundsPerCharge=6;
 export const gearNames=['Bear Claw Mine','VK Plasma Rifle',"BF’s Slipsauce",'Rogue Missile','Sundog Beam',
-  'K.OS Scatterpack','Lightning Nitro','Locust Jump Jets','Vulcan Minigun','Dynamite','Grappling Hook'];
+  'K.OS Scatterpack','Lightning Nitro','Locust Jump Jets','Vulcan Minigun','Dynamite','Grappling Hook','Inferno Flamethrower'];
 // Editor, presets and invitations use HP. Only the native boundary uses
-// half-HP units. Preserve the ten-entry damage format. The hook pulls
-// without dealing damage, so it needs no entry.
-export const weaponIds=Object.freeze([0,1,2,3,4,5,minigun,dynamite]);
+// half-HP units. Preserve ten-entry presets unless Inferno is tuned.
+export const weaponIds=Object.freeze([0,1,2,3,4,5,minigun,dynamite,inferno]);
 export const defaultWeaponDamage=Object.freeze([2,2,0,3,1,1,0,0,0.5,4]);
+export const fullWeaponDamage=(values=defaultWeaponDamage)=>
+  values.length===10?[...values,0,0.5]:values.slice();
 export function validateWeaponDamage(input){
-  if(!Array.isArray(input) || input.length!==defaultWeaponDamage.length)
+  if(!Array.isArray(input) || (input.length!==10 && input.length!==12))
     throw Error('Check the weapon damage settings.');
-  return Array.from(input,(hp,id)=>{
+  const damage=Array.from(input,(hp,id)=>{
     if(typeof hp!=='number' || !Number.isInteger(hp*2) || hp<0 || hp>12 ||
        (!weaponIds.includes(id) && hp!==0))
       throw Error('Check '+gearNames[id]+' damage. Use 0–12 HP in half-point steps for weapons only.');
     return hp;
   });
+  return damage[inferno]===0.5?damage.slice(0,10):damage;
 }
 export const stockGear=[[3,5,6],[4,5,6],[1,2,7],[1,2,7],[3,0,6]];
 // IDs follow the original indexed palettes. 1 belongs to the computer racers.
@@ -56,7 +58,7 @@ export function familyVehicles(){
   cars.push(familyPocketRocket());
   return cars;
 }
-export const kits=['Bear Claw','VK Plasma','Slipsauce','Rogue','Sundog','Scatterpack','Nitro','Jump Jets','Vulcan','Dynamite','Grapple'];
+export const kits=['Bear Claw','VK Plasma','Slipsauce','Rogue','Sundog','Scatterpack','Nitro','Jump Jets','Vulcan','Dynamite','Grapple','Inferno'];
 export const bodies=['Interceptor','Truck','Buggy','Rally hatch'];
 export const paints=['Glacier','Solar','Cherry','Jade','Violet','Pearl'];
 export const designs=[

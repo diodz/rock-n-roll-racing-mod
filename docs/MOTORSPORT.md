@@ -25,9 +25,10 @@ Open **Gameplay editor → Weapons**. Use **−** or **+** or type a value from 
 | Sundog Beam | 1 HP | Each hit |
 | K.OS Scatterpack | 1 HP | Each projectile |
 | Vulcan Minigun | 0.5 HP | Each bullet |
+| Inferno Flamethrower | 0.5 HP | Every 0.2 seconds of flame or burning oil contact |
 | BF’s Slipsauce | 0 HP | Each car once per dropped slick |
 
-The same values apply to all cars, including computer drivers. Half points carry over across weapons. The dashboard rounds remaining HP up, so two 0.5 HP hits take one point off the gauge. At 0 HP, weapons still cause their usual skids and knockback. Mines, oil and other hazards built into the track keep their original effects.
+The same values apply to all cars, including computer drivers. Half points carry over across weapons. The dashboard rounds remaining HP up, so two 0.5 HP hits take one point off the gauge. At 0 HP, weapons still cause their usual skids and knockback. Unlit track hazards keep their original effects.
 
 Invited players can review changes before joining. Older Family careers with Dynamite keep the original 3 HP blast so their race replays stay in sync.
 
@@ -65,6 +66,17 @@ With Larry enabled, the wheel opens with “Comeback spin for” and the driver'
 | Armor | Raise armor to its highest level. |
 
 The wheel shows three to five equally sized sectors. It skips upgrades that cannot help, empty wallets and self-steals. Nitro requires room for three charges and a car without Nitro. If fewer than three prizes qualify, the wheel adds $50,000 and, if needed, $35,000. Family careers saved before this feature keep their original race sequence.
+
+## Inferno Flamethrower
+
+Choose **Rules → Vehicles** or **Fleet**, assign **Inferno Flamethrower** to **X**, **B** or **Y**, then choose **Use these rules**. Hold that button to spray in the direction the car faces. Release it to save fuel. The gauge rounds remaining seconds up. One charge buys one second at the Sundog Beam price.
+
+- Sweep the cone across several cars while turning. Walls block the stream. Jump Jets stop the spray and can clear fire on the ground.
+- Direct hits and burning oil share a damage interval so overlapping flames cannot multiply the rate. After leaving the fire, a car takes another half point after one second and again after two. Repairs extinguish it. At zero Inferno damage, the stream can ignite oil and dynamite without hurting cars directly.
+- Track oil and dropped Slipsauce burn until the race ends. Fire replaces the skid, even for the driver who lit the slick. The first driver to ignite it earns any resulting attack bonuses against rivals.
+- Spraying a live stick or dropping one into burning oil detonates it immediately. The driver who planted it keeps the blast credit. The explosion can hurt either driver.
+
+Run `node scripts/inferno-check.mjs` for the Family engine and add `--local` for the laptop build. Both tests cover a four-player grid, fuel use, sound, rendering and rollback before and after ignition.
 
 ## Grappling Hook
 
@@ -134,7 +146,7 @@ Battle Trak, Havac, Marauder and Air Blade keep their usual equipment in Family.
 
 | Setting | Effect |
 | --- | --- |
-| X, B or Y button | Plasma Rifle, Rogue Missile, Sundog Beam, Vulcan Minigun, Grappling Hook, Bear Claw Mine, Slipsauce, Scatterpack, Dynamite, Nitro or Jump Jets |
+| X, B or Y button | Plasma Rifle, Rogue Missile, Sundog Beam, Vulcan Minigun, Grappling Hook, Inferno Flamethrower, Bear Claw Mine, Slipsauce, Scatterpack, Dynamite, Nitro or Jump Jets |
 | Max | One to seven units per slot, including the one supplied with a new car. Oil gives two uses per unit and the minigun gives six rounds. Prices follow the equipped item. |
 | Armor HP | Base health plus three upgrade levels, from 1 to 12 HP. Reset the section to follow the shared **Upgrades → Armor** values. |
 | Dealer paint | Enable at least five colors per model. The editor preview shows how each paint looks on that car. |

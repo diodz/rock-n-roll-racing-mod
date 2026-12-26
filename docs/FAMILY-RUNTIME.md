@@ -384,7 +384,7 @@ The regular launcher uses port 8096. The migration preview on 8098 has a separat
 
 ## Weapon damage
 
-The editor, presets and invitations express [damage in HP](MOTORSPORT.md#weapon-damage). Rules omit `weaponDamage` when every value matches the defaults. A custom table has ten entries in equipment ID order. Nitro and Jump Jets stay at zero. The host and guests validate the same table before play. The browser converts it to half points when loading the native engine. Each vehicle carries its remaining half point through rollback. A dropped oil slick records which cars it already damaged.
+The editor, presets and invitations express [damage in HP](MOTORSPORT.md#weapon-damage). Rules omit `weaponDamage` when every value matches the defaults. A custom table keeps the original ten entries in equipment ID order unless Inferno damage changes. A tuned Inferno adds a zero for the Grappling Hook and the damage per flame hit. Nitro and Jump Jets stay at zero. The host and guests validate the same table before play. The browser converts it to half points when loading the native engine. Each vehicle carries its remaining half point through rollback. A dropped oil slick records which cars it already damaged. Once lit, both dropped and course slicks remember the igniter until the next grid. Restoring a checkpoint also restores the remaining fuel, burn timers and spray audio position.
 
 New races default to 4 HP per Dynamite blast. When resuming older careers with Dynamite, `careerRules` sets an explicit 3 HP override for the entire journal. Run the four-browser check below with `--custom-damage` to verify that all guests see the 2 HP override before joining and that the blast uses it in the race.
 
@@ -426,7 +426,7 @@ Run these checks after building both browser engines.
 | `node scripts/rocket-remaster.mjs --screenshots` | Verify Pocket Rocket detail, paint and occlusion in both browser builds. Save comparisons in `.cache/rocket-remaster/` |
 | `node --test scripts/bodywork.test.mjs` | Check all 2,304 new driving poses, dealer portraits and paint changes |
 | `node scripts/model-remaster.mjs --screenshots` | Exercise all five dealer and three Fleet models in both browser builds. Save comparisons in `.cache/model-remaster/` |
-| `node scripts/password12.mjs` | All 990 item orders, plus an extra car password that Original must reject |
+| `node scripts/password12.mjs` | All 1,320 item orders, plus an extra car password that Original must reject |
 | `node scripts/family-simulation-test.mjs --vulcan --mesh --full-race --objects --verify-audio` | Four independent players, delayed inputs, seat changes, corrected sound, podium and journal replay |
 
 ## Phase 21 flexible equipment
@@ -441,7 +441,7 @@ Dealer and Fleet rows use three distinct equipment IDs in the existing SNES Y, A
 
 Only shared settings inherit the new Family Dirt Devil. The server derives a new revision on read for the previous default and tags subsequent saves so hosts can choose oil again. Phase 20 journals keep their recorded kit. Older builds cannot claim a journal with a combination that was unavailable at the time.
 
-Run `node scripts/vehicle-kit-check.mjs` for both browser engines and `node scripts/password12.mjs` for all 990 ordered kits. Run `node server/check-family.mjs --worker --race --backup --edited --auto-game --migration=dealer` for the new invitation, Phase 20 encrypted backup, third-seat guest and creator reload on loopback.
+Run `node scripts/vehicle-kit-check.mjs` for both browser engines and `node scripts/password12.mjs` for all 1,320 ordered kits. Run `node server/check-family.mjs --worker --race --backup --edited --auto-game --migration=dealer` for the new invitation, Phase 20 encrypted backup, third-seat guest and creator reload on loopback.
 
 ## Phase 20 dealer configurations
 

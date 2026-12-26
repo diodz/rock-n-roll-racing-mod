@@ -75,11 +75,11 @@ async function run(local){
   assert.ok(await btn('Discard').isDisabled());
   await p.setViewportSize({width:1280,height:840});
   await click('Weapons');
-  assert.equal(await panel.getByRole('spinbutton').count(),8);
-  assert.equal(await panel.locator('.ed-weapon canvas').count(),8);
+  assert.equal(await panel.getByRole('spinbutton').count(),9);
+  assert.equal(await panel.locator('.ed-weapon canvas').count(),9);
   for(const id of weaponIds){
     const field=input(gearNames[id]+' damage');
-    assert.equal(+await field.inputValue(),defaultWeaponDamage[id]);
+    assert.equal(+await field.inputValue(),defaultWeaponDamage[id]??0.5);
     assert.equal(await field.getAttribute('step'),'0.5');
   }
   const damage=input('Dynamite damage');
@@ -113,7 +113,7 @@ async function run(local){
     for(const [i,label] of ['X button','B button','Y button'].entries()){
       assert.equal(+await input(label).inputValue(),stock.equipment[i]);
       assert.deepEqual(await input(label).evaluate(s=>Array.from(s.options,o=>+o.value)),slots[i]);
-      assert.equal(new Set(slots[i]).size,11);
+      assert.equal(new Set(slots[i]).size,12);
     }
     const unique=await panel.locator('.ed-paint canvas').evaluateAll(c=>new Set(c.map(a=>a.toDataURL())).size);
     assert.equal(unique,9,model+' paint previews');
@@ -156,7 +156,7 @@ async function run(local){
   await click('Presets');
   await click('Family');
   await click('Weapons');
-  const weaponDamage=[...defaultWeaponDamage];
+  const weaponDamage=[...defaultWeaponDamage,0,1.5];
   weaponDamage[8]=1;
   weaponDamage[9]=5.5;
   await input('Vulcan Minigun damage').fill('1');
@@ -167,6 +167,7 @@ async function run(local){
   assert.deepEqual(await p.evaluate(()=>window.result.rules.weaponDamage),weaponDamage);
   await click('Vehicles');
   assert.deepEqual((await loadout()).map(x=>x.item),[3,6,7]);
+  await input('Inferno Flamethrower damage').fill('1.5');
   assert.equal(await panel.locator('.ed-paint[aria-pressed=true]').count(),9);
   await click('Pocket Rocket');
   assert.deepEqual((await loadout()).map(x=>x.item),[8,9,7]);
@@ -212,7 +213,7 @@ async function run(local){
   await panel.locator('[id="field-price.plasma"]').fill('19000');
   await panel.locator('[id="field-price.bearClaw"]').fill('23000');
   await panel.locator('[id="field-price.missile"]').fill('27000');
-  assert.deepEqual(await panel.locator('.ed-piece strong').allTextContents(),['$19,000','$23,000','$27,000']);
+  assert.deepEqual(await panel.locator('.ed-piece strong').allTextContents(),['$19,000','$23,000','$27,000','$20,000']);
   await click('Vehicles');
   await click('Pocket Rocket');
   assert.equal((await loadout())[0].price,'$19,000');
@@ -265,6 +266,8 @@ async function run(local){
   await click('Dirt Devil');
   assert.equal(await input('B button').inputValue(),'7');
   await click('Presets');
+  await input('Y button').selectOption({label:'Inferno Flamethrower'});
+  assert.ok(await panel.getByText(/Inferno Flamethrower · Hold Y.*1.5 HP.*rest of the race/).isVisible());
   assert.equal(await btn('Family').getAttribute('aria-pressed'),'false');
   const [download]=await Promise.all([p.waitForEvent('download'),click('Export')]);
   const exported=parsePreset(await readFile(await download.path(),'utf8'));

@@ -5,6 +5,8 @@
 #include "rnr_race_view.h"
 #include "rnr_dynamite.h"
 #include "rnr_grapple.h"
+#include "rnr_events10.h"
+#include "rnr_pickup.h"
 #include <math.h>
 #endif
 #ifdef RNR_LIBRARY
@@ -376,6 +378,79 @@ static void hot_pixel(int x, int y, uint32_t color) {
 static const uint32_t ash = 0xff26152e, red = 0xff2335fa, orange = 0xff126cff,
                       amber = 0xff27caff, flare = 0xffc1ffff;
 
+/* Render in the same isometric coordinates as the collision pass. Each
+   tongue has a white core, an orange body and a separated rising ember.
+   Only the race clock drives the animation, including in split screen. */
+static void tongue(int x, int y, unsigned seed, int size, unsigned depth) {
+    int h=size+(int)(seed%4);
+    int curl=(int)(seed%5)-2;
+    for (int j=0; j<h; ++j) {
+        int w=1+(h-j)*2/5;
+        int u=x+curl*j/h;
+        for (int i=-w; i<=w; ++i) {
+            int edge=(i<0 ? -i : i)*2+j;
+            effect_pixel(u+i,y-j,edge>=h ? red : edge*3>=h*2 ? orange :
+                         edge*3>=h ? amber : flare,depth);
+        }
+    }
+    if (seed%3==0) effect_pixel(x+curl,y-h-2,amber,depth);
+}
+
+/* Anchor the base at the center of the actual two-tile oil decal.
+   The pickup offset belongs only to the car contact calculation. */
+static void pool(int col, int row, unsigned frame) {
+    int x=8*col+8-view.left, y=8*row+4-view.top;
+    if (x < -16 || x > view.width+16 || y < -8 || y > HEIGHT+16) return;
+    for (int j=-3; j<=3; ++j) {
+        int w=11-j*j;
+        for (int i=-w; i<=w; ++i)
+            effect_pixel(x+i,y+j,i==-w || i==w ? red : ash,8);
+    }
+    for (int i=0; i<6; ++i)
+        tongue(x-8+i*3,y+((i+1)%3)-1,frame+col+7*i,5+i%3,8);
+}
+
+static void fire_scene(const RnrRace *race, const RnrGrid *grid) {
+    unsigned frame=race->tick/3;
+    for (unsigned i=0; i<grid->item_count; ++i) {
+        const RnrRaceItem *p=&grid->items[i];
+        if (race->taken[i]>=2 && p->tile==RNR_TILE_OIL)
+            pool(p->col,p->row,frame);
+    }
+    for (unsigned i=0; i<sizeof race->drops/sizeof race->drops[0]; ++i) {
+        const RnrRaceDrop *p=&race->drops[i];
+        if (p->oil_hits>=16 && p->tile==RNR_TILE_OIL)
+            pool(p->col,p->row,frame);
+    }
+    for (unsigned i=0; i<4; ++i) {
+        const RnrRaceCar *c=&race->cars[i];
+        if (!c->flaming) continue;
+        int x=floor_px(2*c->vehicle.x)+480-view.left;
+        int y=floor_px(c->vehicle.y)+344-view.top-(c->height>>8);
+        if (x < -128 || x > view.width+128 || y < -64 || y > HEIGHT+76) continue;
+        int h=c->vehicle.heading>>1;
+        int ux=rnr_vehicle_sine(h+4), uy=-rnr_vehicle_sine(h);
+        /* Paint the cooling edges first, then the hotter moving core. */
+        for (int j=16; j>=0; --j) {
+            int side=(j+1)/2, ray=(j&1) ? -side : side;
+            int reach=RNR_FIRE_REACH-side*side/12;
+            for (int d=8; d<=reach; d+=3) {
+                int lateral=ray*d/20;
+                int dx=(ux*d-uy*lateral)/256, dy=(uy*d+ux*lateral)/256;
+                if (!rnr_flame_clear(grid,c,dx,dy)) break;
+                unsigned seed=frame+7*(ray+8)+d/3;
+                int u=x+2*dx, v=y+dy+2;
+                if (side<4 || seed%5)
+                    tongue(u,v,seed,side>5 ? 3 : 6,9);
+                if (side<=3 && d<44+(int)(frame%5))
+                    for (int a=-2; a<=2; ++a)
+                        for (int b=-3; b<=0; ++b)
+                            effect_pixel(u+a,v+b,side<=1 ? flare : amber,9);
+            }
+        }
+    }
+}
+
 /* The pull points at the rubbing wheel. Throw hot fragments back along
    the slide, with a small fan so even a stalled car still sheds sparks. */
 static void scrape(int x, int y, double fx, double fy, const RnrVehicle *car, unsigned tick) {
@@ -602,6 +677,7 @@ const RnrView *rnr_view_draw(int car, int look, int max_hp, int pickup) {
 
 #ifdef RNR_INDEPENDENT
     const RnrRace *race = rnr_running_race();
+    if (race) fire_scene(race,rnr_running_grid());
     if (race) for (unsigned i = 0; i < RNR_OBJECT_SLOTS; ++i) {
         const RnrRaceObject *o = &race->objects[i];
         if (o->kind != RNR_HOOK || o->owner >= 4) continue;
@@ -624,6 +700,16 @@ const RnrView *rnr_view_draw(int car, int look, int max_hp, int pickup) {
                     y + floor_px(fixed(r + 0xee + 3*i) - cy));
         }
     }
+#ifdef RNR_INDEPENDENT
+    if (race) for (unsigned i=0; i<4; ++i) {
+        const RnrRaceCar *c=&race->cars[i];
+        if (!c->burn) continue;
+        int u=x+2*floor_px(c->vehicle.x-cx)+24;
+        int v=y+floor_px(c->vehicle.y-cy)+18-(c->height>>8);
+        for (int j=-1; j<=1; ++j)
+            tongue(u+5*j-c->vehicle.vx/4,v-c->vehicle.vy/8,race->tick/3+5*(j+1),4+c->burn/10,10);
+    }
+#endif
     for (int k = 46; k >= 0; k -= 2) {
         if (!r[0xf11+k]) continue;
         unsigned handler = word(r + 0xf41+k);

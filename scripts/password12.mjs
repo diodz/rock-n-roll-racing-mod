@@ -94,8 +94,8 @@ function dealerKits(){
   }
   tap(a);garage();
   const reference=options(),models=stockVehicles();
-  const prices=[20,14,20,20,20,24,24,6,14,20,20],labels=[5,3,4,2,1,0,7,6,8,9,10];
-  const icons=[68,12,64,8,4,0,76,72,255,254,253],capacity=[5,6,4];
+  const prices=[20,14,20,20,20,24,24,6,14,20,20,20],labels=[5,3,4,2,1,0,7,6,8,9,10,11];
+  const icons=[68,12,64,8,4,0,76,72,255,254,253,252],capacity=[5,6,4];
   const borrowed={8:[1,3,4],9:[0,5,6],10:[7,2,1]};
   const cash=()=>Number(Buffer.from(r.subarray(0xe06,0xe0a)).reverse().toString('hex'));
   function tiles(first){
@@ -128,8 +128,9 @@ function dealerKits(){
       // the middle of the Dirt Devil's socket diagram.
       for(const [slot,...keys] of [[0,down,right],[2,right,right],[1,up]]){
         for(const key of keys)tap(key);
-        const id=equipment[slot],candidates=borrowed[id];
-        const counter=candidates?candidates.find(n=>!equipment.includes(n)):id;
+        const id=equipment[slot];
+        const key=n=>borrowed[n]?.find(k=>!equipment.includes(k))??n;
+        const counter=id===11?[0,1,2,3,4,5,6,7].find(k=>!equipment.map(key).includes(k)):key(id);
         assert.equal(r[0xe6f+4*counter],capacity[slot]-1);
         tap(a);tap(a);
         wallet-=1000*prices[id];
@@ -138,8 +139,8 @@ function dealerKits(){
       }
       tested++;
     }
-    assert.equal(tested,990);
-    console.log('PASS all 990 Dirt Devil kits, password levels, options, garage and parts icons, prices and limits');
+    assert.equal(tested,1320);
+    console.log('PASS all 1320 Dirt Devil kits, password levels, options, garage and parts icons, prices and limits');
   }finally{
     m._rnr_fleet(0,0);
     m._free(p);

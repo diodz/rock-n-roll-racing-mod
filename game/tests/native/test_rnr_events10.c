@@ -599,9 +599,17 @@ static void weapon_tuning(void) {
     uint8_t values[] = {5,3,7,9,1,11,0,0,2,0};
     RnrRaceCar *c = setup(2);
     CHECK(!memcmp(g.damage,defaults,sizeof defaults));
+    CHECK(g.damage[RNR_INFERNO]==1 && !g.damage[RNR_GRAPPLE]);
+    uint8_t full[RNR_DAMAGE_COUNT]={0};
+    full[RNR_GRAPPLE]=1;
+    CHECK(!rnr_damage_table(g.damage,full,sizeof full));
+    full[RNR_GRAPPLE]=0;
+    full[RNR_INFERNO]=5;
+    CHECK(rnr_damage_table(g.damage,full,sizeof full) && g.damage[RNR_INFERNO]==5);
+    CHECK(rnr_damage_table(g.damage,defaults,sizeof defaults) && g.damage[RNR_INFERNO]==1);
     CHECK(!rnr_damage_table(g.damage,values,sizeof values-1));
     CHECK(!rnr_damage_table(g.damage,NULL,sizeof values));
-    for (unsigned i=0; i<RNR_DAMAGE_COUNT; ++i) {
+    for (unsigned i=0; i<sizeof values; ++i) {
         uint8_t copy[sizeof values];
         memcpy(copy,values,sizeof copy);
         copy[i] = i == 6 || i == 7 ? 1 : 25;
@@ -815,7 +823,83 @@ static void wheel_skills(void) {
     }
 }
 
+static RnrRaceCar *sprayer(void) {
+    RnrRaceCar *c=setup(2);
+    g.cars[0].equipment[0]=RNR_INFERNO;
+    c->charges[0]=RNR_FUEL;
+    c->vehicle.heading=0;
+    c[1].vehicle.x+=24*256;
+    return c;
+}
+
+static void inferno(void) {
+    RnrRaceCar *c=sprayer();
+    step(RACE_Y);
+    CHECK(e.flame==1 && e.ignite==2 && c[1].half_hit && !c[1].air && !e.forward);
+    for (unsigned i=1;i<20;i++) step(RACE_Y);
+    CHECK(!c->charges[0] && c[1].hp==4 && c[1].half_hit && c[1].burn==40);
+    wait_ticks(40);
+    CHECK(!c->flaming && !c[1].burn && c[1].hp==3 && c[1].half_hit);
+    c=sprayer();
+    c->vehicle.heading=16;
+    step(RACE_Y);
+    CHECK(!e.hit);
+    c->vehicle.heading=0;
+    c[1].air=1;
+    step(RACE_Y);
+    CHECK(!e.hit);
+    c[1].air=0;
+    step(0);
+    CHECK(!e.flame && c->charges[0]==18);
+    g.damage[RNR_INFERNO]=0;
+    step(RACE_Y);
+    CHECK(!e.hit && !c[1].burn);
+    c=sprayer();
+    c[1].hp=1;
+    step(RACE_Y);
+    wait_ticks(20);
+    CHECK(e.knockout==1 && c->bonus==1000 && !c[1].burn);
+    c=sprayer();
+    g.cars[0].equipment[2]=7;
+    step(RACE_Y|RACE_X);
+    CHECK(!e.flame && c->air && c->charges[0]==20);
+    c=sprayer();
+    r.humans=1;
+    g.cars[1].equipment[0]=RNR_INFERNO;
+    c[1].vehicle.heading=16;
+    step(0);
+    CHECK(e.flame==2 && e.ignite==1);
+    c=sprayer();
+    g.item_count=1;
+    g.items[0]=(RnrRaceItem){.col=78,.row=66,.tile=RNR_TILE_OIL};
+    r.drops[0]=(RnrRaceDrop){.col=81,.row=66,.tile=RNR_TILE_OIL,.oil_hits=1};
+    c[1].vehicle.x=c->vehicle.x;
+    step(RACE_Y);
+    CHECK(r.taken[0]==2 && r.drops[0].oil_hits==17);
+    wait_ticks(3600);
+    c[1].vehicle.x+=24*256;
+    c[1].hp=1;
+    step(0);
+    CHECK(e.ignite==2 && c[1].half_hit);
+    wait_ticks(4);
+    CHECK(e.knockout==1 && c->bonus==1000 && r.taken[0]==2);
+    c->vehicle.x+=36*256;
+    step(0);
+    CHECK(e.ignite==1 && r.drops[0].oil_hits==17);
+    RnrRaceObject *stick=&r.objects[0];
+    *stick=(RnrRaceObject){.kind=RNR_DYNAMITE_STICK,.life=40,.owner=1,
+        .x=c->vehicle.x+8*256,.y=c->vehicle.y+12*256,.z=c->road.height};
+    step(0);
+    CHECK(e.detonate==2 && stick->kind==RNR_DYNAMITE_BLAST);
+    c=sprayer();
+    *stick=(RnrRaceObject){.kind=RNR_DYNAMITE_STICK,.life=40,.owner=1,
+        .x=c->vehicle.x+32*256,.y=c->vehicle.y+12*256,.z=c->road.height};
+    step(RACE_Y);
+    CHECK(e.detonate==2 && stick->kind==RNR_DYNAMITE_BLAST);
+}
+
 int main(void) {
+    inferno();
     wheel_skills();
     pickups();
     held_oil();

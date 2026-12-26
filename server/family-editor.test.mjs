@@ -52,6 +52,11 @@ test('weapon HP stays in half steps and only overrides change the invitation',as
   assert.deepEqual(defaultWeaponDamage,defaults);
   assert.deepEqual(validateRules({...base,weaponDamage:defaults}),base);
   assert.equal(await fingerprint({...base,weaponDamage:defaults}),await fingerprint(base));
+  assert.deepEqual(validateRules({...base,weaponDamage:[...defaults,0,0.5]}),base);
+  const fire={...base,weaponDamage:[...defaults,0,1.5]};
+  assert.deepEqual(await verify(manifest('b'.repeat(64),fire,await fingerprint(fire))),fire);
+  assert.ok(describe(fire).includes('Inferno Flamethrower · 1.5 HP per hit'));
+  assert.throws(()=>validateRules({...base,weaponDamage:[...defaults,1,0.5]}),/damage/);
   const edited={...base,weaponDamage:[0,1,2,3.5,4,5,0,0,1.5,12]};
   assert.equal(rulePack(edited),null);
   assert.notEqual(await fingerprint(edited),await fingerprint(base));
@@ -166,7 +171,7 @@ test('dealer and Fleet allow every ordered trio of distinct items and reject dup
     const classic=[1,3,4].includes(x)&&[0,2,5].includes(b)&&[6,7].includes(y);
     assert.equal(a[3],classic?49:50);
   }
-  assert.equal(accepted,990);
+  assert.equal(accepted,1320);
 });
 
 test('Grappling Hook shares through dealer settings and Fleet without adding a damage entry',synthetic,async()=>{
@@ -190,7 +195,7 @@ test('Grappling Hook shares through dealer settings and Fleet without adding a d
 });
 
 test('invalid model edits cannot enter a preset or room',()=>{
-  for(const change of [{equipment:[2,2,6]},{equipment:[1,3,1]},{equipment:[1,0,11]},
+  for(const change of [{equipment:[2,2,6]},{equipment:[1,3,1]},{equipment:[1,0,12]},
     {armor:[0,1,2,3]},{armor:[3,5,4,6]},{armor:[1,3,5,13]},{armor:[]},
     {capacity:[1,0,3]},{capacity:[1,2,8]},{capacity:[3,4]},{paints:0x3ff},
     {paints:0x10000003d},{paints:0x1d},{paints:0x3d,extra:1}]){

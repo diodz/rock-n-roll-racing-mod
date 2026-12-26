@@ -136,7 +136,7 @@ static unsigned weapons(Garage *g, unsigned seat) {
     unsigned upgraded = 0;
     for (unsigned i = 0; i < 3; ++i) {
         unsigned type = g->gear[i], limit = rnr_dealer_capacity(seat,g->model,i);
-        if (type != PLASMA && type != ROGUE && type != SUNDOG && type != RNR_MINIGUN && type != JETS)
+        if (type != PLASMA && type != ROGUE && type != SUNDOG && type != RNR_MINIGUN && type != RNR_INFERNO && type != JETS)
             continue;
         if (g->charges[i] >= limit) continue;
         g->charges[i] = limit;

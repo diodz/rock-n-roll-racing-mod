@@ -3,8 +3,8 @@
 // may have a separate encrypted local checkpoint cache for faster resuming.
 import {digest,validateRules,selectableCount} from './rules.js';
 import {CHILE} from '../track-data.js';
-import {flexibleKit,minigun,dynamite,grapplingHook,rallyModel,defaultWeaponDamage} from '../motorsport.js';
-import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,singleDivisionBuild,nameOnlyBuild,spinBuild,ninthDriverBuild} from './engine-pins.js';
+import {flexibleKit,minigun,dynamite,grapplingHook,inferno,rallyModel,defaultWeaponDamage} from '../motorsport.js';
+import {flowBuild,nativeBuild,firstBuild as firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,singleDivisionBuild,nameOnlyBuild,spinBuild,ninthDriverBuild,wheelBuild} from './engine-pins.js';
 export {flowBuild,nativeBuild,firstNativeBuild,previousBuild,awardsBuild,skidBuild,twoDivisionBuild,singleDivisionBuild,nameOnlyBuild};
 import {clearCheckpoints} from './checkpoint.js';
 import {LIBRARY_SIZE,LIBRARY_SHA256,SOURCE_SHA256,packLibrary} from '../library.js';
@@ -302,7 +302,7 @@ export const openingBuild='5daaca1553d6e160b0dd478afcbfe6e144c9ed30c2cbf0ae541f7
 export function usesLegacyHash(source){
   return source===originalBuild || source===rosterBuild;
 }
-const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,singleDivisionBuild,nameOnlyBuild,spinBuild,ninthDriverBuild,nativeBuild];
+const releases=[originalBuild,rosterBuild,unifiedBuild,rollbackBuild,heroDisplayBuild,graphicsBuild,libraryBuild,mobileBuild,contentBuild,seriesBuild,modularBuild,startupBuild,nativeRaceBuild,jetBuild,autoGasBuild,nativeMenuBuild,nativePhysicsBuild,nativeOpponentsBuild,nativeProgressBuild,driverProfilesBuild,independentBuild,menuBuild,shopBuild,resultsBuild,reviewBuild,openingBuild,flowBuild,firstNativeBuild,previousBuild,mobile17Build,network19Build,soundtrackBuild,dealer20Build,airborne21Build,awardsBuild,skidBuild,clawBuild,chileBuild,vulcanBuild,dynamiteBuild,fourBayBuild,rocketBuild,tiltBuild,damageBuild,rocketHdBuild,selectionBuild,cornerBuild,twoDivisionBuild,singleDivisionBuild,nameOnlyBuild,spinBuild,ninthDriverBuild,wheelBuild,nativeBuild];
 
 function usesEquipment(rules,id){
   return [rules?.vehicles,rules?.fleet?.cars].some(rows=>Array.isArray(rows) &&
@@ -431,6 +431,8 @@ export function canResume(save,build){
       if(rows!==undefined && (!Array.isArray(rows) || rows.some(flexibleKit)))return false;
   }
   if(save.rules.opponents && source>=0 && source<releases.indexOf(driverProfilesBuild))return false;
+  if(source>=0 && source<=releases.indexOf(wheelBuild) &&
+     (usesEquipment(save.rules,inferno) || save.rules.weaponDamage?.length>10))return false;
   if(save.rules.wheelSkills && source>=0 && source<=releases.indexOf(ninthDriverBuild))return false;
   if(save.rules.jetSkips && source>=0 && source<releases.indexOf(jetBuild))return false;
   if(save.rules.series && source>=0 && source<releases.indexOf(seriesBuild))return false;

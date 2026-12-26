@@ -54,7 +54,8 @@ _Static_assert(sizeof comeback > 2 && (sizeof comeback-2)%9 == 0 &&
 /* Synthesize a 100 ms report at 32 kHz. A falling thump under the crack
    and a second, brighter bolt click distinguish this from the blaster.
    Only the cursor rolls back. Never advance a gameplay random stream. */
-static int16_t report[GUN_SAMPLES];
+enum { ROAR_SAMPLES=16384 };
+static int16_t report[GUN_SAMPLES], roar[ROAR_SAMPLES];
 static void build_report(void) {
     static int ready;
     if (ready) return;
@@ -71,6 +72,19 @@ static void build_report(void) {
         if (t < 400) sound += white*(400-t)/1200;
         if (t >= 1250 && t < 1570) sound += (white-low)*(1570-t)/2200;
         report[t] = (int16_t)(sound/2);
+    }
+    /* Filtered rush with a slowly varying low end and a short crossfade
+       across the loop. Keep a single voice for simultaneous nozzles. */
+    int bass=0;
+    for (int t=0; t<ROAR_SAMPLES+256; ++t) {
+        noise=noise*1664525u+1013904223u;
+        int white=(int)(noise>>16)-32768;
+        low+=(white-low)/5;
+        bass+=(low-bass)/22;
+        int value=low/5+bass/2+white/32;
+        int k=t%ROAR_SAMPLES;
+        if (t>=ROAR_SAMPLES) value=(value*(256-k)+roar[k]*k)/256;
+        roar[k]=(int16_t)value;
     }
     ready = 1;
 }
@@ -340,6 +354,7 @@ static void racing(RnrCallouts *v, RnrRaceSpeech *s, const RnrRace *r, const Rnr
         if (c->laps && (c->height >> 8) >= c->road.height + 48 && ready(&s->launch,600)
             && i < r->humans) say(v,v->name[i],LAUNCH);
     }
+    if (ev->ignite && ready(&s->fury,200)) say(v,NONE,WHOA);
     positions(v,s,r);
     /* $92:FD0C runs BEFORE this update's shots. At the four-update
        firing interval the counter peaks at 5, 6, 7 and the next poll
@@ -384,6 +399,7 @@ void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrGrid *g,
         v->rules = 2;
         v->priority = v->expiry = 0;
         v->gun_samples = 0;
+        v->spray_low = v->spray_high = 0;
         if (v->word != NONE) start(v,NONE);
         v->follow = NONE;
         for (unsigned i = 0; i < 4; ++i) v->rank[i] = r->cars[i].rank;
@@ -391,6 +407,11 @@ void rnr_callouts_tick(RnrCallouts *v, const RnrRace *r, const RnrGrid *g,
         RnrRaceSpeech initial = {.lead=119,.last=119,.intro=ram[0x1aed],.wreck=ram[0x1aee]};
         rnr_speech_write(ram,&initial);
     }
+    int spray=0;
+    if (!ram[0x333] && !r->paused && r->phase<RACE_FINISH)
+        for (unsigned i=0; i<4; ++i) spray |= r->cars[i].flaming;
+    if (spray) v->spray_high |= 128;
+    else v->spray_low=v->spray_high=0;
     /* A repair can land halfway through a name. Check the original seat
        before mixing this frame, even if another car is now smoking. */
     if (v->follow == ABOUT_TO_BLOW && !danger(r,g,v->warning_car)) v->follow = NONE;
@@ -469,6 +490,14 @@ static int voice(RnrCallouts *v) {
 }
 
 void rnr_callouts_mix(RnrCallouts *v, int16_t *left, int16_t *right) {
+    if (v->rules == 2 && (v->spray_high & 128)) {
+        unsigned k=((v->spray_high<<8)|v->spray_low)%ROAR_SAMPLES;
+        *left=clamp16(*left+roar[k]);
+        *right=clamp16(*right+roar[k]);
+        k=(k+1)%ROAR_SAMPLES;
+        v->spray_low=(uint8_t)k;
+        v->spray_high=(uint8_t)(128|(k>>8));
+    }
     if (v->rules == 2 && v->gun_samples && v->gun_samples <= GUN_SAMPLES) {
         int shot = report[GUN_SAMPLES-v->gun_samples--];
         *left = clamp16(*left+shot);

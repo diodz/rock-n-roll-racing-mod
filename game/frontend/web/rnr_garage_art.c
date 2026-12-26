@@ -6,6 +6,7 @@
 #include "rnr_vulcan.h"
 #include "rnr_dynamite.h"
 #include "rnr_grapple.h"
+#include "rnr_inferno.h"
 #include "rnr_inventory.h"
 #include "rnr_resource.h"
 #include "rnr_roster.h"
@@ -185,7 +186,8 @@ int rnr_garage_art(uint32_t *rgba, const uint8_t *store, const RnrAssets *assets
         const uint8_t *obj = sprites+4*i;
         if (obj[2] == 255) rnr_vulcan_icon(rgba,obj[0],obj[1],r[0x35f]&15);
         if (obj[2] == RNR_DYNAMITE_SOCKET) rnr_dynamite_draw(rgba,256,obj[0],obj[1],r[0x35f]&15);
-        if (obj[2] == RNR_GRAPPLE_SOCKET) rnr_grapple_draw(rgba,256,obj[0],obj[1],r[0x35f]&15);
+        if (obj[2] == RNR_INFERNO_SOCKET) rnr_inferno_draw(rgba,256,obj[0],obj[1],r[0x35f]&15);
+        else if (obj[2] == RNR_GRAPPLE_SOCKET) rnr_grapple_draw(rgba,256,obj[0],obj[1],r[0x35f]&15);
     }
     return 1;
 }

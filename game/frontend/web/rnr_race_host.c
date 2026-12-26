@@ -1,5 +1,6 @@
 #include "rnr_race_host.h"
 #include "rnr_race_view.h"
+#include "rnr_events10.h"
 #include "rnr_standings.h"
 #include "rnr_podium.h"
 #include "rnr_sound.h"
@@ -46,6 +47,7 @@ void rnr_race_mix(int16_t *left, int16_t *right) {
 int rnr_independent_enabled(void) { return enabled; }
 EMSCRIPTEN_KEEPALIVE int rnr_race_active(void) { return run.race.humans != 0; }
 const RnrRunning *rnr_running(void) { return rnr_race_active() ? &run : NULL; }
+const RnrGrid *rnr_running_grid(void) { return &course; }
 const RnrRace *rnr_running_race(void) { return rnr_race_active() ? &run.race : NULL; }
 void rnr_race_reset(void) { memset(&run,0,sizeof run); projected = 0; }
 
@@ -95,6 +97,7 @@ int rnr_race_reload(const JSV10_2Machine *m, const RnrMods *mods, const uint8_t 
         const RnrRaceCar *c = &r->cars[i];
         if (c->laps > course.laps || c->cursor > 15 || c->reverse > 15 ||
             c->vehicle.heading >= 32 || c->safe_cell >= 64 || c->road.cell >= 64 ||
+            c->burn > RNR_BURN_TICKS || c->heat_delay > 4 ||
             c->vehicle.slide < -8 || c->vehicle.slide > 8 || c->vehicle.burst > 9 ||
             c->road.tile > 23 || c->safe_heading >= 32) return 0;
     }

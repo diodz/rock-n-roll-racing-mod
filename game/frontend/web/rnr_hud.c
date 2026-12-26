@@ -3,6 +3,7 @@
 #include "rnr_vulcan.h"
 #include "rnr_dynamite.h"
 #include "rnr_grapple.h"
+#include "rnr_inferno.h"
 #ifdef RNR_INDEPENDENT
 #include "rnr_race_host.h"
 #include <string.h>
@@ -105,8 +106,9 @@ static void notice(RnrRaster *r, int car, int x, int pickup) {
 }
 
 static void equipment(RnrRaster *r, int x, unsigned id, unsigned count) {
-    if (id == RNR_MINIGUN || id == RNR_DYNAMITE || id == RNR_GRAPPLE) {
-        if (id == RNR_GRAPPLE) rnr_grapple_draw(r->output,r->width,x,8,15);
+    if (id == RNR_MINIGUN || id == RNR_DYNAMITE || id == RNR_GRAPPLE || id == RNR_INFERNO) {
+        if (id == RNR_INFERNO) rnr_inferno_draw(r->output,r->width,x,8,15);
+        else if (id == RNR_GRAPPLE) rnr_grapple_draw(r->output,r->width,x,8,15);
         else if (id == RNR_DYNAMITE) rnr_dynamite_draw(r->output,r->width,x,8,15);
         else rnr_vulcan_draw(r->output,r->width,x,8,15);
         for (int j=8; j<24; ++j)
@@ -155,7 +157,7 @@ void rnr_hud(RnrRaster *r, int car, int seats, int x, int y, int max_hp,
         unsigned slot = order[i];
         unsigned id = rnr_equip_decode(slot,ram[0xe33 + car + 4 * slot]);
         int amount = id < RNR_EQUIPMENT_COUNT ? ram[0xe91 + car + 4 * rnr_stock_index(ram,car,id)] : 0;
-        out[4+i] = id == 2 ? (amount + 1) / 2 : amount;
+        out[4+i] = id == RNR_INFERNO ? (amount+RNR_FUEL-1)/RNR_FUEL : id == 2 ? (amount + 1) / 2 : amount;
         out[7+i] = id;
         if (id < RNR_EQUIPMENT_COUNT) equipment(r, center + 32*i, id, out[4+i]);
     }

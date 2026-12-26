@@ -18,11 +18,11 @@ enum { PIT_CREW = 1, RESERVE = 2 };
 enum { CLAW, PLASMA, OIL, ROGUE, SUNDOG, SCATTER, NITRO, JETS };
 /* Slots own buttons and stock. Equipment determines aim and cooldown. */
 static const uint16_t buttons[3] = {RACE_Y,RACE_A,RACE_X};
-enum { FORWARD_SHOT, REAR_SHOT, SPEED_BOOST, JET_JUMP, GRAPPLE, ACTION_COUNT };
+enum { FORWARD_SHOT, REAR_SHOT, SPEED_BOOST, JET_JUMP, GRAPPLE, FLAME, ACTION_COUNT };
 static const uint8_t actions[RNR_EQUIPMENT_COUNT] = {
     [CLAW]=REAR_SHOT, [PLASMA]=FORWARD_SHOT, [OIL]=REAR_SHOT, [ROGUE]=FORWARD_SHOT,
     [SUNDOG]=FORWARD_SHOT, [SCATTER]=REAR_SHOT, [NITRO]=SPEED_BOOST, [JETS]=JET_JUMP,
-    [RNR_MINIGUN]=FORWARD_SHOT, [RNR_DYNAMITE]=REAR_SHOT, [RNR_GRAPPLE]=GRAPPLE
+    [RNR_MINIGUN]=FORWARD_SHOT, [RNR_DYNAMITE]=REAR_SHOT, [RNR_GRAPPLE]=GRAPPLE, [RNR_INFERNO]=FLAME
 };
 enum { FLASH = 8, SMOKE, DEBRIS, TRAIL };
 enum { HAZARD_HIT, PROJECTILE, BULLET, BLAST };
@@ -32,15 +32,16 @@ enum { NOTICE_TIME = 20, DROP_GRACE = 20, OIL_DELAY = 2, BOOST_TIME = 20, NO_OWN
 int rnr_damage_table(uint8_t out[RNR_DAMAGE_COUNT], const uint8_t *data, size_t size) {
     static const uint8_t defaults[RNR_DAMAGE_COUNT] = {
         [CLAW]=4, [PLASMA]=4, [ROGUE]=6, [SUNDOG]=2, [SCATTER]=2,
-        [RNR_MINIGUN]=1, [RNR_DYNAMITE]=8
+        [RNR_MINIGUN]=1, [RNR_DYNAMITE]=8, [RNR_INFERNO]=1
     };
-    if (!data && !size) data = defaults;
+    if (!data && !size) { data = defaults; size = sizeof defaults; }
     else {
-        if (!data || size != RNR_DAMAGE_COUNT || data[NITRO] || data[JETS]) return 0;
-        for (unsigned i = 0; i < RNR_DAMAGE_COUNT; ++i)
-            if (data[i] > 24) return 0;
+        if (!data || (size != RNR_DAMAGE_COUNT && size != RNR_DYNAMITE+1) ||
+            data[NITRO] || data[JETS] || (size > RNR_GRAPPLE && data[RNR_GRAPPLE])) return 0;
+        for (unsigned i = 0; i < size; ++i) if (data[i] > 24) return 0;
     }
-    memcpy(out,data,sizeof defaults);
+    memcpy(out,data,size);
+    if (size < sizeof defaults) memcpy(out+size,defaults+size,sizeof defaults-size);
     return 1;
 }
 
@@ -110,6 +111,7 @@ static void fragments(RnrRace *r, const RnrRaceCar *c, uint8_t model) {
 
 static void wreck(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
     RnrRaceCar *c = &r->cars[i];
+    c->burn = c->heat_delay = c->flaming = c->burn_owner = 0;
     c->hp = 0;
     c->wreck = RNR_WRECK_TICKS;
     c->half_hit = c->gun_burst = c->gun_phase = 0;
@@ -240,7 +242,7 @@ static void pickup(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
     unsigned item = 0;
     uint16_t tile = 0;
     for (unsigned k = 0; k < g->item_count; ++k) {
-        if (r->taken[k]) continue;
+        if (r->taken[k] == 1) continue;
         const RnrRaceItem *p = &g->items[k];
         int order = contact(x,y,p->col,p->row);
         if (order < best) {
@@ -261,6 +263,10 @@ static void pickup(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
     }
     if (!tile) return;
     if (tile == RNR_TILE_OIL || tile == RNR_TILE_HAZARD) {
+        /* A burning patch is handled by the fire pass, even when two
+           slicks overlap or a nearby pickup wins the normal contact test. */
+        if (tile == RNR_TILE_OIL && (item < RNR_GRID_ITEMS ? r->taken[item] >= 2 :
+            r->drops[item-RNR_GRID_ITEMS].oil_hits >= 16)) return;
         if (c->shield || c->air || c->invincible) return;
         if (tile == RNR_TILE_OIL) {
             RnrVehicle *v = &c->vehicle;
@@ -289,11 +295,15 @@ static void pickup(RnrRace *r, const RnrGrid *g, unsigned i, RnrRaceEvents *e) {
         if (!c->hp) e->mine |= 1u << i;
     } else {
         if (tile == RNR_TILE_REPAIR) {
+            c->burn = c->burn_owner = 0;
             c->hp = rnr_pickup_repair(base->armor,base->hp,NULL);
             c->half_hit = 0;
         } else if (tile == RNR_TILE_CHARGE) {
             for (unsigned j = 0; j < 3; ++j) {
-                if (base->equipment[j] == RNR_MINIGUN) {
+                if (base->equipment[j] == RNR_INFERNO) {
+                    unsigned n = c->charges[j] + RNR_FUEL;
+                    c->charges[j] = n > RNR_FUEL_MAX ? RNR_FUEL_MAX : (uint8_t)n;
+                } else if (base->equipment[j] == RNR_MINIGUN) {
                     unsigned n = c->charges[j] + RNR_MINIGUN_ROUNDS;
                     c->charges[j] = (uint8_t)(n > RNR_MINIGUN_MAX ? RNR_MINIGUN_MAX : n);
                 } else c->charges[j] = rnr_pickup_charge(c->charges[j]);
@@ -334,7 +344,7 @@ static int try_drop(RnrRace *r, const RnrGrid *g, RnrRaceCar *c, unsigned gear,
     }
     for (unsigned i = 0; i < g->item_count; ++i) {
         const RnrRaceItem *p = &g->items[i];
-        if (!r->taken[i] && p->row == y && x <= p->col+1u && p->col <= x+1u) return 0;
+        if (r->taken[i] != 1 && p->row == y && x <= p->col+1u && p->col <= x+1u) return 0;
     }
     RnrRaceDrop *free_drop = NULL;
     for (unsigned i = 0; i < DROP_COUNT; ++i) {
@@ -635,6 +645,111 @@ static void detonate(RnrRace *r, const RnrGrid *g, RnrRaceObject *o, RnrRaceEven
     }
 }
 
+/* The cone follows the nose, not velocity. Sample the same road and
+   solid walls as a car. An empty tile or a bridge blocks the stream. */
+int rnr_flame_clear(const RnrGrid *g, const RnrRaceCar *c, int dx, int dy) {
+    RnrVehicle p = {.x=c->vehicle.x+dx*256,.y=c->vehicle.y+dy*128};
+    RnrTerrain t = rnr_motion_road(g,&p);
+    return rnr_motion_clear(g,t) && abs(t.height-c->road.height)<=10;
+}
+
+static int flame_path(const RnrGrid *g, const RnrRaceCar *c, int dx, int dy) {
+    int steps = (abs(dx)+abs(dy))/4+1;
+    for (int n=1; n<=steps; ++n)
+        if (!rnr_flame_clear(g,c,dx*n/steps,dy*n/steps)) return 0;
+    return 1;
+}
+
+static int flame_reaches(const RnrGrid *g, const RnrRaceCar *c, int x, int y, int z) {
+    int dx = x-whole(c->vehicle.x), dy = 2*(y-whole(c->vehicle.y));
+    if (abs(dx)>RNR_FIRE_REACH || abs(dy)>RNR_FIRE_REACH ||
+        dx*dx+dy*dy>RNR_FIRE_REACH*RNR_FIRE_REACH || abs(z-c->road.height)>10) return 0;
+    unsigned h = c->vehicle.heading >> 1;
+    int ux = rnr_vehicle_sine(h+4), uy = -rnr_vehicle_sine(h);
+    int along = ux*dx + uy*dy, across = abs(ux*dy - uy*dx);
+    /* 45 degrees, with a small contact margin for the target body. */
+    return along >= 5*256 && across <= 4*256 + along*106/256 && flame_path(g,c,dx,dy);
+}
+
+static int flame_target(const RnrGrid *g, const RnrRaceCar *c, const RnrRaceCar *other) {
+    return active(other) && !other->air && !other->invincible &&
+        flame_reaches(g,c,whole(other->vehicle.x),whole(other->vehicle.y),other->road.height);
+}
+
+static void scorch(RnrRace *r, const RnrGrid *g, RnrRaceEvents *e, unsigned i, unsigned owner) {
+    RnrRaceCar *c = &r->cars[i];
+    if (!active(c) || c->invincible || c->air || !g->damage[RNR_INFERNO]) return;
+    if (!c->heat_delay) {
+        strike(r,g,e,i,g->damage[RNR_INFERNO],owner,BULLET);
+        if (!c->hp) return;
+        if (!c->burn) e->ignite |= 1u << i;
+        c->burn_owner = (uint8_t)owner;
+        c->heat_delay = 4;
+    }
+    c->burn = RNR_BURN_TICKS+1; /* current contact tick plus two seconds */
+}
+
+/* Original oil uses the otherwise unused taken states. A dropped slick
+   keeps its igniter in the spare nibble beside its four oil-hit bits.
+   Neither costs an object slot or ever expires during this race. */
+static void oil_fire(RnrRace *r, const RnrGrid *g, RnrRaceEvents *e, unsigned col,
+                     unsigned row, uint8_t *state, int dropped) {
+    unsigned owner = dropped ? *state >> 4 : *state >= 2 ? *state-1 : 0;
+    int x = (int)col*4+4-240, y = (int)row*8+4-256-g->pickup_offset;
+    for (unsigned i=0; !owner && i<4; ++i) {
+        const RnrRaceCar *c = &r->cars[i];
+        if (c->flaming && flame_reaches(g,c,x,y+c->road.height,c->road.height)) {
+            owner = i+1;
+            *state = (uint8_t)(dropped ? (*state & 15) | (owner<<4) : owner+1);
+        }
+    }
+    if (!owner || owner>4) return;
+    for (unsigned i=0; i<4; ++i) {
+        RnrRaceCar *c = &r->cars[i];
+        if (active(c) && !c->air && contact(item_x(c),item_y(g,c),col,row)<5)
+            scorch(r,g,e,i,owner-1);
+    }
+    /* A stick planted on a burning patch goes off immediately. */
+    for (unsigned k=0; k<RNR_OBJECT_SLOTS; ++k) {
+        RnrRaceObject *o = &r->objects[k];
+        if (o->kind == RNR_DYNAMITE_STICK && abs(whole(o->x)-8-x)<=6 &&
+            abs(whole(o->y)-12-o->z-y)<=5) detonate(r,g,o,e);
+    }
+}
+
+static void fire_tick(RnrRace *r, const RnrGrid *g, RnrRaceEvents *e) {
+    /* Evaluate after all four actions, including same-tick Jet escapes,
+       fresh oil and newly planted dynamite. The planter owns the blast. */
+    for (unsigned i=0; i<4; ++i) {
+        const RnrRaceCar *c = &r->cars[i];
+        if (!c->flaming) continue;
+        for (unsigned j=0; j<4; ++j)
+            if (j!=i && flame_target(g,c,&r->cars[j])) scorch(r,g,e,j,i);
+        for (unsigned k=0; k<RNR_OBJECT_SLOTS; ++k) {
+            RnrRaceObject *o = &r->objects[k];
+            if (o->kind == RNR_DYNAMITE_STICK &&
+                flame_reaches(g,c,whole(o->x)-8,whole(o->y)-12,o->z)) detonate(r,g,o,e);
+        }
+    }
+    for (unsigned j=0; j<g->item_count; ++j) {
+        const RnrRaceItem *p = &g->items[j];
+        if (p->tile == RNR_TILE_OIL && (e->flame || r->taken[j]>=2))
+            oil_fire(r,g,e,p->col,p->row,&r->taken[j],0);
+    }
+    for (unsigned j=0; j<DROP_COUNT; ++j) {
+        RnrRaceDrop *p = &r->drops[j];
+        if (p->tile == RNR_TILE_OIL && (e->flame || p->oil_hits>=16))
+            oil_fire(r,g,e,p->col,p->row,&p->oil_hits,1);
+    }
+    for (unsigned i=0; i<4; ++i) {
+        RnrRaceCar *c = &r->cars[i];
+        if (!c->burn) continue;
+        if (!active(c)) { c->burn = c->burn_owner = 0; continue; }
+        if (--c->burn != RNR_BURN_TICKS && c->burn % 20 == 0) strike(r,g,e,i,1,c->burn_owner,BULLET);
+        if (!c->burn) c->burn_owner = 0;
+    }
+}
+
 static void update(RnrRace *r, const RnrGrid *g, RnrRaceObject *o, RnrRaceEvents *e) {
     if (!o->kind) return;
     if (o->life) --o->life;
@@ -796,6 +911,10 @@ static uint16_t automatic(RnrRace *r, const RnrGrid *g, unsigned i) {
     a.mode = !!use[JET_JUMP];
     if (g->refined && use[JET_JUMP] && !c->air && !c->boost && c->vehicle.speed >= 18 &&
         rnr_motion_jump_clear(r,g,i,imminent(r,i))) return use[JET_JUMP];
+    if (use[FLAME] && !c->air && !c->item_delay) {
+        for (unsigned j=0; j<4; ++j)
+            if (j != i && flame_target(g,c,&r->cars[j])) return use[FLAME];
+    }
     if (use[GRAPPLE] && !c->item_delay && rnr_hook_aim(r,g,i) &&
         rnr_rival_roll(RNR_RIVAL_FORWARD,(uint8_t)rnr_race_random(r))) return use[GRAPPLE];
     if (use[FORWARD_SHOT] || use[REAR_SHOT] || (!g->refined && use[JET_JUMP])) {
@@ -849,9 +968,16 @@ static void action(RnrRace *r, const RnrGrid *g, unsigned i, uint16_t pad, RnrRa
         uint16_t trigger = edge;
         if (i < r->humans) {
             if (id == OIL) trigger = pad;
-            if (id == RNR_MINIGUN) trigger |= pad;
+            if (id == RNR_MINIGUN || id == RNR_INFERNO) trigger |= pad;
         }
         if (!(trigger & buttons[s]) || !c->charges[s] || id >= RNR_EQUIPMENT_COUNT) continue;
+        if (id == RNR_INFERNO) {
+            if (c->air || c->item_delay) continue;
+            c->flaming = 1;
+            e->flame |= 1u << i;
+            --c->charges[s];
+            continue;
+        }
         if (id == RNR_GRAPPLE) {
             if (c->item_delay || !rnr_hook_ready(r,i)) continue;
             RnrRaceObject *o = allocate(r,0);
@@ -897,6 +1023,11 @@ static void action(RnrRace *r, const RnrGrid *g, unsigned i, uint16_t pad, RnrRa
         e->boost |= 1u << i;
     }
     if (jets < 3 && !c->air) {
+        if (c->flaming) { /* Jets cancel spray before spending fuel. */
+            c->flaming = 0;
+            e->flame &= ~(1u<<i);
+            for (unsigned s=0; s<3; ++s) if (gear[s] == RNR_INFERNO) ++c->charges[s];
+        }
         --c->charges[jets];
         rnr_motion_jet(c);
         if (i < r->humans && rnr_wheeled(g,i)) {
@@ -940,6 +1071,8 @@ void rnr_events_tick(RnrRace *r, const RnrGrid *g, const uint16_t pads[4], RnrRa
         if (r->objects[k].kind) present |= 1u << k;
     for (unsigned i = 0; i < 4; ++i) {
         RnrRaceCar *c = &r->cars[i];
+        c->flaming = 0;
+        if (c->heat_delay) --c->heat_delay;
         if (c->pickup_time && !--c->pickup_time) c->pickup = 0;
         if (!c->laps) {
             if (c->fall || c->wreck) recover(r,g,i,e);
@@ -966,4 +1099,5 @@ void rnr_events_tick(RnrRace *r, const RnrGrid *g, const uint16_t pads[4], RnrRa
         if (r->objects[k].kind == RNR_HOOK) rnr_hook_tick(r,g,&r->objects[k],e);
     for (unsigned i = 0; i < 4; ++i)
         if (active(&r->cars[i])) action(r,g,i,pads[i],e);
+    fire_tick(r,g,e);
 }

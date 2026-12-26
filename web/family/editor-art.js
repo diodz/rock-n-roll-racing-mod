@@ -3,9 +3,29 @@ import {hatchbackPicture,pose} from '../coachwork.js';
 import {minigunIcon} from '../minigun.js';
 import {dynamiteIcon} from '../dynamite.js';
 import {hookIcon} from '../hook.js';
-import {rallyModel,minigun,dynamite,grapplingHook,gearNames} from '../motorsport.js';
+import {rallyModel,minigun,dynamite,grapplingHook,inferno,gearNames} from '../motorsport.js';
 
-const extraGear = {[minigun]:minigunIcon, [dynamite]:dynamiteIcon, [grapplingHook]:hookIcon};
+const flameColors = [0x00000000, 0xff24122a, 0xff18288d, 0xff1f31e9, 0xff126cff, 0xff27caff, 0xffc1ffff, 0xff745445, 0xffddac86, 0xffffffff];
+const flameRows = [
+  '..........3.....',
+  '.........43..3..',
+  '........453.43..',
+  '.....3.4553353..',
+  '.....334565543..',
+  '....23456665432.',
+  '....34566665543.',
+  '....2456665543..',
+  '....1345654432..',
+  '...1813453321...',
+  '..198812211.....',
+  '.1789981........',
+  '17717881........',
+  '1817171.........',
+  '17111...........',
+  '11..............'
+];
+const flameIcon = {width:16,height:16,pixels:Uint32Array.from(flameRows.join(''),p=>flameColors[Number(p)||0])};
+const extraGear = {[inferno]:flameIcon, [minigun]:minigunIcon, [dynamite]:dynamiteIcon, [grapplingHook]:hookIcon};
 
 // Match the laptop editor's showroom colors. The second paint is unavailable
 // in the garage, so the paint picker there skips it.

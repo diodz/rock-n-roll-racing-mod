@@ -14,8 +14,8 @@ import {listPresets,savePreset,deletePreset,savedLabel,parsePreset,familySnapsho
 import {editorArt} from './editor-art.js';
 
 import {fleetEditor} from './fleet-editor.js';
-import {tourNames,stockVehicles,dealerPaints,slots,gearNames,gearButtons,weaponIds,defaultWeaponDamage,
-  dealerNames as models,rallyModel,pocketRocket,minigun,dynamite,grapplingHook,roundsPerCharge,baseModel,baseItem} from '../motorsport.js';
+import {tourNames,stockVehicles,dealerPaints,slots,gearNames,gearButtons,weaponIds,fullWeaponDamage,
+  dealerNames as models,rallyModel,pocketRocket,minigun,dynamite,grapplingHook,inferno,roundsPerCharge,baseModel,baseItem} from '../motorsport.js';
 
 const pages={Race:'frames',Economy:'economy',Vehicles:'vehicles',Fleet:'fleet',Weapons:'weapons',Upgrades:'upgrades',
   Drivers:'characters',Difficulty:'tuning',Presets:'bookmark'};
@@ -95,7 +95,8 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   // An explicit stock setup in a saved Family preset is meaningful too.
   const stock=stockVehicles();
   let vehicles=structuredClone(applied.vehicles??stock),explicitVehicles=!!applied.vehicles;
-  const initialDamage=applied.weaponDamage??defaultWeaponDamage;
+  const defaultWeaponDamage=fullWeaponDamage();
+  const initialDamage=fullWeaponDamage(applied.weaponDamage);
   let weaponDamage=initialDamage.slice();
   let parked;
   let custom=structuredClone(applied.drivers??[]);
@@ -137,7 +138,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     return keys.every(k=>k==='difficulty'||values[k]===balance[k]) &&
       !!next.wheelSkills===!!(family?.rules??applied).wheelSkills &&
       same(next.vehicles??stock,(family?.rules??applied).vehicles??stock) &&
-      same(next.weaponDamage??defaultWeaponDamage,(family?.rules??applied).weaponDamage??defaultWeaponDamage) &&
+      same(fullWeaponDamage(next.weaponDamage),fullWeaponDamage((family?.rules??applied).weaponDamage)) &&
       (family?.keepDrivers || (same(next.drivers,(family?.rules??applied).drivers) &&
         same(next.hiddenDrivers,(family?.rules??applied).hiddenDrivers)));
   }
@@ -160,7 +161,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     values=valuesFor(model,next);
     opponents=profiles(next);
     vehicles=structuredClone(next.vehicles??stock);explicitVehicles=!!next.vehicles;
-    weaponDamage=(next.weaponDamage??defaultWeaponDamage).slice();
+    weaponDamage=fullWeaponDamage(next.weaponDamage);
     parked=undefined;
     if(!vehicles[car])car=2;
     custom=structuredClone(next.drivers??[]);
@@ -374,7 +375,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
   }
   const gearPrice=id=>cash(values['price.'+equipment[baseItem(id)]]);
   function weapons(){
-    const units=['mine','shot','slick','missile','hit','projectile',null,null,'bullet','car'];
+    const units=['mine','shot','slick','missile','hit','projectile',null,null,'bullet','car',null,'0.2 s'];
     const grid=block('ed-equipment ed-weapons');
     const reset=button('Reset',()=>{
       weaponDamage=defaultWeaponDamage.slice();
@@ -418,7 +419,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     }
     content.append(block('ed-row',title('Weapon damage'),reset),
       hint('Set 0–12 HP in steps of 0.5 for players and computer drivers. At 0 HP, knockback and skids still work.'),
-      grid,hint('Half points add up across hits. Slipsauce deals damage only when a dropped slick causes a skid. Track hazards stay unchanged.'));
+      grid,hint('Half points add up across hits. Slipsauce deals damage only when a dropped slick causes a skid. Burning slicks use Inferno damage instead.'));
   }
   function loadout(setup,base){
     const kit=block(base?'ed-car-kit':'fleet-kit');
@@ -480,7 +481,17 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
         'The cable holds over bumps and releases on impact. If it turns red against a wall, it’s about to snap. '+
         'Use Jump Jets to cut the corner or pass over your rival and keep your speed. The target can jet to escape.';
     });
-    return block('ed-stack',kit,fire,fuse,hook,hint('Xbox and touch X, B, Y match P1 keys A, F, S. Pick an equipped item to swap buttons.'),
+    const flame=hint('');
+    updates.push(()=>{
+      const slot=setup.equipment.indexOf(inferno);
+      flame.hidden=slot===-1;
+      if(flame.hidden)return;
+      flame.textContent='Inferno Flamethrower · Hold '+gearButtons[slot]+' to spray. Each charge lasts one second. '+
+        'Hits deal '+(weaponDamage[inferno]??'—')+' HP every 0.2 s. '+
+        (weaponDamage[inferno]?'After contact, cars lose 1 more HP over two seconds. ':'')+
+        'Oil burns for the rest of the race and can hurt you too. Dynamite explodes on contact with fire.';
+    });
+    return block('ed-stack',kit,fire,fuse,hook,flame,hint('Xbox and touch X, B, Y match P1 keys A, F, S. Pick an equipped item to swap buttons.'),
       hint((base?'Each button starts with one charge. Max sets its limit. ':'')+'Set damage in Weapons and prices per charge in Upgrades → Equipment.'));
   }
   function dealer(){
@@ -633,7 +644,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     if(group==='Equipment'){
       const grid=el('div','ed-equipment');
       equipment.forEach((item,i)=>grid.append(block('ed-piece',art.part(group,i),field('price.'+item,art.partName(group,i)))));
-      for(const id of [minigun,dynamite,grapplingHook]){
+      for(const id of [minigun,dynamite,grapplingHook,inferno]){
         const amount=el('strong');
         updates.push(()=>amount.textContent=gearPrice(id));
         grid.append(block('ed-piece',art.part(group,id),block('ed-field',el('span','',gearNames[id]),amount)));
@@ -641,6 +652,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       content.append(heading('Equipment prices',k=>equipment.some(name=>k==='price.'+name)),grid,
         hint('Vulcan Minigun uses the VK Plasma Rifle price. Each charge adds six rounds.'),
         hint('Dynamite uses the Bear Claw Mine price. Each charge gives one drop.'),
+        hint('Inferno uses the Sundog Beam price. Each charge adds one second of fuel.'),
         hint('Grappling Hook uses the Rogue Missile price. Each charge fires one hook.'),
         hint('Each price buys one additional charge on any car or button. Prices change in $1,000 steps.'));
       return;

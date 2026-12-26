@@ -154,6 +154,7 @@ static int wallet_kits(void) {
     uint8_t items[3], labels[3];
     unsigned total = 0;
     CHECK(rnr_charge_price_id(RNR_GRAPPLE) == 3);
+    CHECK(rnr_charge_price_id(RNR_INFERNO) == 4);
     for (items[0] = 0; items[0] < RNR_EQUIPMENT_COUNT; ++items[0])
     for (items[1] = 0; items[1] < RNR_EQUIPMENT_COUNT; ++items[1])
     for (items[2] = 0; items[2] < RNR_EQUIPMENT_COUNT; ++items[2]) {
@@ -172,7 +173,7 @@ static int wallet_kits(void) {
         rnr_career_finish_turn(&career,menus,3);
         for (unsigned i = 0; i < 3; ++i) CHECK(career.drivers[1].levels[4+i] == 2*i);
     }
-    CHECK(total == 990);
+    CHECK(total == 1320);
     return 0;
 }
 
