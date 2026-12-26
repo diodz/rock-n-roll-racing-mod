@@ -2,7 +2,7 @@
 // and the imported game are managed separately and never enter this library.
 import {fromPreset, original, validateRules} from './rules.js';
 import {familyVehicles} from '../motorsport.js';
-import {createEditorModel, exportPreset, presetName, valuesFor, toRules, familyRules, familySettings, useFamily} from './editor-model.js';
+import {createEditorModel, exportPreset, presetName, valuesFor, toRules, familyRules, familySettings, familyJetSkips, useFamily} from './editor-model.js';
 
 const appliedKey = 'family-applied-rules-v2';
 const presetsKey = 'family-gameplay-presets-v1';
@@ -34,16 +34,23 @@ export function familySnapshot(model, data) {
   // never inherit a different vehicle setup.
   const shared=validateRules(rules);
   shared.vehicles??=familyVehicles();
-  return {revision,rules:familySettings(model,shared)};
+  return {revision,rules:{...familySettings(model,shared),jetSkips:familyJetSkips}};
 }
 
 // The revision is a preference of this browser, never part of the rules
 // that go into an invitation, save, room fingerprint or exported preset.
 const validRevision=value=>typeof value==='string' && /^[\w-]{43}$/.test(value);
 export function decodeChoice(raw) {
-  const {familyRevision,rosterVersion,...rules}=JSON.parse(raw);
+  const {familyRevision,rosterVersion,familyOriginalShortcuts,...rules}=JSON.parse(raw);
   if(familyRevision!==undefined && !validRevision(familyRevision))throw Error('Invalid Family revision.');
   if(rosterVersion!==undefined && rosterVersion!==2)throw Error('Invalid roster version.');
+  // Old followers stored no field for the previous default. Remember an
+  // explicit return to Original separately from the portable race rules.
+  if(familyOriginalShortcuts!==undefined &&
+     (familyOriginalShortcuts!==true || !familyRevision || Object.hasOwn(rules,'jetSkips')))
+    throw Error('Invalid Family shortcut preference.');
+  if(familyRevision && !familyOriginalShortcuts && !Object.hasOwn(rules,'jetSkips'))
+    rules.jetSkips=familyJetSkips;
   const choice={rules:validateRules(rules),revision:familyRevision};
   if(!familyRevision && !rosterVersion && rules.drivers?.length===6)choice.extendRoster=true;
   return choice;
@@ -51,6 +58,7 @@ export function decodeChoice(raw) {
 export function encodeChoice(rules,revision) {
   if(revision!==undefined && !validRevision(revision))throw Error('Invalid Family revision.');
   return {...validateRules(rules),...(revision?{familyRevision:revision}:{}),
+    ...(revision && !rules.jetSkips?{familyOriginalShortcuts:true}:{}),
     ...(!revision && rules.drivers?.length===6?{rosterVersion:2}:{})};
 }
 export async function refreshChoice(gameBytes, choice, read) {
@@ -59,7 +67,7 @@ export async function refreshChoice(gameBytes, choice, read) {
   if(data.revision===choice.revision && choice.rules.vehicles)return choice;
   const model=createEditorModel(gameBytes);
   const snapshot=familySnapshot(model,data);
-  const rules=useFamily(model,choice.rules,valuesFor(model,choice.rules).difficulty,snapshot);
+  const rules=useFamily(model,choice.rules,valuesFor(model,choice.rules).difficulty,snapshot,{keepShortcuts:true});
   return {rules,revision:snapshot.revision};
 }
 

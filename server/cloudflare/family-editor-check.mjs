@@ -165,6 +165,8 @@ try {
   await click(p,'Presets');
   await click(p,'Family');
   assert.equal(await button(p,'Family').getAttribute('aria-pressed'),'true');
+  await click(p,'Race');
+  assert.equal(await input(p,'Shortcuts').inputValue(),'6');
   await click(p,'Difficulty');
   assert.equal(await input(p,'Computer drivers').inputValue(),'0');
   await input(p,'Computer drivers').selectOption('3');
@@ -275,12 +277,13 @@ try {
   const preset=JSON.parse(data);
   assert.deepEqual(Object.keys(preset).sort(),['race','values','version']);
   const vehicles=familyVehicles();
-  assert.deepEqual(preset.race,{speed:110,circuit:3,laps:[[1,3],[36,5]],opponents,vehicles});
+  const familyDefaults={wheelSkills:true,jetSkips:6};
+  assert.deepEqual(preset.race,{speed:110,circuit:3,laps:[[1,3],[36,5]],opponents,vehicles,...familyDefaults});
   assert.equal(Object.keys(preset.values).length,152);
   for(const [key,value] of Object.entries({startingCash:62000,'prize.4':6000,'car.2.price':25000,
     'car.2.topSpeed':39,'driver.14.topSpeed':4,'driver.14.jump':9,'upgrade.health.1':9,'price.nitro':17000,
     'points.multi.0':1200,difficulty:2}))assert.equal(preset.values[key],value,key);
-  const edited={...fromPreset(preset),speed:110,circuit:3,laps:[[1,3],[36,5]],opponents,vehicles};
+  const edited={...fromPreset(preset),...preset.race};
   await apply(p,edited);
   await p.reload();
   await ready(p,edited);
@@ -301,7 +304,7 @@ try {
   await click(p,'Difficulty');
   assert.equal(await input(p,'Computer drivers').inputValue(),'0');
   assert.ok(await input(p,'P4 skill').isDisabled(),'Personal presets must keep the host profiles');
-  const follow={...fromPreset({version:1,values:{...preset.values,difficulty:0}}),speed:110,circuit:3,laps:[[1,3],[36,5]],vehicles};
+  const follow={...fromPreset({version:1,values:{...preset.values,difficulty:0}}),speed:110,circuit:3,laps:[[1,3],[36,5]],vehicles,...familyDefaults};
   await apply(p,follow);
 
   await open(p);
@@ -555,7 +558,7 @@ try {
   assert.equal(await button(phone,'Family').getAttribute('aria-pressed'),'false');
   await click(phone,'Family');
   assert.equal(await button(phone,'Family').getAttribute('aria-pressed'),'true');
-  const teamRules={...fromPreset({...shared,values:{...shared.values,difficulty:2}}),speed:75,vehicles};
+  const teamRules={...fromPreset({...shared,values:{...shared.values,difficulty:2}}),speed:75,vehicles,...familyDefaults};
   await apply(phone,teamRules);
   await phone.evaluate(rules=>localStorage.setItem('family-gameplay-presets-v1',
     JSON.stringify([{name:'Family',rules}])),fromPreset(trio));
@@ -621,7 +624,7 @@ try {
   assert.equal(await field(phone,'startingCash').inputValue(),'71000');
   const updated={...shared,drivers:shared.drivers.map((d,i)=>i?d:{...d,name:'NOVA'})};
   const expected=(startingCash,difficulty,speed)=>({...fromPreset({...updated,
-    values:{...shared.values,startingCash,difficulty}}),speed,vehicles:sharedVehicles});
+    values:{...shared.values,startingCash,difficulty}}),speed,vehicles:sharedVehicles,...familyDefaults});
   await apply(phone,expected(71000,2,75));
   await apply(p,expected(71000,3,110));
   // Save from a non-administrator. A device following Family automatically

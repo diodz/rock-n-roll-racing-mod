@@ -1,9 +1,11 @@
 // After scripts/web.py family (or native-only with --native-only), run both
-// starting cars on Chem VI 3. Only the pre-launch approach uses a staged pose.
+// starting cars on Chem VI 3. Add --family-shortcuts to use the Family limit.
+// Only the pre-launch approach uses a staged pose.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {boot} from '../web/family/game.js';
 import {gridInput} from '../web/family/benchmark.js';
+import {familyJetSkips} from '../web/family/editor-model.js';
 
 const read=file=>readFileSync(new URL('../.local/'+file,import.meta.url));
 const folder=process.argv.includes('--native-only')?'native-only':'family';
@@ -13,10 +15,13 @@ boot(m,read('build/game.rnrlib'));
 for(const name of ['independent','native_flow','native_menu','native_shop','native_results',
                    'native_review','native_opening'])assert.ok(m['_rnr_'+name](1));
 m._rnr_native_race(1);
+const skips=process.argv.includes('--family-shortcuts')?familyJetSkips:0;
+// Select the third course through the regular race options. Editing the
+// career schedule in RAM leaves an invalid checkpoint in single-division play.
+assert.ok(m._rnr_mods(3,100,skips));
 assert.ok(m._rnr_play_drivers(2));
 const size=m._rnr_state_size(), offset=m._rnr_classic_size(), ptr=m._malloc(size);
 const bytes=p=>Buffer.from(m.HEAPU8.buffer,p,0x20000);
-const career=bytes(m._rnr_career_ram());
 
 function frame(a=0,b=0){
   assert.ok(m._rnr_drivers(2,0,0));
@@ -24,7 +29,6 @@ function frame(a=0,b=0){
   m._rnr_read_audio();
 }
 for(let t=1;t<=5100 && !m._rnr_race_active();t++){
-  if(t===4669)career.set([0,1,2],0x299);
   frame(...gridInput(t));
 }
 assert.ok(m._rnr_race_active());
@@ -104,4 +108,4 @@ for(const i of [0,1]){
     assert.equal(r[0xef1+i],1);
   }
 }
-console.log('PASS '+folder+' held and tapped oil, airborne laps, near misses, explosions and recovery for both cars');
+console.log('PASS '+folder+' (jet skips '+skips+') held and tapped oil, airborne laps, near misses, explosions and recovery for both cars');

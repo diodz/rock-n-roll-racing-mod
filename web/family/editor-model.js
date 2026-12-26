@@ -96,11 +96,15 @@ function roster({drivers,hiddenDrivers}) {
   return {...(drivers?{drivers}:{}),...(hiddenDrivers?{hiddenDrivers}:{})};
 }
 
+// Shortcuts are a host race option. Selecting Family sets the default,
+// while refreshing shared tuning keeps the host's subsequent choice.
+export const familyJetSkips=6;
+
 // Before the first shared save, the private seed supplies only the roster.
 export function familyRules(model, race, difficulty, team) {
   const {drivers,hiddenDrivers,weaponDamage,...options}=race;
   return toRules(model,{...model.presets.Family,difficulty},
-    {...options,wheelSkills:true,vehicles:familyVehicles(),...roster(team??race)});
+    {...options,jetSkips:familyJetSkips,wheelSkills:true,vehicles:familyVehicles(),...roster(team??race)});
 }
 
 // A shared preset carries the roster and tuning only. Derive it from a
@@ -111,8 +115,9 @@ export function familySettings(model, rules) {
     {...original(),wheelSkills:!!rules.wheelSkills,vehicles:vehicles??stockVehicles(),...(weaponDamage?{weaponDamage}:{}),...roster(rules)});
 }
 
-export function useFamily(model, race, difficulty, snapshot) {
+export function useFamily(model, race, difficulty, snapshot, {keepShortcuts=false}={}) {
   const {drivers,hiddenDrivers,weaponDamage:previousDamage,...options}=race;
+  if(!keepShortcuts)options.jetSkips=familyJetSkips;
   const {weaponDamage}=snapshot.rules;
   return toRules(model,{...valuesFor(model,snapshot.rules),difficulty},
     {...options,wheelSkills:!!snapshot.rules.wheelSkills,vehicles:snapshot.rules.vehicles,...(weaponDamage?{weaponDamage}:{}),

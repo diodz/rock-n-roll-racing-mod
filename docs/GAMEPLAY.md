@@ -78,8 +78,8 @@ Open **Garage** in the browser or press **F4** in the Windows launcher to adjust
 | Original order | The career schedule selects each course. |
 | Circuit 1–4 | Each subsequent race uses the selected course number on the current planet. Choose Original order to resume the schedule. The career race counter continues to advance. |
 | Speed limit 75%, Original or 110% | The next vehicle update adjusts the normal speed limit of human drivers, rounded to whole game units and capped at 48. Boosts, collisions, surface conditions and upgrades can affect actual speed. CPU drivers retain their own limits. |
-| Shortcuts · Original | The default. You can miss one checkpoint and regain credit at the next one. |
-| Shortcuts · Jet-assisted | Select a limit from 2 to 6. A human driving any car equipped with Jump Jets can spend a charge to skip that many consecutive checkpoints once during the jump. |
+| Shortcuts · Original | The Original preset lets you miss one checkpoint and regain credit at the next one. |
+| Shortcuts · Jet-assisted | Family defaults to 6. Select a limit from 2 to 6. A human driving any car equipped with Jump Jets can spend a charge to skip that many consecutive checkpoints once during the jump. |
 
 ### Jet-assisted shortcuts
 
@@ -95,7 +95,7 @@ These options use existing circuits and vehicles. They leave the ROM and generat
 
 `rnr_recomp_set_race(game, circuit, speed_percent, jet_skips)` sets all three options together. Use 0 for Original or 2–6 for Jet-assisted. The runtime tracks the charge at `$80:9917`, credits skipped checkpoints before `$80:B767` and clears unused jumps after the landing check at `$80:92BD`. Browser rollback uses two previously unused bytes. Only native snapshots taken during an active assisted jump use the extended version 3 header.
 
-Run `node scripts/vehicle-kit-check.mjs --family` to test Nitro in flight and `node scripts/race-edge.mjs` to check airborne finishes and missed landings. The Chem VI shortcut replay requires the diagnostic build. Run `python -B scripts/web.py physics-native` followed by `node scripts/jet-shortcuts.mjs --physics-native`.
+Run `node scripts/vehicle-kit-check.mjs --family` to test Nitro in flight. Run `node scripts/race-edge.mjs` and `node scripts/race-edge.mjs --family-shortcuts` to check airborne finishes and missed landings with both preset limits. The Chem VI shortcut replay requires the diagnostic build. Run `python -B scripts/web.py physics-native` followed by `node scripts/jet-shortcuts.mjs --physics-native`.
 
 ## How the changes work
 

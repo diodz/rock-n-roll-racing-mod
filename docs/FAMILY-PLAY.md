@@ -55,7 +55,7 @@ Choose **Rules → Race → Game mode** to play **Career**, **Points Cup** or **
 
 The Family Dirt Devil fires Rogue Missiles on **X**, boosts with Lightning Nitro on **B** and launches Jump Jets on **Y**. Use **A**, **F** and **S** on the P1 keyboard. For a boosted jump, tap **Y** then **B** in the air, boost before jumping, or press **B + Y** together. You can also tap **B** after driving off a ramp.
 
-For [Jet-assisted shortcuts](GAMEPLAY.md#jet-assisted-shortcuts), choose **Rules → Race → Shortcuts → Jet-assisted · 6 checkpoints → Use these rules**. The host can also choose 2–5 or Original. Every player sees the same limit in the invitation. The setting stays with that career and personal presets. Each host chooses it independently of the shared Family tuning.
+Selecting **Family** sets [Jet-assisted shortcuts](GAMEPLAY.md#jet-assisted-shortcuts) to six checkpoints per charge. To change the limit, choose **Rules → Race → Shortcuts** and select 2–5 or Original, then **Use these rules**. The invitation shows the host’s limit to all players. Shared tuning updates preserve the host’s choice. Existing careers and personal presets keep their own rules.
 
 To race a custom cup, open **Rules → Race → Track editor** on the creator’s device. Choose **Load cup → Frontier Cup · example** for a ready-made tour or **New cup** to draw the first track. Select **Save cup** to keep a separate editable copy, then **Use championship → Use these rules** before starting a new career. Each guest sees the schedule in the invitation. Everyone receives the same routes and settings, including custom drivers. A saved career keeps its original cup even if you later edit or delete the library copy.
 

@@ -296,7 +296,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       hint('Dirt Devil, Marauder, Pocket Rocket and Air Blade get two extra engine and tire levels. See Upgrades for prices and unlocks.'),
       labeled('Speed',choices('Speed',[75,100,110].map(n=>[n,n+'%']),speed,n=>{speed=n;refresh();})),
       labeled('Shortcuts',choices('Shortcuts',shortcutOptions,jetSkips,n=>{jetSkips=n;refresh();})),
-      hint('Spend a Jump Jets charge to take a longer shortcut. Ordinary jumps keep the original limit of one checkpoint.'),
+      hint('Jump Jets allow one shortcut per charge. Ordinary jumps can skip one checkpoint. Crossing the finish line in midair counts.'),
       labeled('Circuit',choices('Circuit',choicesList,circuit,n=>{
         const choice=cups.find(cup=>cup.id===n);
         if(choice)series=choice.series;
@@ -741,7 +741,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
     try{fresh=receiveFamily(await readFamily());}
     catch(e){if(live && visit===navigation)refresh();throw e;}
     if(!live || visit!==navigation)return;
-    const next=useFamily(model,draftRace(),values.difficulty,fresh);
+    const next=useFamily(model,draftRace(),values.difficulty,fresh,{keepShortcuts:true});
     family=fresh;stale=false;
     load(next,'Family');
   }
@@ -826,6 +826,7 @@ export function openEditor({panel,body,gameBytes,rules,revision,readFamily,saveF
       const names=family.rules.drivers?.map(d=>d.name).join(', ');
       const row=entry('Family',familyDraft,
         cash(family.values.startingCash)+' to start · '+(names || (family.keepDrivers?'Keep current drivers':'Built-in drivers only'))+selection(family.rules)+
+        ' · Jump Jets skip up to '+family.rules.jetSkips+' checkpoints'+
         (family.rules.wheelSkills?' \u00b7 Wheeled car upgrades':''));
       row.classList.add('ed-family');
       const share=button('Save Family settings',publish,'ed-share');

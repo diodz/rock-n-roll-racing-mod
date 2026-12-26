@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {createEditorModel, exportPreset, familyRules, familySettings, presetName, presetRules, toRules, valuesFor} from '../web/family/editor-model.js';
+import {createEditorModel, exportPreset, familyRules, familySettings, useFamily, presetName, presetRules, toRules, valuesFor} from '../web/family/editor-model.js';
 import {readApplied, setApplied, listPresets, savePreset, deletePreset, savedLabel, readChoice, refreshChoice,
   familySnapshot,parseTeam, parsePreset, serializePreset} from '../web/family/editor-presets.js';
 import {fromPreset, original, rulePack,validateRules,describe,details,fingerprint} from '../web/family/rules.js';
@@ -174,6 +174,36 @@ test('dealer and Fleet allow every ordered trio of distinct items and reject dup
   assert.equal(accepted,1320);
 });
 
+test('Family defaults to six jet skips while race overrides survive refresh and reload',synthetic,async t=>{
+  const {data}=storage(t),model=createEditorModel(fixture.bytes);
+  const revision='A'.repeat(43);
+  const base={...original(),speed:75,circuit:3,laps:[[4,2]]};
+  const seed=familyRules(model,base,3);
+  assert.equal(seed.jetSkips,6);
+  const shared=familySettings(model,seed);
+  assert.equal(shared.jetSkips,undefined);
+  for(const rules of [null,shared]){
+    const snapshot=familySnapshot(model,{revision,rules,team:null});
+    const applied=useFamily(model,base,3,snapshot);
+    assert.deepEqual(applied,seed);
+    assert.deepEqual(await verify(manifest('a'.repeat(64),applied,await fingerprint(applied))),applied);
+  }
+  const {jetSkips,...prior}=seed;
+  data.set('family-applied-rules-v2',JSON.stringify({...prior,familyRevision:revision}));
+  assert.deepEqual(readChoice(fixture.bytes),{rules:seed,revision});
+  for(const rules of [prior,{...prior,jetSkips:3},seed]){
+    setApplied(rules,revision);
+    const saved=readChoice(fixture.bytes);
+    assert.deepEqual(saved,{rules,revision});
+    const refreshed=await refreshChoice(fixture.bytes,saved,async()=>({rules:shared,revision:'B'.repeat(43)}));
+    assert.deepEqual(refreshed.rules,rules);
+  }
+  setApplied(prior);
+  assert.deepEqual(readApplied(fixture.bytes),prior);
+  setApplied(original());
+  assert.deepEqual(readApplied(fixture.bytes),original());
+});
+
 test('Grappling Hook shares through dealer settings and Fleet without adding a damage entry',synthetic,async()=>{
   const model=createEditorModel(fixture.bytes);
   const shared=familyRules(model,original(),0);
@@ -183,7 +213,8 @@ test('Grappling Hook shares through dealer settings and Fleet without adding a d
   const rules={...shared,fleet,weaponDamage};
   const parsed=parsePreset(serializePreset(model,rules));
   assert.deepEqual(parsed,rules);
-  assert.deepEqual(familySettings(model,parsed),{...shared,weaponDamage});
+  const {jetSkips,...tuning}=shared;
+  assert.deepEqual(familySettings(model,parsed),{...tuning,weaponDamage});
   assert.ok(describe(parsed).includes('Dirt Devil · Grappling Hook, Lightning Nitro, Locust Jump Jets'));
   assert.ok(describe(parsed).includes('P1 · Kestrel · Vulcan / Dynamite / Grapple'));
   assert.match(details(parsed),/X · Grappling Hook · max 7/);
@@ -434,7 +465,7 @@ test('shared drivers require an explicit choice and Original restores a stock ga
   assert.deepEqual(read().laps,[[4,2]]);
   const cup={...personal,circuit:SERIES,laps:[],series:exampleSeries(),
     fleet:{cars:[designs[0]],seats:[1,0,0,0]},tour:{mode:1,target:3}};
-  const expected={...cup,settings:read().settings,vehicles:familyVehicles(),wheelSkills:true};
+  const expected={...cup,settings:read().settings,vehicles:familyVehicles(),wheelSkills:true,jetSkips:6};
   assert.deepEqual(familyRules(model,cup,3,null),expected);
   assert.deepEqual(familyRules(model,cup,3,team),{...expected,drivers});
   assert.equal(cup.drivers.length,3);
